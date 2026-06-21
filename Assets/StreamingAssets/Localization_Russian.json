@@ -1,0 +1,11 @@
+{
+    "Info_LevelRemark_1": "Завершите очистку блоков {1} раз за {0} секунд.",
+    "Info_LevelTitle": "Выбор уровня",
+    "Info_LevelNo": "Уровень {0}",
+    "Info_BestTiem": "Ваше время: {0}с",
+    "Info_LimitTime": " Лимит времени: {0}с",
+    "Button_StartGame": "Начать игру",
+    "Button_LevelSelect": "Выбор уровня",
+    "Button_Settings": "Настройки",
+    "Button_ExitGame": "Выход из игры"
+}

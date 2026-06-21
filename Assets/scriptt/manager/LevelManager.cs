@@ -1,0 +1,166 @@
+using UnityEngine;
+using System.Collections.Generic;
+using UnityEngine.UI;
+using TMPro;
+public class LevelManager : MonoBehaviour
+{
+    public List<GameObject> allLevelObjects; // 在Inspector里绑定所有关卡空节点
+    private GameObject currentLevelGO;
+    private LevelInterface currentLevelLogic;
+    public TextMeshProUGUI btimetextGUI; 
+    public TextMeshProUGUI ltimetextGUI; 
+    // public TextMeshProUGUI showText; 
+    private const string KEY_START = "StartNum";
+    private const string KEY_SCORE = "ScoreNum";
+    public TextMeshProUGUI score2Text;
+    public FloatingPlusOne plusOneController;
+    public PlayerController playerController;
+    public GameObject[] stars;
+    public static LevelManager Instance;
+
+    void Awake()
+    {
+        Instance = this;
+        // SaveManager.UpdateLevelData(11,33,3,77);
+    }
+    
+    public void LoadLevel(int levelNumber)
+    {   
+        if(levelNumber==100){
+            // showText.gameObject.SetActive(false);
+            foreach (var levelGO in allLevelObjects)
+            {
+                levelGO.SetActive(false);
+            }
+
+           
+            currentLevelGO = allLevelObjects[allLevelObjects.Count - 1];
+            currentLevelGO.SetActive(true);
+
+            // 3. 获取关卡逻辑（脚本）
+            currentLevelLogic = currentLevelGO.GetComponent<LevelInterface>();
+            if (currentLevelLogic == null)
+            {
+                Debug.LogError("Level logic script missing on " + currentLevelGO.name);
+            }
+            else
+            {
+                MainManager.ile = currentLevelLogic;
+                currentLevelLogic.startGame(); // 可选：开始逻辑
+            }
+        }else{
+            // showText.gameObject.SetActive(true);
+            // levelNumber--;
+            // levelNumber = levelNumber%10+1;
+            // 1. 关闭所有关卡
+            foreach (var levelGO in allLevelObjects)
+            {
+                levelGO.SetActive(false);
+            }
+
+            // 2. 激活当前关卡
+            if (levelNumber - 1 < 0 || levelNumber > allLevelObjects.Count)
+            {
+                Debug.LogError("Invalid level number: " + levelNumber);
+                return;
+            }
+            int index = GameConfig.LEVEL_STAR_LEVEL[levelNumber-1];
+            
+            currentLevelGO = allLevelObjects[index];
+            currentLevelGO.SetActive(true);
+
+            // 3. 获取关卡逻辑（脚本）
+            currentLevelLogic = currentLevelGO.GetComponent<LevelInterface>();
+            if (currentLevelLogic == null)
+            {
+                Debug.LogError("Level logic script missing on " + currentLevelGO.name);
+            }
+            else
+            {
+                MainManager.ile = currentLevelLogic;
+                currentLevelLogic.startGame(); // 可选：开始逻辑
+            }
+        }
+        
+    }
+    public void LoadLevel2()
+    {
+        
+            // showText.gameObject.SetActive(true);
+            // levelNumber--;
+            // levelNumber = levelNumber%10+1;
+            // 1. 关闭所有关卡
+            foreach (var levelGO in allLevelObjects)
+            {
+                levelGO.SetActive(false);
+            }
+
+
+            currentLevelGO = allLevelObjects[10];
+            currentLevelGO.SetActive(true);
+
+            // 3. 获取关卡逻辑（脚本）
+            currentLevelLogic = currentLevelGO.GetComponent<LevelInterface>();
+            if (currentLevelLogic == null)
+            {
+                Debug.LogError("Level logic script missing on " + currentLevelGO.name);
+            }
+            else
+            {
+                MainManager.ile = currentLevelLogic;
+                currentLevelLogic.startGame(); // 可选：开始逻辑
+            }
+
+    }
+    public void close(){
+        if(currentLevelGO!=null){
+             currentLevelGO.SetActive(false);
+        }
+    }
+   
+    public void UnloadCurrentLevel()
+    {
+        if (currentLevelGO != null)
+        {
+            currentLevelGO.SetActive(false);
+            currentLevelGO = null;
+            currentLevelLogic = null;
+        }
+    }
+    public void Victory(){
+        
+        
+        // int score = TimerManager.Instance.timeLeft
+        SaveManager.UpdateLevelData(StatusContant.levelIndex,10,2,20);
+        // }
+        
+        StatusContant.UPDATEFLAG=2;
+        StatusContant.FLAG=2;
+        UIManager.Instance.ShowOnly("victory");
+        LevelManager.Instance.close();
+        MainManager.StopAll();
+        MainManager.VctoryMusic();
+        
+        LevelData data = SaveManager.GetLevelData(StatusContant.levelIndex);
+        gameComplate();
+        PlayerPrefs.SetInt(KEY_START, StatusContant.startNum);
+        Debug.Log("时间结束，游戏失败！");
+    }
+    public void Defeat(){
+        // Victory();
+        PowerUI.Instance.reset();
+        StatusContant.UPDATEFLAG=2;
+        StatusContant.FLAG=2;
+        UIManager.Instance.ShowOnly("defeat");
+        LevelManager.Instance.close();
+        MainManager.StopAll();
+        MainManager.DefeatMusic();
+        gameComplate();
+        Debug.Log("时间结束，游戏失败！");
+    }
+    public void gameComplate()
+    {
+        AchievementManager.Instance.AddProgress(AchievementType.PlayGameCount,1);
+        
+    }
+}

@@ -1,0 +1,560 @@
+using System.Collections.Generic;
+using UnityEngine;
+using System.Linq;
+public class AttractMove
+{
+    public GameObject block;
+    public Vector3 targetPos;
+}
+public class TetrisChecker
+{
+    static int MinX = -4;
+    static int MaxX = 5;
+    static int MinZ = -4;
+    static int MaxZ = 5;
+
+    static float step = 1f;
+    public static (List<(int x, int y)>, List<(int z, int y)>) CheckTetrisLayers(List<GameObject> blocks)
+    {
+        Dictionary<(int x, int y), HashSet<int>> positionDictionaryXy = new Dictionary<(int x, int y), HashSet<int>>();
+        Dictionary<(int z, int y), HashSet<int>> positionDictionaryZy = new Dictionary<(int z, int y), HashSet<int>>();
+
+        List<(int x, int y)> listXy = new List<(int x, int y)>();
+        List<(int z, int y)> listZy = new List<(int z, int y)>();
+
+        foreach (GameObject block in blocks)
+        {
+            Vector3 currentPosition = block.transform.position;
+
+            int roundedX = Mathf.RoundToInt(currentPosition.x);
+            int roundedY = Mathf.RoundToInt(currentPosition.y);
+            int roundedZ = Mathf.RoundToInt(currentPosition.z);
+
+            // ===== XY 平面（记录 z）=====
+            var keyXY = (roundedX, roundedY);
+            if (!positionDictionaryXy.ContainsKey(keyXY))
+                positionDictionaryXy[keyXY] = new HashSet<int>();
+
+            positionDictionaryXy[keyXY].Add(roundedZ);
+
+            // ===== ZY 平面（记录 x）=====
+            var keyZY = (roundedZ, roundedY);
+            if (!positionDictionaryZy.ContainsKey(keyZY))
+                positionDictionaryZy[keyZY] = new HashSet<int>();
+
+            positionDictionaryZy[keyZY].Add(roundedX);
+        }
+
+        // 判断是否满10个
+        foreach (var kv in positionDictionaryXy)
+        {
+            if (kv.Value.Count >= 10)
+            {
+                listXy.Add(kv.Key);
+            }
+        }
+
+        foreach (var kv in positionDictionaryZy)
+        {
+            if (kv.Value.Count >= 10)
+            {
+                listZy.Add(kv.Key);
+            }
+        }
+
+        return (listXy, listZy);
+    }
+
+    public static List<GameObject> GetFullLineBlocks(List<GameObject> blocks)
+    {
+        var result = CheckTetrisLayers(blocks);
+        List<(int x, int y)> listXy = result.Item1;
+        List<(int z, int y)> listZy = result.Item2;
+        HashSet<GameObject> desSet = new HashSet<GameObject>();
+
+        foreach (GameObject block in blocks)
+        {
+            if (block == null) continue;
+            Vector3 blockPosition = block.transform.position;
+            int bx = Mathf.RoundToInt(blockPosition.x);
+            int by = Mathf.RoundToInt(blockPosition.y);
+            int bz = Mathf.RoundToInt(blockPosition.z);
+
+            foreach (var row in listXy)
+            {
+                if (row.y == by && row.x == bx)
+                    desSet.Add(block);
+            }
+            foreach (var col in listZy)
+            {
+                if (col.y == by && col.z == bz)
+                    desSet.Add(block);
+            }
+        }
+
+        return desSet.ToList();
+    }
+
+  public static List<List<GameObject>> FindMatches(List<GameObject> blocks)
+{
+    List<List<GameObject>> result = new List<List<GameObject>>();
+
+    // 👉 建表：坐标 → block
+    Dictionary<Vector3Int, GameObject> grid = new Dictionary<Vector3Int, GameObject>();
+    Dictionary<Vector3Int, Cube> cubeMap = new Dictionary<Vector3Int, Cube>();
+
+    foreach (var obj in blocks)
+    {
+        if (obj == null) continue;
+
+        var cube = obj.GetComponent<Cube>();
+        if (cube == null) continue;
+
+        Vector3 p = obj.transform.position;
+
+        Vector3Int pos = new Vector3Int(
+            Mathf.RoundToInt(p.x),
+            Mathf.RoundToInt(p.y),
+            Mathf.RoundToInt(p.z)
+        );
+
+        grid[pos] = obj;
+        cubeMap[pos] = cube;
+    }
+
+    // 👉 6方向（上下左右前后）
+    Vector3Int[] dirs = new Vector3Int[]
+    {
+        Vector3Int.right,
+        Vector3Int.left,
+        Vector3Int.up,
+        Vector3Int.down,
+        new Vector3Int(0,0,1),
+        new Vector3Int(0,0,-1)
+    };
+
+    HashSet<Vector3Int> visited = new HashSet<Vector3Int>();
+
+    // 👉 遍历所有点
+    foreach (var kv in grid)
+    {
+        Vector3Int start = kv.Key;
+
+        if (visited.Contains(start))
+            continue;
+
+        Cube startCube = cubeMap[start];
+
+        // 👉 BFS队列
+        Queue<Vector3Int> queue = new Queue<Vector3Int>();
+        List<Vector3Int> group = new List<Vector3Int>();
+
+        queue.Enqueue(start);
+        visited.Add(start);
+
+        while (queue.Count > 0)
+        {
+            var current = queue.Dequeue();
+            group.Add(current);
+
+            foreach (var dir in dirs)
+            {
+                Vector3Int next = current + dir;
+
+                if (visited.Contains(next))
+                    continue;
+
+                if (!cubeMap.ContainsKey(next))
+                    continue;
+
+                // 👉 同色才扩展
+                if (cubeMap[next].ColorType != startCube.ColorType)
+                    continue;
+
+                visited.Add(next);
+                queue.Enqueue(next);
+            }
+        }
+
+        // 👉 满足 ≥3 才算一组
+        if (group.Count >= 5)
+        {
+            List<GameObject> objGroup = new List<GameObject>();
+
+            foreach (var pos in group)
+            {
+                objGroup.Add(grid[pos]);
+            }
+
+            result.Add(objGroup);
+        }
+    }
+
+    return result;
+}
+public static List<List<GameObject>> FindMatchesCombe(List<GameObject> blocks)
+{
+    List<List<GameObject>> result = new List<List<GameObject>>();
+
+    // 👉 建表：坐标 → block
+    Dictionary<Vector3Int, GameObject> grid = new Dictionary<Vector3Int, GameObject>();
+    Dictionary<Vector3Int, Cube> cubeMap = new Dictionary<Vector3Int, Cube>();
+
+    foreach (var obj in blocks)
+    {
+        if (obj == null) continue;
+
+        var cube = obj.GetComponent<Cube>();
+        if (cube == null) continue;
+
+        Vector3 p = obj.transform.position;
+
+        Vector3Int pos = new Vector3Int(
+            Mathf.RoundToInt(p.x),
+            Mathf.RoundToInt(p.y),
+            Mathf.RoundToInt(p.z)
+        );
+
+        grid[pos] = obj;
+        cubeMap[pos] = cube;
+    }
+
+    // 👉 6方向（上下左右前后）
+    Vector3Int[] dirs = new Vector3Int[]
+    {
+        Vector3Int.right,
+        Vector3Int.left,
+        Vector3Int.up,
+        Vector3Int.down,
+        new Vector3Int(0,0,1),
+        new Vector3Int(0,0,-1)
+    };
+
+    HashSet<Vector3Int> visited = new HashSet<Vector3Int>();
+
+    // 👉 遍历所有点
+    foreach (var kv in grid)
+    {
+        Vector3Int start = kv.Key;
+
+        if (visited.Contains(start))
+            continue;
+
+        Cube startCube = cubeMap[start];
+
+        // 👉 BFS队列
+        Queue<Vector3Int> queue = new Queue<Vector3Int>();
+        List<Vector3Int> group = new List<Vector3Int>();
+
+        queue.Enqueue(start);
+        visited.Add(start);
+
+        while (queue.Count > 0)
+        {
+            var current = queue.Dequeue();
+            group.Add(current);
+
+            foreach (var dir in dirs)
+            {
+                Vector3Int next = current + dir;
+
+                if (visited.Contains(next))
+                    continue;
+
+                if (!cubeMap.ContainsKey(next))
+                    continue;
+
+                // 👉 同色才扩展
+                if (cubeMap[next].ColorType != startCube.ColorType)
+                    continue;
+
+                visited.Add(next);
+                queue.Enqueue(next);
+            }
+        }
+
+        // 👉 满足 ≥3 才算一组
+        if (group.Count >= 3)
+        {
+            List<GameObject> objGroup = new List<GameObject>();
+
+            foreach (var pos in group)
+            {
+                objGroup.Add(grid[pos]);
+            }
+
+            result.Add(objGroup);
+        }
+    }
+
+    return result;
+}
+static bool IsSamePosition(Vector3 a, Vector3 b)
+{
+    return Mathf.RoundToInt(a.x) == Mathf.RoundToInt(b.x) &&
+           Mathf.RoundToInt(a.y) == Mathf.RoundToInt(b.y) &&
+           Mathf.RoundToInt(a.z) == Mathf.RoundToInt(b.z);
+}
+public static List<AttractMove> GetAttractMoves(List<GameObject> blocks)
+    {
+        List<AttractMove> result = new List<AttractMove>();
+
+        if (blocks == null || blocks.Count < 2)
+            return result;
+
+        // =========================
+        // 1️⃣ 转 Cube + Y层过滤（关键补丁）
+        // =========================
+        var cubes = blocks
+            .Select(b => b.GetComponent<Cube>())
+            .Where(c =>
+                c != null &&
+                Mathf.RoundToInt(c.transform.position.y) == 0 // ⭐只处理同一层
+            )
+            .ToList();
+
+        // =========================
+        // 2️⃣ 按颜色分组
+        // =========================
+        var colorGroups = cubes.GroupBy(c => c.ColorType);
+
+        foreach (var colorGroup in colorGroups)
+        {
+            var sameColor = colorGroup.ToList();
+
+            if (sameColor.Count < 2)
+                continue;
+
+            // =========================
+            // 3️⃣ X轴分组 → Z最大吸
+            // =========================
+            var xLines = sameColor.GroupBy(c => Mathf.RoundToInt(c.transform.position.x));
+
+            foreach (var line in xLines)
+            {
+                var list = line.ToList();
+                if (list.Count < 2) continue;
+
+                var sorted = list
+                    .OrderByDescending(c => c.transform.position.z)
+                    .ToList();
+
+                var target = sorted[0];
+                Vector3 basePos = target.transform.position;
+
+                for (int i = 1; i < sorted.Count; i++)
+                {
+                    var c = sorted[i];
+
+                    if (IsBlocked(c.gameObject, target.gameObject, blocks))
+                        continue;
+
+                    Vector3 targetPos = basePos - new Vector3(0, 0, step * i);
+
+                    targetPos = ClampToBoard(targetPos);
+                    if (IsSamePosition(c.transform.position, targetPos))
+                    continue;
+                    result.Add(new AttractMove
+                    {
+                        block = c.gameObject,
+                        targetPos = targetPos
+                    });
+                }
+            }
+
+            // =========================
+            // 4️⃣ Z轴分组 → X最大吸
+            // =========================
+            var zLines = sameColor.GroupBy(c => Mathf.RoundToInt(c.transform.position.z));
+
+            foreach (var line in zLines)
+            {
+                var list = line.ToList();
+                if (list.Count < 2) continue;
+
+                var sorted = list
+                    .OrderByDescending(c => c.transform.position.x)
+                    .ToList();
+
+                var target = sorted[0];
+                Vector3 basePos = target.transform.position;
+
+                for (int i = 1; i < sorted.Count; i++)
+                {
+                    var c = sorted[i];
+
+                    if (IsBlocked(c.gameObject, target.gameObject, blocks))
+                        continue;
+
+                    Vector3 targetPos = basePos - new Vector3(step * i, 0, 0);
+
+                    targetPos = ClampToBoard(targetPos);
+                    if (IsSamePosition(c.transform.position, targetPos))
+                    continue;
+                    result.Add(new AttractMove
+                    {
+                        block = c.gameObject,
+                        targetPos = targetPos
+                    });
+                }
+            }
+        }
+
+        return result;
+    }
+
+    // =========================
+    // 🔥 边界控制（新增核心）
+    // =========================
+    static Vector3 ClampToBoard(Vector3 pos)
+    {
+        pos.x = Mathf.Clamp(Mathf.Round(pos.x), MinX, MaxX);
+        pos.y = Mathf.Round(pos.y);
+        pos.z = Mathf.Clamp(Mathf.Round(pos.z), MinZ, MaxZ);
+        return pos;
+    }
+
+    // =========================
+    // 阻挡检测（保留原逻辑）
+    // =========================
+    public static bool IsBlocked(GameObject a, GameObject b, List<GameObject> all)
+    {
+        Vector3 aPos = a.transform.position;
+        Vector3 bPos = b.transform.position;
+
+        Vector3 dir = bPos - aPos;
+        Vector3 dirXZ = new Vector3(dir.x, 0, dir.z);
+
+        float distance = dirXZ.magnitude;
+        if (distance < 0.01f)
+            return false;
+
+        Vector3 direction = dirXZ.normalized;
+
+        Cube aCube = a.GetComponent<Cube>();
+
+        foreach (var c in all)
+        {
+            if (c == a || c == b)
+                continue;
+
+            Cube cCube = c.GetComponent<Cube>();
+            if (cCube == null)
+                continue;
+
+            Vector3 toC = c.transform.position - aPos;
+            Vector3 toCXZ = new Vector3(toC.x, 0, toC.z);
+
+            float proj = Vector3.Dot(toCXZ, direction);
+
+            if (proj <= 0 || proj >= distance)
+                continue;
+
+            Vector3 closest = direction * proj;
+            float offset = (toCXZ - closest).magnitude;
+
+            if (offset < 0.5f)
+            {
+                if (cCube.ColorType != aCube.ColorType)
+                    return true;
+            }
+        }
+
+        return false;
+    }
+    public static List<GameObject> FindMatchesToList(List<GameObject> blocks,int boomNum)
+{
+    List<GameObject> result = new List<GameObject>();
+
+    // 👉 建表：坐标 → block
+    Dictionary<Vector3Int, GameObject> grid = new Dictionary<Vector3Int, GameObject>();
+    Dictionary<Vector3Int, Cube> cubeMap = new Dictionary<Vector3Int, Cube>();
+
+    foreach (var obj in blocks)
+    {
+        if (obj == null) continue;
+
+        var cube = obj.GetComponent<Cube>();
+        if (cube == null) continue;
+
+        Vector3 p = obj.transform.position;
+
+        Vector3Int pos = new Vector3Int(
+            Mathf.RoundToInt(p.x),
+            Mathf.RoundToInt(p.y),
+            Mathf.RoundToInt(p.z)
+        );
+
+        grid[pos] = obj;
+        cubeMap[pos] = cube;
+    }
+
+    // 👉 6方向（上下左右前后）
+    Vector3Int[] dirs = new Vector3Int[]
+    {
+        Vector3Int.right,
+        Vector3Int.left,
+        Vector3Int.up,
+        Vector3Int.down,
+        new Vector3Int(0,0,1),
+        new Vector3Int(0,0,-1)
+    };
+
+    HashSet<Vector3Int> visited = new HashSet<Vector3Int>();
+
+    // 👉 遍历所有点
+    foreach (var kv in grid)
+    {
+        Vector3Int start = kv.Key;
+
+        if (visited.Contains(start))
+            continue;
+
+        Cube startCube = cubeMap[start];
+
+        // 👉 BFS队列
+        Queue<Vector3Int> queue = new Queue<Vector3Int>();
+        List<Vector3Int> group = new List<Vector3Int>();
+
+        queue.Enqueue(start);
+        visited.Add(start);
+
+        while (queue.Count > 0)
+        {
+            var current = queue.Dequeue();
+            group.Add(current);
+
+            foreach (var dir in dirs)
+            {
+                Vector3Int next = current + dir;
+
+                if (visited.Contains(next))
+                    continue;
+
+                if (!cubeMap.ContainsKey(next))
+                    continue;
+
+                // 👉 同色才扩展
+                if (cubeMap[next].ColorType != startCube.ColorType)
+                    continue;
+
+                visited.Add(next);
+                queue.Enqueue(next);
+            }
+        }
+
+        // 👉 满足 ≥3 才算一组
+        if (group.Count >= boomNum)
+        {
+            foreach (var pos in group)
+            {
+                 result.Add(grid[pos]);
+            }
+
+           
+        }
+    }
+
+    return result;
+}
+}

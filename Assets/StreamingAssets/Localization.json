@@ -1,0 +1,17 @@
+{
+  "English": {
+    "ClearBlocks": "Clear {0} blocks within {1} seconds.",
+    "StartGame": "Start Game",
+    "ExitGame": "Exit Game"
+  },
+  "ChineseSimplified": {
+    "ClearBlocks": "在{1}秒内消除{0}个方块。",
+    "StartGame": "开始游戏",
+    "ExitGame": "退出游戏"
+  },
+  "Japanese": {
+    "ClearBlocks": "{1}秒以内にブロックを{0}回消す。",
+    "StartGame": "ゲーム開始",
+    "ExitGame": "ゲーム終了"
+  }
+}

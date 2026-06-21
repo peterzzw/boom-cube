@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UXML xmlns="UnityEngine.UIElements">
+    <VisualElement class="root-container">
+        <!-- 顶部标题 -->
+        <Label text="任务完成!" class="title" />
+        <Label text="恭喜你成功通过本关卡" class="subtitle" />
+
+        <!-- 成就列表 -->
+        <VisualElement class="achievement-list">
+            <VisualElement class="achievement-card">
+                <Label text="⚡" class="achievement-icon" />
+                <Label text="闪电速度" class="achievement-title" />
+                <Label text="3分钟内完成关卡" class="achievement-desc" />
+            </VisualElement>
+            <VisualElement class="achievement-card">
+                <Label text="🛡️" class="achievement-icon" />
+                <Label text="铜墙铁壁" class="achievement-title" />
+                <Label text="受到伤害不超过10点" class="achievement-desc" />
+            </VisualElement>
+            <VisualElement class="achievement-card">
+                <Label text="⭐" class="achievement-icon" />
+                <Label text="完美通关" class="achievement-title" />
+                <Label text="收集所有隐藏道具" class="achievement-desc" />
+            </VisualElement>
+        </VisualElement>
+
+        <!-- 数据面板 -->
+        <VisualElement class="data-panel">
+            <Label text="得分 9850" class="score" />
+            <Label text="用时 02:45" class="time" />
+            <Label text="击杀 24" class="kills" />
+            <Label text="等级 8" class="level" />
+        </VisualElement>
+
+        <!-- 底部按钮 -->
+        <VisualElement class="button-panel">
+            <Button text="返回主页" class="btn-home" />
+            <Button text="重试" class="btn-retry" />
+            <Button text="下一关" class="btn-next" />
+        </VisualElement>
+    </VisualElement>
+</UXML>

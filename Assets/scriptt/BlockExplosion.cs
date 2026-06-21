@@ -1,0 +1,297 @@
+using UnityEngine;
+
+using DG.Tweening;
+
+using UnityEngine.UI;
+
+using System.Collections.Generic;
+
+
+
+public class BlockExplosion : MonoBehaviour
+
+{
+
+    public GameObject scorePrefab;
+
+    public  MoreCube moreCubeobj;
+
+    public GameObject cubePrefab;              // 小方块预制体
+
+    public GameObject targetFlyObj1;              // 
+
+    public GameObject targetFlyObj2;
+
+    public GameObject targetFlyObj3;
+
+    public GameObject targetFlyObj4;
+
+    public List<GameObject> cutCubes = new List<GameObject>();
+
+    public RectTransform scoreUI;              // 分数 UI 目标位置
+
+    public Camera targetCamera;                // 摄像机
+
+
+
+    public const int DefaultPoolSize = 128;
+
+
+
+    private int blockCount = 2;                // 每条边的小方块数量（2x2x2）
+
+    private float blockSize = .5f;            // 小方块的尺寸（拼成完整大方块）
+
+    private int cubeCout = 0;
+
+    private Queue<GameObject> cubePool = new Queue<GameObject>(); // 对象池
+
+    private bool initialized;
+
+
+
+    void Awake()
+
+    {
+
+        EnsureInitialized();
+
+    }
+
+
+
+    public void WarmUp(int count = DefaultPoolSize)
+
+    {
+
+        EnsureInitialized();
+
+        if (cubePrefab == null)
+
+            return;
+
+        while (cubePool.Count < count)
+
+        {
+
+            GameObject cube = CreatePooledCube();
+
+            cube.SetActive(false);
+
+            cubePool.Enqueue(cube);
+
+        }
+
+    }
+
+
+
+    GameObject CreatePooledCube()
+
+    {
+
+        GameObject cube = Instantiate(cubePrefab);
+
+        cube.transform.localScale = Vector3.one * blockSize;
+
+        return cube;
+
+    }
+
+
+
+    void EnsureInitialized()
+
+    {
+
+        if (initialized)
+
+            return;
+
+        initialized = true;
+
+        if (cutCubes.Count == 0)
+
+        {
+
+            if (targetFlyObj1 != null) cutCubes.Add(targetFlyObj1);
+
+            if (targetFlyObj2 != null) cutCubes.Add(targetFlyObj2);
+
+            if (targetFlyObj3 != null) cutCubes.Add(targetFlyObj3);
+
+            if (targetFlyObj4 != null) cutCubes.Add(targetFlyObj4);
+
+        }
+
+        if (targetCamera == null)
+
+            targetCamera = Camera.main;
+
+    }
+
+    void ShowScore(Vector3 pos, int score, Color color)
+
+    {
+
+        GameObject go = Instantiate(scorePrefab, pos + Vector3.up * 0.5f, Quaternion.identity);
+
+
+
+        WorldScoreText text = go.GetComponent<WorldScoreText>();
+
+        text.Init(score, color);
+
+    }
+
+    public void ExplodeAtPosition(Vector3 position, Color fircolor, float length = 4f, int blockCount = 2, float blockSize = .5f)
+    {
+        EnsureInitialized();
+
+        position.y += 1f;
+        position.x -= 0.5f;
+        position.z -= 0.5f;
+
+        if (cubePrefab == null)
+        {
+            Debug.LogError("cubePrefab 未赋值！");
+            return;
+        }
+
+        Color fragmentColor = AtmosphereLightCycle.GetCurrentLightColor(fircolor);
+        Vector3 offset = new Vector3(blockCount - 1, blockCount - 1, blockCount - 1) * 0.5f * blockSize;
+
+        for (int x = 0; x < blockCount; x++)
+        {
+            for (int y = 0; y < blockCount; y++)
+            {
+                for (int z = 0; z < blockCount; z++)
+                {
+                    cubeCout++;
+
+                    Vector3 spawnPos = position + new Vector3(x, y, z) * blockSize - offset;
+                    GameObject cube = GetCubeFromPool(spawnPos);
+                    if (cube == null)
+                        continue;
+
+                    cube.transform.localScale = Vector3.one * blockSize;
+
+                    Renderer renderer = cube.GetComponent<Renderer>();
+                    if (renderer != null)
+                        ApplyFragmentMaterial(renderer, fragmentColor);
+
+                    Vector3 direction = (cube.transform.position - position).normalized;
+                    Vector3 crackTarget = cube.transform.position + direction * Random.Range(0.2f, 0.4f);
+
+                    Sequence sequence = DOTween.Sequence();
+                    sequence.Append(cube.transform.DOMove(crackTarget, 1f).SetEase(Ease.OutSine));
+                    sequence.Join(cube.transform.DOScale(Vector3.zero, 1f).SetEase(Ease.InSine));
+                    sequence.Join(cube.transform.DORotate(new Vector3(
+                        Random.Range(10, 45),
+                        Random.Range(10, 45),
+                        Random.Range(10, 45)
+                    ), 1f, RotateMode.LocalAxisAdd));
+                    sequence.OnComplete(() =>
+                    {
+                        cubeCout--;
+                        ReturnCubeToPool(cube);
+                    });
+                }
+            }
+        }
+    }
+
+    const float FragmentEmissionIntensity = 24f;
+
+    static void ApplyFragmentMaterial(Renderer renderer, Color color)
+    {
+        Material mat = renderer.material;
+        Color baseColor = color;
+        Color emission = baseColor * FragmentEmissionIntensity;
+
+        if (mat.HasProperty("_BaseColor"))
+            mat.SetColor("_BaseColor", baseColor);
+        mat.color = baseColor;
+
+        if (mat.HasProperty("_EmissionColor"))
+        {
+            mat.SetColor("_EmissionColor", emission);
+            mat.EnableKeyword("_EMISSION");
+        }
+    }
+
+
+
+    GameObject GetCubeFromPool(Vector3 position)
+
+    {
+
+        GameObject cube;
+
+        if (cubePool.Count > 0)
+
+        {
+
+            cube = cubePool.Dequeue();
+
+        }
+
+        else
+
+        {
+
+            cube = CreatePooledCube();
+
+        }
+
+
+
+        DOTween.Kill(cube.transform);
+
+        cube.transform.position = position;
+
+        cube.transform.rotation = Quaternion.identity;
+
+        cube.transform.localScale = Vector3.one * blockSize;
+
+        cube.SetActive(true);
+
+
+
+        GameObject cMainObject = GameObject.FindWithTag("cMain");
+
+        if (cMainObject != null && cMainObject.activeInHierarchy)
+
+            cube.transform.SetParent(cMainObject.transform, worldPositionStays: true);
+
+        else
+
+            cube.transform.SetParent(null, worldPositionStays: true);
+
+
+
+        return cube;
+
+    }
+
+
+
+    void ReturnCubeToPool(GameObject cube)
+
+    {
+
+        if (cube == null)
+
+            return;
+
+        DOTween.Kill(cube.transform);
+
+        cube.SetActive(false);
+
+        cubePool.Enqueue(cube);
+
+    }
+
+}
+
+

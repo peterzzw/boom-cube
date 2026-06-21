@@ -1,0 +1,121 @@
+/* 根容器 */
+.root-container {
+    flex: 1;                        /* 占满 UIDocument 容器 */
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    background-color: rgb(36, 40, 54);
+    padding-top: 6%;                /* 相对屏幕高度 */
+    gap: 2%;                         /* 相对间距 */
+}
+
+/* 顶部标题 */
+.title {
+    font-size: 4%;                   /* 相对屏幕高度 */
+    unity-font-style: bold;
+    color: rgb(93, 156, 255);
+    unity-text-align: middle;
+}
+
+.subtitle {
+    font-size: 1.8%;
+    color: rgb(245, 245, 245);
+    unity-text-align: middle;
+}
+
+/* 成就列表 */
+.achievement-list {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 1.5%;
+    padding: 1.5%;
+    background-color: rgb(45, 50, 68);
+    border-radius: 2%;
+    justify-content: center;
+    align-self: center;
+    box-shadow: 0px 0.5% 2% rgba(0,0,0,0.4); /* 相对阴影 */
+}
+
+/* 成就卡 */
+.achievement-card {
+    flex: 1 1 22%;                   /* 相对容器宽度 */
+    min-width: 18%;
+    max-width: 28%;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 1.5%;
+    background-color: rgb(60, 66, 88);
+    border-radius: 3%;
+    height: auto;                     /* 高度随内容变化 */
+    box-shadow: 0px 0.5% 1% rgba(0,0,0,0.35);
+    transition: transform 0.2s;
+}
+
+.achievement-card:hover {
+    transform: translateY(-1%);
+}
+
+/* 成就内容 */
+.achievement-icon {
+    font-size: 3%;
+    margin-bottom: 0.5%;
+}
+
+.achievement-title {
+    font-size: 1.2%;
+    color: rgb(255, 255, 255);
+    margin-bottom: 0.3%;
+}
+
+.achievement-desc {
+    font-size: 1%;
+    color: rgb(190, 190, 190);
+}
+
+/* 数据面板 */
+.data-panel {
+    flex-direction: row;
+    gap: 2%;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-self: center;
+    margin-top: 1%;
+}
+
+.score { font-size: 1.2%; color: rgb(93, 156, 255); }
+.time { font-size: 1.2%; color: rgb(0, 209, 193); }
+.kills { font-size: 1.2%; color: rgb(255, 110, 170); }
+.level { font-size: 1.2%; color: rgb(255, 215, 0); }
+
+/* 底部按钮 */
+.button-panel {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 1.5%;
+    justify-content: center;
+    margin-top: 2%;
+    align-self: center;
+}
+
+.btn-home, .btn-retry, .btn-next {
+    flex: 1 1 20%;                   /* 相对宽度 */
+    min-width: 12%;
+    max-width: 25%;
+    height: 5%;                       /* 相对屏幕高度 */
+    color: rgb(255, 255, 255);
+    border-radius: 2%;
+    font-size: 1.2%;
+    font-weight: bold;
+    transition: all 0.15s;
+}
+
+/* 单独按钮颜色及 hover */
+.btn-home { background-color: rgb(90, 90, 90); }
+.btn-home:hover { background-color: rgb(110, 110, 110); }
+
+.btn-retry { background-color: rgb(0, 210, 193); }
+.btn-retry:hover { background-color: rgb(0, 230, 210); }
+
+.btn-next { background-color: rgb(123, 96, 255); }
+.btn-next:hover { background-color: rgb(145, 120, 255); }

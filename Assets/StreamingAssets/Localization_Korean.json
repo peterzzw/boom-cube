@@ -1,0 +1,11 @@
+{
+    "Info_LevelRemark_1": "{0}초 이내에 {1}번 블록 제거를 완료하세요.",
+  "Info_LevelTitle": "레벨 선택",
+  "Info_LevelNo": "{0}단계",
+  "Info_BestTiem": "클리어 시간: {0}초",
+  "Info_LimitTime": "제한 시간: {0}초",
+  "Button_StartGame": "게임 시작",
+  "Button_LevelSelect": "레벨 선택",
+  "Button_Settings": "설정",
+  "Button_ExitGame": "게임 종료"
+}

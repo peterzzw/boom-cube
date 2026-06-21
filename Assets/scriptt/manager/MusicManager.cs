@@ -1,0 +1,183 @@
+using System.Collections.Generic;
+// using OpenCover.Framework.Model;
+using UnityEngine;
+
+public class MusicManager : MonoBehaviour
+{
+    public AudioSource audioSource;          // 负责播放的音源
+    public AudioClip[] musicClips;           // 拖入多个音乐
+    private int currentIndex = 0;
+    // public PlayerController playerController;
+    public Transform parentTransform;
+    MusicAnalyzer21 musicAnalyzer11;
+    MusicAnalyzer12 musicAnalyzer12;
+    public MusicMain musicMain;
+    List<GameObject> list = new List<GameObject>();
+    Dictionary<int, GameObject> cubeMap = new Dictionary<int, GameObject>();
+    // Dictionary<int, Class> classMap = new Dictionary<int, Class>();
+    GameObject musics;
+    public static MusicManager Instance;
+
+    void Awake()
+    {
+        Instance = this;
+    }
+    void Start()
+    {
+        // GameObject playerObj2 = GameObject.FindWithTag("Player");
+        
+        // if (playerObj2 != null)
+        // {
+        //     playerController = playerObj2.GetComponent<PlayerController>();
+        // }
+        // else
+        // {
+        //     Debug.LogError("找不到名为 'Player2' 的物体！");
+        // }
+        musics = GameObject.FindWithTag("musics");
+        // musicAnalyzer11 = music11.GetComponent<MusicAnalyzer11>();
+        
+        
+    }
+    public void PlayDownMusic1(){
+        musicMain.PlayDownMusic1();
+    }
+    public void donotMusic(){
+        musicMain.donotMusic();
+    }
+    public void PlayDownBoom(){
+        musicMain.PlayDownBoom();
+    }
+    public void changeCubeMusic(){
+        musicMain.changeCubeMusic();
+    }
+    public void vectoryRedeyMusic()
+    {
+        musicMain.vectoryRedeyMusic();
+    }
+    public void speedDownMusic(){
+        musicMain.speedDownMusic();
+    }
+    public void PlayDownMusic2(int key){
+        foreach (Transform  child in musics.transform)
+        {
+            MusicInterface[] playables = child.GetComponents<MusicInterface>();
+            foreach (var p in playables)
+            {
+                if(key==p.id){
+                    p.PlayDownMusic2();
+                }
+            }
+        }
+    }
+    public void KillflyMusic(int key){
+        if (PlayerController.Instance != null && PlayerController.Instance.IsInClearFallChain)
+            return;
+        // musicMain.KillflyMusic();
+    }
+    public void DefeatMusic(){
+        musicMain.DefeatMusic();
+    }
+    public void VectoryBoomMusic(){
+        musicMain.vectoryBoomMusic();
+    }
+    
+    public void VctoryMusic(){
+        musicMain.VctoryMusic();
+    }
+    public void NoWayMusic(){
+        musicMain.NoWayMusic();
+    }
+    public void ButtonChioseMusic(){
+        musicMain.ButtonChioseMusic();
+    }
+    public void ShakeMusic(){
+        musicMain.ShakeMusic();
+    }
+    public  void xiyinEndMusic(){
+        musicMain.xiyinEndMusic();
+    }
+    public  void newCombeMusic(int index){
+        if (PlayerController.Instance != null && PlayerController.Instance.IsInClearFallChain)
+            return;
+        musicMain.newCombeMusic(index);
+    }
+    
+    public void CountdownMusic(){
+        musicMain.CountdownMusic();
+    }
+    public void FlyMusic(){
+        musicMain.FlyMusic();
+    }
+    public void GetScoreMusic(){
+        musicMain.GetScoreMusic();
+    }
+    public void BlockbreakingMusic(){
+        if (PlayerController.Instance != null && PlayerController.Instance.IsInClearFallChain)
+            return;
+        musicMain.BlockbreakingMusic();
+    }
+    public  void DownMusic(){
+        musicMain.DownMusic();
+    }
+    public void StopAll(){
+        musicMain.stopAllAudio();
+    }
+    public  void DownMusic2(){
+        musicMain.PlayDownMusic2();
+    }
+    public void KillMusic(int index){
+        // foreach (Transform  child in musics.transform)
+        // {
+        //     MusicInterface[] playables = child.GetComponents<MusicInterface>();
+        //     foreach (var p in playables)
+        //     {
+        //         if(key==p.id){
+        //             p.KillMusic();
+        //         }
+        //     }
+        // }
+        musicMain.KillMusic(index);
+    }
+    public void PlayBoomMusic(int key){
+        foreach (Transform  child in musics.transform)
+        {
+            MusicInterface[] playables = child.GetComponents<MusicInterface>();
+            foreach (var p in playables)
+            {
+                if(key==p.id){
+                    p.PlayBoomMusic();
+                }
+            }
+        }
+    }
+    public void PlayMoveMusic(int key){
+        foreach (Transform  child in musics.transform)
+        {
+            MusicInterface[] playables = child.GetComponents<MusicInterface>();
+            foreach (var p in playables)
+            {
+                if(key==p.id){
+                    p.PlayMoveMusic();
+                }
+            }
+        }
+    }
+    public void nextPlay(int key){
+        foreach (Transform  child in musics.transform)
+        {
+            MusicInterface[] playables = child.GetComponents<MusicInterface>();
+            foreach (var p in playables)
+            {
+                if(key==p.id){
+                    p.PlayAllAudio();
+                }else{
+                    p.stopAllAudio();
+                }
+                
+            }
+        }
+    }
+    
+  
+}

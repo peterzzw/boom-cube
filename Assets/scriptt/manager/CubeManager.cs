@@ -1,0 +1,117 @@
+using UnityEngine;
+using System.Collections.Generic;
+using DG.Tweening;
+
+public class CubeManager : MonoBehaviour
+{
+    
+    public static CubeManager Instance;
+    [Header("Cube Pool Settings")]
+    public GameObject cubePrefab;
+    public int initialPoolSize = 50;
+    public bool autoExpand = true;
+
+    private Queue<GameObject> cubePool = new Queue<GameObject>();
+    private List<GameObject> activeCubes = new List<GameObject>(); // 正在使用的Cube
+
+    void Awake()
+    {
+        if (Instance == null)
+        {
+            Instance = this;
+        }
+        else
+        {
+            Destroy(gameObject);
+            return;
+        }
+
+        InitializePool();
+    }
+
+    void InitializePool()
+    {
+        for (int i = 0; i < initialPoolSize; i++)
+        {
+            GameObject cube = CreateNewCube();
+            cube.SetActive(false);
+            // cube.transform.SetParent(this.transform);
+            cubePool.Enqueue(cube);
+        }
+    }
+
+    GameObject CreateNewCube()
+    {
+        GameObject cube = Instantiate(cubePrefab);
+        cube.name = "Cube_PoolItem";
+        return cube;
+    }
+
+    /// <summary>
+    /// 获取一个 Cube 对象（自动扩容）
+    /// </summary>
+    public GameObject GetCube(Vector3 position, Quaternion rotation)
+    {
+        GameObject cube;
+
+        if (cubePool.Count > 0)
+        {
+            cube = cubePool.Dequeue();
+        }
+        else if (autoExpand)
+        {
+            cube = CreateNewCube();
+        }
+        else
+        {
+            Debug.LogWarning("CubePool 已空，且未启用自动扩容！");
+            return null;
+        }
+
+        // cube.transform.SetParent(this.transform, true);
+        cube.transform.position = position;
+        cube.transform.rotation = rotation;
+        cube.SetActive(true);
+        GameUtils.ShowBlockVisual(cube.transform);
+        foreach (Renderer renderer in GameUtils.GetBlockVisualRenderers(cube.transform))
+            GameUtils.ApplyBlockDepthLook(renderer.material);
+
+        if (!activeCubes.Contains(cube))
+            activeCubes.Add(cube); // 添加到活跃列表
+
+        return cube;
+    }
+
+    /// <summary>
+    /// 回收一个 Cube 到池中
+    /// </summary>
+    public void ReturnCube(GameObject cube)
+    {
+        if (cube == null) return;
+        if (cubePool.Contains(cube)) return; // 防止重复入队
+
+        DOTween.Kill(cube.transform);
+        GameUtils.KillBlockColorTweens(cube.transform);
+        GameUtils.RestoreBlockVisualAppearance(cube.transform);
+        GameUtils.ShowBlockVisual(cube.transform);
+        cube.SetActive(false);
+        // cube.transform.SetParent(this.transform);
+        cubePool.Enqueue(cube);
+
+        activeCubes.Remove(cube); // 从活跃列表移除
+    }
+
+    /// <summary>
+    /// 回收所有正在使用的Cube
+    /// </summary>
+    public void RecycleAllCubes()
+    {
+        for (int i = activeCubes.Count - 1; i >= 0; i--)
+        {
+            ReturnCube(activeCubes[i]);
+        }
+
+        activeCubes.Clear(); // 清空活跃列表
+    }
+    
+}

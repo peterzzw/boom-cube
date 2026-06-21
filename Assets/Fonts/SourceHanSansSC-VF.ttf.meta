@@ -1,0 +1,22 @@
+fileFormatVersion: 2
+guid: 4352e5dc304531049a83833fc937343c
+TrueTypeFontImporter:
+  externalObjects: {}
+  serializedVersion: 4
+  fontSize: 16
+  forceTextureCase: 0
+  characterSpacing: 0
+  characterPadding: 1
+  includeFontData: 1
+  fontNames:
+  - Source Han Sans SC VF
+  fallbackFontReferences:
+  - {fileID: 12800000, guid: 8ccf3859387cbe64a866fcea1c11eb6a, type: 3}
+  customCharacters: 
+  fontRenderingMode: 0
+  ascentCalculationMode: 1
+  useLegacyBoundsCalculation: 0
+  shouldRoundAdvanceValue: 0
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 

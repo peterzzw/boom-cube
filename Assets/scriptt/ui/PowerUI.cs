@@ -1,0 +1,761 @@
+using UnityEngine;
+using UnityEngine.UI;
+using DG.Tweening;
+using TMPro;
+using System.Collections.Generic;
+public class PowerUI : MonoBehaviour
+{
+    public static PowerUI Instance;
+
+    [Header("主能量条")]
+    public Image animBar;
+    public Image frontBar;
+
+    [Header("保护期 HighBar")]
+    public Image highBar;
+    private Image highValue;
+    public float highCountdownDuration = 10f;
+    private float highTimer = 0f;
+    private bool protectionActive = false;
+    public Material panelMaterial;
+
+    [Header("原本的 LowBar（保留但不使用逻辑）")]
+    public Image lowBar;
+    private Image lowValue;
+
+    [Header("自动减少")]
+    public float reduceSpeed = 0.001f;
+    private bool isReducing = true;
+    public float power = 0f;
+
+    float normalHeight;
+    private int lastPowerTier = -1;
+    private int currentMusicLevel = -1;
+    private int atmosphereLevel = 0;
+    private bool inLastTenSeconds = false;
+    public PlayerController playerController;
+    
+    public RectTransform barRect;
+
+    private Tween animTween;
+    int lastFieldType = -1;
+    Tween flashScaleTween;
+    bool wasFullLastFrame = false;
+    bool isFinish=true;
+    public bool isSucssese = false;
+    int[] segmentCounts = {3,5,2,4};  // 每段消除次数
+    private List<float> ticks = new List<float>();
+    private int currentStep = -1; // 初始未消除
+    private int eliminatedBlockCount;
+    public TextMeshProUGUI AllNumText;
+
+    public int GetEliminatedBlockScore() => eliminatedBlockCount;
+
+    /// <summary>关卡目标消除数（能量条刻度总数）。</summary>
+    public int GetLevelEliminationTarget() => Mathf.Max(0, ticks.Count);
+    float cachedHeight;
+    private void Awake()
+    {
+        Instance = this;
+
+        if (highBar != null)
+        {
+            highValue = highBar.transform.Find("Value").GetComponent<Image>();
+            highBar.gameObject.SetActive(false);
+        }
+
+        if (lowBar != null)
+        {
+            lowValue = lowBar.transform.Find("Value").GetComponent<Image>();
+            lowBar.gameObject.SetActive(false);
+        }
+
+        if (animBar != null)
+            normalHeight = animBar.rectTransform.sizeDelta.y;
+        Canvas.ForceUpdateCanvases();
+        cachedHeight = barRect.rect.height;   
+        // setDownSpeed(); 
+        
+           
+    }
+    public void ResetBar()
+    {
+        barRect.DOKill();
+        barRect.anchoredPosition = new Vector2(0, -cachedHeight-50);
+    }
+
+    public void ShowBar()
+    {
+        barRect.DOKill();
+
+        // 强制从地下开始（关键）
+        barRect.anchoredPosition = new Vector2(0, -cachedHeight-50);
+
+        Sequence seq = DOTween.Sequence();
+
+        seq.Append(
+            barRect.DOAnchorPosY(60f, 0.35f).SetEase(Ease.OutCubic)
+        );
+
+        seq.Append(
+            barRect.DOAnchorPosY(50f, 0.2f).SetEase(Ease.OutBack)
+        );
+    }
+
+    public void EnsureBarVisible()
+    {
+        if (barRect == null)
+            return;
+
+        if (barRect.anchoredPosition.y < 0f)
+            ShowBar();
+    }
+    public void GenerateTicks()
+    {
+        segmentCounts = StatusContant.levelConfig.difficultyObject.paramsData.segmentCounts;
+        ticks.Clear();
+        float start = 0f;
+
+        for (int i = 0; i < segmentCounts.Length; i++)
+        {
+            int count = segmentCounts[i];
+            float segmentLength = 0.25f;
+            float step = segmentLength / count;
+
+            for (int j = 1; j <= count; j++)
+            {
+                float t = start + step * j;
+                ticks.Add(t);
+            }
+
+            start += segmentLength;
+        }
+        AllNumText.text = ""+(ticks.Count);
+        LevelScorePanel.EnsureVisible();
+        LevelScorePanel.Instance?.Refresh();
+        ProgressTicksDrawer.Instance.segmentCounts=segmentCounts;
+        ProgressTicksDrawer.Instance.GenerateTicks();
+        ProgressTicksDrawer.Instance.DrawTicks();
+    }
+    public void OnEliminate()
+    {
+        currentStep++;
+        if(currentStep >= ticks.Count)
+        {
+            currentStep = ticks.Count-1;
+            power = ticks[currentStep];
+            ClearCountUI.Instance?.SetCount(ticks.Count);
+        }
+        else
+        {
+            power = ticks[currentStep];
+            ClearCountUI.Instance?.SetCount(currentStep);
+        }
+        power = ticks[currentStep];
+        setDownSpeed();
+        LevelScorePanel.Instance?.Refresh();
+        
+        // highBar.fillAmount = ticks[currentStep];
+    }
+
+    /// <summary>每消除 10 个方块，能量进度条个数 +1。</summary>
+    public void OnBlocksEliminated(int blockCount)
+    {
+        if (blockCount <= 0) return;
+
+        int previousSteps = eliminatedBlockCount / 10;
+        eliminatedBlockCount += blockCount;
+        int stepsToAdd = eliminatedBlockCount / 10 - previousSteps;
+
+        if (stepsToAdd > 0)
+            RaiseAtmosphereLevel(stepsToAdd);
+
+        for (int i = 0; i < stepsToAdd; i++)
+        {
+            CalcPowerJump();
+            SetProgress(power, 0.5f);
+        }
+
+        LevelScorePanel.Instance?.Refresh();
+    }
+
+    /// <summary>每消除 10 个方块，气氛等级 +1（最高 4）。</summary>
+    void RaiseAtmosphereLevel(int steps)
+    {
+        if (steps <= 0) return;
+
+        int previous = atmosphereLevel;
+        atmosphereLevel = Mathf.Min(4, atmosphereLevel + steps);
+        if (atmosphereLevel == previous) return;
+
+        bool levelUp = atmosphereLevel > previous;
+        currentMusicLevel = atmosphereLevel;
+        AtmosphereProxy.SetMusicLevel(atmosphereLevel);
+        ApplyEnergyVisual(levelUp);
+    }
+    public void ShowBarFromBottom()
+    {
+        barRect.DOKill();
+        
+        float height = barRect.rect.height;
+        barRect.anchoredPosition = new Vector2(0, -height - 150f);
+        Sequence seq = DOTween.Sequence();
+
+        seq.Append(
+            barRect.DOAnchorPosY(40f, 0.35f)
+                .SetEase(Ease.OutQuad)
+        );
+
+        seq.Append(
+            barRect.DOAnchorPosY(20f, 0.15f)
+                .SetEase(Ease.OutBack)
+        );
+    }
+    void StartFlash(float speed)
+    {
+        // if (flashTween != null && flashTween.IsActive())
+        //     flashTween.Kill();
+
+        // flashTween = animBar
+        //     .DOFade(0.3f, speed)
+        //     .SetLoops(-1, LoopType.Yoyo)
+        //     .SetEase(Ease.InOutSine);
+        if (flashScaleTween != null && flashScaleTween.IsActive())
+            flashScaleTween.Kill();
+
+            flashScaleTween = DOTween.Sequence()
+
+        // ⚡ 透明度闪烁
+        .Join(
+            animBar.DOFade(0.35f, speed)
+            .SetLoops(-1, LoopType.Yoyo)
+            .SetEase(Ease.InOutSine)
+        )
+
+        // 🌈 颜色闪烁（绿 ↔ 白）
+        .Join(
+            animBar.DOColor(Color.white, speed)
+            .SetLoops(-1, LoopType.Yoyo)
+                    )
+
+        // 💓 放大缩小（鼓胀）
+        .Join(
+            animBar.rectTransform
+            .DOScaleY(3f, speed)
+            .SetLoops(-1, LoopType.Yoyo)
+            .SetEase(Ease.InOutSine)
+        );
+    }
+    public void StopFlashAndPulseY()
+    {
+        if (flashScaleTween != null)
+            flashScaleTween.Kill();
+
+        animBar.DOFade(1f, 0.2f);
+        animBar.DOColor(Color.green, 0.2f);
+
+        // 恢复高度
+        animBar.rectTransform.DOScaleY(1f, 0.2f);
+    }
+    public void OnPowerFull()
+    {
+        // DG.Tweening.DOTween.KillAll();
+        StatusContant.score +=  Score2Manager.Instance.getScore();
+        
+
+        ClearCountUI.Instance?.SetCount(ticks.Count);  
+        // SlowBorderController.Instance.ForceEndSlowTime();
+        SlowBorderPowerController.Instance.ForceEndSlowTime();
+        isFinish=true;
+        StatusContant.UPDATEFLAG=2;
+        StatusContant.FLAG=2;
+        Debug.Log("能量满格 ⚡");
+        
+        AtmosphereProxy.VictoryFinish();
+        MainManager.vectoryRedeyMusic();
+        StartFlash(.5f);
+        DOVirtual.DelayedCall(2, () =>
+         {
+            StopFlashAndPulseY();
+            Camera.main.transform.DOShakePosition(0.25f, 1f);
+            Sequence seq = DOTween.Sequence();
+
+            foreach(GameObject tsCube in playerController.tsCubes){
+                if (tsCube == null) continue;
+
+                Transform t = tsCube.transform;
+
+                Vector3 startPos = t.position;
+                Vector3 upPos = startPos + Vector3.up * 3f;
+                Vector3 dropPos = new Vector3(startPos.x, -30f, startPos.z);
+
+                t.DOKill();
+
+                // 每个方块自己的动作序列
+                Sequence one1 = DOTween.Sequence();
+
+                one1.Append(
+                    t.DOMove(upPos, 1f)
+                    .SetEase(Ease.OutQuad)
+                );
+
+                one1.Append(
+                    t.DOMove(dropPos, .5f)
+                    .SetEase(Ease.InQuad)
+                );
+
+                // ⭐ 并入主序列（同时执行）
+                seq.Join(one1);
+            } 
+
+            foreach (var b in playerController.blocks)
+            {
+                if (b == null) continue;
+
+                Transform t = b.transform;
+
+                Vector3 startPos = t.position;
+                Vector3 upPos = startPos + Vector3.up * 3f;
+                Vector3 dropPos = new Vector3(startPos.x, -30f, startPos.z);
+
+                t.DOKill();
+
+                // 每个方块自己的动作序列
+                Sequence one = DOTween.Sequence();
+
+                one.Append(
+                    t.DOMove(upPos, 1f)
+                    .SetEase(Ease.OutQuad)
+                );
+
+                one.Append(
+                    t.DOMove(dropPos, .5f)
+                    .SetEase(Ease.InQuad)
+                );
+
+                // ⭐ 并入主序列（同时执行）
+                seq.Join(one);
+            }
+
+            seq.OnComplete(() =>
+            {
+                AchievementManager.Instance.victoryAction();
+                // AtmosphereProxy.VictoryFinish();
+                LevelManager.Instance.Victory();
+            });
+        }); 
+        
+
+        // ===== 3️⃣ 动画完成后触发方块砸地 =====
+        // powerFullSeq.OnComplete(() =>
+        // {
+        //     // LevelManager.Instance.Victory();
+        // });
+
+        // ===== 3️⃣ 所有方块轻微砸地（超适合你） =====
+        // SmashBlocks();
+
+        // ===== 4️⃣ 屏幕震动（如果有）=====
+        // CameraShake.Instance?.Shake(0.2f, 0.15f);
+
+        // ===== 5️⃣ 音效 =====
+        // AudioManager.Play("PowerFull");
+    }
+    public void OverGame()
+    {
+        MainManager.ile.Defeat();
+    }
+    private void Update()
+    {
+        if (isFinish)
+        {
+            return;
+        }
+        if (power==0)
+        {
+            isFinish=true;
+            OverGame();
+        }
+        bool isFullNow = power >= .99f;
+
+        if (isFullNow && !wasFullLastFrame)
+        {
+            isSucssese=true;
+            // OnPowerFull();   // ⭐ 满格瞬间触发
+        }
+
+        wasFullLastFrame = isFullNow;
+        // if (SlowBorderController.Instance.status==2)
+        // {
+        //     return;
+        // }
+        HandleHighBarProtection();
+
+        if (!isReducing) return;
+        if (protectionActive) return;  // 核心：保护期不掉
+
+        float currentReduceSpeed = GetDynamicReduceSpeed();
+
+        power -= currentReduceSpeed * Time.deltaTime;
+        power = Mathf.Clamp01(power);
+        animBar.fillAmount = power;
+
+        int tier = GetMusicLevelByPower(power);
+        if (tier != lastPowerTier)
+        {
+            lastPowerTier = tier;
+            setDownSpeed();
+        }
+
+        float remainTime = power / reduceSpeed;
+        if (!inLastTenSeconds && remainTime <= 10f)
+        {
+            inLastTenSeconds = true;
+            Debug.Log("最后10秒阶段触发");
+        }
+        updateFILDTYPE();
+        updateCurrentStep();
+    }
+    public void setDownSpeed()
+    {
+        GameUtils.ApplyLevelDownSpeed(power, playerController);
+    }
+
+    void OnEnable()
+    {
+        if (StatusContant.levelConfig != null)
+            setDownSpeed();
+    }
+    void updateFILDTYPE()
+    {
+        // if (power>.3)
+        // {
+        //     StatusContant.FILDTYPE=2;
+        // }
+        // else
+        // {
+        //     ShowOnlyChildByName("Cube");
+        //     StatusContant.FILDTYPE=1;
+        // }
+        int nextType = power > 0.2f ? 2 : 1;
+
+        // 状态没变，什么都不做
+        if (nextType == lastFieldType)
+            return;
+
+        // 状态真的切换了
+        lastFieldType = nextType;
+        
+
+        // OnFieldTypeChanged(nextType);
+        
+    }
+    void OnFieldTypeChanged(int type)
+    {
+        switch (type)
+        {
+            case 1:
+                ShowOnlyChildByName(GameUtils.BlockVisualNodeName);
+                // 这里可以触发 Image 渐变、音效、粒子
+                break;
+
+            case 2:
+                ShowOnlyChildByName("an");
+                // 切换到另一种形态
+                break;
+        }
+    }
+    public void ShowOnlyChildByName(string childName)
+    {
+        foreach (var block in playerController.blocks)
+        {
+            if (block == null) continue;
+
+            Transform parent = block.transform;
+
+            for (int i = 0; i < parent.childCount; i++)
+            {
+                Transform child = parent.GetChild(i);
+                bool active = child.name == childName;
+                child.gameObject.SetActive(active);
+            }
+        }
+    }
+    public void UpdatePowerLevelVisual()
+    {
+        if (atmosphereLevel == currentMusicLevel) return;
+
+        bool levelUp = atmosphereLevel > currentMusicLevel;
+        currentMusicLevel = atmosphereLevel;
+        ApplyEnergyVisual(levelUp);
+    }
+    // =====================================================================
+    // 保护条逻辑
+    // =====================================================================
+    void HandleHighBarProtection()
+    {
+        if (!protectionActive) return;
+
+        highTimer -= Time.deltaTime;
+        highCountdownDuration = GetHighCountdownDuration();
+        float t = Mathf.Clamp01(highTimer / highCountdownDuration);
+        highValue.fillAmount = t;
+
+        if (highTimer <= 0f)
+        {
+            StatusContant.FILDTYPE = 1;
+            protectionActive = false;
+            highBar.gameObject.SetActive(false);
+            isReducing = true;
+            AtmosphereProxy.SetTracksPitch(1f);
+        }
+        // case 4: SetColor(new Color(0f, 1f, 0f), levelUp); break;
+        //     case 3: SetColor(new Color(0.9f, 1f, 0f), levelUp); break;
+        //     case 2: SetColor(new Color(1f, 0.4f, 0f), levelUp); break;
+        //     case 1: SetColor(Color.red, levelUp); break;
+        // Color c;
+        // float alph = t;
+        // if (power > 0.75f)
+        // {
+        //     c = new Color(0f, 1f, 0f, alph);
+        // }
+        // else if (power > 0.5f)
+        // {
+        //     c = new Color(0.9f, 1f, 0f, alph);
+        // }
+        // else if (power >= 0.25f) {
+        //     c = new Color(1f, 0.4f, 0f, alph);
+        // }
+        // else
+        // {
+        //     c = new Color(1f,0,1f, alph);
+        // }
+        // if (t<=0f)
+        // {
+        //     c = new Color(0f,0f,0f, .5f);
+        // }
+        // panelMaterial.color = c;
+        
+        // if (t>.98f)
+        // {
+        //     SlowBorderPowerController.Instance.ForceEndSlowTime();
+        //     // panelMaterial.color = new Color(0f, 0f, 0f,1f);
+        // }
+    }
+
+    /// 外部“能量上升”必须触发（新逻辑）
+    void TriggerHighProtection()
+    {
+        protectionActive = true;
+        highCountdownDuration = GetHighCountdownDuration();
+        SlowBorderPowerController.Instance.Play(highCountdownDuration);
+        isReducing = false;
+
+        highBar.gameObject.SetActive(true);
+        highTimer = GetHighCountdownDuration();
+        highValue.fillAmount = 1f;
+        StatusContant.FILDTYPE = 2;
+    }
+     float GetHighCountdownDuration()
+    {
+        if (power==0)
+        {
+            return 0;
+        }
+        float[] gainArray = StatusContant.levelConfig.difficultyObject.paramsData.highCountdownDuration;
+        float s = reduceSpeed;
+        if (power > 0.75f) s = gainArray[3];
+        else if (power > 0.5f) s = gainArray[2];
+        else if (power > 0.25f) s = gainArray[1];
+        else if (power > 0f) s =gainArray[0];
+        return s;
+    }
+    float GetDynamicReduceSpeed()
+    {
+        if (power==0)
+        {
+            return 0;
+        }
+        float[] gainArray = StatusContant.levelConfig.difficultyObject.paramsData.energyDecayMultiplier;
+        float s = reduceSpeed;
+        if (power > 0.75f) s *= gainArray[3];
+        else if (power > 0.5f) s *= gainArray[2];
+        else if (power > 0.25f) s *= gainArray[1];
+        else if (power > 0f) s *=gainArray[0];
+        return s;
+    }
+
+    int GetMusicLevelByPower(float p)
+    {
+        if (p >= 0.75f) return 4;
+        if (p >= 0.5f) return 3;
+        if (p >= 0.25f) return 2;
+        if (p > 0) return 1;
+        return 0;
+    }
+
+    // =====================================================================
+    // ★★★★ 兼容旧接口（你外部调用的都还在）★★★★
+    // =====================================================================
+
+    /// 仍然可用（外部旧逻辑调用）
+    public void CalcPowerJump()
+    {
+        // power += valued;
+        // power = Mathf.Clamp01(power);
+        // animBar.fillAmount = power;
+        AddPowerByTier();
+        TriggerHighProtection(); // 接入新逻辑
+    }
+    public void AddPowerByTier()
+    {
+        // 每个档位对应固定增加值（你自己改成想要的数值）
+        // float[] gainArray = StatusContant.levelConfig.difficultyObject.paramsData.energyGainMultiplier;
+        // float[] tierAddValues = gainArray;
+        // int level = GetMusicLevelByPower(power);
+        // int tier = Mathf.Clamp(level, 0, tierAddValues.Length - 1);
+
+        // power = Mathf.Clamp01(power + tierAddValues[tier]);
+
+        // UpdatePowerUI();   // 如果你有 UI 刷新方法就保留，没有可以删掉
+        OnEliminate();
+    }
+
+    /// 原来外部用的升级判断函数 — 保留
+    public void changeMusicLevelAdd()
+    {
+        inLastTenSeconds = false;
+    }
+    void updateCurrentStep()
+    {
+        float minDiff = Mathf.Abs(ticks[0] - power);
+        int nearestIndex = 0;
+
+        for (int i = 1; i < ticks.Count; i++)
+        {
+            float diff = Mathf.Abs(ticks[i] - power);
+
+            if (diff < minDiff)
+            {
+                minDiff = diff;
+                nearestIndex = i;
+            }
+        }
+        currentStep = nearestIndex;
+        ClearCountUI.Instance?.SetCount(currentStep);
+    }
+    public void SetProgressDirect(float targetProgress)
+    {
+        
+        isFinish=false;
+        // 找最近的刻度
+        float minDiff = Mathf.Abs(ticks[0] - targetProgress);
+        int nearestIndex = 0;
+
+        for (int i = 1; i < ticks.Count; i++)
+        {
+            float diff = Mathf.Abs(ticks[i] - targetProgress);
+
+            if (diff < minDiff)
+            {
+                minDiff = diff;
+                nearestIndex = i;
+            }
+        }
+        power=targetProgress;
+        currentStep = nearestIndex;
+        // ProgressTicksDrawer.Instance.SetProgressDirect(targetProgress);
+        SetProgress(power, 1f);
+    }
+
+    /// 外部还在用的数值设置动画 — 保留 & 内置保护机制
+    public void SetProgress(float value, float actionTime)
+    {
+        
+        value = Mathf.Clamp01(value);
+
+        changeMusicLevelAdd();
+
+        isReducing = false;
+        TriggerHighProtection(); // 接入新机制
+
+        if (frontBar != null)
+            frontBar.fillAmount = value;
+
+        if (animTween != null && animTween.IsActive())
+            animTween.Kill();
+
+        float startValue = animBar.fillAmount;
+
+        animTween = DOVirtual.Float(
+            startValue,
+            value,
+            actionTime,
+            v => animBar.fillAmount = v
+        )
+        .SetEase(Ease.Linear)
+        .OnComplete(() =>
+        {
+            if (frontBar != null)
+                frontBar.fillAmount = 0f;
+
+            isReducing = true;
+        });
+        UpdatePowerLevelVisual();
+    }
+
+
+    // =====================================================================
+    // UI 视觉（沿用你的逻辑）
+    // =====================================================================
+    
+    void ApplyEnergyVisual(bool levelUp)
+    {
+        switch (currentMusicLevel)
+        {
+            case 4: SetColor(new Color(0f, 1f, 0f), levelUp); break;
+            case 3: SetColor(new Color(0.9f, 1f, 0f), levelUp); break;
+            case 2: SetColor(new Color(1f, 0.4f, 0f), levelUp); break;
+            case 1: SetColor(Color.red, levelUp); break;
+        }
+    }
+    public void SetColor(Color mainColor, bool isLevelUp)
+    {
+        if (animBar == null) return;
+
+        RectTransform rt = animBar.rectTransform;
+        rt.DOKill();
+        animBar.DOKill();
+
+        float targetHeight = isLevelUp ? normalHeight * .5f : normalHeight * 2f;
+
+        rt.sizeDelta = new Vector2(rt.sizeDelta.x, targetHeight);
+        animBar.DOColor(mainColor, 1f);
+
+        rt.DOSizeDelta(
+            new Vector2(rt.sizeDelta.x, normalHeight),
+            1f
+        ).SetEase(isLevelUp ? Ease.OutCubic : Ease.OutQuad);
+    }
+    public void reset()
+    {
+        atmosphereLevel = 0;
+        currentMusicLevel = -1;
+        lastPowerTier = -1;
+        AtmosphereProxy.SetMusicLevel(0);
+        isFinish=true;
+        isSucssese = false;
+        StatusContant.FILDTYPE = 2;
+        power=0;
+        currentStep = -1;
+        eliminatedBlockCount = 0;
+        if (animBar != null)
+            animBar.fillAmount = 0f;
+        if (frontBar != null)
+            frontBar.fillAmount = 0f;
+        ShowBar();
+        SetProgress(0, 0.5f);
+        LevelScorePanel.EnsureVisible();
+        LevelScorePanel.Instance?.Refresh();
+    }
+}

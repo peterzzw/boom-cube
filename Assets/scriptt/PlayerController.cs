@@ -1,0 +1,3210 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using UnityEngine.UI;
+using System.Linq;
+using DG.Tweening;
+using UnityEngine;
+using UnityEngine.InputSystem;
+public class PlayerController : MonoBehaviour
+{
+    public static PlayerController Instance;
+    public GroupedDataSaver.DataGroup tempGroup = new GroupedDataSaver.DataGroup();
+    public int lastGroupsIndex = 0;
+    public int GroupsIndex = 0;
+    private int keyDownFlag = 1;
+    public Material newMaterial; // 新材质
+    public Material heightPanelmat;
+    public List<GroupedDataSaver.DataGroup> allGroups;
+    public Material skyboxMaterial;
+    public Material TimeStopMaterial;
+    public Material staticMaterial;    // 类型 A 材质（触底停）
+    public Material shakeMaterial;
+    public Material dynamicMaterial;   // 类型 B 材质（继续掉）
+    public Material doomMaterial;   // 类型 c 材质（继续掉）
+    public Material m1Material;   // 类型 c 材质（继续掉）
+    public Material collisionMaterial;   // 类型 d 材质（四周碰撞）
+    public Material[] blockCycleMaterials = new Material[3];
+    private int blockCycleMaterialIndex = -1;
+    private Vector3 collPosition;
+    public GameObject cubeInstance; // 拖拽预制体到这个变量
+    private int autofuckIndex=0;//四周碰撞回调计数
+    private int killCount = 0;//一次落下后发生的combe时间
+    private Tween fadeTween;
+    public GameObject kuangmain; // 拖拽预制体到这个变量
+    public GameObject changePanel; // 拖拽预制体到这个变量
+    public RulerManage rulerManage;
+    public BlockExplosion explosionController;
+    public PowerManage powerManage;
+    public FlyToUI flyToUI;
+    public DrawHighlightLines highlightLines;
+    public MusicManager musicManager;
+    // GameObject heightLight;
+    private float fallTimer = 0f;
+    private float yPosition = 0f;
+    private int completedCount=0;
+    private bool isWarning = false;
+    private int shakeNum = 0;
+    
+    // Start is called before the first frame update
+    int combinationY = 17; 
+    float eulerAnglesY = 0;
+    int frameTime = 0;
+    // public int StatusContant.moveType =3;
+    public int downType = 3;
+    public  float down1_speed=0.006f;
+    public int yCubeDownFlag = 1;
+    public int downCubeType = 2;
+    int animationCount = 0;
+    int bgIndex = 1;
+    private List<GameObject> clonesFront = new List<GameObject>();
+    private int clonesFrontType=0;
+    private int clonesType=0;
+    public List<GameObject> clones = new List<GameObject>();
+    public List<GameObject> tsCubes = new List<GameObject>();
+    private List<GameObject> Lines = new List<GameObject>();
+    public static HashSet<GameObject> AllBlocks = new HashSet<GameObject>();
+    public List<GameObject> blocks = new List<GameObject>();
+    private List<Vector3> reosXz = new List<Vector3>();
+    private Dictionary<Renderer, Color> originalColors = new Dictionary<Renderer, Color>();
+    public List<List<Vector3>> randomArray;
+    public List<List<Vector3>> randomArrayTemp;
+    public int mangDownType=3;
+    private int boxIndex=0;
+    private int[] elvels = new int[] { 11, 12,21};
+    int elvelIndex = -1;
+    private bool eventFlag = true;  // 控制是否触发事件
+    float maxHegiht=0;
+    float lastMaxHegiht=0;
+    public GameObject skillPanel;
+    public SkillManager selector;
+    bool fastDropUsed = false;   // 当前方块是否已经触发过 fastdrop
+    bool fastDropHolding = false; // 玩家是否还在按住
+    public bool fastDropKeyHeld = false;
+    private bool isDownboom = false;
+    private bool isBoomCombe = false;
+    public bool IsInClearFallChain => isBoomCombe;
+    private bool isCombed = false;
+    private int block3Nums = 0;
+    private int block4Nums = 0;
+    Vector3 hitPos = new Vector3(0, 5, -60);
+    Vector3  normalPos = new Vector3(0, 10, -70);
+    public Image kill3Bar;
+    public Image kill4Bar;
+    public Image killtotalBar;
+    private int[] killNums = new int[] { 0, 0,0};
+    private void Awake()
+    {
+        Instance = this;
+    }
+    void Start()
+    {
+        
+        // heightLight = GameObject.FindWithTag("heightLight");
+        // if (heightLight != null)
+        // {
+        //     highlightLines = heightLight.GetComponent<DrawHighlightLines>();
+        // }
+        // else
+        // {
+        //     Debug.LogError("找不到名为 'Player' 的物体！");
+        // }
+        DOTween.SetTweensCapacity(500, 200);
+        Application.targetFrameRate = 60;
+        initTSCube();
+        BlockExplosion fx = EnsureExplosionController();
+        if (fx != null)
+            fx.WarmUp(BlockExplosion.DefaultPoolSize);
+    }
+    public void reset(){
+        CubeManager.Instance.RecycleAllCubes();
+        CubeEvelManager.Instance.RecycleAllCubes();
+        // 2. 清空数据列表
+        clonesFront.Clear();
+        clones.Clear();
+        Lines.Clear();
+        AllBlocks.Clear();
+        blocks.Clear();
+        reosXz.Clear();
+    }
+    public void go(){
+        
+        // setEvelCubes();
+        downCubeType = yCubeDownFlag;
+        if (PowerUI.Instance != null)
+            PowerUI.Instance.EnsureBarVisible();
+        changePanelHeight();
+        if(StatusContant.isAutogenerate==1){
+            Autogenerate();
+        }else{
+            CreateBox();
+        }
+        
+       
+    }
+    void Autogenerate(){
+        downCubeType = yCubeDownFlag;
+        int index = UnityEngine.Random.Range(0, allGroups.Count);
+        
+        // GroupsIndex = index;
+        var groupObj = allGroups[GroupsIndex];
+        BlockType type = (BlockType)System.Enum.Parse(typeof(BlockType), groupObj.blockType);
+        lastGroupsIndex = GroupsIndex;
+        GroupsIndex = (GroupsIndex + 1) % allGroups.Count;
+        
+        if(clonesFront.Count>0){
+            // Color nextColor = GameUtils.GetRandomBrightColor();
+            foreach(GameObject c in clonesFront){
+                c.SetActive(true);
+                var cp = c.transform.position;
+                // if(StatusContant.levelIndex>50){
+                    c.transform.position = new Vector3(cp.x, cp.y-30, cp.z);
+                // }else{
+                //     c.transform.position = new Vector3(cp.x, cp.y-25, cp.z);
+                // }
+
+                Vector3 pos = new Vector3(c.transform.position.x, c.transform.position.y, c.transform.position.z);
+                GameUtils.points.Add(pos);
+                blocks.Add(c);
+                clones.Add(c);
+                if (c.GetComponent<Cube>() == null)
+                    c.AddComponent<Cube>();
+                GameUtils.ShowBlockVisual(c.transform);
+                if (yCubeDownFlag == 1 || yCubeDownFlag == 2)
+                    GameUtils.SetBlockVisualMaterial(c.transform, staticMaterial);
+                GameUtils.SetBlockShadowCasting(c.transform, false);
+                
+                c.transform.SetParent(null); // 将其设为场景根节点
+            }
+            clonesType=clonesFrontType;
+            clonesFront.Clear();
+            randomArray = randomArrayTemp;
+            randomArrayTemp = GetRandomFirstArray1(type,groupObj.id);
+            var nowArray = randomArrayTemp[boxIndex];
+            if (nowArray != null)
+            {
+                foreach (Vector3 v in nowArray)
+                {   
+                    Vector3 vtemp = v;
+                    vtemp.y+=50;
+                    // vtemp.x+=-10;
+                    // vtemp.z+=5;
+                    GameObject clone = CubeManager.Instance.GetCube(vtemp, Quaternion.identity);
+                    clone.transform.localScale = new Vector3(1f, 1f, 1f);
+                    // GameObject clone = Instantiate(original, vtemp, Quaternion.identity);
+                    AllBlocks.Add(clone);
+                    BlockColorType ColorType = GameUtils.GetRandomType(StatusContant.colorTypes, StatusContant.levelConfig.difficultyObject.paramsData.colorProbabilities);
+                    GameUtils.InitializeBlockVisual(clone, ColorType, false);
+                    clonesFront.Add(clone);
+                    // clone.transform.SetParent(initCube.transform); // 将其设为场景根节点
+                }
+                setInitCube(nowArray);
+            }
+        }else{
+            randomArrayTemp = GetRandomFirstArray1(type,groupObj.id);
+            var nowArray = randomArrayTemp[boxIndex];
+            if (nowArray != null)
+            {
+                foreach (Vector3 v in nowArray)
+                {   
+                    Vector3 vtemp = v;
+                    vtemp.y+=50;
+                    GameObject clone = CubeManager.Instance.GetCube(vtemp, Quaternion.identity);
+                    clone.transform.localScale = new Vector3(1f, 1f, 1f);
+                    // GameObject clone = Instantiate(original, vtemp, Quaternion.identity);
+                    AllBlocks.Add(clone);
+                    BlockColorType ColorType = GameUtils.GetRandomType(StatusContant.colorTypes, StatusContant.levelConfig.difficultyObject.paramsData.colorProbabilities);
+                    GameUtils.InitializeBlockVisual(clone, ColorType, false);
+                    clonesFront.Add(clone);
+                    // clone.transform.SetParent(initCube.transform); // 将其设为场景根节点
+                }
+            }
+            Autogenerate();
+        }
+    }
+    void initTSCube(){
+        GameObject original = GameObject.FindWithTag("tsCube");
+        for(int i=0;i<4;i++){
+            GameObject clone = Instantiate(original);
+            tsCubes.Add(clone);
+        }
+        
+    }
+    int GetWeightedRandom()
+    {
+        float rand = UnityEngine.Random.value; // 得到一个 0 到 1 之间的随机数
+
+        if (rand < 0.5f)
+            return 1; // 50% 概率
+        else if (rand < 0.75f)
+            return 2; // 25% 概率
+        else
+            return 3; // 25% 概率
+    }
+    
+    public void main(){
+       
+        
+        // if(elvelIndex==2){
+        //     heightLight.SetActive(false);
+        //     // RenderSettings.skybox.SetColor("_Tint", new Color(0.3f, 0.2f, 0.7f) * 2f);
+        // }
+        // CreateBox();
+    }
+    bool IsBlockInManager(GameObject block)
+    {
+        return AllBlocks.Contains(block);
+    }
+    private void setInitCube(List<Vector3> nowArray){
+        // GameObject initCube = GameObject.FindWithTag("initCube");
+        // for (int i = 0; i < initCube.transform.childCount; i++)
+        // {
+        //     Vector3 position=nowArray[i];
+        //     Transform cube = initCube.transform.GetChild(i);
+        //     cube.transform.localPosition = new Vector3(position.x,position.y,position.z);
+        //     Transform cubeTransform = cube.transform.Find("Cube");  
+        //     cubeTransform.gameObject.AddComponent<Cube>();
+        //     Renderer renderer = cubeTransform.GetComponent<Renderer>();
+        //     renderer.sortingOrder = 5;
+        //     renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+        //     renderer.receiveShadows = true;
+
+        //     if(yCubeDownFlag==1){
+        //         renderer.material = staticMaterial;
+        //     }else if(yCubeDownFlag==2){
+        //         renderer.material = dynamicMaterial;
+        //         renderer.material.color = new Color(1,1,1);
+        //     }
+        // }
+    }
+    private bool IsSettledBlock(GameObject block)
+    {
+        return block != null && !clones.Contains(block);
+    }
+
+    private bool checkOver(){
+        foreach (GameObject block in blocks) {
+            if (!IsSettledBlock(block))
+                continue;
+            Vector3 v= block.transform.position;
+            if(v.y>9){
+                return true;
+            }
+        }
+        return false;
+    }
+    private void CreateBox()
+    {
+        if (PowerUI.Instance.isSucssese)
+        {
+            PowerUI.Instance.OnPowerFull();
+        }
+
+        StatusContant.skillStatus=0;
+        isDownboom=false;
+        isBoomCombe=false;
+        isCombed=false;
+        DOTween.Kill("LandingFallback");
+        downCubeType =yCubeDownFlag;
+        frameTime = 0;
+        boxIndex = 0;
+        shakeNum = 0;
+        killCount = 0;
+        killNums[0] = 0;
+        killNums[1] = 0;
+        killNums[2] = 0;
+        ResetKillBars();
+        fastDropKeyHeld=false;
+        // ProgressUI.Instance.SetProgress(0);
+        // if(!moreCubeobj.isRunning){
+        //     setEvelCubes();
+        maxfill2();
+        changePanelHeight();
+        // }else{
+        if(checkOver()){
+            MainManager.ile.Defeat();
+        }
+        clones.Clear();
+        // if(MainManager.ile.checkOver()){
+        //     MainManager.ile.Victory();
+        // }
+        if (StatusContant.isAutogenerate == 0)
+        {
+            goonCreate();
+            Camera.main.transform.DOLocalMove(normalPos, 0.35f).SetEase(Ease.OutCubic);
+        }
+        else
+        {
+            Autogenerate();
+        }
+        
+        // foreach(GameObject tsCube in tsCubes){
+        //     tsCube.SetActive(true);
+        // } 
+        // updateTS();
+        DOVirtual.DelayedCall(.2f, () =>
+        {
+            SceneLightTest.Instance.autoComtroler();
+        });
+        
+        // fastDropKeyHeld=false;
+        // }
+        
+    }
+    void maxfill2()
+    {
+        block3Nums = 0;
+        killNums[0] = 0;
+        killNums[1] = 0;
+        killNums[2] = 0;
+
+        if (kill3Bar != null)
+        {
+            kill3Bar.DOKill();
+            kill3Bar.transform.DOKill();
+            kill3Bar.fillAmount = 0f;
+        }
+        if (kill4Bar != null)
+        {
+            kill4Bar.DOKill();
+            kill4Bar.transform.DOKill();
+            kill4Bar.fillAmount = 0f;
+        }
+        if (killtotalBar != null)
+        {
+            killtotalBar.DOKill();
+            killtotalBar.transform.DOKill();
+            killtotalBar.fillAmount = 0f;
+        }
+
+        foreach (var block in blocks)
+        {
+            if (block == null) continue;
+            DOTween.Kill(block);
+            block.transform.localScale = Vector3.one;
+        }
+    }
+    void maxfill()
+    {
+        maxfill2();
+    }
+
+    void PlayLandingSoundIfNeeded()
+    {
+        if (downType != 2 && !isBoomCombe)
+            MainManager.PlayDownMusic1();
+    }
+    void  goonCreate(){
+        if(clonesFront.Count>0){
+            // Color nextColor = GameUtils.GetRandomBrightColor();
+            foreach(GameObject c in clonesFront){
+                c.SetActive(true);
+                var cp = c.transform.position;
+                if(StatusContant.levelIndex>50){
+                    c.transform.position = new Vector3(cp.x, cp.y-35, cp.z);
+                }else{
+                    c.transform.position = new Vector3(cp.x, cp.y-25, cp.z);
+                }
+
+                Vector3 pos = new Vector3(c.transform.position.x, c.transform.position.y, c.transform.position.z);
+                GameUtils.points.Add(pos);
+                blocks.Add(c);
+                clones.Add(c);
+                if (c.GetComponent<Cube>() == null)
+                    c.AddComponent<Cube>();
+                GameUtils.ShowBlockVisual(c.transform);
+                GameUtils.SetBlockShadowCasting(c.transform, false);
+
+                c.transform.SetParent(null); // 将其设为场景根节点
+            }
+            clonesType=clonesFrontType;
+            clonesFront.Clear();
+            randomArray = randomArrayTemp;
+            randomArrayTemp = GetRandomFirstArray();
+            var nowArray = randomArrayTemp[boxIndex];
+            if (nowArray != null)
+            {
+                foreach (Vector3 v in nowArray)
+                {   
+                    Vector3 vtemp = v;
+                    vtemp.y+=50;
+                    // vtemp.x+=-10;
+                    // vtemp.z+=5;
+                    GameObject clone = CubeManager.Instance.GetCube(vtemp, Quaternion.identity);
+                    
+                    
+                    clone.transform.localScale = new Vector3(1f, 1f, 1f);
+                    // GameObject clone = Instantiate(original, vtemp, Quaternion.identity);
+                    AllBlocks.Add(clone);
+                    // Transform cubeTransform = clone.transform.Find("Cube");  
+                    // Renderer renderer = cubeTransform.GetComponent<Renderer>();
+                    // renderer.sortingOrder = 5;
+                    // renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    // renderer.receiveShadows = false;
+
+                    BlockColorType ColorType = GameUtils.GetRandomType(StatusContant.colorTypes, StatusContant.levelConfig.difficultyObject.paramsData.colorProbabilities);
+                    GameUtils.InitializeBlockVisual(clone, ColorType, false);
+
+                    clonesFront.Add(clone);
+                    // clone.transform.SetParent(initCube.transform); // 将其设为场景根节点
+                }
+                setInitCube(nowArray);
+            }
+        }else{
+            randomArrayTemp = GetRandomFirstArray();
+            var nowArray = randomArrayTemp[boxIndex];
+            if (nowArray != null)
+            {
+                foreach (Vector3 v in nowArray)
+                {   
+                    Vector3 vtemp = v;
+                    vtemp.y+=50;
+                    GameObject clone = CubeManager.Instance.GetCube(vtemp, Quaternion.identity);
+                   
+                    clone.transform.localScale = new Vector3(1f, 1f, 1f);
+                    // GameObject clone = Instantiate(original, vtemp, Quaternion.identity);
+                    AllBlocks.Add(clone);
+                    BlockColorType ColorType = GameUtils.GetRandomType(StatusContant.colorTypes, StatusContant.levelConfig.difficultyObject.paramsData.colorProbabilities);
+                    GameUtils.InitializeBlockVisual(clone, ColorType, false);
+                    clonesFront.Add(clone);
+                    // clone.transform.SetParent(initCube.transform); // 将其设为场景根节点
+                }
+            }
+            goonCreate();
+        }
+    }
+    public void changeDoingCubeType(int type){
+        downCubeType=type;
+        Vector3 currentP = clones[0].transform.position;
+        foreach (GameObject clone in clones)
+        {
+            if (clone != null)
+            {
+                if(type==3){
+                    GameUtils.SetBlockVisualMaterial(clone.transform, doomMaterial);
+                }else if(type==4){
+                    randomArray = GameUtils.cubeCombox();
+                    GameUtils.SetBlockVisualMaterial(clone.transform, collisionMaterial);
+                    Sequence sequence = DOTween.Sequence();
+                    sequence.Append(
+                        clone.transform.DOMove(currentP,  0.3f)
+                        .SetEase(Ease.OutQuad)
+                        .OnStart(() => Debug.Log("开始向上移动")) // 调试信息
+                    );
+                }
+            }
+        }
+    }
+    public void changeDoomCubeType()
+    {
+        foreach (GameObject c in clonesFront)
+        {
+            c.SetActive(true);
+            if (yCubeDownFlag == 1)
+                GameUtils.SetBlockVisualMaterial(c.transform, staticMaterial);
+            else if (yCubeDownFlag == 2)
+                GameUtils.SetBlockVisualMaterial(c.transform, dynamicMaterial);
+            else if (yCubeDownFlag == 3)
+                GameUtils.SetBlockVisualMaterial(c.transform, doomMaterial);
+            c.transform.SetParent(null); // 将其设为场景根节点
+        }
+        GameObject initCube = GameObject.FindWithTag("initCube");
+        for (int i = 0; i < initCube.transform.childCount; i++)
+        {
+            Transform cube = initCube.transform.GetChild(i);
+            if (yCubeDownFlag == 1)
+                GameUtils.SetBlockVisualMaterial(cube, staticMaterial);
+            else if (yCubeDownFlag == 2)
+                GameUtils.SetBlockVisualMaterial(cube, dynamicMaterial);
+        }
+        // foreach(GameObject tsCube in tsCubes){
+        //     Transform cubeTransform = tsCube.transform.Find("Cube");  
+        //     cubeTransform.gameObject.AddComponent<Cube>();
+        //     Renderer renderer = cubeTransform.GetComponent<Renderer>();
+        //     if(yCubeDownFlag==1){
+        //         renderer.material = staticMaterial;
+        //         // renderer.material.color = new Color(.3f,.3f,0);
+        //     }else if(yCubeDownFlag==2){
+        //         renderer.material = dynamicMaterial;
+        //         // renderer.material.color = new Color(1,1,1);
+        //     }
+        // } 
+    }
+    List<List<Vector3>> GetRandomFirstArray1(BlockType type,int index)
+    {
+        
+        // 随机获取方块类型
+        BlockType randomType = type;
+
+        // ✅ 通过 BlockData 的静态方法获取
+        // List<List<Vector3>> blockList = BlockDataX.GetBlockData(randomType);
+        // System.Random random = new System.Random();
+        int indx= index;
+        clonesFrontType= indx;
+        if(indx == 0){
+            yCubeDownFlag=2;
+            return BlockDataY.GetBlockData(randomType);
+        }else if(indx==1){
+            yCubeDownFlag=1;
+            return BlockDataX.GetBlockData(randomType);
+        }else{
+            yCubeDownFlag=1;
+            return BlockDataZ.GetBlockData(randomType);
+        } 
+    }
+    List<List<Vector3>> GetRandomFirstArray()
+    {
+        // 定义方块类型
+        BlockType[] types = { BlockType.TYPE_L, BlockType.TYPE_T, BlockType.TYPE_Z,BlockType.TYPE_I };
+        System.Random random = new System.Random();
+        
+        // 随机获取方块类型
+        BlockType randomType = types[random.Next(types.Length)];
+
+        // ✅ 通过 BlockData 的静态方法获取
+        // List<List<Vector3>> blockList = BlockDataX.GetBlockData(randomType);
+        // System.Random random = new System.Random();
+        float[] ints = StatusContant.levelConfig.difficultyObject.paramsData.shapeProbability;
+        int indx=GameUtils.GetRandom123(ints[0],ints[1],ints[2]);
+        Debug.Log(indx);
+        Debug.Log("----------------------------------");
+        // int indx= random.Next(3);
+        clonesFrontType = indx;
+        tempGroup.id = indx;
+        tempGroup.blockType = randomType.ToString();
+        if(indx == 1){
+            yCubeDownFlag=1;
+            return BlockDataY.GetBlockData(randomType);
+        }else if(indx==2){
+            yCubeDownFlag=1;
+            return BlockDataX.GetBlockData(randomType);
+        }else{
+            yCubeDownFlag=1;
+            return BlockDataZ.GetBlockData(randomType);
+        } 
+    }
+    void changeCube() {
+        var tempPs = randomArray[boxIndex];
+        var fp = clones[0].transform.position;
+        List<Vector3> tempV = new List<Vector3>();
+        tempV.Add(fp);
+        for (var i = 1; i < tempPs.Count; i++) {
+            var list = tempPs[i];
+            var x = list[0] + fp.x;
+            var y = list[1] + fp.y;
+            var z = list[2] + fp.z;
+            Vector3 newPosition = new Vector3(x, y, z); 
+            if(!checkChange(newPosition,clones[i])){
+                --boxIndex;
+                if(boxIndex<0){
+                    boxIndex = randomArray.Count - 1;
+                }
+                Debug.Log($"当前角度:"); // 输出示例：当前角度: 270.5°
+                FlashRed();
+                return;
+            }
+            tempV.Add(newPosition);
+        }
+        for (var index = 0; index < tempV.Count; index++)
+        {
+            clones[index].transform.position = tempV[index];
+        }
+        // Color flashColor = UnityEngine.Random.ColorHSV(
+        //     0f, 1f,     // 随机色相（H）
+        //     0.8f, 1f,   // 高饱和度（S）
+        //     0.8f, 1f    // 高亮度（V）
+        // );
+        // foreach (GameObject clone in clones)
+        // {
+        //     Vector3 currentPosition = clone.transform.position;
+        //     Transform cubeTransform = clone.transform.Find("Cube");
+        //     Renderer renderer = cubeTransform.GetComponent<Renderer>();
+
+        //     // 先立即变红
+        //     renderer.material.color = flashColor;
+
+        // }        
+        MainManager.changeCubeMusic();
+        // clones[i].transform.position = newPosition;
+    }
+    // Update is called once per frame
+    void setAngles(){
+        GameObject targetObject = GameObject.FindWithTag("cMain");
+        eulerAnglesY = targetObject.transform.eulerAngles.y;
+    }
+    void moveCube(int key, bool flag) {
+        if (key == 1) {
+            foreach (GameObject clone in clones)
+            {
+                
+                if (clone != null) 
+                {
+                    
+                    Vector3 currentPosition = clone.transform.position;
+                    currentPosition = new Vector3(
+                        flag ? currentPosition.x + 1 : currentPosition.x - 1, // X 轴增减
+                        currentPosition.y,                                    // 保持 Y 轴
+                        currentPosition.z                                     // 保持 Z 轴
+                    );
+                    clone.transform.position = currentPosition;
+                }
+            }
+        }
+        if (key == 2) {
+            foreach (GameObject clone in clones)
+            {
+                if (clone != null) 
+                {
+                    Vector3 currentPosition = clone.transform.position;
+                    currentPosition = new Vector3(
+                        currentPosition.x,   
+                        currentPosition.y,                                   
+                        flag ? currentPosition.z - 1 : currentPosition.z + 1 // X 轴增减                                 
+                    );
+                    clone.transform.position = currentPosition;
+                }
+            }
+        }
+    }
+    public void MusicDong(){
+        if(StatusContant.GAMESTATUS!=1){
+            return;
+        }
+        MainManager.MusicDong();
+        // GameObject mainPanel = GameObject.FindWithTag("mainPanel");
+
+        // Renderer renderer = mainPanel.GetComponent<Renderer>();
+               
+       
+        // // 停止之前的动画
+        // if (fadeTween != null && fadeTween.IsActive())
+        // {
+        //     fadeTween.Kill(false);
+        //     Color randomColor = UnityEngine.Random.ColorHSV(0f, 1f, 0.6f, 1f, 0.8f, 1f, 1f, 1f);
+        //     renderer.material.color = randomColor;
+        // }
+
+        // // 立刻设置为高亮色（瞬间）
+        
+
+        // // 然后开始淡出动画
+        // fadeTween =  renderer.material.DOColor(new Color(1, 1, 1,1), 2f);
+        // System.Random random = new System.Random();
+        // float c1 = random.Next(0, 255) / 255f;
+        // float c2 = random.Next(0, 255) / 255f;
+        // float c3 = random.Next(0, 255) / 255f;
+        // System.Random random = new System.Random();
+        // int randomType = random.Next(5);
+        // Color randomCol1 = bongColors1[4];
+        // Color randomCol2 = bongColors2[4];
+        // // highlightLines.UpdateLineColor(randomCol);
+
+        // highlightLines.UpdateLineColor(randomCol1);
+        // highlightLines.FadeToColor(randomCol2, .2f);
+        // List<GameObject> highestCubes = new List<GameObject>();
+        // float maxY = float.MinValue;
+        //--------------------------------------------
+        // Dictionary<Vector2, GameObject> highestCubes = new Dictionary<Vector2, GameObject>();
+        // foreach (GameObject block in blocks) {
+        //     if(clones.Contains(block)){
+        //         continue;
+        //     }
+        //     Vector3 pos = block.transform.position;
+        //     Vector2 key = new Vector2(pos.x, pos.z);  // 以 x 和 z 组成 key
+
+        //     if (!highestCubes.ContainsKey(key))
+        //     {
+        //         highestCubes[key] = block;
+        //     }
+        //     else if (pos.y > highestCubes[key].transform.position.y)
+        //     {
+        //         highestCubes[key] = block;
+        //     }
+        // }
+        // foreach (GameObject cube in highestCubes.Values)
+        // {
+        //     Transform cubeTransform = cube.transform.Find("Cube");  
+        //     float cy = cubeTransform.transform.position.y;
+        //     Sequence sequence = DOTween.Sequence();
+        //     sequence.Append(
+        //         cubeTransform.transform.DOMoveY(cy + .5f, 0.05f)
+        //         .SetEase(Ease.OutQuad)
+        //         .OnStart(() => Debug.Log("开始向上移动")) // 调试信息
+        //     );
+        //     sequence.Append(
+        //         cubeTransform.transform.DOMoveY(cy, 0.1f)
+        //         .SetEase(Ease.InQuad)
+        //         .OnStart(() => Debug.Log("开始向下移动"))
+        //     );
+        //     sequence.Play();
+        // }
+        // Debug.Log($"wwwwwww"); // 输出示例：当前角度: 270.5°
+    }
+    public static float AcceleratedMotionDistanceOptimized(float time, float initialSpeed, float acceleration)
+    {
+        // 用 time*time 替代 Mathf.Pow 提高性能
+        return initialSpeed * time*0.0005f + 0.005f * acceleration * time ;
+    }
+    Color[] GetRandomBrightColor()
+    {
+        Color[] colors = new Color[] 
+        {
+            new Color(0, 1, 0),         // 红色
+            new Color(0, 130/255f, 255 / 255f),         // 蓝色
+            new Color(255 / 255f, 255 / 255f, 0), // 黄色
+            new Color(255 / 255f, 0, 255 / 255f), // 品红
+            new Color(0, 255 / 255f, 255 / 255f)  // 青色
+        };
+        return colors;
+    }
+    List<GameObject> GetLowestYClones()
+    {
+        List<GameObject> result = new List<GameObject>();     
+        foreach (GameObject clone in clones)
+        {
+            Vector3 clonePosition = clone.transform.position;
+            if(Math.Round(clonePosition.y)==0){
+                    result.Add(clone);
+                    continue;
+            }
+            foreach (GameObject block in blocks){
+                Vector3 blockPosition = block.transform.position;
+                
+                if(clones.Contains(block)){
+                    continue;
+                }
+                
+                if (Math.Round(blockPosition.x) == Math.Round(clonePosition.x) && blockPosition.z == clonePosition.z && Math.Round(clonePosition.y-1) == Math.Round(blockPosition.y)){
+                    result.Add(clone);
+                }
+            }
+        }
+    
+        return result;
+    }
+    void yCubeDownFlagFoo(){
+        foreach (GameObject clone in clones)
+        {
+            if (clone != null) 
+            {
+                Vector3 blockPosition = clone.transform.position;
+                reosXz.Add(blockPosition);
+            }
+        }
+    }
+    void autoDownType2(){
+        frameTime++;
+        if(StatusContant.moveType==1){
+            foreach (GameObject clone in clones)
+                {
+                    if (clone != null) 
+                    {
+                        Vector3 currentPosition = clone.transform.position;
+                        currentPosition.y -= StatusContant.down1_speed;
+                        clone.transform.position = currentPosition;
+                    }
+                }
+            (bool isBoom, float distance) = checkBoom();
+            if(isBoom){
+                StatusContant.GAMESTATUS = 2;
+                if(downCubeType==2){
+                    yCubeDownFlagFoo();
+                }
+                cubeDownEndType2(distance);
+            }
+        }
+        if(StatusContant.moveType==2){
+            
+            if(frameTime%StatusContant.down2_speed==0){
+                foreach (GameObject clone in clones)
+                    {
+                        if (clone != null) 
+                        {
+                            Vector3 currentPosition = clone.transform.position;
+                            currentPosition.y -= .5F;
+                            clone.transform.position = currentPosition;
+                        }
+                    }
+            }
+            (bool isBoom, float distance2) = checkBoom();
+            if (isBoom)
+            {
+                if(downCubeType==2){
+                    yCubeDownFlagFoo();
+                }
+                StatusContant.GAMESTATUS = 2;
+                cubeDownEndType2(distance2);
+            }
+            // let state = this.checkBoom()
+        }
+        if (StatusContant.moveType == 3) {
+            float initialSpeed = 0.002f; // 通过Inspector配置初始速度
+            float acceleration = 0.0005f; // 通过Inspector配置加速度
+            float distance = AcceleratedMotionDistanceOptimized(
+                frameTime,
+                initialSpeed,
+                acceleration
+            );
+            foreach (GameObject clone in clones)
+                {
+                    if (clone != null) 
+                    {
+                        Vector3 currentPosition = clone.transform.position;
+                        currentPosition.y -= distance;
+                        clone.transform.position = currentPosition;
+                    }
+                }
+            (bool isBoom, float distance3) = checkBoom();
+            if(isBoom){
+                if(downCubeType==2){
+                    yCubeDownFlagFoo();
+                }
+                StatusContant.GAMESTATUS = 2;
+                cubeDownEndType2(distance3);
+            }
+        }
+    }
+    void autoDown(){
+        frameTime++;
+        if(StatusContant.moveType==1){
+            foreach (GameObject clone in clones)
+                {
+                    if (clone != null) 
+                    {
+                        Vector3 currentPosition = clone.transform.position;
+                        currentPosition.y -= StatusContant.down1_speed;
+                        clone.transform.position = currentPosition;
+                    }
+                }
+            (bool isBoom, float distance) = checkBoom();
+            if(isBoom){
+                cubeDownEnd(distance);
+            }
+        }
+        if(StatusContant.moveType==2){
+            
+            if(frameTime%StatusContant.down2_speed==0){
+                foreach (GameObject clone in clones)
+                    {
+                        if (clone != null) 
+                        {
+                            Vector3 currentPosition = clone.transform.position;
+                            currentPosition.y -= .5F;
+                            clone.transform.position = currentPosition;
+                        }
+                    }
+            }
+            (bool isBoom, float distance2) = checkBoom();
+            if (isBoom)
+            {
+                cubeDownEnd(distance2);
+            }
+            // let state = this.checkBoom()
+        }
+        if (StatusContant.moveType == 3) {
+            float initialSpeed = 0.002f; // 通过Inspector配置初始速度
+            float acceleration = 0.0005f; // 通过Inspector配置加速度
+            float distance = AcceleratedMotionDistanceOptimized(
+                frameTime,
+                initialSpeed,
+                acceleration
+            );
+            foreach (GameObject clone in clones)
+                {
+                    if (clone != null) 
+                    {
+                        Vector3 currentPosition = clone.transform.position;
+                        currentPosition.y -= distance;
+                        clone.transform.position = currentPosition;
+                    }
+                }
+            (bool isBoom, float distance3) = checkBoom();
+            if(isBoom){
+                cubeDownEnd(distance3);
+            }
+        }
+    }
+    
+    
+    void cubeDownEnd(float distance){
+        EnableLandedBlockShadows();
+        ScheduleLandingFallback();
+        if(downType==1){
+            StatusContant.GAMESTATUS = 2;
+            FinishLanding();
+            return;
+        }
+        if(downType==3){
+            StatusContant.GAMESTATUS = 2;
+            float jumpHeight = .3f;
+            float duration =1f;
+            int pendingBounces = 0;
+            foreach (GameObject clone in clones)
+            {
+                if (clone == null) continue;
+                pendingBounces++;
+                Vector3 currentPosition = clone.transform.position;
+                Sequence sequence = DOTween.Sequence();
+                sequence.Append(
+                    clone.transform.DOMoveY(currentPosition.y + jumpHeight, duration * 0.1f)
+                    .SetEase(Ease.OutQuad)
+                );
+                sequence.Append(
+                    clone.transform.DOMoveY(currentPosition.y, duration * 0.2f)
+                    .SetEase(Ease.InQuad)
+                );
+                sequence.OnComplete(() =>
+                {
+                    pendingBounces--;
+                    if (pendingBounces <= 0)
+                        FinishLanding();
+                });
+                sequence.Play();
+            }
+            if (pendingBounces == 0)
+                FinishLanding();
+            return;
+        }
+        if(downType==2){
+            StatusContant.GAMESTATUS = 2;
+            float duration =.5f;
+            List<GameObject> result2 = GetLowestYClones();
+            int pendingBounces = 0;
+            MainManager.DownMusic2();
+            
+            foreach (GameObject clone in clones)
+            {
+                if (clone == null) continue;
+                pendingBounces++;
+                if (result2.Contains(clone))
+                {
+                    Sequence sequence = DOTween.Sequence();
+                    sequence.Append(
+                        clone.transform.DOScaleY(.5f, duration * 0.1f)
+                        .SetEase(Ease.OutQuad)
+                    );
+                    sequence.Append(
+                        clone.transform.DOScaleY(1f, duration * 0.3f)
+                        .SetEase(Ease.InQuad)
+                    );
+                    sequence.OnComplete(() =>
+                    {
+                        pendingBounces--;
+                        if (pendingBounces <= 0)
+                            FinishLanding();
+                    });
+                    sequence.Play();
+                }else{
+                    Sequence sequence = DOTween.Sequence();
+                    Vector3 currentPosition = clone.transform.position;
+                    sequence.Append(
+                        clone.transform.DOMoveY(currentPosition.y - .5f, duration * 0.1f)
+                        .SetEase(Ease.OutQuad)
+                    );
+                    sequence.Append(
+                        clone.transform.DOMoveY(currentPosition.y, duration * 0.3f)
+                        .SetEase(Ease.InQuad)
+                    );
+                    sequence.OnComplete(() =>
+                    {
+                        pendingBounces--;
+                        if (pendingBounces <= 0)
+                            FinishLanding();
+                    });
+                    sequence.Play();
+                }
+            }
+            if (pendingBounces == 0)
+                FinishLanding();
+            return;
+        }
+        if (downType == 4) {
+            if (clones.Count == 0)
+            {
+                StatusContant.GAMESTATUS = 2;
+                FinishLanding();
+                return;
+            }
+            StatusContant.GAMESTATUS = 2;
+            float jumpHeight = 1f;
+            float duration =.5f;
+            int pendingBounces = 0;
+            foreach (GameObject block in blocks)
+            {
+                Vector3 currentPosition = block.transform.position;
+                if(Math.Round(currentPosition.y)>Math.Round(distance)){
+                    pendingBounces++;
+                    Sequence sequence = DOTween.Sequence();
+                    sequence.Append(
+                        block.transform.DOMoveY(currentPosition.y + jumpHeight, duration * 0.3f)
+                        .SetEase(Ease.OutQuad)
+                    );
+                    sequence.Append(
+                        block.transform.DOMoveY(currentPosition.y, duration * 0.3f)
+                        .SetEase(Ease.InQuad)
+                    );
+                    sequence.OnComplete(() =>
+                    {   
+                        pendingBounces--;
+                        if (pendingBounces <= 0)
+                            FinishLanding();
+                    });
+                    sequence.Play();
+                }
+            }
+            if (pendingBounces == 0)
+                FinishLanding();
+        }
+    }
+
+    bool checkMove(Vector3 trs)
+    {
+        foreach (GameObject clone in clones)
+        {
+            if (clone != null)
+            {
+                Vector3 currentPosition = clone.transform.position;
+                currentPosition.x += trs.x;
+                currentPosition.y += trs.y;
+                currentPosition.z += trs.z;
+                // clone.transform.position = currentPosition;
+                foreach (GameObject block in blocks)
+                {
+                    if (clones.Contains(block))
+                    {
+                        continue;
+                    }
+                    Vector3 blockPosition = block.transform.position;
+                    if (blockPosition.x == currentPosition.x && blockPosition.z == currentPosition.z && currentPosition.y - blockPosition.y < 1 && currentPosition.y - blockPosition.y > -1)
+                    {
+                        FlashRed();
+                        return false;
+                    }
+                    // if(block.GetInstanceID()!=clone.GetInstanceID()){
+
+                    // }
+                    // // 对每个方块执行操作
+                    // block.SetActive(false); // 示例：禁用所有方块
+                }
+            }
+        }
+        foreach (GameObject clone in clones)
+        {
+            Vector3 currentPosition = clone.transform.position;
+            currentPosition.x += trs.x;
+            currentPosition.y += trs.y;
+            currentPosition.z += trs.z;
+            if (currentPosition.x < -4 ||
+                currentPosition.x > 5 ||
+                currentPosition.z < -4 ||
+                currentPosition.z > 5
+            )
+            {
+                FlashRed();
+                return false;
+            }
+        }
+        return true;
+    }
+    public void FlashRed(float duration = 0.3f)
+    {
+        MainManager.donotMusic();
+        foreach (GameObject clone in clones)
+        {
+            if (clone == null) continue;
+            GameUtils.PlayFlashRed(clone.transform, duration);
+        }
+    }
+    public void HideTsCube(){
+        foreach(GameObject tsCube in tsCubes){
+            tsCube.SetActive(false);
+        } 
+    }
+    (bool, float) checkBoom() {
+        // Debug.Log(23333322222);
+        //  Debug.Log(clonesType);
+        if(clonesType==2){
+            if (randomArray != null)
+            {
+                var nowArray = randomArray[boxIndex];
+                for (var i = 0; i < clones.Count; i++)
+                {
+                    Vector3 currentPosition = clones[i].transform.position;
+                    if (currentPosition.y < 0)
+                    {
+                        currentPosition.y = 0;
+                        clones[i].transform.position = currentPosition;
+                        for (var index = 0; index < clones.Count; index++)
+                        {
+
+                            var timeY = nowArray[index].y - nowArray[i].y;
+                            Vector3 currentP = clones[index].transform.position;
+                            currentP.y = timeY;
+                            clones[index].transform.position = currentP;
+                        }
+                        changePanelHeight();
+                        HideTsCube();
+                        DoShake();
+                        return (true, 0); // 返回元组;
+                    }
+
+                    foreach (GameObject block in blocks)
+                    {
+                        if (clones.Contains(block))
+                        {
+                            continue;
+                        }
+                        Vector3 blockPosition = block.transform.position;
+                        if (
+                            Mathf.RoundToInt(blockPosition.x) == Mathf.RoundToInt(currentPosition.x)&& 
+                            Mathf.RoundToInt(blockPosition.z) ==Mathf.RoundToInt(currentPosition.z)  && 
+                            currentPosition.y - blockPosition.y < 1 && currentPosition.y - blockPosition.y > -1
+                        )
+                        {
+                            float temp = blockPosition.y + 1;
+                            foreach (GameObject clone in clones)
+                            {
+                                Vector3 tepPosition = clone.transform.position;
+                                var cha = tepPosition.y - currentPosition.y;
+                                clone.transform.position = new Vector3(tepPosition.x, temp + cha, tepPosition.z);
+                            }
+                            
+                            changePanelHeight();
+                            HideTsCube();
+                            DoShake();
+                            return (true, temp); // 返回元组;
+                        }
+                        // if(block.GetInstanceID()!=clone.GetInstanceID()){
+
+                        // }
+                        // // 对每个方块执行操作
+                        // block.SetActive(false); // 示例：禁用所有方块
+                    }
+                }
+            }
+            return (false,0);
+        }else{
+            if (randomArray != null)
+            {
+                var nowArray = randomArray[boxIndex];
+                for (var i = 0; i < clones.Count; i++)
+                {
+                    Vector3 currentPosition = clones[i].transform.position;
+                    if (currentPosition.y < 0)
+                    {
+                        currentPosition.y = 0;
+                        clones[i].transform.position = currentPosition;
+                        for (var index = 0; index < clones.Count; index++)
+                        {
+
+                            var timeY = nowArray[index].y - nowArray[i].y;
+                            Vector3 currentP = clones[index].transform.position;
+                            currentP.y = timeY;
+                            clones[index].transform.position = currentP;
+                        }
+                        HideTsCube();
+                        DoShake();
+                        return (true, 0); // 返回元组;
+                    }
+
+                    foreach (GameObject block in blocks)
+                    {
+                        if (clones.Contains(block))
+                        {
+                            continue;
+                        }
+                        Vector3 blockPosition = block.transform.position;
+                        if (
+                            Mathf.RoundToInt(blockPosition.x) == Mathf.RoundToInt(currentPosition.x) && 
+                            Mathf.RoundToInt(blockPosition.z)  == Mathf.RoundToInt(currentPosition.z) && 
+                            currentPosition.y - blockPosition.y < 1 && currentPosition.y - blockPosition.y > -1)
+                        {
+                            float temp = blockPosition.y + 1;
+                            foreach (GameObject clone in clones)
+                            {
+                                Vector3 tepPosition = clone.transform.position;
+                                var cha = tepPosition.y - currentPosition.y;
+                                clone.transform.position = new Vector3(tepPosition.x, temp + cha, tepPosition.z);
+                            }
+                            
+                            HideTsCube();
+                            DoShake();
+                            return (true, temp); // 返回元组;
+                        }
+                        // if(block.GetInstanceID()!=clone.GetInstanceID()){
+
+                        // }
+                        // // 对每个方块执行操作
+                        // block.SetActive(false); // 示例：禁用所有方块
+                    }
+                }
+            }
+            return (false,0);
+        }
+    }
+    // public void FlashRed(GameObject block)
+    // {
+    //     if (block == null) return;
+    //     Transform cubeTransform = block.transform.Find("Cube");  
+    //     Renderer renderer = cubeTransform.GetComponent<Renderer>();
+    //     if (renderer == null) return;
+
+    //     // 保证拿到同一个 material（sharedMaterial 不会复制）
+    //     Material mat = renderer.material;
+
+    //     // 记录原始颜色
+    //     if (!originalColors.ContainsKey(renderer))
+    //         originalColors[renderer] = mat.color;
+
+    //     // 先杀掉旧动画
+    //     DOTween.Kill(mat);
+
+    //     // 瞬间变红
+    //     mat.color = Color.red;
+
+    //     // 再渐变回原始颜色
+    //     mat.DOColor(originalColors[renderer], 0.6f).SetEase(Ease.Linear).SetTarget(mat);
+    // }
+     bool checkChange(Vector3 trs,GameObject clone) {    
+        foreach (GameObject block in blocks) {
+            if(clones.Contains(block)){
+                continue;
+            }
+            Vector3 blockPosition = block.transform.position;
+            if (blockPosition.x == trs.x && blockPosition.z == trs.z&& Mathf.Abs(trs.y - blockPosition.y) < 1 ) {
+                FlashRed();
+                return false;
+            }
+            // if(block.GetInstanceID()!=clone.GetInstanceID()){
+                
+            // }
+            // // 对每个方块执行操作
+            // block.SetActive(false); // 示例：禁用所有方块
+        }
+        if (trs.x < -4 ||
+            trs.x > 5 ||
+            trs.z < -4 ||
+            trs.z > 5
+        ) {
+                return false;
+            
+        }    
+        return true;
+    }
+    void event2MoveCube(int moveCode,List<GameObject> list,System.Action<bool> onCompleteCallback){
+        Sequence sequence = DOTween.Sequence();
+        foreach (GameObject obj in list){
+            Vector3 clonePosition = obj.transform.position;
+            if(moveCode==1){
+                sequence.Join(
+                    obj.transform.DOMoveX(clonePosition.x + 1, .2f).SetEase(Ease.Linear).OnStart(() => 
+                    {
+                    })
+                );
+            }
+            if(moveCode==2){
+                sequence.Join(
+                    obj.transform.DOMoveX(clonePosition.x - 1, .2f).SetEase(Ease.Linear).OnStart(() => 
+                    {
+                    })
+                );
+            }
+            if(moveCode==3){
+                sequence.Join(
+                    obj.transform.DOMoveZ(clonePosition.z + 1, .2f).SetEase(Ease.Linear).OnStart(() => 
+                    {
+                    })
+                );
+            }
+            if(moveCode==4){
+                sequence.Join(
+                    obj.transform.DOMoveZ(clonePosition.z - 1, .2f).SetEase(Ease.Linear).OnStart(() => 
+                    {
+                    })
+                );
+            }
+        }
+        
+        sequence.OnComplete(()=>{
+            onCompleteCallback?.Invoke(true);  // 这里传回 true，表示成功
+        });
+    }
+    void goOnCheck(int anctionCode,GameObject clone,List<GameObject> moveCubesLeftx){
+        Vector3 clonePosition = clone.transform.position;
+        if(anctionCode==1){
+            clonePosition.x+=1f;
+        }
+        if(anctionCode==2){
+            clonePosition.x-=1f;
+        }
+        if(anctionCode==3){
+            clonePosition.z+=1f;
+        }
+        if(anctionCode==4){
+            clonePosition.z-=1f;
+        }
+        GameObject cube = isComte(clonePosition);
+        if(cube){
+            moveCubesLeftx.Add(cube);
+            goOnCheck(anctionCode,cube,moveCubesLeftx);
+        }
+    }
+    public GameObject isComte(Vector3 clonePosition){
+        foreach (GameObject block in blocks){
+            Vector3 blockPosition = block.transform.position;
+            
+            if(clones.Contains(block)){
+                continue;
+            }
+            
+            if (Math.Round(blockPosition.x) == Math.Round(clonePosition.x) && blockPosition.z == clonePosition.z && Math.Round(clonePosition.y) == Math.Round(blockPosition.y)){
+                return block;
+            }
+        }
+        return null;
+    }
+    void autoMoveEvent2(){
+        autofuckIndex=0;
+        Vector3 clonePosition = clones[0].transform.position;
+        collPosition.x = clonePosition.x;
+        collPosition.y = clonePosition.y;
+        collPosition.z = clonePosition.z;
+        // clonePosition.x+=1;
+        // List<GameObject> moveCubesLeftx= new List<GameObject>();
+        // GameObject cube = isComte(clonePosition);
+        // if(cube){
+        //     moveCubesLeftx.Add(cube);
+        //     goOnCheck(cube,moveCubesLeftx);
+            
+        //     event2MoveCube(1,moveCubesLeftx);
+        // }
+        int index = 1;
+        foreach (GameObject block in clones){
+            List<GameObject> moveCubesLeftx= new List<GameObject>();
+            moveCubesLeftx.Add(block);
+            Vector3 lastBlockPosition = block.transform.position;
+            Debug.Log(lastBlockPosition.y);
+            autofuck(index,moveCubesLeftx);
+            index++;
+        }
+        // clones.Clear();
+    }
+    // reosXz.Add(blockPosition);
+    public void autofuck(int actionCode,List<GameObject> moveCubesLeftx){
+        goOnCheck(actionCode,moveCubesLeftx[0],moveCubesLeftx);
+        GameObject lastBlock = moveCubesLeftx[moveCubesLeftx.Count - 1];
+        Vector3 lastBlockPosition = lastBlock.transform.position;
+        if(lastBlockPosition.x<5&&lastBlockPosition.x>-4&&lastBlockPosition.z<5&&lastBlockPosition.z>-4){
+            event2MoveCube(actionCode,moveCubesLeftx,(result)=>{
+                if (result)
+                {
+                    autofuck(actionCode,moveCubesLeftx);
+                    Debug.Log("动画完成，可以执行后续逻辑了！");
+                }
+            });
+        }else{
+            blocks.Remove(moveCubesLeftx[0]);
+            CubeManager.Instance.ReturnCube(moveCubesLeftx[0]);
+            autofuckIndex++;
+            Debug.Log(autofuckIndex);
+            if(autofuckIndex==4){
+                findTopNoCube();
+            }
+            
+        }
+        
+       
+    }
+    void findTopNoCube(){
+        for(float i=-4f;i<6;i++){
+            Vector3 position = new Vector3();
+            position.x = i;
+            position.y = collPosition.y;
+            position.z = collPosition.z;
+            bool flag =  GameUtils.isComte(position,blocks);
+            if(!flag){
+                reosXz.Add(position);
+            }
+
+            Vector3 position2 = new Vector3();
+            position2.z = i;
+            position2.y = collPosition.y;
+            position2.x = collPosition.x;
+            bool flag2 =  GameUtils.isComte(position2,blocks);
+            if(!flag2){
+                reosXz.Add(position2);
+            }
+        }
+        autoMove();
+        
+    }
+    void autoMoveEvent3(){
+        List<Vector3> newPositions = GameUtils.GenerateRandomUniquePositions(blocks.Count);
+        Sequence sequence = DOTween.Sequence();
+        // 给方块分配：
+        for (int i = 0; i < blocks.Count; i++)
+        {
+            GameObject obj = blocks[i];
+            sequence.Join(
+                obj.transform.DOMove(newPositions[i], 1f).SetEase(Ease.OutBounce).OnStart(() => 
+                {
+                    
+                })
+            );
+            // allBlocks[i].transform.position = newPositions[i];
+        }
+        sequence.OnComplete(() =>
+        {
+            //  autoMoveEvent(0);
+            checkLineBoomActor();
+        }); 
+       
+        // List<GameObject> allBlocks = GameUtils.GetHighestBlocks(blocks);
+        // Sequence sequence = DOTween.Sequence();
+        // sequence.Append(
+        //     obj.transform.DOMoveY(y + i + 1, .2f).SetEase(Ease.OutBounce).OnStart(() => 
+        //     {
+        //         var key = elvels[elvelIndex];
+        //         musicManager.PlayMoveMusic(key);
+        //     })
+        // );
+    }
+    void EnableLandedBlockShadows()
+    {
+        foreach (GameObject clone in clones)
+        {
+            if (clone == null) continue;
+            GameUtils.SetBlockShadowCasting(clone.transform, true);
+        }
+    }
+
+    public void blockdown2()
+    {
+        GameUtils.PlayLandingScreenShake();
+        foreach (GameObject clone in clones)
+        {
+            if (clone == null) continue;
+            GameUtils.CaptureBlockRestColor(clone.transform);
+            GameUtils.ShowBlockVisual(clone.transform);
+            GameUtils.PlayLandingHighlight(clone.transform);
+        }
+        EnableLandedBlockShadows();
+    }
+    void cubeDownEndType2(float distance){
+        HideTsCube();
+        blockdown2();
+        maxfill();
+        ScheduleLandingFallback();
+        if(downCubeType==1){
+            cubeDownEnd(distance);
+        }else if(downCubeType==3){
+            autoMoveEvent(0);
+        }else if(downCubeType==4){
+            autoMoveEvent2();
+        }else if(downCubeType==5){
+            autoMoveEvent3();
+        }else if(downCubeType==2){
+            if (reosXz.Count == 0)
+            {
+                cubeDownEnd(distance);
+                return;
+            }
+            Sequence sequence = DOTween.Sequence();
+            int noBoomCount = 0;
+            foreach (var position in reosXz)
+            {
+                List<GameObject> objectsTop = new List<GameObject>();
+                List<GameObject> objectsBottm = new List<GameObject>();
+                foreach (GameObject block in blocks)
+                {
+                    Vector3 blockPosition = block.transform.position;
+                    if (Math.Round(position.z) == Math.Round(blockPosition.z) && Math.Round(position.x) == Math.Round(blockPosition.x))
+                    {
+                        // if (blockPosition.y == position.y)
+                        if(clones.Contains(block))
+                        {
+                            continue;
+                        }
+                        objectsBottm.Add(block);
+                    }    
+                }
+                foreach (GameObject clone in clones)
+                {
+                    Vector3 clonePosition = clone.transform.position;
+                    if (Math.Round(position.z) == Math.Round(clonePosition.z) && Math.Round(position.x) == Math.Round(clonePosition.x))
+                    {
+                        objectsTop.Add(clone);
+                    }    
+                    
+                }
+                objectsTop.Sort((a, b) => a.transform.position.y.CompareTo(b.transform.position.y));
+                GameObject maxYCube = null;
+                float y = -1f;
+                if(objectsBottm.Count>0){
+                    maxYCube= objectsBottm.OrderByDescending(cube => cube.transform.position.y).FirstOrDefault();
+                    y = maxYCube.transform.position.y;
+                }
+        //     foreach (GameObject clone in clones)
+        // {
+        //     if (clone != null)
+        //     {
+        //         Vector3 currentPosition = clone.transform.position;
+        //         if(currentPosition.y>15){
+        //             StatusContant.GAMESTATUS=10;
+        //             return;
+        //         }
+        //         Transform cubeTransform = clone.transform.Find("Cube");  
+        //         cubeTransform.gameObject.AddComponent<Cube>();
+        //         Renderer renderer = cubeTransform.GetComponent<Renderer>();
+             
+               
+        //             renderer.material = staticMaterial;
+        //             // renderer.material.color = new Color(.3f,.3f,0);
+               
+        //             // renderer.material = dynamicMaterial;
+        //             // renderer.material.color = new Color(1,1,1);
+                
+        //     }
+        // }
+                for(var i=0;i<objectsTop.Count;i++){
+                    var obj = objectsTop[i];
+                    if(Math.Round(obj.transform.position.y)>y + i + 1){
+                        noBoomCount++;
+                        // StatusContant.UPDATEFLAG=2;
+                        if(mangDownType==1){
+                            sequence.Append(
+                                obj.transform.DOMoveY(y + i + 1, .2f).SetEase(Ease.OutBounce).OnStart(() => 
+                                {
+                                    var key = elvels[elvelIndex];
+                                    musicManager.PlayMoveMusic(key);
+                                })
+                            );
+                        }
+                        if(mangDownType==2){
+                            sequence.Join(obj.transform.DOMoveY(y + i + 1, .5f).SetEase(Ease.OutBounce).OnStart(() => {
+                                Debug.Log("Move Tween Started!");
+                            }));
+                        }
+                    }
+                }
+            
+            }  
+            
+            if (noBoomCount == 0)
+            {
+                StatusContant.UPDATEFLAG = 1;
+                cubeDownEnd(distance);
+                return;
+            }
+
+            sequence.OnComplete(() =>
+                {
+                    StatusContant.UPDATEFLAG=1;
+                    FinishLanding();
+                });  
+        }
+        
+    }
+    public void DoShake()//震动
+    {
+        // 落地震动在 blockdown2 中触发，避免在 checkBoom 阶段干扰下落逻辑
+    }
+
+    void EnsureBlockCycleMaterials()
+    {
+        if (blockCycleMaterials == null || blockCycleMaterials.Length < 3)
+            blockCycleMaterials = new Material[3];
+
+        if (blockCycleMaterials[0] == null)
+            blockCycleMaterials[0] = Resources.Load<Material>("BlockCycle/BlockCycleMetal1");
+        if (blockCycleMaterials[1] == null)
+            blockCycleMaterials[1] = Resources.Load<Material>("BlockCycle/BlockCycleMetal2");
+        if (blockCycleMaterials[2] == null)
+            blockCycleMaterials[2] = Resources.Load<Material>("BlockCycle/BlockCycleMetal3");
+    }
+
+    public void CycleBlockMaterials()
+    {
+        EnsureBlockCycleMaterials();
+        blockCycleMaterialIndex = (blockCycleMaterialIndex + 1) % blockCycleMaterials.Length;
+        Material mat = blockCycleMaterials[blockCycleMaterialIndex];
+        if (mat == null)
+        {
+            Debug.LogWarning("方块材质切换失败：材质未配置");
+            return;
+        }
+
+        var applied = new HashSet<GameObject>();
+        foreach (GameObject block in blocks)
+            ApplyBlockCycleMaterial(block, mat, applied);
+        foreach (GameObject block in clones)
+            ApplyBlockCycleMaterial(block, mat, applied);
+        foreach (GameObject block in clonesFront)
+            ApplyBlockCycleMaterial(block, mat, applied);
+    }
+
+    void ApplyBlockCycleMaterial(GameObject block, Material mat, HashSet<GameObject> applied)
+    {
+        if (block == null || !applied.Add(block))
+            return;
+        GameUtils.SetBlockVisualMaterial(block.transform, mat);
+    }
+
+    void autoMoveEvent(float yMin){
+        reosXz.Clear();
+        List<GameObject> floating = GameUtils.GetFloatingBlocks(blocks,yMin);
+
+        foreach (GameObject f in floating)
+        {
+            if (f == null) continue;
+            Vector3 blockPosition = f.transform.position;
+            blockPosition.y -= 1f;
+            bool exists = false;
+            foreach (Vector3 p in reosXz)
+            {
+                if (Mathf.Round(p.x) == Mathf.Round(blockPosition.x)
+                    && Mathf.Round(p.y) == Mathf.Round(blockPosition.y)
+                    && Mathf.Round(p.z) == Mathf.Round(blockPosition.z))
+                {
+                    exists = true;
+                    break;
+                }
+            }
+            if (!exists)
+                reosXz.Add(blockPosition);
+        }
+        autoMove();
+    }
+    void autoMove(){
+        if (reosXz.Count == 0)
+        {
+            if (isBoomCombe)
+                checkLineBoomActor();
+            else
+                FinishLanding();
+            return;
+        }
+        ScheduleLandingFallback();
+        Sequence sequence = DOTween.Sequence();
+        foreach (var position in reosXz)
+        {
+            List<GameObject> objectsTop = new List<GameObject>();
+            List<GameObject> objectsBottm = new List<GameObject>();
+            foreach (GameObject block in blocks)
+            {
+                Vector3 blockPosition = block.transform.position;
+                if (Math.Round(position.z) == Math.Round(blockPosition.z) && Math.Round(position.x) == Math.Round(blockPosition.x))
+                {
+                    if (blockPosition.y == position.y)
+                    {
+                        continue;
+                    }
+                    if(blockPosition.y>position.y){
+                        objectsTop.Add(block);
+                    }else{
+                        objectsBottm.Add(block);
+                    }
+                    
+                }    
+            }
+            
+            objectsTop.Sort((a, b) => a.transform.position.y.CompareTo(b.transform.position.y));
+            GameObject maxYCube = null;
+            float y = -1f;
+            if(objectsBottm.Count>0){
+                maxYCube= objectsBottm.OrderByDescending(cube => cube.transform.position.y).FirstOrDefault();
+                y = maxYCube.transform.position.y;
+            }
+           
+            for(var i=0;i<objectsTop.Count;i++){
+                var obj = objectsTop[i];
+                    // if(mangDownType==1){
+                    if(false){
+                        
+                        Vector3 currentPosition = obj.transform.position;
+                        Transform cubeTransform = obj.transform.Find("Cube");  
+                        Renderer renderer = cubeTransform.GetComponent<Renderer>();
+                        Color color =renderer.material.color;
+                        renderer.material.color = new Color(0,0,0);
+                        
+                        sequence.Append(
+                            obj.transform.DOMoveY(y + i + 1, .1f).SetEase(Ease.OutBounce).OnStart(() => 
+                            {
+                               
+                            }).OnComplete(() =>
+                            {
+                                Vector3 pos = obj.transform.position;
+                                pos.x = Mathf.Round(pos.x);
+                                pos.y = Mathf.Round(pos.y);
+                                pos.z = Mathf.Round(pos.z);
+                                obj.transform.position = pos;
+                            })
+                        ).Join(
+                            renderer.material.DOColor(color, .1f).OnStart(() => Debug.Log("1111111")) // 调试信息
+                        );
+                    }
+                    if(true){
+                        sequence.Join(obj.transform.DOMoveY(y + i + 1, .5f).SetEase(Ease.OutBounce).OnStart(() => {
+                            Debug.Log("Move Tween Started!");
+                        }).OnComplete(() =>
+                        {
+                            Vector3 pos = obj.transform.position;
+                            pos.x = Mathf.Round(pos.x);
+                            pos.y = Mathf.Round(pos.y);
+                            pos.z = Mathf.Round(pos.z);
+                            obj.transform.position = pos;
+                        }));
+                        // var key = elvels[elvelIndex];
+                        // musicManager.PlayMoveMusic(key);
+                    }
+            }
+           
+        }  
+        sequence.OnComplete(() =>
+            {
+                if (isBoomCombe)
+                    checkLineBoomActor();
+                else
+                    FinishLanding();
+            });  
+    }
+    void foo(){
+
+    }
+    void boomSkillDoing(List<List<GameObject>> list)
+    {
+        if (list.Count==0)
+        {
+            checkLineBoomNext(1);
+        }
+        else
+        {
+        // DOVirtual.DelayedCall(0.05f, () =>
+        //     {
+                List<GameObject> lis1 = list[0];
+                list.RemoveAt(0);
+                boomSkillDoing(list);
+                
+                MainManager.PlayBoom(lis1);
+                foreach (GameObject a in lis1)
+                {
+                    blocks.Remove(a);
+                    CubeManager.Instance.ReturnCube(a);
+                }
+                foreach (GameObject b in lis1)
+                {
+                    Vector3 currentPosition = b.transform.position;
+                    Color blockColor = GameUtils.GetBlockVisualColor(b.transform);
+                    explosionController.ExplodeAtPosition(currentPosition, blockColor, 4f);
+                }
+                // length+=result.Count;
+                // lightSkill(result,++index,length);
+            // });
+        }
+        
+    }
+    void queryBoom(List<List<GameObject>> list,float fange)
+    {
+        List<GameObject> result = new List<GameObject>();
+        foreach (GameObject b in clones)
+        {
+            result = LightningSearch.GetBlocksInRange(blocks, b, fange);
+
+            // 👉 已存在的全部方块
+            var exist = list.SelectMany(x => x).ToHashSet();
+
+            // 👉 过滤 + 去重
+            result = result
+                .Where(x => x != null && !exist.Contains(x))
+                .Distinct()
+                .ToList();
+
+            // 👉 只有有内容才加入
+            if (result.Count > 0)
+            {
+                list.Add(result);
+            }
+        }
+        if (fange<3)
+        {
+            DOVirtual.DelayedCall(0.1f, () =>
+            {
+                fange++;
+                queryBoom(list,fange);
+                // MainManager.KillMusic(index);
+                // MainManager.PlayBoom(result);
+                foreach (GameObject b in result)
+                {
+                    Transform cube1 = b.transform.Find("Cube1");
+                    if (cube1 == null) continue;
+
+                    GameUtils.ShowBlockVisual(b.transform);
+                    foreach (Renderer renderer in cube1.GetComponentsInChildren<Renderer>(true))
+                    {
+                        renderer.material.color = Color.white;
+                        renderer.material.SetColor("_EmissionColor", Color.white * 3f);
+                    }
+                }
+
+                // length+=result.Count;
+                // lightSkill(result,++index,length);
+            });
+        }
+        else
+        {
+            Sequence seq = DOTween.Sequence();
+            
+            foreach (List<GameObject> blist in list)
+            {
+                foreach (GameObject aobj in blist)
+                {
+                    seq.Join(
+                        aobj.transform.DOScale(.8f, 0.2f)
+                            .SetLoops(2, LoopType.Yoyo)
+                    );
+                }
+            }
+            seq.AppendCallback(() =>
+            {
+                MainManager.KillMusic(1);
+                boomSkillDoing(list);
+            });
+            
+        }
+        
+
+    }
+     void boomSkill()
+    {
+        List<List<GameObject>> result =new List<List<GameObject>>();
+        
+        queryBoom(result,1);
+    }    
+    void lightSkill(List<GameObject> resultClones,int index,int length)
+    {
+        List<GameObject> result = new List<GameObject>();
+        HashSet<GameObject> currentGroup = new HashSet<GameObject>(resultClones);
+        foreach (GameObject clone in resultClones)
+        {
+            List<GameObject> result1 = LightningSearch.GetNeighbors(blocks,clone,currentGroup);
+            result.AddRange(result1);
+        }
+        
+        foreach (GameObject b in result)
+        {
+            Color blockColor = GameUtils.GetBlockVisualColor(b.transform);
+            Vector3 currentPosition = b.transform.position;
+            explosionController.ExplodeAtPosition(currentPosition, blockColor, 4f);
+                
+            
+        }
+            if (result.Count!=0)
+            {
+                
+                DOVirtual.DelayedCall(0.03f, () =>
+                {
+                    MainManager.KillMusic(index);
+                    MainManager.PlayBoom(result);
+                    foreach (GameObject a in result)
+                    {
+                        blocks.Remove(a);
+                        CubeManager.Instance.ReturnCube(a);
+                    }
+                    length+=result.Count;
+                    lightSkill(result,++index,length);
+                });
+            }
+            else
+            {
+                checkLineBoomNext(1);
+            }
+        
+        
+        
+         
+    }
+    void FinishLanding()
+    {
+        clones.Clear();
+        DOTween.Kill("LandingFallback");
+        completedCount = 0;
+        animationCount = 0;
+        AtmosphereLightCycle.CycleNext();
+        checkLineBoomActor();
+        PlayLandingSoundIfNeeded();
+    }
+
+    void FinishBoomChain()
+    {
+        DOTween.Kill("LandingFallback");
+        DOTween.Kill("BoomFallback");
+        DOTween.Kill("LineClearFx");
+        DOTween.Kill("GamePlay");
+        isBoomCombe = false;
+        isDownboom = false;
+        isCombed = false;
+        killCount = 0;
+        shakeNum = 0;
+        reosXz.Clear();
+        ResetKillBars();
+        StatusContant.GAMESTATUS = 1;
+        CreateBox();
+    }
+
+    void ResetKillBars()
+    {
+        if (kill3Bar != null)
+        {
+            kill3Bar.DOKill();
+            kill3Bar.fillAmount = 0f;
+        }
+        if (kill4Bar != null)
+        {
+            kill4Bar.DOKill();
+            kill4Bar.fillAmount = 0f;
+        }
+        if (killtotalBar != null)
+        {
+            killtotalBar.DOKill();
+            killtotalBar.fillAmount = 0f;
+        }
+    }
+
+    void ScheduleLandingFallback(float delay = 3f)
+    {
+        DOTween.Kill("LandingFallback");
+        DOVirtual.DelayedCall(delay, () =>
+        {
+            if (StatusContant.GAMESTATUS != 2 || StatusContant.UPDATEFLAG != 1)
+                return;
+            Debug.LogWarning("Landing fallback: forcing next box");
+            isBoomCombe = false;
+            isDownboom = false;
+            isCombed = false;
+            StatusContant.GAMESTATUS = 1;
+            CreateBox();
+        }).SetId("LandingFallback");
+    }
+
+    void ScheduleBoomFallback(float delay = 4f)
+    {
+        DOTween.Kill("BoomFallback");
+        DOVirtual.DelayedCall(delay, () =>
+        {
+            if (StatusContant.GAMESTATUS == 2 && (isBoomCombe || isCombed))
+            {
+                Debug.LogWarning("Boom fallback: forcing next box");
+                FinishBoomChain();
+            }
+        }).SetId("BoomFallback");
+    }
+
+    void OnSequenceComplete()
+    {
+        if (StatusContant.skillStatus==1)
+        {
+            lightSkill(clones,1,0);
+        }
+        else if(StatusContant.skillStatus==2)
+        {
+            boomSkill();
+        }
+        else
+        {
+            completedCount++;
+            if (completedCount == animationCount)
+            {
+                
+                // var result =  checkLineBoom();
+                // checkLineBoomNext(result);
+                checkLineBoomActor();
+            }
+        }
+        
+    }
+    void nextUp()
+    {
+        StatusContant.GAMESTATUS = 2;
+        autoMove();
+    }
+    void commitCubes()
+    {
+        FinishBoomChain();
+    }
+    void nextUpNew()
+    {
+        if(StatusContant.GAMESTATUS==2){
+            if (isBoomCombe && GameUtils.GetFloatingBlocks(blocks, 0).Count > 0)
+            {
+                isDownboom = true;
+                checkLineBoomNext(0);
+                return;
+            }
+            if(StatusContant.ShakeFlag==1){
+                if(shakeNum>=StatusContant.fireNum){
+                    shakeNum=0;
+                    killCount=0;
+                    skillShakeGround();
+                    return;
+                }else{
+                }
+            }else{
+                StatusContant.GAMESTATUS = 1;
+                CreateBox();
+                return;
+            }
+            if(StatusContant.killFlag==1){
+                if(killCount>=StatusContant.combeNum){
+                    shakeNum=0;
+                    killCount=0;
+                    skillShakeGround();
+                    return;
+                }
+            }
+            FinishBoomChain();
+        }
+    }
+    void checkLineBoomNext(int index){
+        if (isDownboom)
+        {
+            isDownboom = false;
+            StatusContant.GAMESTATUS = 2;
+            autoMoveEvent(0);
+            return;
+        }
+        nextUpNew();
+    }
+    void skillShakeGround(){
+        // float threshold = 1f;
+        // Color c =  new Color(1f, 1f, 1f);
+        // // skyboxMaterial.SetColor("_Tint", new Color(1f, 1f, 1f));
+        // foreach (var r in blocks)
+        // {
+        //     if (r == null) continue;
+        //     float y = r.transform.position.y;
+        //     Transform cubeTransform = r.transform.Find("Cube"); 
+        //     Renderer renderer = cubeTransform.GetComponent<Renderer>();
+        //     Color ctemp= renderer.material.color;
+        //     renderer.material = shakeMaterial;
+        //     renderer.material.color = ctemp;
+        // }
+        
+        // DOTween.To(
+        //     () => skyboxMaterial.GetColor("_Tint"),
+        //     x => skyboxMaterial.SetColor("_Tint", x),
+        //     c,
+        //     1f
+        // );
+        
+        Sequence seq = DOTween.Sequence();
+            MainManager.ShakeMusic();
+            if (blocks.Count == 0)
+            {
+                FinishBoomChain();
+                return;
+            }
+            foreach (var b in blocks)
+            {
+                if (b == null) continue;
+
+                Transform t = b.transform;
+
+                Vector3 startPos = t.position;
+                Vector3 upPos = startPos + Vector3.up * 1f;
+
+                t.DOKill(); // 防止叠加动画
+
+                Sequence one = DOTween.Sequence();
+
+                one.Append(t.DOMove(upPos, 0.15f).SetEase(Ease.OutQuad));
+                one.Append(t.DOMove(startPos, 0.07f).SetEase(Ease.InQuad));
+
+                seq.Join(one); // ⭐ 同时播放
+            }
+
+            seq.OnComplete(() =>
+            {
+                // MainManager.ShakeMusic();
+                autoMoveEvent(0);
+            });
+        // DOTween.To(() => threshold, x => threshold = x, 10f, .1f)
+            // .OnUpdate(() =>
+            // {
+            //     foreach (var r in blocks)
+            //     {
+            //         if (r == null) continue;
+
+            //         float y = r.transform.position.y;
+            //         Transform cubeTransform = r.transform.Find("Cube"); 
+            //         Renderer renderer = cubeTransform.GetComponent<Renderer>();
+            //         if (y <= threshold)
+                         
+            //             renderer.material.color = Color.red;
+            //         else
+            //             renderer.material.color = Color.white;
+            //     }
+            // })
+            // .OnComplete(()=>{
+                
+                
+            // });
+        
+    }
+    void skillTimeStopGround(){
+        // float threshold = 1f;
+        // Color c =  new Color(0/255f, 43/255f, 43/255f);
+        // // skyboxMaterial.SetColor("_Tint", new Color(1f, 1f, 1f));
+        
+        
+        // DOTween.To(
+        //     () => skyboxMaterial.GetColor("_Tint"),
+        //     x => skyboxMaterial.SetColor("_Tint", x),
+        //     c,
+        //     1f
+        // );
+        MainManager.ShakeMusic();
+        // DOTween.To(() => threshold, x => threshold = x, 10f, .1f)
+            // .OnUpdate(() =>
+            // {
+            //     foreach (var r in blocks)
+            //     {
+            //         if (r == null) continue;
+
+            //         float y = r.transform.position.y;
+            //         Transform cubeTransform = r.transform.Find("Cube"); 
+            //         Renderer renderer = cubeTransform.GetComponent<Renderer>();
+            //         if (y <= threshold)
+                         
+            //             renderer.material.color = Color.red;
+            //         else
+            //             renderer.material.color = Color.white;
+            //     }
+            // })
+            // .OnComplete(()=>{
+                
+                autoMoveTimeStopEvent();
+            // });
+        
+    }
+    void autoMoveTimeStopEvent(){
+        Sequence seq = DOTween.Sequence();
+        Camera cam = Camera.main;
+        if (cam == null)
+        {
+            Debug.LogWarning("没有找到 MainCamera！");
+            return;
+        }
+        // seq.Append(cam.transform.DOLocalMoveZ(-300, 0.4f).SetEase(Ease.OutQuad).OnComplete(()=>{
+        //     foreach (var r in blocks)
+        //     {
+        //         if (r == null) continue;
+        //         float y = r.transform.position.y;
+        //         Transform cubeTransform = r.transform.Find("Cube"); 
+        //         Renderer renderer = cubeTransform.GetComponent<Renderer>();
+        //         Color ctemp= renderer.material.color;
+        //         renderer.material = TimeStopMaterial;
+        //         renderer.material.color = ctemp;
+        //     }
+        // })); // 局部Z到100
+        // seq.Append(cam.transform.DOLocalMoveZ(-50, .1f).SetEase(Ease.OutQuad));  // 局部Z到50
+
+        // seq.OnComplete(() =>
+        // {
+            ManycubeDown();
+            Debug.Log("相机缩放动画完成！");
+        // });
+        // Camera.main.transform.DOShakePosition(2f, 0.2f, 10, 90, false, true).OnComplete(() =>
+        // {
+        //     foreach (var r in blocks)
+        //         {
+        //             if (r == null) continue;
+        //             float y = r.transform.position.y;
+        //             Transform cubeTransform = r.transform.Find("Cube"); 
+        //             Renderer renderer = cubeTransform.GetComponent<Renderer>();
+        //                 Color ctemp= renderer.material.color;
+        //             renderer.material = staticMaterial;
+        //             renderer.material.color = ctemp;
+        //         }
+        //         // skyboxMaterial.SetColor("_Tint", new Color(0f, 0f, 0f));
+        //     DOTween.To(
+        //         () => skyboxMaterial.GetColor("_Tint"),
+        //         x => skyboxMaterial.SetColor("_Tint", x),
+        //         new Color(0f, 0f, 0f),
+        //         1f
+        //     );
+        //     // 在这里执行震动结束后的逻辑
+        // });
+    
+    }
+    void ManycubeDown()
+    {
+        
+        // int num = UnityEngine.Random.Range(16, 20);
+        // List<GameObject> objList = new List<GameObject>();
+        // List<GameObject> boomCubeList = new List<GameObject>();
+        // List<float> maxYList = new List<float>();
+        // for (int i=0;i<num;i++)
+        // {
+        //     int randomX = UnityEngine.Random.Range(-4, 5);
+        //     int randomZ = UnityEngine.Random.Range(-4, 5);
+        //     Vector3 randomPos = new Vector3(randomX, 15f, randomZ);
+        //     GameObject clone = FlyingBlockManager.Instance.SpawnAndFly(randomPos, Vector3.one);
+        //     // GameObject clone = CubeManager.Instance.GetCube(randomPos, Quaternion.identity);
+        //     // Transform cubeTransform = clone.transform.Find("Cube");
+        //     // // cubeTransform.gameObject.SetActive(false);
+        //     // // Transform boom = clone.transform.Find("boom");
+        //     // // boom.gameObject.SetActive(true);
+        //     // Renderer renderer = cubeTransform.GetComponent<Renderer>();
+        //     // if (renderer != null)
+        //     // {
+        //     //     // renderer.material = TimeStopMaterial; // 注意：material 会实例化材质
+        //     // }
+        //     float maxY = -1f;
+        //     GameObject boomCube=null;
+        //     foreach (GameObject block in blocks)
+        //     {
+        //         Vector3 blockPosition = block.transform.position;
+        //         if (randomPos.x==Math.Round(blockPosition.x)&&randomPos.z==Math.Round(blockPosition.z))
+        //         {
+        //             if (blockPosition.y>maxY)
+        //             {
+        //                 maxY = blockPosition.y;
+        //                 boomCube=block;
+        //             }
+        //         }
+        //     }   
+        //     // float delay = UnityEngine.Random.Range(.5f, 2f);
+        //     boomCubeList.Add(boomCube);
+        //     maxYList.Add(maxY);
+        //     objList.Add(clone);
+        //     // sequence.AppendInterval(delay);  // 在 sequence 内延迟
+        // }
+        
+        // DOVirtual.DelayedCall(1, () =>
+        //     {   
+        //         Sequence sequence = DOTween.Sequence();
+        //         int index = 0;
+        //         foreach (GameObject fLYobj in objList)
+        //         {
+        //             float maxY =maxYList[index];
+        //             GameObject boomCube=boomCubeList[index];
+        //             sequence.Append(
+        //                 fLYobj.transform.DOMoveY(maxY+1, .2f)
+        //                 .SetEase(Ease.OutQuad)
+        //                 .OnStart(() =>
+        //                 {
+        //                         MainManager.speedDownMusic();
+        //                 })
+        //                 .OnComplete(() =>
+        //                 {
+        //                     if (boomCube!=null)
+        //                     {
+                                
+        //                         MainManager.KillMusic();
+        //                         // boomCube.GetComponent<BlockController>().TriggerExplosion();
+        //                         Vector3 currentPosition = boomCube.transform.position;
+        //                         explosionController.ExplodeAtPosition(currentPosition,1);
+        //                         CubeManager.Instance.ReturnCube(boomCube);
+        //                         blocks.Remove(boomCube);
+        //                     }
+        //                     fLYobj.SetActive(false);
+        //                     DOVirtual.DelayedCall(1, () =>
+        //                     {
+        //                         Destroy(fLYobj);
+        //                     });
+                            
+        //                 })
+        //             );
+        //             index++;
+        //         }
+        //         sequence.OnComplete(() =>
+        //         {
+        //             foreach (var r in blocks)
+        //                 {
+        //                     if (r == null) continue;
+        //                     Transform cubeTransform = r.transform.Find("Cube"); 
+        //                     Renderer renderer = cubeTransform.GetComponent<Renderer>();
+        //                     Color ctemp= renderer.material.color;
+        //                     renderer.material = staticMaterial;
+        //                     renderer.material.color = ctemp;
+        //                 }
+        //                 // skyboxMaterial.SetColor("_Tint", new Color(0f, 0f, 0f));
+        //             DOTween.To(
+        //                 () => skyboxMaterial.GetColor("_Tint"),
+        //                 x => skyboxMaterial.SetColor("_Tint", x),
+        //                 new Color(0f, 0f, 0f),
+        //                 1f
+        //             );
+        //             autoMove();
+        //         });
+        //     });
+        // AtmosphereProxy.SetTracksPitch(.5f);  
+        // SlowBorderController.Instance.Play(killCount);
+        killCount=0;
+        autoMove();
+        
+    }
+    void BoomNextSetup(List<GameObject> rblock,List<List<GameObject>> result)
+    {
+        List<GameObject> desList = new List<GameObject>();
+        foreach (GameObject rts in rblock)
+        {
+            if (rts == null) continue;
+            desList.Add(rts);
+        }
+        if (desList.Count == 0)
+        {
+            BoomSetup(result);
+            return;
+        }
+        killCount++;
+        if (FloatTextManager.Instance != null && desList.Count > 0)
+            FloatTextManager.Instance.Show("+" + desList.Count * killCount, desList.Count * killCount, killCount, desList[0].transform);
+
+        float time = (0.1f-killCount*.01f)<0.01f?0.01f:(0.5f-killCount*.1f);
+        DOVirtual.DelayedCall(time, () =>
+            {
+                BlockExplosion fx = EnsureExplosionController();
+                foreach (GameObject b in desList)
+                {
+                    if (b == null) continue;
+                    if (fx != null)
+                    {
+                        Color blockColor = GameUtils.GetBlockVisualColor(b.transform);
+                        fx.ExplodeAtPosition(b.transform.position, blockColor, 4f);
+                    }
+                }
+                if (desList.Count > 0)
+                {
+                    Color c = GameUtils.GetBlockVisualColor(desList[0].transform);
+                    if (SlowBorderPowerController.Instance != null)
+                        SlowBorderPowerController.Instance.SetColor(c);
+                    AtmosphereProxy.SetTheme(c);
+                }
+                MainManager.KillMusic(killCount);
+                MainManager.PlayBoom(desList);
+                foreach (GameObject b in desList)
+                {
+                    if (b == null) continue;
+                    blocks.Remove(b);
+                    clones.Remove(b);
+                    CubeManager.Instance.ReturnCube(b);
+                }  
+                DOVirtual.DelayedCall(0.1f, () =>
+                {
+                    BoomSetup(result);
+                });
+            });
+                
+    }
+    BlockExplosion EnsureExplosionController()
+    {
+        if (explosionController != null)
+            return explosionController;
+
+        explosionController = FindObjectOfType<BlockExplosion>(true);
+        if (explosionController != null && !explosionController.gameObject.activeSelf)
+            explosionController.gameObject.SetActive(true);
+
+        return explosionController;
+    }
+
+    void BoomSetup(List<List<GameObject>> result)
+    {
+        FinishBoomChain();
+    }
+    void checkLineBoomActor(){
+        HideTsCube();
+        reosXz.Clear();
+
+        List<GameObject> desList = TetrisChecker.GetFullLineBlocks(blocks);
+        if (desList.Count == 0)
+        {
+            if (isBoomCombe && GameUtils.GetFloatingBlocks(blocks, 0).Count > 0)
+                isDownboom = true;
+            checkLineBoomNext(0);
+            return;
+        }
+
+        Camera cam = Camera.main;
+        if (cam != null)
+            cam.transform.DOLocalMove(hitPos, 0.25f).SetEase(Ease.OutQuad);
+        isBoomCombe = true;
+        isDownboom = true;
+        ScheduleBoomFallback();
+
+        if (desList.Count / 3 > shakeNum)
+            shakeNum = desList.Count / 3;
+        killCount++;
+
+        var fxData = new List<(Vector3 pos, Color color)>(desList.Count);
+        foreach (GameObject b in desList)
+        {
+            if (b == null) continue;
+            fxData.Add((b.transform.position, GameUtils.GetBlockVisualColor(b.transform)));
+        }
+
+        foreach (GameObject c in desList)
+            GameUtils.ShowBoomVisual(c.transform);
+
+        BlockExplosion fx = EnsureExplosionController();
+        foreach (GameObject b in desList)
+        {
+            if (b == null) continue;
+            Cube attr = b.GetComponent<Cube>();
+            if (attr != null && attr.type == 2)
+                flyToUI.Fly(b, attr);
+        }
+        foreach (var item in fxData)
+        {
+            if (fx != null)
+                fx.ExplodeAtPosition(item.pos, item.color, 4f);
+        }
+        if (desList.Count > 0)
+        {
+            Color c = fxData.Count > 0 ? fxData[0].color : Color.white;
+            if (SlowBorderPowerController.Instance != null)
+                SlowBorderPowerController.Instance.SetColor(c);
+            AtmosphereProxy.SetTheme(c);
+        }
+
+        DOVirtual.DelayedCall(0.08f, () =>
+        {
+            try
+            {
+                MainManager.KillMusic(killCount);
+                MainManager.PlayBoom(desList);
+                foreach (GameObject b in desList)
+                {
+                    if (b == null) continue;
+                    blocks.Remove(b);
+                    clones.Remove(b);
+                    CubeManager.Instance.ReturnCube(b);
+                }
+                checkLineBoomActor();
+            }
+            catch (System.Exception e)
+            {
+                Debug.LogException(e);
+                FinishBoomChain();
+            }
+        }).SetId("LineClearFx");
+    }
+   
+    (List<(int x, int y)>, List<(int z, int y)>) checkLineBoom(){
+        reosXz.Clear();
+        var result = TetrisChecker.CheckTetrisLayers(blocks);
+        List<(int x, int y)> listXy = result.Item1;
+        List<(int z, int y)> listZy = result.Item2;
+        List<GameObject> desList = new List<GameObject>();
+        if(listXy.Count!=0){
+            foreach (GameObject block in blocks)
+            {
+                Vector3 blockPosition = block.transform.position;
+                foreach (var row in listXy)
+                {
+                    if(row.y==Math.Round(blockPosition.y)&&row.x==Math.Round(blockPosition.x)){
+                        reosXz.Add(blockPosition);
+                        desList.Add(block);
+                        Destroy(block);
+                    }
+                }
+            }    
+        }
+        if(listZy.Count!=0){
+            foreach (GameObject block in blocks)
+            {
+                Vector3 blockPosition = block.transform.position;
+                foreach (var col in listZy)
+                {
+                    if(col.y==Math.Round(blockPosition.y)&&col.z==Math.Round(blockPosition.z)){
+                        reosXz.Add(blockPosition);
+                        desList.Add(block);
+                        Destroy(block);
+                    }
+                }
+            }    
+        }
+        int? value = GameUtils.GetCommonXorZ(desList);
+        foreach (GameObject b in desList)
+            {
+                blocks.Remove(b);
+            } 
+
+        
+        if(desList.Count!=0){
+            int score = GameUtils.CalculateScore((int)value);
+        }      
+             
+        return result;
+    }
+    void hideOrShow(){
+        GameObject targetObject = GameObject.FindWithTag("cMain");
+        Transform cubeTransform = targetObject.transform.Find("c1");
+        Quaternion originalRot = cubeTransform.transform.rotation;
+        if(originalRot.eulerAngles.x>50){
+            foreach(GameObject c in clonesFront){
+                c.SetActive(false);
+            }      
+        }else{
+            foreach(GameObject c in clonesFront){
+                c.SetActive(true);
+            }   
+        }
+        
+    }
+    void updateTS(){
+         foreach(GameObject tsCube in tsCubes){
+            tsCube.SetActive(true);
+        } 
+        // if(clones.Count!=0){
+        //     foreach(GameObject tsCube in tsCubes){
+        //         tsCube.SetActive(true);
+        //     }   
+            
+        // }else{
+        //     foreach(GameObject tsCube in tsCubes){
+        //         tsCube.SetActive(false);
+        //     }  
+        // }
+        
+        GameObject objt = null;
+        int objIndex = 0;
+        int index = 0;
+        foreach (GameObject clone in clones)
+            {
+                GameObject obj = null;
+                float minY = 0;
+                if (clone != null) 
+                {
+                    Vector3 currentPosition = clone.transform.position;
+                    // clone.transform.position = currentPosition;
+                    foreach (GameObject block in blocks) {
+                        if(clones.Contains(block)){
+                            continue;
+                        }
+                        Vector3 blockPosition = block.transform.position;
+                        if (Math.Round(blockPosition.x) == Math.Round(currentPosition.x) && Math.Round(blockPosition.z) == Math.Round(currentPosition.z)) {
+                            if (blockPosition.y < currentPosition.y)
+                            {
+                                if(minY<=blockPosition.y){
+                                    minY = blockPosition.y;
+                                    obj = block;
+                                // objt = block;
+                                // objIndex = index;ferwdfgwer
+                                }
+                            }
+                            // float y =  Math.Abs(blockPosition.y- currentPosition.y);
+                            // if(maxY>y){
+                            //     maxY = y;
+                            //     obj = block;
+                            //     // objt = block;
+                            //     // objIndex = index;
+                            // }
+                        }
+                        // if(block.GetInstanceID()!=clone.GetInstanceID()){
+                            
+                        // }
+                        // // 对每个方块执行操作
+                        // block.SetActive(false); // 示例：禁用所有方块
+                    }
+                    
+                
+                    if(!obj){
+                        tsCubes[index].transform.position = new Vector3(currentPosition.x, 0, currentPosition.z);
+                    }else{
+                        Vector3 tempPosition = obj.transform.position;
+                        tsCubes[index].transform.position = new Vector3(tempPosition.x, tempPosition.y +1, tempPosition.z);
+                    }
+                    
+                    
+                }
+                // Debug.Log(tsCubes[index].transform.position.x);
+                // Debug.Log(tsCubes[index].transform.position.z);
+                index++;
+            }
+        // Debug.Log(maxY);
+        // List<float> fixYs = new List<float>();     
+        // foreach (GameObject tsClone in tsCubes)
+        // {
+        //     Vector3 tsPosition = tsClone.transform.position;
+        //     Vector3 cpPosition = tsCubes[objIndex].transform.position;
+        //     float y = cpPosition.y-tsPosition.y;
+        //     fixYs.Add(y);
+        // }        
+        // int tsIndex = 0;
+        // float objPositioyn = objt?objt.transform.position.y:0f;
+        // foreach (GameObject tsClone in tsCubes)
+        // {
+        //     Vector3 tsPosition = tsClone.transform.position;
+        //     float y = objPositioyn+fixYs[tsIndex];
+        //     tsClone.transform.position = new Vector3(tsPosition.x, y, tsPosition.z);
+        //     tsIndex++;
+        // }    
+        
+    }
+    void changePanelHeight(){
+        var settledBlocks = blocks.Where(IsSettledBlock).ToList();
+        if (settledBlocks.Count == 0)
+        {
+            heightPanelmat.DOKill();
+            heightPanelmat.SetColor("_BaseColor", new Color(0f, 0f, 0f, 0.5f));
+            return;
+        }
+        float maxY = settledBlocks.Max(b => b.transform.position.y);
+        float height = (maxY+1)/10f;
+        changePanel.transform.DOScaleY(height,.3f);
+        if (maxY>8)
+        {
+            if (!isWarning)
+            {
+                isWarning = true;
+                heightPanelmat.DOColor(Color.red, "_BaseColor", 0.5f)
+                    .SetLoops(-1, LoopType.Yoyo)
+                    .SetEase(Ease.InOutSine);
+            }
+        }
+        else
+        {   
+            isWarning = false;
+            heightPanelmat.DOKill();
+            heightPanelmat.SetColor("_BaseColor", new Color(0f, 0f, 0f, 0.5f));
+        }
+    }
+    
+    private float setOneTup(){
+        List<float> ylist = new List<float>();
+        List<float> heilist = new List<float>();
+        for (var i = 0; i < clones.Count; i++)
+        {
+            Vector3 currentPosition = clones[i].transform.position;
+           
+            float height = -1f;
+            foreach (GameObject block in blocks)
+            {
+                if (clones.Contains(block))
+                {
+                    continue;
+                }
+                Vector3 blockPosition = block.transform.position;
+                if (blockPosition.x == currentPosition.x && blockPosition.z == currentPosition.z && blockPosition.y < currentPosition.y)
+                {
+                    if(height < blockPosition.y){
+                        height = blockPosition.y;
+                    }
+                    
+                }
+                // if(block.GetInstanceID()!=clone.GetInstanceID()){
+
+                // }
+                // // 对每个方块执行操作
+                // block.SetActive(false); // 示例：禁用所有方块
+            }
+            float value = currentPosition.y - height;
+            ylist.Add(value);
+            heilist.Add(height);
+        }
+        float yVal = ylist[0];
+        int index = 0;
+        for (var i = 0; i < ylist.Count; i++)
+        {
+            float value = ylist[i];
+            if(yVal>value){
+                yVal = value;
+                index = i;
+            }
+        }
+        List<float> heiTemps = new List<float>();
+        for (var idex = 0; idex < clones.Count; idex++)
+        {
+            Vector3 currentPosition = clones[idex].transform.position;
+            heiTemps.Add(currentPosition.y);
+        }    
+
+        for (var i = 0; i < clones.Count; i++)
+        {
+            Vector3 currentPosition = clones[i].transform.position;
+            currentPosition.y = heilist[index]+1+(heiTemps[i] - heiTemps[index]);
+            clones[i].transform.position = currentPosition;
+        }    
+        if(downCubeType==2){
+            yCubeDownFlagFoo();
+        }
+        return heilist[index];
+    }
+    public void FreezeColorEffect()
+    {
+        // 获取场景中心（原点）
+        Vector3 center = Vector3.zero;
+
+        // 获取场景中所有 Renderer
+        Renderer[] allRenderersArray = FindObjectsOfType<Renderer>();
+        List<Renderer> allRenderers = new List<Renderer>(allRenderersArray);
+
+        if (allRenderers.Count == 0) return;
+
+        // 冻结颜色
+        Color freezeColor = Color.cyan;
+
+        // 保存原色
+        Dictionary<Renderer, Color> originalColors = new Dictionary<Renderer, Color>();
+        foreach (var rend in allRenderers)
+        {
+            if (rend == null) continue;
+            rend.material = new Material(rend.material); // 克隆材质
+            originalColors[rend] = rend.material.color;
+        }
+
+        float radius = 0f;
+        float maxRadius = 50f;
+        float duration = 10f;
+
+        DOTween.To(() => radius, r => radius = r, maxRadius, duration)
+            .OnUpdate(() =>
+            {
+                foreach (var rend in allRenderers)
+                {
+                    if (rend == null) continue;
+                    float distance = Vector3.Distance(rend.transform.position, center);
+                    float t = Mathf.Clamp01(1 - distance / radius);
+                    rend.material.color = Color.Lerp(originalColors[rend], freezeColor, t);
+                }
+            })
+            .OnComplete(() =>
+            {
+                foreach (var rend in allRenderers)
+                {
+                    if (rend == null) continue;
+                    rend.material.color = originalColors[rend];
+                }
+            });
+    }
+    // bool setEvelCubes();
+    void Update()
+    {
+        if(StatusContant.FLAG==2){
+            return;
+        }
+        if(StatusContant.UPDATEFLAG==2){
+           return;
+        }
+        // CreateBox();
+        
+        if(StatusContant.GAMESTATUS==1){
+            // fallTimer += Time.deltaTime;
+
+            // float speed = musicAnalyzer.Speed;
+
+            // if (fallTimer >= 1f / speed)
+            // {
+            //     fallTimer = 0f;
+            // if(clonesType==0){
+                MainManager.CallMyAction();
+                autoDownType2();
+                hideOrShow();
+                updateTS();
+            // }else{
+            // autoDown();
+            // }
+            // }
+
+
+
+            // if (Input.GetKeyDown(GameUtils.GetKeyForAction("moveforward")))
+            if (Input.GetKey(GameUtils.GetKeyForAction("moveforward")))
+            {
+                if (keyDownFlag == 1)
+                {
+                    keyDownFlag = 0;
+                    DOVirtual.DelayedCall(.1f, () =>
+                    {
+                        keyDownFlag = 1;
+                    });
+                    if (InputStatus.GetKey("moveforward"))
+                    {
+                        if (eulerAnglesY == 0)
+                        {
+                            if (checkMove(new Vector3(0, 0, 1)))
+                            {
+                                moveCube(2, false);
+                            }
+                        }
+                        if (eulerAnglesY == 90)
+                        {
+                            if (checkMove(new Vector3(1, 0, 0)))
+                            {
+                                moveCube(1, true);
+                            }
+                        }
+                        if (eulerAnglesY == 180)
+                        {
+                            if (checkMove(new Vector3(0, 0, -1)))
+                            {
+                                moveCube(2, true);
+                            }
+                        }
+                        if (eulerAnglesY == 270)
+                        {
+                            if (checkMove(new Vector3(-1, 0, 0)))
+                            {
+                                moveCube(1, false);
+                            }
+                        }
+                    }
+                }
+            }
+
+            // if (Input.GetKeyDown(GameUtils.GetKeyForAction("movebackward")))
+            if (Input.GetKey(GameUtils.GetKeyForAction("movebackward")))
+            {
+                if (keyDownFlag == 1)
+                {
+                    keyDownFlag = 0;
+                    DOVirtual.DelayedCall(.1f, () =>
+                    {
+                        keyDownFlag = 1;
+                    });
+                    if (InputStatus.GetKey("movebackward"))
+                    {
+                        if (eulerAnglesY == 0)
+                        {
+                            if (checkMove(new Vector3(0, 0, -1)))
+                            {
+                                moveCube(2, true);
+                            }
+                        }
+                        if (eulerAnglesY == 90)
+                        {
+                            if (checkMove(new Vector3(-1, 0, 0)))
+                            {
+                                moveCube(1, false);
+                            }
+                        }
+                        if (eulerAnglesY == 270)
+                        {
+                            if (checkMove(new Vector3(1, 0, 0)))
+                            {
+                                moveCube(1, true);
+                            }
+                        }
+                        if (eulerAnglesY == 180)
+                        {
+                            if (checkMove(new Vector3(0, 0, 1)))
+                            {
+                                moveCube(2, false);
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (Input.GetKey(GameUtils.GetKeyForAction("moveleft")))
+            {
+                if (keyDownFlag == 1)
+                {
+                    keyDownFlag = 0;
+                    DOVirtual.DelayedCall(.1f, () =>
+                    {
+                        keyDownFlag = 1;
+                    });
+                    if (InputStatus.GetKey("moveleft"))
+                    {
+                        if (eulerAnglesY == 0)
+                        {
+                            if (checkMove(new Vector3(-1, 0, 0)))
+                            {
+                                moveCube(1, false);
+                            }
+                        }
+                        if (eulerAnglesY == 90)
+                        {
+                            if (checkMove(new Vector3(0, 0, 1)))
+                            {
+                                moveCube(2, false);
+                            }
+                        }
+                        if (eulerAnglesY == 180)
+                        {
+                            if (checkMove(new Vector3(1, 0, 0)))
+                            {
+                                moveCube(1, true);
+                            }
+                        }
+                        if (eulerAnglesY == 270)
+                        {
+                            if (checkMove(new Vector3(0, 0, -1)))
+                            {
+                                moveCube(2, true);
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (Input.GetKey(GameUtils.GetKeyForAction("moveright")))
+            {
+                if (keyDownFlag == 1)
+                {
+                    keyDownFlag = 0;
+                    DOVirtual.DelayedCall(.1f, () =>
+                    {
+                        keyDownFlag = 1;
+                    });
+                    if (InputStatus.GetKey("moveright"))
+                    {
+                        if (eulerAnglesY == 0)
+                        {
+                            if (checkMove(new Vector3(1, 0, 0)))
+                            {
+                                moveCube(1, true);
+                            }
+                        }
+                        if (eulerAnglesY == 90)
+                        {
+                            if (checkMove(new Vector3(0, 0, -1)))
+                            {
+                                moveCube(2, true);
+                            }
+                        }
+                        if (eulerAnglesY == 180)
+                        {
+                            if (checkMove(new Vector3(-1, 0, 0)))
+                            {
+                                moveCube(1, false);
+                            }
+                        }
+                        if (eulerAnglesY == 270)
+                        {
+                            if (checkMove(new Vector3(0, 0, 1)))
+                            {
+                                moveCube(2, false);
+                            }
+                        }
+                    }
+                }
+            }
+
+           
+            if (Input.GetKeyDown(GameUtils.GetKeyForAction("shapeswitch")) && InputStatus.GetKey("shapeswitch"))
+            {
+                boxIndex++;
+                var size = randomArray.Count;
+                boxIndex = boxIndex % size;
+                changeCube();
+            }
+        }
+        
+        if (Input.GetKey(GameUtils.GetKeyForAction("roteleft")) && InputStatus.GetKey("roteleft"))
+        {
+            if(eventFlag){
+                eventFlag = false;
+                GameObject targetObject = GameObject.FindWithTag("cMain");
+                Quaternion originalRot = targetObject.transform.rotation;
+                Quaternion targetRotation = originalRot * Quaternion.Euler(0, 90, 0);
+                targetObject.transform.DORotateQuaternion(targetRotation, 0.2f)  // 旋转到目标角度，动画时间为0.3秒
+                    .OnComplete(() => 
+                    {
+                        eventFlag = true;  // 动画完成后，允许再次触发
+                        setAngles();
+                    });
+            }
+        }
+        else if (Input.GetKey(GameUtils.GetKeyForAction("roteright")) && InputStatus.GetKey("roteright"))
+        {
+            if(eventFlag){
+                eventFlag = false;
+                GameObject targetObject = GameObject.FindWithTag("cMain");
+                Quaternion originalRot = targetObject.transform.rotation;
+                Quaternion targetRotation = originalRot * Quaternion.Euler(0, -90, 0);
+                targetObject.transform.DORotateQuaternion(targetRotation, 0.2f)  // 旋转到目标角度，动画时间为0.3秒
+                    .OnComplete(() => 
+                    {
+                        eventFlag = true;  // 动画完成后，允许再次触发
+                        setAngles();
+                    });
+            }
+        }
+        if (Input.GetKey(GameUtils.GetKeyForAction("lookdown")) && InputStatus.GetKey("lookdown"))
+        {
+            if(eventFlag){
+                eventFlag = false;
+                GameObject targetObject = GameObject.FindWithTag("cMain");
+                Transform cubeTransform = targetObject.transform.Find("c1");
+                Quaternion originalRot = cubeTransform.transform.rotation;
+                if(originalRot.eulerAngles.x<80){
+                    Quaternion targetRotation = originalRot * Quaternion.Euler(10, 0, 0);
+                    cubeTransform.transform.DORotateQuaternion(targetRotation, 0.1f)  // 旋转到目标角度，动画时间为0.3秒
+                    .OnComplete(() => 
+                    {
+                        eventFlag = true;  // 动画完成后，允许再次触发
+                        // setAngles();
+                    });
+                }else{
+                    eventFlag = true;  // 动画完成后，允许再次触发
+                }
+            }
+        }
+        // 检测上下键（纵向移动）
+        if (Input.GetKey(GameUtils.GetKeyForAction("lookup")) && InputStatus.GetKey("lookup"))
+        {
+            if(eventFlag){
+                eventFlag = false;
+                GameObject targetObject = GameObject.FindWithTag("cMain");
+                Transform cubeTransform = targetObject.transform.Find("c1");
+                Quaternion originalRot = cubeTransform.transform.rotation;
+                if(originalRot.eulerAngles.x>10){
+                    Quaternion targetRotation = originalRot * Quaternion.Euler(-10, 0, 0);
+                    cubeTransform.transform.DORotateQuaternion(targetRotation, 0.1f)  // 旋转到目标角度，动画时间为0.3秒
+                    .OnComplete(() => 
+                    {
+                        eventFlag = true;  // 动画完成后，允许再次触发
+                        // setAngles();
+                    });
+                }else{
+                    eventFlag = true;  // 动画完成后，允许再次触发
+                }
+            }
+        }                         // 转成新系统 Key
+
+        // if (Keyboard.current[KeyUtils.ToKey(GameUtils.GetKeyForAction("fastdrop"))].isPressed)
+        // // if (Input.GetKey(GameUtils.GetKeyForAction("fastdrop")))
+        // {
+        //     if(!InputStatus.GetKey("fastdrop")){
+        //         return;
+        //     }
+        //     if(StatusContant.FILDTYPE==1){
+        //         if(StatusContant.GAMESTATUS == 1){
+        //             (bool isBoom, float distance) = checkBoom();
+        //             if (isBoom)
+        //                 {
+        //                     // if(clonesType==0){
+        //                         cubeDownEndType2(distance);
+        //                     // }else{
+        //                     //     cubeDownEnd(distance);
+        //                     // }
+        //                 }else{
+        //                     foreach (GameObject clone in clones)
+        //                     {
+        //                         if (clone != null) 
+        //                         {
+        //                             Vector3 currentPosition = clone.transform.position;
+        //                             currentPosition.y -= .8f;
+        //                             clone.transform.position = currentPosition;
+        //                         }
+        //                     }
+        //                 }
+        //         }
+        //     }
+        
+        // }
+        if (Input.GetKeyDown(KeyCode.R))
+        {
+            // GameObject kuangmain = GameObject.FindGameObjectsWithTag("kuangmain")[0];
+            // LineMain scaler = kuangmain.GetComponent<LineMain>();
+            // scaler.MoveAndScale(new Vector3(0, 2, 0), new Vector3(1, 1, 1), 1.5f);
+            // canvasRenderer.DrawRectangle(0, 0, 500, 500, new Color(0, 0, 1, 0.5f));
+            skillPanel.SetActive(true);
+            selector.defutSelect();
+            AudioListener.pause = true; 
+            StatusContant.UPDATEFLAG=2;
+            // elvelIndex++;
+        }
+        
+        if (Input.GetKeyDown(KeyCode.T))
+        {
+            // CubeExplosion explosion = cubeInstance.GetComponent<CubeExplosion>();
+            // explosion.Explode();
+            ProgressUI.Instance.SetProgress(UnityEngine.Random.Range(0f, 1f));
+            // GameObject kuangmain = GameObject.FindGameObjectsWithTag("kuangmain")[0];
+            // LineMain scaler = kuangmain.GetComponent<LineMain>();
+            // scaler.MoveAndScale(new Vector3(0, 2, 0), new Vector3(1, 1, 1), 1.5f);
+            // canvasRenderer.DrawRectangle(0, 0, 500, 500, new Color(0, 0, 1, 0.5f));
+            // main();
+            // downCubeType = 5;
+            // setEvelCubes();
+            // elvelIndex++;
+        }
+        var key2 = KeyUtils.ToKey(GameUtils.GetKeyForAction("fastdrop"));
+        KeyCode fastDropKeyCode = GameUtils.GetKeyForAction("fastdrop");
+
+        if (Keyboard.current != null)
+        {
+            if (Keyboard.current[key2].wasPressedThisFrame)
+                fastDropKeyHeld = true;
+
+            if (Keyboard.current[key2].wasReleasedThisFrame)
+                fastDropKeyHeld = false;
+        }
+        else
+        {
+            fastDropKeyHeld = Input.GetKey(fastDropKeyCode);
+        }
+
+        if (fastDropKeyHeld && InputStatus.GetKey("fastdrop"))
+        {
+            if(StatusContant.FILDTYPE==1){
+                if(StatusContant.GAMESTATUS == 1){
+                    (bool isBoom, float distance) = checkBoom();
+                    if (isBoom)
+                        {
+                            // if(clonesType==0){
+                                cubeDownEndType2(distance);
+                            // }else{
+                            //     cubeDownEnd(distance);
+                            // }
+                            
+                        }else{
+                            foreach (GameObject clone in clones)
+                            {
+                                if (clone != null) 
+                                {
+                                    Vector3 currentPosition = clone.transform.position;
+                                    currentPosition.y -= 1F;
+                                    clone.transform.position = currentPosition;
+                                }
+                            }
+                        }
+                }
+            }
+            if(StatusContant.FILDTYPE==2){
+                if(StatusContant.GAMESTATUS == 1){
+                    HideTsCube();
+                    DoShake();
+                    MainManager.CallDownAction();
+                    StatusContant.GAMESTATUS = 2;
+                    float distance = setOneTup();
+                    cubeDownEndType2(distance);
+                }
+            }
+
+
+            // if(StatusContant.GAMESTATUS == 1){
+            //     // (bool isBoom, float distance) = checkBoom();
+            //     StatusContant.GAMESTATUS = 2;
+            //     float distance = setOneTup();
+            //     cubeDownEndType2(distance);
+                       
+            //     // if (isBoom)
+            //     //     {
+            //     //         // if(clonesType==0){
+            //     //             cubeDownEndType2(distance);
+            //     //         // }else{
+            //     //         //     cubeDownEnd(distance);
+            //     //         // }
+                        
+            //     //     }else{
+            //     //         foreach (GameObject clone in clones)
+            //     //         {
+            //     //             if (clone != null) 
+            //     //             {
+            //     //                 Vector3 currentPosition = clone.transform.position;
+            //     //                 currentPosition.y -= 1F;
+            //     //                 clone.transform.position = currentPosition;
+            //     //             }
+            //     //         }
+            //     //     }
+            // }
+            
+        }
+    }
+}

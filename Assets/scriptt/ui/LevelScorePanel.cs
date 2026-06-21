@@ -1,0 +1,232 @@
+using UnityEngine;
+using UnityEngine.UI;
+using TMPro;
+
+/// <summary>
+/// 游戏左上角：矩形分数面板，显示 已得分数/关卡消除数。
+/// </summary>
+public class LevelScorePanel : MonoBehaviour
+{
+    public static LevelScorePanel Instance { get; private set; }
+
+    const string AlibabaFontResourcePath = "Fonts/AlibabaPuHuiTi-3-55-Regular SDF";
+    const float PanelWidth = 168f;
+    const float PanelHeight = 64f;
+    const float BorderWidth = 3f;
+
+    static readonly Color ShadowColor = new Color(0f, 0f, 0f, 0.55f);
+    static readonly Color GlowColor = new Color(0.2f, 0.75f, 1f, 0.35f);
+    static readonly Color BorderColor = new Color(0.45f, 0.92f, 1f, 1f);
+    static readonly Color FillColor = new Color(0.06f, 0.08f, 0.16f, 0.94f);
+
+    static Sprite cachedSprite;
+    static TMP_FontAsset cachedFont;
+
+    TextMeshProUGUI scoreLabel;
+
+    static LevelScorePanel()
+    {
+        cachedSprite = LoadWhiteSprite();
+    }
+
+    public static void EnsureVisible()
+    {
+        if (Instance != null && Instance.scoreLabel != null)
+        {
+            Instance.gameObject.SetActive(true);
+            Instance.Refresh();
+            return;
+        }
+
+        if (Instance != null)
+        {
+            Object.Destroy(Instance.gameObject);
+            Instance = null;
+        }
+
+        Transform parent = ResolveParent();
+        if (parent == null) return;
+
+        GameObject root = new GameObject("LevelScorePanel", typeof(RectTransform));
+        root.transform.SetParent(parent, false);
+        root.transform.SetAsFirstSibling();
+
+        Instance = root.AddComponent<LevelScorePanel>();
+        Instance.BuildPanel();
+        Instance.Refresh();
+    }
+
+    void BuildPanel()
+    {
+        RectTransform rootRt = transform as RectTransform;
+        rootRt.anchorMin = new Vector2(0f, 1f);
+        rootRt.anchorMax = new Vector2(0f, 1f);
+        rootRt.pivot = new Vector2(0f, 1f);
+        rootRt.anchoredPosition = new Vector2(24f, -24f);
+        rootRt.sizeDelta = new Vector2(PanelWidth + 12f, PanelHeight + 12f);
+
+        CreateShadowLayer(transform, new Vector2(6f, -6f), new Vector2(PanelWidth + 4f, PanelHeight + 4f), ShadowColor);
+        CreateShadowLayer(transform, new Vector2(3f, -2f), new Vector2(PanelWidth + 2f, PanelHeight + 2f), new Color(0f, 0f, 0f, 0.25f));
+
+        GameObject glowGo = CreateImageRect("Glow", transform, Vector2.zero, new Vector2(PanelWidth + 8f, PanelHeight + 8f));
+        glowGo.GetComponent<Image>().color = GlowColor;
+
+        GameObject borderGo = CreateImageRect("Border", transform, Vector2.zero, new Vector2(PanelWidth, PanelHeight));
+        borderGo.GetComponent<Image>().color = BorderColor;
+        Outline borderOutline = borderGo.AddComponent<Outline>();
+        borderOutline.effectColor = new Color(0.6f, 0.95f, 1f, 0.85f);
+        borderOutline.effectDistance = new Vector2(2f, -2f);
+
+        GameObject fillGo = CreateImageRect("Fill", borderGo.transform, Vector2.zero, new Vector2(PanelWidth, PanelHeight));
+        RectTransform fillRt = fillGo.GetComponent<RectTransform>();
+        fillRt.anchorMin = Vector2.zero;
+        fillRt.anchorMax = Vector2.one;
+        fillRt.offsetMin = new Vector2(BorderWidth, BorderWidth);
+        fillRt.offsetMax = new Vector2(-BorderWidth, -BorderWidth);
+        fillGo.GetComponent<Image>().color = FillColor;
+
+        GameObject textGo = new GameObject("ScoreText", typeof(RectTransform));
+        textGo.transform.SetParent(fillGo.transform, false);
+        textGo.transform.SetAsLastSibling();
+
+        RectTransform textRt = textGo.GetComponent<RectTransform>();
+        textRt.anchorMin = Vector2.zero;
+        textRt.anchorMax = Vector2.one;
+        textRt.offsetMin = new Vector2(6f, 4f);
+        textRt.offsetMax = new Vector2(-6f, -4f);
+
+        scoreLabel = textGo.AddComponent<TextMeshProUGUI>();
+        scoreLabel.alignment = TextAlignmentOptions.Center;
+        scoreLabel.fontSize = 32f;
+        scoreLabel.color = Color.white;
+        scoreLabel.raycastTarget = false;
+        scoreLabel.enableWordWrapping = false;
+        scoreLabel.richText = false;
+        scoreLabel.text = "0/0";
+        ApplyFont(scoreLabel);
+    }
+
+    static void ApplyFont(TextMeshProUGUI label)
+    {
+        if (label == null) return;
+
+        TMP_FontAsset font = ResolveFont();
+        if (font == null) return;
+
+        label.font = font;
+        if (font.material != null)
+            label.fontSharedMaterial = font.material;
+    }
+
+    static TMP_FontAsset ResolveFont()
+    {
+        if (cachedFont != null)
+            return cachedFont;
+
+        if (Score2Manager.Instance != null && Score2Manager.Instance.scoreText != null)
+        {
+            cachedFont = Score2Manager.Instance.scoreText.font;
+            if (cachedFont != null)
+                return cachedFont;
+        }
+
+        cachedFont = Resources.Load<TMP_FontAsset>(AlibabaFontResourcePath);
+        if (cachedFont != null)
+            return cachedFont;
+
+        TMP_FontAsset[] fonts = Resources.FindObjectsOfTypeAll<TMP_FontAsset>();
+        foreach (TMP_FontAsset font in fonts)
+        {
+            if (font != null && font.name.Contains("AlibabaPuHuiTi"))
+            {
+                cachedFont = font;
+                return cachedFont;
+            }
+        }
+
+        cachedFont = TMP_Settings.defaultFontAsset;
+        return cachedFont;
+    }
+
+    static GameObject CreateImageRect(string name, Transform parent, Vector2 anchoredPos, Vector2 size)
+    {
+        GameObject go = new GameObject(name, typeof(RectTransform), typeof(Image));
+        go.transform.SetParent(parent, false);
+
+        RectTransform rt = go.GetComponent<RectTransform>();
+        rt.anchorMin = new Vector2(0.5f, 0.5f);
+        rt.anchorMax = new Vector2(0.5f, 0.5f);
+        rt.pivot = new Vector2(0.5f, 0.5f);
+        rt.anchoredPosition = anchoredPos;
+        rt.sizeDelta = size;
+
+        Image image = go.GetComponent<Image>();
+        image.sprite = GetWhiteSprite();
+        image.type = Image.Type.Simple;
+        image.raycastTarget = false;
+        return go;
+    }
+
+    static void CreateShadowLayer(Transform parent, Vector2 offset, Vector2 size, Color color)
+    {
+        GameObject shadowGo = CreateImageRect("Shadow", parent, offset, size);
+        shadowGo.transform.SetAsFirstSibling();
+        shadowGo.GetComponent<Image>().color = color;
+    }
+
+    static Transform ResolveParent()
+    {
+        if (UIManager.Instance != null && UIManager.Instance.settingPanel != null)
+        {
+            Transform settingPanel = UIManager.Instance.settingPanel.transform;
+            if (settingPanel.parent != null)
+                return settingPanel.parent;
+            return settingPanel;
+        }
+
+        Canvas canvas = Object.FindObjectOfType<Canvas>();
+        return canvas != null ? canvas.transform : null;
+    }
+
+    static Sprite GetWhiteSprite()
+    {
+        if (cachedSprite == null)
+            cachedSprite = LoadWhiteSprite();
+        return cachedSprite;
+    }
+
+    static Sprite LoadWhiteSprite()
+    {
+        Texture2D runtimeTex = new Texture2D(1, 1, TextureFormat.RGBA32, false);
+        runtimeTex.SetPixel(0, 0, Color.white);
+        runtimeTex.Apply(false, true);
+        return Sprite.Create(runtimeTex, new Rect(0f, 0f, 1f, 1f), new Vector2(0.5f, 0.5f), 100f);
+    }
+
+    public void Refresh()
+    {
+        if (scoreLabel == null) return;
+
+        if (scoreLabel.font == null)
+            ApplyFont(scoreLabel);
+
+        int earnedScore = 0;
+        int eliminationTarget = 0;
+
+        if (Score2Manager.Instance != null)
+            earnedScore = Score2Manager.Instance.getScore();
+        else if (PowerUI.Instance != null)
+            earnedScore = PowerUI.Instance.GetEliminatedBlockScore();
+
+        if (PowerUI.Instance != null)
+            eliminationTarget = PowerUI.Instance.GetLevelEliminationTarget();
+
+        scoreLabel.text = earnedScore + "/" + eliminationTarget;
+    }
+
+    void OnDestroy()
+    {
+        if (Instance == this)
+            Instance = null;
+    }
+}
