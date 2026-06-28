@@ -3030,17 +3030,21 @@ public class PlayerController : MonoBehaviour
                 eventFlag = false;
                 GameObject targetObject = GameObject.FindWithTag("cMain");
                 Transform cubeTransform = targetObject.transform.Find("c1");
-                Quaternion originalRot = cubeTransform.transform.rotation;
-                if(originalRot.eulerAngles.x<80){
-                    Quaternion targetRotation = originalRot * Quaternion.Euler(10, 0, 0);
-                    cubeTransform.transform.DORotateQuaternion(targetRotation, 0.1f)  // 旋转到目标角度，动画时间为0.3秒
+                const float pitchStep = 20f;
+                const float maxPitch = 80f;
+                float currentX = cubeTransform.eulerAngles.x;
+                if(currentX < maxPitch){
+                    float targetX = Mathf.Min(currentX + pitchStep, maxPitch);
+                    Vector3 targetEuler = cubeTransform.eulerAngles;
+                    targetEuler.x = targetX;
+                    Quaternion targetRotation = Quaternion.Euler(targetEuler);
+                    cubeTransform.transform.DORotateQuaternion(targetRotation, 0.1f)
                     .OnComplete(() => 
                     {
-                        eventFlag = true;  // 动画完成后，允许再次触发
-                        // setAngles();
+                        eventFlag = true;
                     });
                 }else{
-                    eventFlag = true;  // 动画完成后，允许再次触发
+                    eventFlag = true;
                 }
             }
         }
@@ -3051,17 +3055,21 @@ public class PlayerController : MonoBehaviour
                 eventFlag = false;
                 GameObject targetObject = GameObject.FindWithTag("cMain");
                 Transform cubeTransform = targetObject.transform.Find("c1");
-                Quaternion originalRot = cubeTransform.transform.rotation;
-                if(originalRot.eulerAngles.x>10){
-                    Quaternion targetRotation = originalRot * Quaternion.Euler(-10, 0, 0);
-                    cubeTransform.transform.DORotateQuaternion(targetRotation, 0.1f)  // 旋转到目标角度，动画时间为0.3秒
+                const float pitchStep = 20f;
+                const float minPitch = 10f;
+                float currentX = cubeTransform.eulerAngles.x;
+                if(currentX > minPitch){
+                    float targetX = Mathf.Max(currentX - pitchStep, minPitch);
+                    Vector3 targetEuler = cubeTransform.eulerAngles;
+                    targetEuler.x = targetX;
+                    Quaternion targetRotation = Quaternion.Euler(targetEuler);
+                    cubeTransform.transform.DORotateQuaternion(targetRotation, 0.1f)
                     .OnComplete(() => 
                     {
-                        eventFlag = true;  // 动画完成后，允许再次触发
-                        // setAngles();
+                        eventFlag = true;
                     });
                 }else{
-                    eventFlag = true;  // 动画完成后，允许再次触发
+                    eventFlag = true;
                 }
             }
         }                         // 转成新系统 Key
