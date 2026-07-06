@@ -90,6 +90,85 @@ public class UIManager : MonoBehaviour
         settingPanel.SetActive(true);
     }
 
+    /// <summary>第一关引导：收起菜单面板，只保留右侧设置栏供遮罩挖洞高亮。</summary>
+    public void PrepareGuideUI()
+    {
+        ApplyGuideUiMode(GuideUiMode.KeyGuide);
+    }
+
+    /// <summary>消除教学：保留 GuideRoot、提示文字与右侧按键面板。</summary>
+    public void PrepareClearTutorialUI()
+    {
+        ApplyGuideUiMode(GuideUiMode.ClearTutorial);
+    }
+
+    public enum GuideUiMode
+    {
+        KeyGuide,
+        ClearTutorial
+    }
+
+    public void ApplyGuideUiMode(GuideUiMode mode)
+    {
+        foreach (var panel in panelDict.Values)
+        {
+            if (panel != null)
+                panel.SetActive(false);
+        }
+
+        Transform canvasRoot = settingPanel != null ? settingPanel.transform.root : null;
+        Transform settingRoot = GetSettingPanelRoot();
+
+        if (canvasRoot != null)
+        {
+            for (int i = 0; i < canvasRoot.childCount; i++)
+            {
+                Transform child = canvasRoot.GetChild(i);
+                bool keep = child.name == "GuideRoot";
+
+                if (mode == GuideUiMode.KeyGuide || mode == GuideUiMode.ClearTutorial)
+                {
+                    if (child == settingRoot || IsUnderSettingPanel(child))
+                        keep = true;
+                }
+
+                child.gameObject.SetActive(keep);
+            }
+        }
+
+        if (mode == GuideUiMode.KeyGuide || mode == GuideUiMode.ClearTutorial)
+            EnsureSettingPanelVisible();
+        else if (settingRoot != null)
+            settingRoot.gameObject.SetActive(false);
+
+        HideExtraGameplayUi();
+    }
+
+    void HideExtraGameplayUi()
+    {
+        if (LevelScorePanel.Instance != null)
+            LevelScorePanel.Instance.gameObject.SetActive(false);
+
+        if (ClearCountUI.Instance != null)
+            ClearCountUI.Instance.gameObject.SetActive(false);
+
+        if (PowerUI.Instance != null)
+        {
+            PowerUI.Instance.ResetBar();
+            PowerUI.Instance.gameObject.SetActive(false);
+        }
+
+        Transform mainCanvas = settingPanel != null ? settingPanel.transform.root : null;
+        Canvas[] canvases = Object.FindObjectsOfType<Canvas>();
+        foreach (Canvas canvas in canvases)
+        {
+            if (canvas == null) continue;
+            if (mainCanvas != null && canvas.transform == mainCanvas)
+                continue;
+            canvas.gameObject.SetActive(false);
+        }
+    }
+
     /// <summary>游戏进行中：只保留设置面板，移除其余 2D UI。</summary>
     void StripGameplayUiExceptSettings()
     {
@@ -113,6 +192,10 @@ public class UIManager : MonoBehaviour
             {
                 Transform child = settingCanvas.GetChild(i);
                 if (IsUnderSettingPanel(child) || child == settingRoot)
+                    continue;
+
+                // 第一关引导 UI，等 Level1.gameGo 完成后再清理
+                if (child.name == "GuideRoot")
                     continue;
 
                 if (panelRoots.Contains(child))
@@ -304,9 +387,10 @@ public class UIManager : MonoBehaviour
         // LevelManager.Instance.LoadLevel(StatusContant.levelIndex);
         // Score2Manager.Instance.lessStartData();
         // if(StatusContant.levelIndex>50){
-        UIManager.Instance.ShowOnly("no");
-            // HideAlpha("ready");
             LevelManager.Instance.LoadLevel(StatusContant.levelIndex);
+            // 第一关需先完成 GuideRoot 引导，再剥离 UI
+            if (StatusContant.levelIndex != 1)
+                UIManager.Instance.ShowOnly("no");
             // return;
         // }        
         // int unlockedLevel = SaveManager.GetMaxUnlockedLevel();

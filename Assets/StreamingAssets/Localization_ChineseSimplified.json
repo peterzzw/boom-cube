@@ -36,8 +36,13 @@
     "Info_PassLevel": "关卡通关",
 
     "Info_yindi_Move": "移动方块",
+    "Info_yindi_MovePractice": "分别按下前后左右移动键，完成圆环进度",
+    "Info_yindi_RotatePractice": "分别按下左右旋转键，完成圆环进度",
+    "Info_yindi_LookPractice": "分别按下俯视仰视键，完成圆环进度",
     "Info_yindi_RotateView": "旋转视角",
     "Info_yindi_ChangeShapeDrop": "变换形状与方块落下",
+    "Info_yindi_ClearRow": "同一行凑满10格就会消除",
+    "Info_yindi_ClearCol": "同一列凑满10格也会消除",
     "Info_keyinfo": "按键说明：",
 
 

@@ -81,6 +81,10 @@ public class PlayerController : MonoBehaviour
     bool fastDropUsed = false;   // 当前方块是否已经触发过 fastdrop
     bool fastDropHolding = false; // 玩家是否还在按住
     public bool fastDropKeyHeld = false;
+    /// <summary>第一关消除教学：暂停自动下落，仅允许快速下落。</summary>
+    public bool clearTutorialPauseAutoFall = false;
+    /// <summary>消除链结束后若返回 true，则跳过 CreateBox（由 Level1 接管下一步）。</summary>
+    public System.Func<bool> InterceptBoomChainFinish;
     private bool isDownboom = false;
     private bool isBoomCombe = false;
     public bool IsInClearFallChain => isBoomCombe;
@@ -117,6 +121,8 @@ public class PlayerController : MonoBehaviour
             fx.WarmUp(BlockExplosion.DefaultPoolSize);
     }
     public void reset(){
+        clearTutorialPauseAutoFall = false;
+        InterceptBoomChainFinish = null;
         CubeManager.Instance.RecycleAllCubes();
         CubeEvelManager.Instance.RecycleAllCubes();
         // 2. 清空数据列表
@@ -127,6 +133,150 @@ public class PlayerController : MonoBehaviour
         blocks.Clear();
         reosXz.Clear();
     }
+
+    public void ClearTutorialBlocksOnly()
+    {
+        CubeManager.Instance.RecycleAllCubes();
+        CubeEvelManager.Instance.RecycleAllCubes();
+        clonesFront.Clear();
+        clones.Clear();
+        AllBlocks.Clear();
+        blocks.Clear();
+        reosXz.Clear();
+    }
+
+    public GameObject PlaceSettledBlock(Vector3 pos, BlockColorType color)
+    {
+        GameObject clone = CubeManager.Instance.GetCube(pos, Quaternion.identity);
+        clone.transform.localScale = Vector3.one;
+        AllBlocks.Add(clone);
+        blocks.Add(clone);
+        if (clone.GetComponent<Cube>() == null)
+            clone.AddComponent<Cube>();
+        GameUtils.InitializeBlockVisual(clone, color, true);
+        return clone;
+    }
+
+    /// <summary>消除教学：在指定位置生成方块组合并悬停，仅 fastdrop 可落。</summary>
+    public void BeginClearTutorialFall(Vector3 spawnPos)
+    {
+        List<Vector3> shape = BlockDataX.GetBlockData(BlockType.TYPE_I)[1];
+
+        clones.Clear();
+        clonesFront.Clear();
+        frameTime = 0;
+        boxIndex = 0;
+        clonesType = 0;
+        downCubeType = 1;
+        yCubeDownFlag = 1;
+        fastDropKeyHeld = false;
+        isBoomCombe = false;
+        isDownboom = false;
+        isCombed = false;
+
+        randomArray = new List<List<Vector3>> { shape };
+        randomArrayTemp = randomArray;
+
+        BlockColorType comboColor = BlockColorType.Blue;
+        foreach (Vector3 offset in shape)
+        {
+            Vector3 pos = spawnPos + offset;
+            GameObject clone = CubeManager.Instance.GetCube(pos, Quaternion.identity);
+            clone.transform.localScale = Vector3.one;
+            AllBlocks.Add(clone);
+            blocks.Add(clone);
+            clones.Add(clone);
+            if (clone.GetComponent<Cube>() == null)
+                clone.AddComponent<Cube>();
+            GameUtils.InitializeBlockVisual(clone, comboColor, false);
+            GameUtils.ShowBlockVisual(clone.transform);
+            GameUtils.SetBlockShadowCasting(clone.transform, false);
+        }
+
+        StatusContant.GAMESTATUS = 1;
+        clearTutorialPauseAutoFall = true;
+    }
+
+    /// <summary>第二步开始前：补全列向底座（含 z=5）与交汇格，保证落块后可凑满 10 格。</summary>
+    public void EnsureClearTutorialColBase(int colX, int rowZ, int gapZ, int minZ, int maxZ, int bufferY)
+    {
+        DOTween.Kill("LandingFallback");
+        DOTween.Kill("BoomFallback");
+        isBoomCombe = false;
+        isDownboom = false;
+        isCombed = false;
+        reosXz.Clear();
+
+        Vector3 overlap = new Vector3(colX, 0, rowZ);
+        Vector3 bufferPos = new Vector3(colX, bufferY, rowZ);
+        GameObject overlapBlock = null;
+        GameObject bufferBlock = null;
+
+        foreach (GameObject block in blocks)
+        {
+            if (block == null) continue;
+            Vector3 p = block.transform.position;
+            int x = Mathf.RoundToInt(p.x);
+            int y = Mathf.RoundToInt(p.y);
+            int z = Mathf.RoundToInt(p.z);
+            if (x == colX && z == rowZ && y == 0)
+                overlapBlock = block;
+            if (x == colX && z == rowZ && y == bufferY)
+                bufferBlock = block;
+        }
+
+        if (overlapBlock == null && bufferBlock != null)
+        {
+            bufferBlock.transform.position = overlap;
+            overlapBlock = bufferBlock;
+        }
+
+        if (overlapBlock == null)
+            overlapBlock = PlaceSettledBlock(overlap, BlockColorType.Yellow);
+        else
+            overlapBlock.transform.position = overlap;
+
+        if (bufferBlock != null && bufferBlock != overlapBlock)
+        {
+            blocks.Remove(bufferBlock);
+            clones.Remove(bufferBlock);
+            CubeManager.Instance.ReturnCube(bufferBlock);
+        }
+
+        for (int z = minZ; z <= maxZ; z++)
+        {
+            if (z == gapZ || z == rowZ)
+                continue;
+            Vector3 pos = new Vector3(colX, 0, z);
+            bool exists = false;
+            foreach (GameObject block in blocks)
+            {
+                if (block == null) continue;
+                Vector3 p = block.transform.position;
+                if (Mathf.RoundToInt(p.x) == colX
+                    && Mathf.RoundToInt(p.y) == 0
+                    && Mathf.RoundToInt(p.z) == z)
+                {
+                    exists = true;
+                    break;
+                }
+            }
+            if (!exists)
+                PlaceSettledBlock(pos, BlockColorType.Yellow);
+        }
+    }
+
+    void SnapBlocksToGrid()
+    {
+        foreach (GameObject block in blocks)
+        {
+            if (block == null) continue;
+            Vector3 p = block.transform.position;
+            block.transform.position = new Vector3(
+                Mathf.Round(p.x), Mathf.Round(p.y), Mathf.Round(p.z));
+        }
+    }
+
     public void go(){
         
         // setEvelCubes();
@@ -1930,6 +2080,8 @@ public class PlayerController : MonoBehaviour
         completedCount = 0;
         animationCount = 0;
         AtmosphereLightCycle.CycleNext();
+        if (Level1.AwaitingColLineClear)
+            SnapBlocksToGrid();
         checkLineBoomActor();
         PlayLandingSoundIfNeeded();
     }
@@ -1938,7 +2090,6 @@ public class PlayerController : MonoBehaviour
     {
         DOTween.Kill("LandingFallback");
         DOTween.Kill("BoomFallback");
-        DOTween.Kill("LineClearFx");
         DOTween.Kill("GamePlay");
         isBoomCombe = false;
         isDownboom = false;
@@ -1948,6 +2099,9 @@ public class PlayerController : MonoBehaviour
         reosXz.Clear();
         ResetKillBars();
         StatusContant.GAMESTATUS = 1;
+        if (InterceptBoomChainFinish != null && InterceptBoomChainFinish.Invoke())
+            return;
+        DOTween.Kill("LineClearFx");
         CreateBox();
     }
 
@@ -2065,6 +2219,11 @@ public class PlayerController : MonoBehaviour
         }
     }
     void checkLineBoomNext(int index){
+        if (Level1.AwaitingColLineClear && !Level1.ColLineClearDone)
+        {
+            StatusContant.GAMESTATUS = 1;
+            return;
+        }
         if (isDownboom)
         {
             isDownboom = false;
@@ -2413,19 +2572,8 @@ public class PlayerController : MonoBehaviour
     {
         FinishBoomChain();
     }
-    void checkLineBoomActor(){
-        HideTsCube();
-        reosXz.Clear();
-
-        List<GameObject> desList = TetrisChecker.GetFullLineBlocks(blocks);
-        if (desList.Count == 0)
-        {
-            if (isBoomCombe && GameUtils.GetFloatingBlocks(blocks, 0).Count > 0)
-                isDownboom = true;
-            checkLineBoomNext(0);
-            return;
-        }
-
+    void PlayLineClearPresentation(List<GameObject> desList)
+    {
         Camera cam = Camera.main;
         if (cam != null)
             cam.transform.DOLocalMove(hitPos, 0.25f).SetEase(Ease.OutQuad);
@@ -2467,20 +2615,44 @@ public class PlayerController : MonoBehaviour
                 SlowBorderPowerController.Instance.SetColor(c);
             AtmosphereProxy.SetTheme(c);
         }
+    }
+
+    void ApplyLineClearRemoval(List<GameObject> desList)
+    {
+        MainManager.KillMusic(killCount);
+        MainManager.PlayBoom(desList);
+        foreach (GameObject b in desList)
+        {
+            if (b == null) continue;
+            blocks.Remove(b);
+            clones.Remove(b);
+            CubeManager.Instance.ReturnCube(b);
+        }
+    }
+
+    void checkLineBoomActor(){
+        HideTsCube();
+        reosXz.Clear();
+
+        List<GameObject> desList = TetrisChecker.GetFullLineBlocks(blocks);
+        if (desList.Count == 0)
+        {
+            if (isBoomCombe && GameUtils.GetFloatingBlocks(blocks, 0).Count > 0)
+                isDownboom = true;
+            checkLineBoomNext(0);
+            return;
+        }
+
+        PlayLineClearPresentation(desList);
+
+        if (Level1.AwaitingColLineClear)
+            Level1.NotifyColLineClear();
 
         DOVirtual.DelayedCall(0.08f, () =>
         {
             try
             {
-                MainManager.KillMusic(killCount);
-                MainManager.PlayBoom(desList);
-                foreach (GameObject b in desList)
-                {
-                    if (b == null) continue;
-                    blocks.Remove(b);
-                    clones.Remove(b);
-                    CubeManager.Instance.ReturnCube(b);
-                }
+                ApplyLineClearRemoval(desList);
                 checkLineBoomActor();
             }
             catch (System.Exception e)
@@ -2800,7 +2972,8 @@ public class PlayerController : MonoBehaviour
             //     fallTimer = 0f;
             // if(clonesType==0){
                 MainManager.CallMyAction();
-                autoDownType2();
+                if (!clearTutorialPauseAutoFall)
+                    autoDownType2();
                 hideOrShow();
                 updateTS();
             // }else{
@@ -3056,7 +3229,7 @@ public class PlayerController : MonoBehaviour
                 GameObject targetObject = GameObject.FindWithTag("cMain");
                 Transform cubeTransform = targetObject.transform.Find("c1");
                 const float pitchStep = 20f;
-                const float minPitch = 10f;
+                const float minPitch = 0f;
                 float currentX = cubeTransform.eulerAngles.x;
                 if(currentX > minPitch){
                     float targetX = Mathf.Max(currentX - pitchStep, minPitch);

@@ -6,6 +6,15 @@ using TMPro;
 using DG.Tweening;
 using System.Threading.Tasks;
 public class Level1:MonoBehaviour,LevelInterface{
+    public static bool IsClearTutorialRunning { get; private set; }
+    public static bool IsMoveKeyGuideRunning { get; private set; }
+    public static bool AwaitingColLineClear { get; private set; }
+    public static bool ColLineClearDone { get; private set; }
+
+    public static void NotifyColLineClear()
+    {
+        ColLineClearDone = true;
+    }
     private int[] elvels = new int[] { 11, 12,21};
     private int elvelIndex=0;
     private int musicKey = 11;
@@ -23,7 +32,52 @@ public class Level1:MonoBehaviour,LevelInterface{
     public GameObject yindao;
     public List<TextMeshProUGUI> tishiTexts;
     private GuideHighlight guideHighlight;
+    private MoveKeyGuideProgress keyGuideProgress;
+    private bool keyGuideRunning;
+    private PostClearKeyGuidePhase postClearKeyGuidePhase = PostClearKeyGuidePhase.None;
     private int hiobeindex = 0;
+    const int KeyGuideRequiredPresses = 3;
+    const string MovePracticeHintKey = "Info_yindi_MovePractice";
+    const string RotatePracticeHintKey = "Info_yindi_RotatePractice";
+    const string LookPracticeHintKey = "Info_yindi_LookPractice";
+
+    static readonly string[] MoveGuideActions =
+    {
+        "moveforward", "movebackward", "moveleft", "moveright"
+    };
+    static readonly string[] RotateGuideActions =
+    {
+        "roteleft", "roteright"
+    };
+    static readonly string[] LookGuideActions =
+    {
+        "lookdown", "lookup"
+    };
+
+    enum PostClearKeyGuidePhase
+    {
+        None,
+        Move,
+        Rotate,
+        Look
+    }
+    private int clearTutorialStep = 0;
+    string clearTutorialHintKey;
+    Coroutine clearTutorialArrowBlink;
+    TextMeshProUGUI clearTutorialArrowTip;
+    const string ClearTutorialArrowTipName = "ClearTutorialArrowTip";
+    const string ClearRowHintKey = "Info_yindi_ClearRow";
+    const string ClearColHintKey = "Info_yindi_ClearCol";
+    const int ClearBoardMin = -4;
+    const int ClearBoardMax = 5;
+    const float ClearTutorialSpawnY = 12f;
+    const int ClearTutorialRowZ = 0;
+    const int ClearTutorialColX = 0;
+    /// <summary>第二步列消除缺口/落点 Z（负 Z 靠近镜头）。</summary>
+    const int ClearTutorialColFallZ = ClearBoardMin;
+    const int ClearTutorialOverlapBufferY = 2;
+    const string AlibabaFontResourcePath = "Fonts/AlibabaPuHuiTi-3-55-Regular SDF";
+    static TMP_FontAsset clearTutorialTipFont;
     void Awake() {
         this.musicKey = elvels[elvelIndex];
     //    GameObject musicManagerObj = GameObject.FindWithTag("musicManager");
@@ -275,6 +329,8 @@ public class Level1:MonoBehaviour,LevelInterface{
         if (StatusContant.levelIndex==1)
         {
             hiobeindex=0;
+            if (UIManager.Instance != null)
+                UIManager.Instance.PrepareGuideUI();
             yindao.SetActive(true);
             guideHighlight = yindao.GetComponent<GuideHighlight>();
             guideHighlight.initSatr();
@@ -284,13 +340,173 @@ public class Level1:MonoBehaviour,LevelInterface{
             gameGo();
         }
         
-    }     
+    }
+
+    void Update()
+    {
+        if (!keyGuideRunning || keyGuideProgress == null || !keyGuideProgress.IsComplete)
+            return;
+
+        switch (postClearKeyGuidePhase)
+        {
+            case PostClearKeyGuidePhase.Move:
+                EndKeyGuideUi();
+                StartPostClearRotateKeyGuide();
+                break;
+            case PostClearKeyGuidePhase.Rotate:
+                EndKeyGuideUi();
+                StartPostClearLookKeyGuide();
+                break;
+            case PostClearKeyGuidePhase.Look:
+                keyGuideRunning = false;
+                IsMoveKeyGuideRunning = false;
+                postClearKeyGuidePhase = PostClearKeyGuidePhase.None;
+                EndKeyGuideUi();
+                yindao.SetActive(false);
+                gameGo();
+                break;
+        }
+    }
+
+    /// <summary>两次消除下落教学完成后：四向移动按键圆环练习。</summary>
+    void StartPostClearMoveKeyGuide()
+    {
+        postClearKeyGuidePhase = PostClearKeyGuidePhase.Move;
+        StartPostClearKeyGuide(MoveGuideActions, MovePracticeHintKey, "MoveGuideKeyRow");
+    }
+
+    void StartPostClearRotateKeyGuide()
+    {
+        postClearKeyGuidePhase = PostClearKeyGuidePhase.Rotate;
+        StartPostClearKeyGuide(RotateGuideActions, RotatePracticeHintKey, "RotateGuideKeyRow");
+    }
+
+    void StartPostClearLookKeyGuide()
+    {
+        postClearKeyGuidePhase = PostClearKeyGuidePhase.Look;
+        StartPostClearKeyGuide(LookGuideActions, LookPracticeHintKey, "LookGuideKeyRow");
+    }
+
+    void StartPostClearKeyGuide(string[] actions, string hintKey, string rowName)
+    {
+        if (UIManager.Instance != null)
+            UIManager.Instance.PrepareClearTutorialUI();
+
+        InputStatus.Reset();
+        foreach (string action in actions)
+            InputStatus.SetKey(action, true);
+
+        StatusContant.GAMESTATUS = 1;
+        StatusContant.UPDATEFLAG = 1;
+        StatusContant.FLAG = 1;
+        playerController.clearTutorialPauseAutoFall = true;
+
+        if (playerController.clones == null || playerController.clones.Count == 0)
+            playerController.BeginClearTutorialFall(new Vector3(0, ClearTutorialSpawnY, 0));
+
+        keyGuideProgress = GetComponent<MoveKeyGuideProgress>();
+        if (keyGuideProgress == null)
+            keyGuideProgress = gameObject.AddComponent<MoveKeyGuideProgress>();
+
+        SetKeyGuideUi(true, hintKey);
+
+        TextMeshProUGUI bodyTip = GetGuideBodyTip();
+        if (bodyTip != null)
+            keyGuideProgress.Begin(bodyTip, actions, KeyGuideRequiredPresses, rowName);
+
+        keyGuideRunning = true;
+        IsMoveKeyGuideRunning = true;
+    }
+
+    TextMeshProUGUI GetGuideBodyTip()
+    {
+        List<TextMeshProUGUI> texts = (tishiTexts != null && tishiTexts.Count > 0)
+            ? tishiTexts
+            : guideHighlight != null ? guideHighlight.tishiTexts : null;
+
+        if (texts == null || texts.Count == 0)
+            return null;
+
+        return texts[0];
+    }
+
+    void SetKeyGuideUi(bool visible, string hintKey)
+    {
+        if (yindao == null)
+            return;
+
+        if (guideHighlight == null)
+            guideHighlight = yindao.GetComponent<GuideHighlight>();
+
+        List<TextMeshProUGUI> texts = (tishiTexts != null && tishiTexts.Count > 0)
+            ? tishiTexts
+            : guideHighlight != null ? guideHighlight.tishiTexts : null;
+
+        Transform textRoot = yindao.transform.Find("GameObject");
+        Transform nextBtn = textRoot != null ? textRoot.Find("Button") : null;
+
+        if (!visible)
+        {
+            if (keyGuideProgress != null)
+                keyGuideProgress.End();
+            RestoreGuideLocalizedTexts(texts);
+            if (textRoot != null)
+                textRoot.gameObject.SetActive(true);
+            if (nextBtn != null)
+                nextBtn.gameObject.SetActive(true);
+            return;
+        }
+
+        if (texts != null)
+        {
+            foreach (TextMeshProUGUI t in texts)
+            {
+                if (t == null)
+                    continue;
+                LocalizedText localized = t.GetComponent<LocalizedText>();
+                if (localized != null)
+                    localized.enabled = false;
+                t.gameObject.SetActive(false);
+            }
+        }
+
+        yindao.SetActive(true);
+        SetGuideOverlayVisible(false);
+
+        Transform testBtn = yindao.transform.Find("test");
+        if (testBtn != null)
+            testBtn.gameObject.SetActive(false);
+
+        if (nextBtn != null)
+            nextBtn.gameObject.SetActive(false);
+
+        if (textRoot != null)
+            textRoot.gameObject.SetActive(true);
+
+        if (texts != null && texts.Count > 0 && texts[0] != null)
+        {
+            ApplyClearTutorialTipLayout(texts[0], nextBtn as RectTransform);
+            texts[0].text = LocalizationManager.GetText(hintKey);
+            texts[0].gameObject.SetActive(true);
+            texts[0].ForceMeshUpdate(true);
+            if (keyGuideProgress != null)
+                keyGuideProgress.Relayout(texts[0]);
+        }
+
+        Canvas.ForceUpdateCanvases();
+    }
+
+    void EndKeyGuideUi()
+    {
+        SetKeyGuideUi(false, null);
+    }
+
     public void showText()
     {
         if (hiobeindex==2)
         {
             yindao.SetActive(false);
-            gameGo();
+            StartClearTutorial();
         }
         else
         {
@@ -299,15 +515,481 @@ public class Level1:MonoBehaviour,LevelInterface{
         }
         
     }
+
+    void StartClearTutorial()
+    {
+        IsClearTutorialRunning = true;
+        AwaitingColLineClear = false;
+        ColLineClearDone = false;
+        hideAllGround(1);
+        playerController.reset();
+        if (UIManager.Instance != null)
+            UIManager.Instance.PrepareClearTutorialUI();
+        else
+            SetPowerBarVisible(false);
+
+        StatusContant.isAutogenerate = 0;
+        StatusContant.moveType = 1;
+        StatusContant.UPDATEFLAG = 1;
+        StatusContant.FLAG = 1;
+        StatusContant.GAMESTATUS = 1;
+        StatusContant.FILDTYPE = 1;
+
+        InputStatus.Reset();
+        InputStatus.SetKey("fastdrop", true);
+
+        clearTutorialStep = 1;
+        playerController.InterceptBoomChainFinish = OnClearTutorialBoomFinished;
+        SetupClearTutorialSettledBlocks();
+        BeginClearTutorialRowStep();
+    }
+
+    bool OnClearTutorialBoomFinished()
+    {
+        if (clearTutorialStep == 1)
+        {
+            // 过渡态：避免缓冲块下落等收尾再次触发 FinishBoomChain 时误进第二步
+            clearTutorialStep = -1;
+            DOVirtual.DelayedCall(1.5f, BeginClearTutorialColStep);
+            return true;
+        }
+        if (clearTutorialStep == -1)
+            return true;
+        if (clearTutorialStep == 2)
+        {
+            if (!ColLineClearDone)
+                return true;
+            clearTutorialStep = 0;
+            AwaitingColLineClear = false;
+            IsClearTutorialRunning = false;
+            playerController.clearTutorialPauseAutoFall = false;
+            playerController.InterceptBoomChainFinish = null;
+            SetClearTutorialUi(null, false);
+            DOVirtual.DelayedCall(0.4f, StartPostClearMoveKeyGuide);
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>一次性摆好两步消除的底座：行、列及重叠处 y=2 缓冲块。</summary>
+    void SetupClearTutorialSettledBlocks()
+    {
+        for (int x = ClearBoardMin; x < ClearBoardMax; x++)
+            playerController.PlaceSettledBlock(new Vector3(x, 0, ClearTutorialRowZ), BlockColorType.Green);
+
+        for (int z = ClearBoardMin; z <= ClearBoardMax; z++)
+        {
+            if (z == ClearTutorialRowZ || z == ClearTutorialColFallZ)
+                continue;
+            playerController.PlaceSettledBlock(new Vector3(ClearTutorialColX, 0, z), BlockColorType.Yellow);
+        }
+
+        // 行/列交汇处 (0,0,0) 第一步消除后会被清掉，y=2 的块落下补位，不影响第二步
+        playerController.PlaceSettledBlock(
+            new Vector3(ClearTutorialColX, ClearTutorialOverlapBufferY, ClearTutorialRowZ),
+            BlockColorType.Yellow);
+    }
+
+    /// <summary>第一步：X 方向凑满一行（固定 Z）后消除。</summary>
+    void BeginClearTutorialRowStep()
+    {
+        playerController.BeginClearTutorialFall(new Vector3(ClearBoardMax, ClearTutorialSpawnY, ClearTutorialRowZ));
+        SetClearTutorialUi(ClearRowHintKey, true);
+    }
+
+    /// <summary>第二步：Z 方向凑满一列（固定 X）后消除；底座已在开局摆好，只生成下落组合。</summary>
+    void BeginClearTutorialColStep()
+    {
+        clearTutorialStep = 2;
+        AwaitingColLineClear = true;
+        ColLineClearDone = false;
+        playerController.EnsureClearTutorialColBase(
+            ClearTutorialColX, ClearTutorialRowZ, ClearTutorialColFallZ,
+            ClearBoardMin, ClearBoardMax, ClearTutorialOverlapBufferY);
+        playerController.InterceptBoomChainFinish = OnClearTutorialBoomFinished;
+        InputStatus.Reset();
+        InputStatus.SetKey("fastdrop", true);
+        StatusContant.GAMESTATUS = 1;
+        StatusContant.UPDATEFLAG = 1;
+        StatusContant.FLAG = 1;
+        playerController.clearTutorialPauseAutoFall = true;
+
+        playerController.BeginClearTutorialFall(new Vector3(ClearTutorialColX, ClearTutorialSpawnY, ClearTutorialColFallZ));
+        SetClearTutorialUi(ClearColHintKey, true);
+    }
+
+    void SetPowerBarVisible(bool visible)
+    {
+        if (PowerUI.Instance == null)
+            return;
+
+        if (!visible)
+            PowerUI.Instance.ResetBar();
+
+        PowerUI.Instance.gameObject.SetActive(visible);
+    }
+
+    void SetClearTutorialUi(string localizationKey, bool visible)
+    {
+        if (yindao == null)
+            return;
+
+        if (guideHighlight == null)
+            guideHighlight = yindao.GetComponent<GuideHighlight>();
+
+        List<TextMeshProUGUI> texts = (tishiTexts != null && tishiTexts.Count > 0)
+            ? tishiTexts
+            : guideHighlight != null ? guideHighlight.tishiTexts : null;
+
+        Transform textRoot = yindao.transform.Find("GameObject");
+        Transform nextBtn = textRoot != null ? textRoot.Find("Button") : null;
+
+        if (!visible)
+        {
+            StopClearTutorialArrowBlink();
+            HideClearTutorialArrowTip();
+            LocalizationManager.OnLanguageChanged -= OnClearTutorialLanguageChanged;
+            clearTutorialHintKey = null;
+            yindao.SetActive(false);
+            RestoreGuideLocalizedTexts(texts);
+            if (textRoot != null)
+                textRoot.gameObject.SetActive(true);
+            if (nextBtn != null)
+                nextBtn.gameObject.SetActive(true);
+            return;
+        }
+
+        clearTutorialHintKey = localizationKey;
+
+        if (texts != null)
+        {
+            foreach (TextMeshProUGUI t in texts)
+            {
+                if (t == null)
+                    continue;
+                LocalizedText localized = t.GetComponent<LocalizedText>();
+                if (localized != null)
+                    localized.enabled = false;
+                t.gameObject.SetActive(false);
+            }
+        }
+
+        yindao.SetActive(true);
+        SetGuideOverlayVisible(false);
+
+        Transform testBtn = yindao.transform.Find("test");
+        if (testBtn != null)
+            testBtn.gameObject.SetActive(false);
+
+        if (nextBtn != null)
+            nextBtn.gameObject.SetActive(false);
+
+        if (textRoot != null)
+            textRoot.gameObject.SetActive(true);
+
+        if (texts != null && texts.Count > 0 && texts[0] != null)
+        {
+            ApplyClearTutorialTipLayout(texts[0], nextBtn as RectTransform);
+            UpdateClearTutorialTipText();
+            texts[0].gameObject.SetActive(true);
+            texts[0].ForceMeshUpdate(true);
+            LayoutClearTutorialArrowTip(texts[0]);
+        }
+
+        LocalizationManager.OnLanguageChanged += OnClearTutorialLanguageChanged;
+        Canvas.ForceUpdateCanvases();
+    }
+
+    void OnClearTutorialLanguageChanged()
+    {
+        UpdateClearTutorialTipText();
+    }
+
+    void UpdateClearTutorialTipText()
+    {
+        if (string.IsNullOrEmpty(clearTutorialHintKey))
+            return;
+
+        List<TextMeshProUGUI> texts = (tishiTexts != null && tishiTexts.Count > 0)
+            ? tishiTexts
+            : guideHighlight != null ? guideHighlight.tishiTexts : null;
+
+        if (texts == null || texts.Count == 0 || texts[0] == null)
+            return;
+
+        string body = LocalizationManager.GetText(clearTutorialHintKey);
+        texts[0].text = body;
+        texts[0].ForceMeshUpdate(true);
+        EnsureClearTutorialArrowTip(texts[0]);
+        LayoutClearTutorialArrowTip(texts[0]);
+        StopClearTutorialArrowBlink();
+        clearTutorialArrowBlink = StartCoroutine(BlinkClearTutorialArrow());
+    }
+
+    void HideClearTutorialArrowTip()
+    {
+        if (clearTutorialArrowTip != null)
+            clearTutorialArrowTip.gameObject.SetActive(false);
+    }
+
+    void EnsureClearTutorialArrowTip(TextMeshProUGUI bodyTip)
+    {
+        Transform parent = bodyTip.rectTransform.parent;
+        if (clearTutorialArrowTip == null)
+        {
+            Transform existing = parent.Find(ClearTutorialArrowTipName);
+            if (existing != null)
+                clearTutorialArrowTip = existing.GetComponent<TextMeshProUGUI>();
+            else
+            {
+                GameObject go = new GameObject(ClearTutorialArrowTipName, typeof(RectTransform));
+                go.transform.SetParent(parent, false);
+                clearTutorialArrowTip = go.AddComponent<TextMeshProUGUI>();
+            }
+        }
+
+        ApplyFastDropKeyStyle(clearTutorialArrowTip);
+        clearTutorialArrowTip.fontSize = 52;
+        clearTutorialArrowTip.color = Color.white;
+        clearTutorialArrowTip.alignment = TextAlignmentOptions.Center;
+        clearTutorialArrowTip.horizontalAlignment = HorizontalAlignmentOptions.Center;
+        clearTutorialArrowTip.verticalAlignment = VerticalAlignmentOptions.Middle;
+        clearTutorialArrowTip.enableWordWrapping = false;
+        clearTutorialArrowTip.raycastTarget = false;
+        clearTutorialArrowTip.gameObject.SetActive(true);
+        clearTutorialArrowTip.alpha = 1f;
+        clearTutorialArrowTip.ForceMeshUpdate(true);
+    }
+
+    void LayoutClearTutorialArrowTip(TextMeshProUGUI bodyTip)
+    {
+        if (clearTutorialArrowTip == null)
+            return;
+
+        RectTransform bodyRt = bodyTip.rectTransform;
+        RectTransform arrowRt = clearTutorialArrowTip.rectTransform;
+        RectTransform parent = bodyRt.parent as RectTransform;
+        if (parent != null && arrowRt.parent != parent)
+            arrowRt.SetParent(parent, false);
+
+        arrowRt.anchorMin = arrowRt.anchorMax = new Vector2(0.5f, 0.5f);
+        arrowRt.pivot = new Vector2(0.5f, 0.5f);
+        arrowRt.sizeDelta = new Vector2(72f, 72f);
+        arrowRt.localScale = Vector3.one;
+
+        float bodyHalfHeight = Mathf.Max(bodyRt.rect.height, bodyTip.preferredHeight) * 0.5f;
+        arrowRt.anchoredPosition = new Vector2(0f, bodyRt.anchoredPosition.y - bodyHalfHeight - 28f);
+    }
+
+    void StopClearTutorialArrowBlink()
+    {
+        if (clearTutorialArrowBlink != null)
+        {
+            StopCoroutine(clearTutorialArrowBlink);
+            clearTutorialArrowBlink = null;
+        }
+        if (clearTutorialArrowTip != null)
+            clearTutorialArrowTip.alpha = 1f;
+    }
+
+    IEnumerator BlinkClearTutorialArrow()
+    {
+        while (clearTutorialArrowTip != null && !string.IsNullOrEmpty(clearTutorialHintKey))
+        {
+            clearTutorialArrowTip.alpha = 1f;
+            yield return new WaitForSeconds(0.45f);
+            if (clearTutorialArrowTip == null)
+                break;
+            clearTutorialArrowTip.alpha = 0.12f;
+            yield return new WaitForSeconds(0.45f);
+        }
+    }
+
+    static TextMeshProUGUI fastDropKeyTextSource;
+
+    /// <summary>与右侧 settingPanel 中 fastdrop 按键显示一致。</summary>
+    static TextMeshProUGUI GetFastDropKeyText()
+    {
+        if (fastDropKeyTextSource != null)
+            return fastDropKeyTextSource;
+
+        TextBlinkTMP[] blinkers = UnityEngine.Object.FindObjectsOfType<TextBlinkTMP>(true);
+        foreach (TextBlinkTMP blinker in blinkers)
+        {
+            if (blinker.actionName == "fastdrop" && blinker.keyText != null)
+            {
+                fastDropKeyTextSource = blinker.keyText;
+                return fastDropKeyTextSource;
+            }
+        }
+
+        return null;
+    }
+
+    static string GetFastDropKeySymbol()
+    {
+        string savedKey = PlayerPrefs.GetString("KeyBind_fastdrop", "");
+        if (!string.IsNullOrEmpty(savedKey))
+            return savedKey;
+
+        return TextBlinkTMP.ToSymbol(KeyCode.DownArrow);
+    }
+
+    static void ApplyFastDropKeyStyle(TextMeshProUGUI tip)
+    {
+        TextMeshProUGUI source = GetFastDropKeyText();
+        if (source != null)
+        {
+            tip.font = source.font;
+            tip.fontSharedMaterial = source.fontSharedMaterial;
+            tip.fontStyle = source.fontStyle;
+        }
+        else
+        {
+            TMP_FontAsset liberationFont = Resources.Load<TMP_FontAsset>("Fonts & Materials/LiberationSans SDF");
+            if (liberationFont != null)
+            {
+                tip.font = liberationFont;
+                tip.fontSharedMaterial = liberationFont.material;
+            }
+
+            tip.fontStyle = FontStyles.Bold | FontStyles.Italic;
+        }
+
+        // 只复用字体样式；文字用 fastdrop 绑定符号（↓），不用场景里占位符 "A"
+        tip.text = GetFastDropKeySymbol();
+    }
+
+    static TMP_FontAsset GetClearTutorialTipFont()
+    {
+        if (clearTutorialTipFont != null)
+            return clearTutorialTipFont;
+
+        if (Score2Manager.Instance != null && Score2Manager.Instance.scoreText != null)
+        {
+            clearTutorialTipFont = Score2Manager.Instance.scoreText.font;
+            if (clearTutorialTipFont != null)
+                return clearTutorialTipFont;
+        }
+
+        clearTutorialTipFont = Resources.Load<TMP_FontAsset>(AlibabaFontResourcePath);
+        if (clearTutorialTipFont != null)
+            return clearTutorialTipFont;
+
+        TMP_FontAsset[] fonts = Resources.FindObjectsOfTypeAll<TMP_FontAsset>();
+        foreach (TMP_FontAsset font in fonts)
+        {
+            if (font != null && font.name.Contains("AlibabaPuHuiTi"))
+            {
+                clearTutorialTipFont = font;
+                return clearTutorialTipFont;
+            }
+        }
+
+        clearTutorialTipFont = TMP_Settings.defaultFontAsset;
+        return clearTutorialTipFont;
+    }
+
+    static void ApplyClearTutorialTipLayout(TextMeshProUGUI tip, RectTransform nextButton)
+    {
+        RectTransform rt = tip.rectTransform;
+        rt.localScale = Vector3.one;
+        rt.pivot = new Vector2(0.5f, 0.5f);
+
+        RectTransform parent = nextButton != null
+            ? nextButton.parent as RectTransform
+            : rt.parent as RectTransform;
+
+        if (nextButton != null && parent != null)
+        {
+            if (rt.parent != parent)
+                rt.SetParent(parent, false);
+
+            rt.anchorMin = new Vector2(0f, 0.5f);
+            rt.anchorMax = new Vector2(1f, 0.5f);
+            rt.sizeDelta = new Vector2(0f, 72f);
+
+            Vector3 worldCenter = nextButton.TransformPoint(nextButton.rect.center);
+            float localY = parent.InverseTransformPoint(worldCenter).y;
+            rt.anchoredPosition = new Vector2(0f, localY);
+        }
+        else
+        {
+            rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
+            rt.sizeDelta = new Vector2(520f, 72f);
+            rt.anchoredPosition = new Vector2(0f, 114f);
+        }
+
+        tip.fontSize = 28f;
+        tip.color = Color.white;
+        tip.richText = true;
+        tip.margin = Vector4.zero;
+        TMP_FontAsset font = GetClearTutorialTipFont();
+        if (font != null)
+            tip.font = font;
+        tip.alignment = TextAlignmentOptions.Center;
+        tip.horizontalAlignment = HorizontalAlignmentOptions.Center;
+        tip.verticalAlignment = VerticalAlignmentOptions.Middle;
+        tip.enableWordWrapping = true;
+    }
+
+    static void RestoreGuideLocalizedTexts(List<TextMeshProUGUI> texts)
+    {
+        if (texts == null)
+            return;
+
+        foreach (TextMeshProUGUI t in texts)
+        {
+            if (t == null)
+                continue;
+            LocalizedText localized = t.GetComponent<LocalizedText>();
+            if (localized != null)
+                localized.enabled = true;
+        }
+    }
+
+    void SetGuideOverlayVisible(bool visible)
+    {
+        if (guideHighlight == null)
+            return;
+
+        if (guideHighlight.maskTop != null)
+            guideHighlight.maskTop.gameObject.SetActive(visible);
+        if (guideHighlight.maskBottom != null)
+            guideHighlight.maskBottom.gameObject.SetActive(visible);
+        if (guideHighlight.maskLeft != null)
+            guideHighlight.maskLeft.gameObject.SetActive(visible);
+        if (guideHighlight.maskRight != null)
+            guideHighlight.maskRight.gameObject.SetActive(visible);
+        if (guideHighlight.hole != null)
+            guideHighlight.hole.gameObject.SetActive(visible);
+    }
+
     void gameGo()
     {
+        StopClearTutorialArrowBlink();
+        IsClearTutorialRunning = false;
+        IsMoveKeyGuideRunning = false;
+        postClearKeyGuidePhase = PostClearKeyGuidePhase.None;
+        keyGuideRunning = false;
+        AwaitingColLineClear = false;
+        ColLineClearDone = false;
+        LocalizationManager.OnLanguageChanged -= OnClearTutorialLanguageChanged;
+        clearTutorialHintKey = null;
+        if (UIManager.Instance != null)
+            UIManager.Instance.ShowOnly("no");
         hideAllGround(1);
        
         // playerController.down1_speed = StatusContant.down1_speed;
         // playerController.downType=1;
         playerController.reset();
-        PowerUI.Instance.GenerateTicks(); 
-        PowerUI.Instance.reset();
+        if (PowerUI.Instance != null)
+            PowerUI.Instance.transform.root.gameObject.SetActive(true);
+        if (PowerUI.Instance != null)
+        {
+            PowerUI.Instance.GenerateTicks();
+            PowerUI.Instance.reset();
+        }
         ready();
     }
     public void PlayDownMusic1(){

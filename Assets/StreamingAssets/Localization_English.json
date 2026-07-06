@@ -33,8 +33,13 @@
     "Info_PassLevel": "Levels Completed",
 
     "Info_yindi_Move": "Move Blocks",
+    "Info_yindi_MovePractice": "Press W/A/S/D to fill each ring",
+    "Info_yindi_RotatePractice": "Press rotate keys to fill each ring",
+    "Info_yindi_LookPractice": "Press look up/down keys to fill each ring",
     "Info_yindi_RotateView": "Rotate Camera",
     "Info_yindi_ChangeShapeDrop": "Change Shape & Drop",
+    "Info_yindi_ClearRow": "Fill a full row (10 blocks) to clear.",
+    "Info_yindi_ClearCol": "Fill a full column (10 blocks) to clear.",
     "Info_keyinfo": "Controls:",
 
     "Info_achievement_text": "Achievements Earned:",

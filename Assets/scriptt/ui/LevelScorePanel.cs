@@ -31,6 +31,9 @@ public class LevelScorePanel : MonoBehaviour
 
     public static void EnsureVisible()
     {
+        if (Level1.IsClearTutorialRunning)
+            return;
+
         if (Instance != null && Instance.scoreLabel != null)
         {
             Instance.gameObject.SetActive(true);

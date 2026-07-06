@@ -29,9 +29,12 @@ public static class MainManager
     public static void ChengeLeve(){
     }
     public static void PlayBoom(List<GameObject> list){
-        GameUtils.ShowBlockClearScore(list.Count, 1);
-        if (list.Count > 0 && Score2Manager.Instance != null)
-            Score2Manager.Instance.AddScore(list.Count);
+        if (!Level1.IsClearTutorialRunning)
+        {
+            GameUtils.ShowBlockClearScore(list.Count, 1);
+            if (list.Count > 0 && Score2Manager.Instance != null)
+                Score2Manager.Instance.AddScore(list.Count);
+        }
         PowerUI.Instance?.OnBlocksEliminated(list.Count);
         ile.PlayBoom(list);
         AchievementManager.Instance.AddProgress(AchievementType.ClearCount,list.Count/10);

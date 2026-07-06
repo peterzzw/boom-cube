@@ -162,6 +162,10 @@ public class PowerUI : MonoBehaviour
     public void OnBlocksEliminated(int blockCount)
     {
         if (blockCount <= 0) return;
+        if (Level1.IsClearTutorialRunning)
+            return;
+        if (playerController != null && playerController.clearTutorialPauseAutoFall)
+            return;
 
         int previousSteps = eliminatedBlockCount / 10;
         eliminatedBlockCount += blockCount;

@@ -39,6 +39,7 @@ public class GuideHighlight : MonoBehaviour
     public void initSatr()
     {
         index = 0;
+        Canvas.ForceUpdateCanvases();
         SwitchTarget();
     }
     public void SwitchTarget()
