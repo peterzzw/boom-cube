@@ -40,6 +40,10 @@
     "Info_yindi_ChangeShapeDrop": "Change Shape & Drop",
     "Info_yindi_ClearRow": "Fill a full row (10 blocks) to clear.",
     "Info_yindi_ClearCol": "Fill a full column (10 blocks) to clear.",
+    "Info_yindi_ShapePerpZ": "These blocks fall perpendicular to the Z axis (vertical panel). Press Space to switch shape and fill the ring.",
+    "Info_yindi_ShapePerpY": "These blocks fall perpendicular to the Y axis (flat on ground). Press Space to switch shape and fill the ring.",
+    "Info_yindi_ShapePerpX": "These blocks fall perpendicular to the X axis (side wall). Press Space to switch shape and fill the ring.",
+    "Info_yindi_ScoreFill": "The top-left panel shows your current score and the clears needed to finish the level.",
     "Info_keyinfo": "Controls:",
 
     "Info_achievement_text": "Achievements Earned:",

@@ -195,7 +195,7 @@ public class UIManager : MonoBehaviour
                     continue;
 
                 // 第一关引导 UI，等 Level1.gameGo 完成后再清理
-                if (child.name == "GuideRoot")
+                if (child.name == "GuideRoot" || child.name == "LevelScorePanel")
                     continue;
 
                 if (panelRoots.Contains(child))
@@ -247,6 +247,8 @@ public class UIManager : MonoBehaviour
         if (key == "no")
         {
             StripGameplayUiExceptSettings();
+            LevelScorePanel.EnsureVisible();
+            LevelScorePanel.Instance?.RestoreAfterGuide();
             return;
         }
 

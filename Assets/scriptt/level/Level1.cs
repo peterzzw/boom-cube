@@ -34,9 +34,33 @@ public class Level1:MonoBehaviour,LevelInterface{
     private GuideHighlight guideHighlight;
     private MoveKeyGuideProgress keyGuideProgress;
     private bool keyGuideRunning;
+    enum ShapeGuidePhase
+    {
+        None,
+        PerpZ,
+        PerpY,
+        PerpX
+    }
+
+    private ShapeGuidePhase shapeGuidePhase = ShapeGuidePhase.None;
+    private bool shapeGuideRunning;
+    private bool scoreFillGuideRunning;
     private PostClearKeyGuidePhase postClearKeyGuidePhase = PostClearKeyGuidePhase.None;
     private int hiobeindex = 0;
     const int KeyGuideRequiredPresses = 3;
+    /// <summary>引导文案与按键圆环距底边的留白。</summary>
+    const float GuideUiBottomPadding = 56f;
+    const float GuideNextButtonBaseBottomY = 89f;
+    const float IntroGuideTipFontSize = 36f;
+    static readonly Vector2 IntroGuideTipSize = new Vector2(800f, 50f);
+    static readonly Vector2[] IntroGuideTipPositions =
+    {
+        new Vector2(398f, 280f),
+        new Vector2(397f, 0f),
+        new Vector2(428f, -227f),
+    };
+    /// <summary>分数 Fill 引导：提示文案距分数面板底部的垂直间距。</summary>
+    const float ScoreFillTipBelowPanelOffset = 200f;
     const string MovePracticeHintKey = "Info_yindi_MovePractice";
     const string RotatePracticeHintKey = "Info_yindi_RotatePractice";
     const string LookPracticeHintKey = "Info_yindi_LookPractice";
@@ -68,14 +92,30 @@ public class Level1:MonoBehaviour,LevelInterface{
     const string ClearTutorialArrowTipName = "ClearTutorialArrowTip";
     const string ClearRowHintKey = "Info_yindi_ClearRow";
     const string ClearColHintKey = "Info_yindi_ClearCol";
+    const string ShapeGuidePerpZKey = "Info_yindi_ShapePerpZ";
+    const string ShapeGuidePerpYKey = "Info_yindi_ShapePerpY";
+    const string ShapeGuidePerpXKey = "Info_yindi_ShapePerpX";
+    const string ScoreFillHintKey = "Info_yindi_ScoreFill";
+
+    static readonly string[] ShapeGuideActions = { "shapeswitch" };
+    const int ShapeGuideLVariant = 1;
     const int ClearBoardMin = -4;
     const int ClearBoardMax = 5;
     const float ClearTutorialSpawnY = 12f;
     const int ClearTutorialRowZ = 0;
+    /// <summary>第二步列消除所在 Z 平面（负 Z 靠近镜头）。</summary>
+    const int ClearTutorialColPlaneZ = ClearBoardMin;
+    /// <summary>L[1] 锚点 X：横臂 +2，需 ≤ ClearBoardMax-2，落点覆盖 x=3,4,5。</summary>
+    const int ClearTutorialLAnchorX = ClearBoardMax - 2;
     const int ClearTutorialColX = 0;
-    /// <summary>第二步列消除缺口/落点 Z（负 Z 靠近镜头）。</summary>
+    /// <summary>第二步列消除缺口 Z（负 Z 靠近镜头）。</summary>
     const int ClearTutorialColFallZ = ClearBoardMin;
+    /// <summary>第二步 L[1] 落点 X：锚点左移 2 格，使横臂末端落在 x=0 的 z=-4 缺口。</summary>
+    const int ClearTutorialColSpawnX = ClearTutorialColX - 2;
     const int ClearTutorialOverlapBufferY = 2;
+    /// <summary>按键圆环练习阶段 L 形悬停位置（居中，便于移动/旋转/视角练习）。</summary>
+    static readonly Vector3 ClearTutorialKeyGuideSpawn = new Vector3(0f, ClearTutorialSpawnY, ClearTutorialRowZ);
+    static readonly Vector3 ShapeGuideSpawnAnchor = new Vector3(0f, ClearTutorialSpawnY, ClearTutorialRowZ);
     const string AlibabaFontResourcePath = "Fonts/AlibabaPuHuiTi-3-55-Regular SDF";
     static TMP_FontAsset clearTutorialTipFont;
     void Awake() {
@@ -328,11 +368,12 @@ public class Level1:MonoBehaviour,LevelInterface{
     public void startGame(){
         if (StatusContant.levelIndex==1)
         {
-            hiobeindex=0;
+            ResetLevel1TutorialState();
             if (UIManager.Instance != null)
                 UIManager.Instance.PrepareGuideUI();
             yindao.SetActive(true);
             guideHighlight = yindao.GetComponent<GuideHighlight>();
+            ApplyGuideUiBottomOffset();
             guideHighlight.initSatr();
         }
         else
@@ -342,8 +383,152 @@ public class Level1:MonoBehaviour,LevelInterface{
         
     }
 
+    /// <summary>重进第一关时恢复引导、方块与教学状态。</summary>
+    void ResetLevel1TutorialState()
+    {
+        DOTween.Kill(this);
+
+        StopClearTutorialArrowBlink();
+        HideClearTutorialArrowTip();
+        LocalizationManager.OnLanguageChanged -= OnClearTutorialLanguageChanged;
+
+        hiobeindex = 0;
+        clearTutorialStep = 0;
+        keyGuideRunning = false;
+        shapeGuideRunning = false;
+        scoreFillGuideRunning = false;
+        shapeGuidePhase = ShapeGuidePhase.None;
+        postClearKeyGuidePhase = PostClearKeyGuidePhase.None;
+        clearTutorialHintKey = null;
+
+        IsClearTutorialRunning = false;
+        IsMoveKeyGuideRunning = false;
+        AwaitingColLineClear = false;
+        ColLineClearDone = false;
+
+        if (keyGuideProgress != null)
+            keyGuideProgress.End();
+
+        if (playerController != null)
+        {
+            playerController.EndShapeGuide();
+            playerController.reset();
+            playerController.clearTutorialPauseAutoFall = false;
+            playerController.InterceptBoomChainFinish = null;
+            playerController.ResetViewRotation();
+        }
+
+        StatusContant.isAutogenerate = 0;
+        StatusContant.GAMESTATUS = 0;
+        StatusContant.UPDATEFLAG = 1;
+        StatusContant.FLAG = 1;
+        InputStatus.Reset();
+
+        hideAllGround(1);
+
+        if (yindao != null)
+        {
+            if (guideHighlight == null)
+                guideHighlight = yindao.GetComponent<GuideHighlight>();
+
+            List<TextMeshProUGUI> texts = (tishiTexts != null && tishiTexts.Count > 0)
+                ? tishiTexts
+                : guideHighlight != null ? guideHighlight.tishiTexts : null;
+
+            RestoreGuideLocalizedTexts(texts);
+
+            Transform textRoot = yindao.transform.Find("GameObject");
+            RestoreIntroGuideTipLayouts(texts, textRoot);
+            Transform nextBtn = textRoot != null ? textRoot.Find("Button") : null;
+            if (textRoot != null)
+                textRoot.gameObject.SetActive(true);
+            if (nextBtn != null)
+                nextBtn.gameObject.SetActive(true);
+
+            yindao.SetActive(true);
+        }
+
+        SetGuideOverlayVisible(true);
+        ResetGuideUiBottomOffset();
+    }
+
+    void ApplyGuideUiBottomOffset()
+    {
+        RectTransform nextBtn = GetGuideNextButtonRect();
+        if (nextBtn == null)
+            return;
+
+        nextBtn.anchoredPosition = new Vector2(
+            nextBtn.anchoredPosition.x,
+            GuideNextButtonBaseBottomY + GuideUiBottomPadding);
+    }
+
+    void ResetGuideUiBottomOffset()
+    {
+        RectTransform nextBtn = GetGuideNextButtonRect();
+        if (nextBtn == null)
+            return;
+
+        nextBtn.anchoredPosition = new Vector2(
+            nextBtn.anchoredPosition.x,
+            GuideNextButtonBaseBottomY);
+    }
+
+    RectTransform GetGuideNextButtonRect()
+    {
+        if (yindao == null)
+            return null;
+
+        Transform textRoot = yindao.transform.Find("GameObject");
+        Transform nextBtn = textRoot != null ? textRoot.Find("Button") : null;
+        return nextBtn as RectTransform;
+    }
+
     void Update()
     {
+        if (shapeGuideRunning && keyGuideProgress != null)
+        {
+            if (Input.GetKeyDown(GameUtils.GetKeyForAction("shapeswitch"))
+                && InputStatus.GetKey("shapeswitch"))
+            {
+                playerController.CycleShapeGuideGroup();
+            }
+
+            if (!keyGuideProgress.IsComplete)
+                return;
+
+            EndKeyGuideUi();
+
+            switch (shapeGuidePhase)
+            {
+                case ShapeGuidePhase.PerpZ:
+                    StartShapeGuideStep(
+                        ShapeGuidePhase.PerpY,
+                        BlockDataY.GetBlockData(BlockType.TYPE_L),
+                        BlockColorType.Green,
+                        ShapeGuidePerpYKey,
+                        "ShapeGuideKeyRowY");
+                    break;
+                case ShapeGuidePhase.PerpY:
+                    StartShapeGuideStep(
+                        ShapeGuidePhase.PerpX,
+                        BlockDataZ.GetBlockData(BlockType.TYPE_L),
+                        BlockColorType.Blue,
+                        ShapeGuidePerpXKey,
+                        "ShapeGuideKeyRowX");
+                    break;
+                case ShapeGuidePhase.PerpX:
+                    shapeGuideRunning = false;
+                    shapeGuidePhase = ShapeGuidePhase.None;
+                    IsMoveKeyGuideRunning = false;
+                    playerController.EndShapeGuide();
+                    EndKeyGuideUi();
+                    StartScoreFillGuide();
+                    break;
+            }
+            return;
+        }
+
         if (!keyGuideRunning || keyGuideProgress == null || !keyGuideProgress.IsComplete)
             return;
 
@@ -363,12 +548,12 @@ public class Level1:MonoBehaviour,LevelInterface{
                 postClearKeyGuidePhase = PostClearKeyGuidePhase.None;
                 EndKeyGuideUi();
                 yindao.SetActive(false);
-                gameGo();
+                StartClearTutorial();
                 break;
         }
     }
 
-    /// <summary>两次消除下落教学完成后：四向移动按键圆环练习。</summary>
+    /// <summary>按键圆环练习：四向移动 → 旋转 → 视角。</summary>
     void StartPostClearMoveKeyGuide()
     {
         postClearKeyGuidePhase = PostClearKeyGuidePhase.Move;
@@ -402,7 +587,7 @@ public class Level1:MonoBehaviour,LevelInterface{
         playerController.clearTutorialPauseAutoFall = true;
 
         if (playerController.clones == null || playerController.clones.Count == 0)
-            playerController.BeginClearTutorialFall(new Vector3(0, ClearTutorialSpawnY, 0));
+            playerController.BeginClearTutorialFall(ClearTutorialKeyGuideSpawn);
 
         keyGuideProgress = GetComponent<MoveKeyGuideProgress>();
         if (keyGuideProgress == null)
@@ -503,10 +688,19 @@ public class Level1:MonoBehaviour,LevelInterface{
 
     public void showText()
     {
+        if (scoreFillGuideRunning)
+        {
+            scoreFillGuideRunning = false;
+            yindao.SetActive(false);
+            SetGuideOverlayVisible(false);
+            gameGo();
+            return;
+        }
+
         if (hiobeindex==2)
         {
             yindao.SetActive(false);
-            StartClearTutorial();
+            StartPostClearMoveKeyGuide();
         }
         else
         {
@@ -550,7 +744,8 @@ public class Level1:MonoBehaviour,LevelInterface{
         {
             // 过渡态：避免缓冲块下落等收尾再次触发 FinishBoomChain 时误进第二步
             clearTutorialStep = -1;
-            DOVirtual.DelayedCall(1.5f, BeginClearTutorialColStep);
+            StatusContant.GAMESTATUS = 1;
+            DOVirtual.DelayedCall(1.5f, BeginClearTutorialColStep).SetTarget(this);
             return true;
         }
         if (clearTutorialStep == -1)
@@ -565,13 +760,13 @@ public class Level1:MonoBehaviour,LevelInterface{
             playerController.clearTutorialPauseAutoFall = false;
             playerController.InterceptBoomChainFinish = null;
             SetClearTutorialUi(null, false);
-            DOVirtual.DelayedCall(0.4f, StartPostClearMoveKeyGuide);
+            DOVirtual.DelayedCall(0.4f, StartThreeAxisShapeGuide).SetTarget(this);
             return true;
         }
         return false;
     }
 
-    /// <summary>一次性摆好两步消除的底座：行、列及重叠处 y=2 缓冲块。</summary>
+    /// <summary>摆好行/列底座：行向满格，列向沿 Z 留缺口，交汇格 y=2 缓冲。</summary>
     void SetupClearTutorialSettledBlocks()
     {
         for (int x = ClearBoardMin; x < ClearBoardMax; x++)
@@ -584,20 +779,20 @@ public class Level1:MonoBehaviour,LevelInterface{
             playerController.PlaceSettledBlock(new Vector3(ClearTutorialColX, 0, z), BlockColorType.Yellow);
         }
 
-        // 行/列交汇处 (0,0,0) 第一步消除后会被清掉，y=2 的块落下补位，不影响第二步
         playerController.PlaceSettledBlock(
             new Vector3(ClearTutorialColX, ClearTutorialOverlapBufferY, ClearTutorialRowZ),
             BlockColorType.Yellow);
     }
 
-    /// <summary>第一步：X 方向凑满一行（固定 Z）后消除。</summary>
+    /// <summary>第一步：X 方向凑满一行后消除。</summary>
     void BeginClearTutorialRowStep()
     {
-        playerController.BeginClearTutorialFall(new Vector3(ClearBoardMax, ClearTutorialSpawnY, ClearTutorialRowZ));
+        playerController.BeginClearTutorialFall(
+            new Vector3(ClearBoardMax, ClearTutorialSpawnY, ClearTutorialRowZ));
         SetClearTutorialUi(ClearRowHintKey, true);
     }
 
-    /// <summary>第二步：Z 方向凑满一列（固定 X）后消除；底座已在开局摆好，只生成下落组合。</summary>
+    /// <summary>第二步：Z 方向凑满一列后消除。</summary>
     void BeginClearTutorialColStep()
     {
         clearTutorialStep = 2;
@@ -614,8 +809,174 @@ public class Level1:MonoBehaviour,LevelInterface{
         StatusContant.FLAG = 1;
         playerController.clearTutorialPauseAutoFall = true;
 
-        playerController.BeginClearTutorialFall(new Vector3(ClearTutorialColX, ClearTutorialSpawnY, ClearTutorialColFallZ));
+        playerController.BeginClearTutorialFall(
+            new Vector3(ClearTutorialColX, ClearTutorialSpawnY, ClearTutorialColFallZ));
         SetClearTutorialUi(ClearColHintKey, true);
+    }
+
+    /// <summary>引导最后一步：分三小步介绍 Z / Y / X 三种落向，每步按空格 3 次。</summary>
+    void StartThreeAxisShapeGuide()
+    {
+        hideAllGround(1);
+
+        if (UIManager.Instance != null)
+            UIManager.Instance.PrepareClearTutorialUI();
+
+        StatusContant.isAutogenerate = 0;
+        StatusContant.moveType = 1;
+        StatusContant.UPDATEFLAG = 1;
+        StatusContant.FLAG = 1;
+        StatusContant.GAMESTATUS = 1;
+
+        StartShapeGuideStep(
+            ShapeGuidePhase.PerpZ,
+            BlockDataX.GetBlockData(BlockType.TYPE_L),
+            BlockColorType.Yellow,
+            ShapeGuidePerpZKey,
+            "ShapeGuideKeyRowZ");
+    }
+
+    void StartShapeGuideStep(
+        ShapeGuidePhase phase,
+        List<List<Vector3>> shapeSets,
+        BlockColorType color,
+        string hintKey,
+        string rowName)
+    {
+        shapeGuidePhase = phase;
+        playerController.reset();
+        playerController.ResetViewRotation();
+        playerController.clearTutorialPauseAutoFall = true;
+
+        InputStatus.Reset();
+        InputStatus.SetKey("shapeswitch", true);
+
+        playerController.BeginShapeGuideGroup(
+            shapeSets,
+            ShapeGuideSpawnAnchor,
+            color,
+            ShapeGuideLVariant);
+
+        keyGuideProgress = GetComponent<MoveKeyGuideProgress>();
+        if (keyGuideProgress == null)
+            keyGuideProgress = gameObject.AddComponent<MoveKeyGuideProgress>();
+
+        SetKeyGuideUi(true, hintKey);
+
+        TextMeshProUGUI bodyTip = GetGuideBodyTip();
+        if (bodyTip != null)
+            keyGuideProgress.Begin(bodyTip, ShapeGuideActions, KeyGuideRequiredPresses, rowName);
+
+        shapeGuideRunning = true;
+        IsMoveKeyGuideRunning = true;
+    }
+
+    /// <summary>形态引导后：用开场蒙层高亮左上角分数 Fill。</summary>
+    void StartScoreFillGuide()
+    {
+        if (UIManager.Instance != null)
+            UIManager.Instance.PrepareGuideUI();
+
+        LevelScorePanel.EnsureVisible();
+        LevelScorePanel.Instance?.Refresh();
+        if (LevelScorePanel.Instance != null && yindao != null)
+            LevelScorePanel.Instance.BringToGuideFront(yindao.transform);
+
+        RectTransform fillTarget = LevelScorePanel.GetPanelHighlightRect();
+        if (fillTarget == null)
+            fillTarget = LevelScorePanel.GetFillRect();
+        if (fillTarget == null || yindao == null)
+        {
+            gameGo();
+            return;
+        }
+
+        if (guideHighlight == null)
+            guideHighlight = yindao.GetComponent<GuideHighlight>();
+
+        SetupMaskGuideIntro(fillTarget, ScoreFillHintKey, fillTarget);
+        scoreFillGuideRunning = true;
+    }
+
+    void SetupMaskGuideIntro(RectTransform highlightTarget, string hintKey, RectTransform tipAnchorPanel = null)
+    {
+        if (yindao == null || guideHighlight == null || highlightTarget == null)
+            return;
+
+        List<TextMeshProUGUI> texts = (tishiTexts != null && tishiTexts.Count > 0)
+            ? tishiTexts
+            : guideHighlight.tishiTexts;
+
+        yindao.SetActive(true);
+        SetGuideOverlayVisible(true);
+        ApplyGuideUiBottomOffset();
+
+        Transform textRoot = yindao.transform.Find("GameObject");
+        Transform nextBtn = textRoot != null ? textRoot.Find("Button") : null;
+        Transform testBtn = yindao.transform.Find("test");
+
+        if (testBtn != null)
+            testBtn.gameObject.SetActive(false);
+        if (textRoot != null)
+            textRoot.gameObject.SetActive(true);
+        if (nextBtn != null)
+            nextBtn.gameObject.SetActive(true);
+
+        if (texts != null)
+        {
+            RestoreGuideLocalizedTexts(texts);
+            for (int i = 0; i < texts.Count; i++)
+            {
+                if (texts[i] == null)
+                    continue;
+                LocalizedText localized = texts[i].GetComponent<LocalizedText>();
+                if (localized != null)
+                    localized.enabled = false;
+                texts[i].gameObject.SetActive(i == 0);
+            }
+
+            if (texts.Count > 0 && texts[0] != null)
+            {
+                if (tipAnchorPanel != null)
+                    ApplyScoreFillTipLayout(texts[0], tipAnchorPanel);
+                else
+                    ApplyClearTutorialTipLayout(texts[0], nextBtn as RectTransform);
+                texts[0].text = LocalizationManager.GetText(hintKey);
+                texts[0].ForceMeshUpdate(true);
+            }
+        }
+
+        guideHighlight.FocusTargetRect(highlightTarget);
+        Canvas.ForceUpdateCanvases();
+        if (tipAnchorPanel != null && texts != null && texts.Count > 0)
+            StartCoroutine(RefreshScoreFillGuideNextFrame(highlightTarget, texts[0], tipAnchorPanel));
+        else
+            StartCoroutine(RefreshMaskGuideNextFrame(highlightTarget));
+    }
+
+    IEnumerator RefreshScoreFillGuideNextFrame(
+        RectTransform highlightTarget,
+        TextMeshProUGUI tip,
+        RectTransform scorePanel)
+    {
+        yield return null;
+        if (guideHighlight == null || highlightTarget == null)
+            yield break;
+
+        Canvas.ForceUpdateCanvases();
+        guideHighlight.FocusTargetRect(highlightTarget);
+        if (tip != null && scorePanel != null)
+            ApplyScoreFillTipLayout(tip, scorePanel);
+    }
+
+    IEnumerator RefreshMaskGuideNextFrame(RectTransform highlightTarget)
+    {
+        yield return null;
+        if (guideHighlight == null || highlightTarget == null)
+            yield break;
+
+        Canvas.ForceUpdateCanvases();
+        guideHighlight.FocusTargetRect(highlightTarget);
     }
 
     void SetPowerBarVisible(bool visible)
@@ -917,8 +1278,45 @@ public class Level1:MonoBehaviour,LevelInterface{
         {
             rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
             rt.sizeDelta = new Vector2(520f, 72f);
-            rt.anchoredPosition = new Vector2(0f, 114f);
+            rt.anchoredPosition = new Vector2(0f, 114f + GuideUiBottomPadding);
         }
+
+        tip.fontSize = 28f;
+        tip.color = Color.white;
+        tip.richText = true;
+        tip.margin = Vector4.zero;
+        TMP_FontAsset font = GetClearTutorialTipFont();
+        if (font != null)
+            tip.font = font;
+        tip.alignment = TextAlignmentOptions.Center;
+        tip.horizontalAlignment = HorizontalAlignmentOptions.Center;
+        tip.verticalAlignment = VerticalAlignmentOptions.Middle;
+        tip.enableWordWrapping = true;
+    }
+
+    static void ApplyScoreFillTipLayout(TextMeshProUGUI tip, RectTransform scorePanel)
+    {
+        if (tip == null || scorePanel == null)
+            return;
+
+        RectTransform rt = tip.rectTransform;
+        rt.localScale = Vector3.one;
+        rt.pivot = new Vector2(0.5f, 0.5f);
+
+        RectTransform parent = rt.parent as RectTransform;
+        if (parent == null)
+            return;
+
+        Canvas.ForceUpdateCanvases();
+
+        rt.anchorMin = new Vector2(0f, 0.5f);
+        rt.anchorMax = new Vector2(1f, 0.5f);
+        rt.sizeDelta = new Vector2(0f, 72f);
+
+        Vector3 panelBottomCenter = scorePanel.TransformPoint(
+            new Vector3(scorePanel.rect.center.x, scorePanel.rect.yMin, 0f));
+        float tipY = parent.InverseTransformPoint(panelBottomCenter).y - ScoreFillTipBelowPanelOffset;
+        rt.anchoredPosition = new Vector2(0f, tipY);
 
         tip.fontSize = 28f;
         tip.color = Color.white;
@@ -948,6 +1346,40 @@ public class Level1:MonoBehaviour,LevelInterface{
         }
     }
 
+    static void RestoreIntroGuideTipLayouts(List<TextMeshProUGUI> texts, Transform textRoot)
+    {
+        if (texts == null || textRoot == null)
+            return;
+
+        RectTransform parent = textRoot as RectTransform;
+        if (parent == null)
+            return;
+
+        for (int i = 0; i < texts.Count && i < IntroGuideTipPositions.Length; i++)
+        {
+            TextMeshProUGUI tip = texts[i];
+            if (tip == null)
+                continue;
+
+            RectTransform rt = tip.rectTransform;
+            if (rt.parent != parent)
+                rt.SetParent(parent, false);
+
+            rt.localScale = Vector3.one;
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.anchorMin = new Vector2(0.5f, 0.5f);
+            rt.anchorMax = new Vector2(0.5f, 0.5f);
+            rt.sizeDelta = IntroGuideTipSize;
+            rt.anchoredPosition = IntroGuideTipPositions[i];
+
+            tip.fontSize = IntroGuideTipFontSize;
+            tip.alignment = TextAlignmentOptions.Center;
+            tip.horizontalAlignment = HorizontalAlignmentOptions.Center;
+            tip.verticalAlignment = VerticalAlignmentOptions.Middle;
+            tip.enableWordWrapping = true;
+        }
+    }
+
     void SetGuideOverlayVisible(bool visible)
     {
         if (guideHighlight == null)
@@ -970,6 +1402,9 @@ public class Level1:MonoBehaviour,LevelInterface{
         StopClearTutorialArrowBlink();
         IsClearTutorialRunning = false;
         IsMoveKeyGuideRunning = false;
+        shapeGuideRunning = false;
+        scoreFillGuideRunning = false;
+        shapeGuidePhase = ShapeGuidePhase.None;
         postClearKeyGuidePhase = PostClearKeyGuidePhase.None;
         keyGuideRunning = false;
         AwaitingColLineClear = false;
@@ -978,11 +1413,16 @@ public class Level1:MonoBehaviour,LevelInterface{
         clearTutorialHintKey = null;
         if (UIManager.Instance != null)
             UIManager.Instance.ShowOnly("no");
+        LevelScorePanel.EnsureVisible();
+        LevelScorePanel.Instance?.RestoreAfterGuide();
         hideAllGround(1);
-       
+
+        playerController.EndShapeGuide();
+        playerController.ResetViewRotation();
         // playerController.down1_speed = StatusContant.down1_speed;
         // playerController.downType=1;
         playerController.reset();
+        InputStatus.SetAll(true);
         if (PowerUI.Instance != null)
             PowerUI.Instance.transform.root.gameObject.SetActive(true);
         if (PowerUI.Instance != null)

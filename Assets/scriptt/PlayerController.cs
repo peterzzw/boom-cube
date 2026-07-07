@@ -49,6 +49,10 @@ public class PlayerController : MonoBehaviour
     // Start is called before the first frame update
     int combinationY = 17; 
     float eulerAnglesY = 0;
+    Transform viewRootTransform;
+    Transform viewPitchTransform;
+    Quaternion viewRootInitialRotation;
+    Quaternion viewPitchInitialLocalRotation;
     int frameTime = 0;
     // public int StatusContant.moveType =3;
     public int downType = 3;
@@ -83,6 +87,18 @@ public class PlayerController : MonoBehaviour
     public bool fastDropKeyHeld = false;
     /// <summary>第一关消除教学：暂停自动下落，仅允许快速下落。</summary>
     public bool clearTutorialPauseAutoFall = false;
+    /// <summary>形态教学：单组 L 形悬停。</summary>
+    public bool shapeGuideActive { get; private set; }
+
+    class ShapeGuideGroup
+    {
+        public List<GameObject> cubes = new List<GameObject>();
+        public List<List<Vector3>> shapeSets;
+        public int shapeIndex;
+        public Vector3 anchor;
+    }
+
+    ShapeGuideGroup activeShapeGuideGroup;
     /// <summary>消除链结束后若返回 true，则跳过 CreateBox（由 Level1 接管下一步）。</summary>
     public System.Func<bool> InterceptBoomChainFinish;
     private bool isDownboom = false;
@@ -116,11 +132,13 @@ public class PlayerController : MonoBehaviour
         DOTween.SetTweensCapacity(500, 200);
         Application.targetFrameRate = 60;
         initTSCube();
+        CacheViewNodes();
         BlockExplosion fx = EnsureExplosionController();
         if (fx != null)
             fx.WarmUp(BlockExplosion.DefaultPoolSize);
     }
     public void reset(){
+        EndShapeGuide();
         clearTutorialPauseAutoFall = false;
         InterceptBoomChainFinish = null;
         CubeManager.Instance.RecycleAllCubes();
@@ -160,6 +178,8 @@ public class PlayerController : MonoBehaviour
     /// <summary>消除教学：在指定位置生成方块组合并悬停，仅 fastdrop 可落。</summary>
     public void BeginClearTutorialFall(Vector3 spawnPos)
     {
+        ResetViewRotation();
+
         List<Vector3> shape = BlockDataX.GetBlockData(BlockType.TYPE_I)[1];
 
         clones.Clear();
@@ -195,6 +215,84 @@ public class PlayerController : MonoBehaviour
 
         StatusContant.GAMESTATUS = 1;
         clearTutorialPauseAutoFall = true;
+        updateTS();
+    }
+
+    /// <summary>形态教学：生成单组 L 形并悬停。</summary>
+    public void BeginShapeGuideGroup(
+        List<List<Vector3>> shapeSets,
+        Vector3 anchor,
+        BlockColorType color,
+        int initialShapeIndex)
+    {
+        EndShapeGuide();
+        if (shapeSets == null || shapeSets.Count == 0)
+            return;
+
+        shapeGuideActive = true;
+        int shapeIndex = Mathf.Clamp(initialShapeIndex, 0, shapeSets.Count - 1);
+        activeShapeGuideGroup = new ShapeGuideGroup
+        {
+            shapeSets = shapeSets,
+            shapeIndex = shapeIndex,
+            anchor = anchor
+        };
+
+        List<Vector3> shape = shapeSets[shapeIndex];
+        for (int i = 0; i < shape.Count; i++)
+        {
+            GameObject clone = CubeManager.Instance.GetCube(anchor + shape[i], Quaternion.identity);
+            clone.transform.localScale = Vector3.one;
+            AllBlocks.Add(clone);
+            if (clone.GetComponent<Cube>() == null)
+                clone.AddComponent<Cube>();
+            GameUtils.InitializeBlockVisual(clone, color, false);
+            GameUtils.ShowBlockVisual(clone.transform);
+            GameUtils.SetBlockShadowCasting(clone.transform, false);
+            activeShapeGuideGroup.cubes.Add(clone);
+        }
+
+        updateTS();
+    }
+
+    /// <summary>空格/形态切换：当前组切到下一形态。</summary>
+    public void CycleShapeGuideGroup()
+    {
+        if (!shapeGuideActive || activeShapeGuideGroup == null)
+            return;
+
+        ShapeGuideGroup group = activeShapeGuideGroup;
+        if (group.shapeSets == null || group.shapeSets.Count == 0 || group.cubes.Count == 0)
+            return;
+
+        group.shapeIndex = (group.shapeIndex + 1) % group.shapeSets.Count;
+        List<Vector3> shape = group.shapeSets[group.shapeIndex];
+        int count = Mathf.Min(group.cubes.Count, shape.Count);
+        for (int i = 0; i < count; i++)
+        {
+            if (group.cubes[i] != null)
+                group.cubes[i].transform.position = group.anchor + shape[i];
+        }
+
+        MainManager.changeCubeMusic();
+        updateTS();
+    }
+
+    public void EndShapeGuide()
+    {
+        shapeGuideActive = false;
+        HideTsCube();
+        if (activeShapeGuideGroup == null)
+            return;
+
+        foreach (GameObject cube in activeShapeGuideGroup.cubes)
+        {
+            if (cube != null)
+                AllBlocks.Remove(cube);
+        }
+        activeShapeGuideGroup.cubes.Clear();
+        activeShapeGuideGroup = null;
+        CubeManager.Instance.RecycleAllCubes();
     }
 
     /// <summary>第二步开始前：补全列向底座（含 z=5）与交汇格，保证落块后可凑满 10 格。</summary>
@@ -781,6 +879,42 @@ public class PlayerController : MonoBehaviour
     void setAngles(){
         GameObject targetObject = GameObject.FindWithTag("cMain");
         eulerAnglesY = targetObject.transform.eulerAngles.y;
+    }
+
+    void CacheViewNodes()
+    {
+        if (viewRootTransform != null)
+            return;
+
+        GameObject targetObject = GameObject.FindWithTag("cMain");
+        if (targetObject == null)
+            return;
+
+        viewRootTransform = targetObject.transform;
+        viewRootInitialRotation = viewRootTransform.rotation;
+        viewPitchTransform = viewRootTransform.Find("c1");
+        if (viewPitchTransform != null)
+            viewPitchInitialLocalRotation = viewPitchTransform.localRotation;
+    }
+
+    /// <summary>左右旋转（cMain）与 Q/E 俯视仰视（c1）恢复为场景初始朝向。</summary>
+    public void ResetViewRotation()
+    {
+        CacheViewNodes();
+        if (viewRootTransform == null)
+            return;
+
+        DOTween.Kill(viewRootTransform);
+        viewRootTransform.rotation = viewRootInitialRotation;
+
+        if (viewPitchTransform != null)
+        {
+            DOTween.Kill(viewPitchTransform);
+            viewPitchTransform.localRotation = viewPitchInitialLocalRotation;
+        }
+
+        eventFlag = true;
+        eulerAnglesY = viewRootTransform.eulerAngles.y;
     }
     void moveCube(int key, bool flag) {
         if (key == 1) {
@@ -1641,7 +1775,8 @@ public class PlayerController : MonoBehaviour
         EnableLandedBlockShadows();
     }
     void cubeDownEndType2(float distance){
-        HideTsCube();
+        if (!Level1.IsClearTutorialRunning && !Level1.IsMoveKeyGuideRunning)
+            HideTsCube();
         blockdown2();
         maxfill();
         ScheduleLandingFallback();
@@ -2631,7 +2766,8 @@ public class PlayerController : MonoBehaviour
     }
 
     void checkLineBoomActor(){
-        HideTsCube();
+        if (!Level1.IsClearTutorialRunning && !Level1.IsMoveKeyGuideRunning)
+            HideTsCube();
         reosXz.Clear();
 
         List<GameObject> desList = TetrisChecker.GetFullLineBlocks(blocks);
@@ -2726,94 +2862,69 @@ public class PlayerController : MonoBehaviour
         
     }
     void updateTS(){
-         foreach(GameObject tsCube in tsCubes){
-            tsCube.SetActive(true);
-        } 
-        // if(clones.Count!=0){
-        //     foreach(GameObject tsCube in tsCubes){
-        //         tsCube.SetActive(true);
-        //     }   
-            
-        // }else{
-        //     foreach(GameObject tsCube in tsCubes){
-        //         tsCube.SetActive(false);
-        //     }  
-        // }
-        
-        GameObject objt = null;
-        int objIndex = 0;
+        if (tsCubes == null || tsCubes.Count == 0)
+            return;
+
+        bool tutorialActive = Level1.IsClearTutorialRunning || Level1.IsMoveKeyGuideRunning;
+        if (clones == null || clones.Count == 0)
+        {
+            if (!tutorialActive)
+                HideTsCube();
+            return;
+        }
+
+        if (StatusContant.GAMESTATUS != 1 && !tutorialActive)
+        {
+            HideTsCube();
+            return;
+        }
+
         int index = 0;
         foreach (GameObject clone in clones)
+        {
+            if (index >= tsCubes.Count)
+                break;
+            if (clone == null)
+                continue;
+
+            GameObject tsCube = tsCubes[index];
+            tsCube.SetActive(true);
+
+            GameObject obj = null;
+            float minY = 0;
+            Vector3 currentPosition = clone.transform.position;
+            foreach (GameObject block in blocks)
             {
-                GameObject obj = null;
-                float minY = 0;
-                if (clone != null) 
+                if (clones.Contains(block))
+                    continue;
+                Vector3 blockPosition = block.transform.position;
+                if (Math.Round(blockPosition.x) == Math.Round(currentPosition.x)
+                    && Math.Round(blockPosition.z) == Math.Round(currentPosition.z))
                 {
-                    Vector3 currentPosition = clone.transform.position;
-                    // clone.transform.position = currentPosition;
-                    foreach (GameObject block in blocks) {
-                        if(clones.Contains(block)){
-                            continue;
+                    if (blockPosition.y < currentPosition.y)
+                    {
+                        if (minY <= blockPosition.y)
+                        {
+                            minY = blockPosition.y;
+                            obj = block;
                         }
-                        Vector3 blockPosition = block.transform.position;
-                        if (Math.Round(blockPosition.x) == Math.Round(currentPosition.x) && Math.Round(blockPosition.z) == Math.Round(currentPosition.z)) {
-                            if (blockPosition.y < currentPosition.y)
-                            {
-                                if(minY<=blockPosition.y){
-                                    minY = blockPosition.y;
-                                    obj = block;
-                                // objt = block;
-                                // objIndex = index;ferwdfgwer
-                                }
-                            }
-                            // float y =  Math.Abs(blockPosition.y- currentPosition.y);
-                            // if(maxY>y){
-                            //     maxY = y;
-                            //     obj = block;
-                            //     // objt = block;
-                            //     // objIndex = index;
-                            // }
-                        }
-                        // if(block.GetInstanceID()!=clone.GetInstanceID()){
-                            
-                        // }
-                        // // 对每个方块执行操作
-                        // block.SetActive(false); // 示例：禁用所有方块
                     }
-                    
-                
-                    if(!obj){
-                        tsCubes[index].transform.position = new Vector3(currentPosition.x, 0, currentPosition.z);
-                    }else{
-                        Vector3 tempPosition = obj.transform.position;
-                        tsCubes[index].transform.position = new Vector3(tempPosition.x, tempPosition.y +1, tempPosition.z);
-                    }
-                    
-                    
                 }
-                // Debug.Log(tsCubes[index].transform.position.x);
-                // Debug.Log(tsCubes[index].transform.position.z);
-                index++;
             }
-        // Debug.Log(maxY);
-        // List<float> fixYs = new List<float>();     
-        // foreach (GameObject tsClone in tsCubes)
-        // {
-        //     Vector3 tsPosition = tsClone.transform.position;
-        //     Vector3 cpPosition = tsCubes[objIndex].transform.position;
-        //     float y = cpPosition.y-tsPosition.y;
-        //     fixYs.Add(y);
-        // }        
-        // int tsIndex = 0;
-        // float objPositioyn = objt?objt.transform.position.y:0f;
-        // foreach (GameObject tsClone in tsCubes)
-        // {
-        //     Vector3 tsPosition = tsClone.transform.position;
-        //     float y = objPositioyn+fixYs[tsIndex];
-        //     tsClone.transform.position = new Vector3(tsPosition.x, y, tsPosition.z);
-        //     tsIndex++;
-        // }    
-        
+
+            if (obj == null)
+                tsCube.transform.position = new Vector3(currentPosition.x, 0, currentPosition.z);
+            else
+            {
+                Vector3 tempPosition = obj.transform.position;
+                tsCube.transform.position = new Vector3(tempPosition.x, tempPosition.y + 1, tempPosition.z);
+            }
+
+            index++;
+        }
+
+        for (int i = index; i < tsCubes.Count; i++)
+            tsCubes[i].SetActive(false);
     }
     void changePanelHeight(){
         var settledBlocks = blocks.Where(IsSettledBlock).ToList();
@@ -2904,6 +3015,25 @@ public class PlayerController : MonoBehaviour
         }
         return heilist[index];
     }
+
+    /// <summary>消除教学：按一次 fastdrop 直接落到底。</summary>
+    bool TryClearTutorialInstantDrop(bool pressedThisFrame)
+    {
+        if (!Level1.IsClearTutorialRunning || !clearTutorialPauseAutoFall)
+            return false;
+        if (!pressedThisFrame || !InputStatus.GetKey("fastdrop"))
+            return false;
+        if (StatusContant.GAMESTATUS != 1 || clones == null || clones.Count == 0)
+            return false;
+
+        HideTsCube();
+        StatusContant.GAMESTATUS = 2;
+        float distance = setOneTup();
+        cubeDownEndType2(distance);
+        fastDropKeyHeld = false;
+        return true;
+    }
+
     public void FreezeColorEffect()
     {
         // 获取场景中心（原点）
@@ -2962,7 +3092,7 @@ public class PlayerController : MonoBehaviour
         }
         // CreateBox();
         
-        if(StatusContant.GAMESTATUS==1){
+        if(StatusContant.GAMESTATUS==1 || Level1.IsClearTutorialRunning || Level1.IsMoveKeyGuideRunning){
             // fallTimer += Time.deltaTime;
 
             // float speed = musicAnalyzer.Speed;
@@ -2975,7 +3105,9 @@ public class PlayerController : MonoBehaviour
                 if (!clearTutorialPauseAutoFall)
                     autoDownType2();
                 hideOrShow();
-                updateTS();
+                if (StatusContant.GAMESTATUS == 1
+                    || ((Level1.IsClearTutorialRunning || Level1.IsMoveKeyGuideRunning) && clones.Count > 0))
+                    updateTS();
             // }else{
             // autoDown();
             // }
@@ -3160,10 +3292,13 @@ public class PlayerController : MonoBehaviour
            
             if (Input.GetKeyDown(GameUtils.GetKeyForAction("shapeswitch")) && InputStatus.GetKey("shapeswitch"))
             {
-                boxIndex++;
-                var size = randomArray.Count;
-                boxIndex = boxIndex % size;
-                changeCube();
+                if (!shapeGuideActive)
+                {
+                    boxIndex++;
+                    var size = randomArray.Count;
+                    boxIndex = boxIndex % size;
+                    changeCube();
+                }
             }
         }
         
@@ -3307,6 +3442,12 @@ public class PlayerController : MonoBehaviour
         }
         var key2 = KeyUtils.ToKey(GameUtils.GetKeyForAction("fastdrop"));
         KeyCode fastDropKeyCode = GameUtils.GetKeyForAction("fastdrop");
+        bool fastDropPressedThisFrame = Keyboard.current != null
+            ? Keyboard.current[key2].wasPressedThisFrame
+            : Input.GetKeyDown(fastDropKeyCode);
+
+        if (TryClearTutorialInstantDrop(fastDropPressedThisFrame))
+            return;
 
         if (Keyboard.current != null)
         {

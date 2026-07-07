@@ -151,6 +151,45 @@ public class LevelScorePanel : MonoBehaviour
         return cachedFont;
     }
 
+    public static RectTransform GetFillRect()
+    {
+        EnsureVisible();
+        if (Instance == null)
+            return null;
+
+        Transform border = Instance.transform.Find("Border");
+        Transform fill = border != null ? border.Find("Fill") : Instance.transform.Find("Fill");
+        return fill as RectTransform;
+    }
+
+    public static RectTransform GetPanelHighlightRect()
+    {
+        EnsureVisible();
+        return Instance != null ? Instance.transform as RectTransform : null;
+    }
+
+    public void BringToGuideFront(Transform guideRoot)
+    {
+        if (guideRoot == null || guideRoot.parent == null)
+            return;
+
+        Transform canvas = guideRoot.parent;
+        transform.SetParent(canvas, true);
+        transform.SetSiblingIndex(guideRoot.GetSiblingIndex());
+    }
+
+    public void RestoreAfterGuide()
+    {
+        Transform parent = ResolveParent();
+        if (parent == null)
+            return;
+
+        transform.SetParent(parent, false);
+        transform.SetAsFirstSibling();
+        gameObject.SetActive(true);
+        Refresh();
+    }
+
     static GameObject CreateImageRect(string name, Transform parent, Vector2 anchoredPos, Vector2 size)
     {
         GameObject go = new GameObject(name, typeof(RectTransform), typeof(Image));

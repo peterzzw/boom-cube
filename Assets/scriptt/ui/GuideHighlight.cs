@@ -36,6 +36,16 @@ public class GuideHighlight : MonoBehaviour
         // if (target != null && hole != null && maskTop != null)
             // UpdateMask();
     }
+    public void FocusTargetRect(RectTransform newTarget)
+    {
+        if (newTarget == null)
+            return;
+
+        target = newTarget;
+        Canvas.ForceUpdateCanvases();
+        UpdateMask();
+    }
+
     public void initSatr()
     {
         index = 0;
@@ -65,44 +75,58 @@ public class GuideHighlight : MonoBehaviour
             
         }
     }
+    const float MaskEdgeBleed = 2f;
+
     public void UpdateMask()
     {
-        // 1️⃣ 设置 hole 尺寸
-        hole.sizeDelta = target.sizeDelta + padding;
+        if (target == null || hole == null || maskTop == null || maskBottom == null
+            || maskLeft == null || maskRight == null)
+            return;
 
-        // 2️⃣ 设置 hole 位置（精确对齐 target，不管 Anchor/Pivot）
-        Vector3 targetCenter = target.TransformPoint(target.rect.center);
-        hole.localPosition = hole.parent.InverseTransformPoint(targetCenter);
+        RectTransform maskRoot = hole.parent as RectTransform;
+        if (maskRoot == null)
+            return;
 
-        // 3️⃣ 获取 Canvas 尺寸（假设遮罩父节点是 Canvas 或满屏 Panel）
-        RectTransform canvasRect = hole.parent as RectTransform;
-        float canvasW = canvasRect.rect.width;
-        float canvasH = canvasRect.rect.height;
+        Canvas.ForceUpdateCanvases();
 
-        // 4️⃣ Hole 的局部边界
-        float holeLeft = hole.localPosition.x - hole.sizeDelta.x / 2;
-        float holeRight = hole.localPosition.x + hole.sizeDelta.x / 2;
-        float holeTop = hole.localPosition.y + hole.sizeDelta.y / 2;
-        float holeBottom = hole.localPosition.y - hole.sizeDelta.y / 2;
+        Bounds bounds = RectTransformUtility.CalculateRelativeRectTransformBounds(maskRoot, target);
+        Vector2 holeSize = bounds.size;
+        if (holeSize.x < 1f || holeSize.y < 1f)
+        {
+            Vector2 rectSize = target.rect.size;
+            Vector3 scale = target.lossyScale;
+            holeSize = new Vector2(
+                Mathf.Abs(rectSize.x * scale.x),
+                Mathf.Abs(rectSize.y * scale.y));
+        }
 
-        // 5️⃣ Top 遮罩
-        float topHeight = canvasH / 2 - holeTop;
-        maskTop.sizeDelta = new Vector2(canvasW, topHeight);
-        maskTop.localPosition = new Vector3(0, holeTop + topHeight / 2, 0);
+        hole.sizeDelta = holeSize + padding;
+        hole.localPosition = bounds.center;
 
-        // 6️⃣ Bottom 遮罩
-         float bottomHeight = holeBottom + (canvasH / 2);
-        maskBottom.sizeDelta = new Vector2(canvasW, bottomHeight);
-        maskBottom.localPosition = new Vector3(0, holeBottom - bottomHeight / 2, 0);
+        float canvasW = maskRoot.rect.width;
+        float canvasH = maskRoot.rect.height;
 
-        // 7️⃣ Left 遮罩
-        float leftWidth = holeLeft + canvasW / 2;
-        maskLeft.sizeDelta = new Vector2(leftWidth, canvasH);
-        maskLeft.localPosition = new Vector3(holeLeft - leftWidth / 2, 0, 0);
+        float holeLeft = hole.localPosition.x - hole.sizeDelta.x / 2f;
+        float holeRight = hole.localPosition.x + hole.sizeDelta.x / 2f;
+        float holeTop = hole.localPosition.y + hole.sizeDelta.y / 2f;
+        float holeBottom = hole.localPosition.y - hole.sizeDelta.y / 2f;
+        float holeCenterX = (holeLeft + holeRight) / 2f;
+        float holeWidth = holeRight - holeLeft;
 
-        // 8️⃣ Right 遮罩
-        float rightWidth = canvasW / 2 - holeRight;
-        maskRight.sizeDelta = new Vector2(rightWidth, canvasH);
-        maskRight.localPosition = new Vector3(holeRight + rightWidth / 2, 0, 0);
+        float topHeight = Mathf.Max(0f, canvasH / 2f - holeTop);
+        maskTop.sizeDelta = new Vector2(holeWidth + MaskEdgeBleed, topHeight + MaskEdgeBleed);
+        maskTop.localPosition = new Vector3(holeCenterX, holeTop + topHeight / 2f, 0f);
+
+        float bottomHeight = Mathf.Max(0f, holeBottom + canvasH / 2f);
+        maskBottom.sizeDelta = new Vector2(holeWidth + MaskEdgeBleed, bottomHeight + MaskEdgeBleed);
+        maskBottom.localPosition = new Vector3(holeCenterX, holeBottom - bottomHeight / 2f, 0f);
+
+        float leftWidth = Mathf.Max(0f, holeLeft + canvasW / 2f);
+        maskLeft.sizeDelta = new Vector2(leftWidth + MaskEdgeBleed, canvasH + MaskEdgeBleed);
+        maskLeft.localPosition = new Vector3(holeLeft - leftWidth / 2f, 0f, 0f);
+
+        float rightWidth = Mathf.Max(0f, canvasW / 2f - holeRight);
+        maskRight.sizeDelta = new Vector2(rightWidth + MaskEdgeBleed, canvasH + MaskEdgeBleed);
+        maskRight.localPosition = new Vector3(holeRight + rightWidth / 2f, 0f, 0f);
     }
 }

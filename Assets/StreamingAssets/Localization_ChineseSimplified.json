@@ -43,6 +43,10 @@
     "Info_yindi_ChangeShapeDrop": "变换形状与方块落下",
     "Info_yindi_ClearRow": "同一行凑满10格就会消除",
     "Info_yindi_ClearCol": "同一列凑满10格也会消除",
+    "Info_yindi_ShapePerpZ": "这是垂直于 Z 轴落下的方块（竖板型）。按空格键切换形态，完成圆环进度。",
+    "Info_yindi_ShapePerpY": "这是垂直于 Y 轴落下的方块（躺地型）。按空格键切换形态，完成圆环进度。",
+    "Info_yindi_ShapePerpX": "这是垂直于 X 轴落下的方块（侧墙型）。按空格键切换形态，完成圆环进度。",
+    "Info_yindi_ScoreFill": "左上角显示当前得分与过关所需消除数。",
     "Info_keyinfo": "按键说明：",
 
 
