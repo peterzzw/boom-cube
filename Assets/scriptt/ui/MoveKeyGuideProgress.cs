@@ -363,17 +363,10 @@ public class MoveKeyGuideProgress : MonoBehaviour
         if (keySymbolFont != null)
             return keySymbolFont;
 
-        TextBlinkTMP[] blinkers = UnityEngine.Object.FindObjectsOfType<TextBlinkTMP>(true);
-        foreach (TextBlinkTMP blinker in blinkers)
-        {
-            if (blinker.keyText != null && blinker.keyText.font != null)
-            {
-                keySymbolFont = blinker.keyText.font;
-                return keySymbolFont;
-            }
-        }
-
         keySymbolFont = Resources.Load<TMP_FontAsset>("Fonts & Materials/LiberationSans SDF");
+        if (keySymbolFont == null)
+            keySymbolFont = TMP_Settings.defaultFontAsset;
+
         return keySymbolFont;
     }
 

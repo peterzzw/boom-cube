@@ -79145,6 +79145,7 @@ MonoBehaviour:
   skillPanel: {fileID: 986326200}
   selector: {fileID: 1291734783}
   fastDropKeyHeld: 0
+  clearTutorialPauseAutoFall: 0
   kill3Bar: {fileID: 1584347160}
   kill4Bar: {fileID: 833746544}
   killtotalBar: {fileID: 1806222285}
@@ -98474,7 +98475,7 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1097536639}
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: -1, z: -0}
+  m_LocalPosition: {x: 0, y: -0.83, z: -0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
@@ -98518,7 +98519,7 @@ MeshRenderer:
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
-  - {fileID: 2100000, guid: 3e5cfcafd3d3e4842ad40c8d87b8fa9f, type: 2}
+  - {fileID: 2100000, guid: 21294a6676334e648bc20a8a70f1478f, type: 2}
   m_StaticBatchInfo:
     firstSubMesh: 0
     subMeshCount: 0
