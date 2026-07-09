@@ -103,6 +103,10 @@ public class PlayerController : MonoBehaviour
     public System.Func<bool> InterceptBoomChainFinish;
     private bool isDownboom = false;
     private bool isBoomCombe = false;
+    /// <summary>超过一排（≥2行/20格）时：先地震再全局悬空崩塌。</summary>
+    const int CollapseMinClearCount = 20;
+    /// <summary>全局悬空扫描开关；局部列下落不受此影响。</summary>
+    const bool EnableGlobalBlockCollapse = true;
     public bool IsInClearFallChain => isBoomCombe;
     private bool isCombed = false;
     private int block3Nums = 0;
@@ -1783,7 +1787,10 @@ public class PlayerController : MonoBehaviour
         if(downCubeType==1){
             cubeDownEnd(distance);
         }else if(downCubeType==3){
-            autoMoveEvent(0);
+            if (EnableGlobalBlockCollapse)
+                autoMoveEvent(0);
+            else
+                cubeDownEnd(distance);
         }else if(downCubeType==4){
             autoMoveEvent2();
         }else if(downCubeType==5){
@@ -1936,6 +1943,9 @@ public class PlayerController : MonoBehaviour
     }
 
     void autoMoveEvent(float yMin){
+        if (!EnableGlobalBlockCollapse)
+            return;
+
         reosXz.Clear();
         List<GameObject> floating = GameUtils.GetFloatingBlocks(blocks,yMin);
 
@@ -1960,13 +1970,35 @@ public class PlayerController : MonoBehaviour
         }
         autoMove();
     }
+
+    /// <summary>消除后：仅让被消除格子所在列的上方方块下落（非全场悬空扫描）。</summary>
+    void QueueLocalColumnFallAfterClear(List<Vector3> clearedCellPositions)
+    {
+        reosXz.Clear();
+        var seen = new HashSet<(int x, int y, int z)>();
+        foreach (Vector3 p in clearedCellPositions)
+        {
+            int x = Mathf.RoundToInt(p.x);
+            int y = Mathf.RoundToInt(p.y);
+            int z = Mathf.RoundToInt(p.z);
+            if (seen.Add((x, y, z)))
+                reosXz.Add(new Vector3(x, y, z));
+        }
+
+        if (reosXz.Count == 0)
+        {
+            checkLineBoomActor();
+            return;
+        }
+
+        StatusContant.GAMESTATUS = 2;
+        autoMove();
+    }
+
     void autoMove(){
         if (reosXz.Count == 0)
         {
-            if (isBoomCombe)
-                checkLineBoomActor();
-            else
-                FinishLanding();
+            OnClearFallAnimationComplete();
             return;
         }
         ScheduleLandingFallback();
@@ -2045,13 +2077,18 @@ public class PlayerController : MonoBehaviour
             }
            
         }  
-        sequence.OnComplete(() =>
-            {
-                if (isBoomCombe)
-                    checkLineBoomActor();
-                else
-                    FinishLanding();
-            });  
+        sequence.OnComplete(() => OnClearFallAnimationComplete());  
+    }
+
+    /// <summary>局部列下落或全局崩塌动画结束后：大消除已走震塌则继续检测；否则进入消除检测链。</summary>
+    void OnClearFallAnimationComplete()
+    {
+        if (!isBoomCombe)
+        {
+            FinishLanding();
+            return;
+        }
+        checkLineBoomActor();
     }
     void foo(){
 
@@ -2322,48 +2359,13 @@ public class PlayerController : MonoBehaviour
     }
     void nextUpNew()
     {
-        if(StatusContant.GAMESTATUS==2){
-            if (isBoomCombe && GameUtils.GetFloatingBlocks(blocks, 0).Count > 0)
-            {
-                isDownboom = true;
-                checkLineBoomNext(0);
-                return;
-            }
-            if(StatusContant.ShakeFlag==1){
-                if(shakeNum>=StatusContant.fireNum){
-                    shakeNum=0;
-                    killCount=0;
-                    skillShakeGround();
-                    return;
-                }else{
-                }
-            }else{
-                StatusContant.GAMESTATUS = 1;
-                CreateBox();
-                return;
-            }
-            if(StatusContant.killFlag==1){
-                if(killCount>=StatusContant.combeNum){
-                    shakeNum=0;
-                    killCount=0;
-                    skillShakeGround();
-                    return;
-                }
-            }
+        if(StatusContant.GAMESTATUS==2)
             FinishBoomChain();
-        }
     }
     void checkLineBoomNext(int index){
         if (Level1.AwaitingColLineClear && !Level1.ColLineClearDone)
         {
             StatusContant.GAMESTATUS = 1;
-            return;
-        }
-        if (isDownboom)
-        {
-            isDownboom = false;
-            StatusContant.GAMESTATUS = 2;
-            autoMoveEvent(0);
             return;
         }
         nextUpNew();
@@ -2418,8 +2420,10 @@ public class PlayerController : MonoBehaviour
 
             seq.OnComplete(() =>
             {
-                // MainManager.ShakeMusic();
-                autoMoveEvent(0);
+                if (EnableGlobalBlockCollapse)
+                    autoMoveEvent(0);
+                else
+                    checkLineBoomActor();
             });
         // DOTween.To(() => threshold, x => threshold = x, 10f, .1f)
             // .OnUpdate(() =>
@@ -2635,7 +2639,8 @@ public class PlayerController : MonoBehaviour
         // AtmosphereProxy.SetTracksPitch(.5f);  
         // SlowBorderController.Instance.Play(killCount);
         killCount=0;
-        autoMove();
+        if (EnableGlobalBlockCollapse)
+            autoMove();
         
     }
     void BoomNextSetup(List<GameObject> rblock,List<List<GameObject>> result)
@@ -2713,11 +2718,8 @@ public class PlayerController : MonoBehaviour
         if (cam != null)
             cam.transform.DOLocalMove(hitPos, 0.25f).SetEase(Ease.OutQuad);
         isBoomCombe = true;
-        isDownboom = true;
         ScheduleBoomFallback();
 
-        if (desList.Count / 3 > shakeNum)
-            shakeNum = desList.Count / 3;
         killCount++;
 
         var fxData = new List<(Vector3 pos, Color color)>(desList.Count);
@@ -2773,8 +2775,6 @@ public class PlayerController : MonoBehaviour
         List<GameObject> desList = TetrisChecker.GetFullLineBlocks(blocks);
         if (desList.Count == 0)
         {
-            if (isBoomCombe && GameUtils.GetFloatingBlocks(blocks, 0).Count > 0)
-                isDownboom = true;
             checkLineBoomNext(0);
             return;
         }
@@ -2784,12 +2784,22 @@ public class PlayerController : MonoBehaviour
         if (Level1.AwaitingColLineClear)
             Level1.NotifyColLineClear();
 
+        var clearedCells = new List<Vector3>(desList.Count);
+        foreach (GameObject b in desList)
+        {
+            if (b == null) continue;
+            clearedCells.Add(b.transform.position);
+        }
+
         DOVirtual.DelayedCall(0.08f, () =>
         {
             try
             {
                 ApplyLineClearRemoval(desList);
-                checkLineBoomActor();
+                if (desList.Count >= CollapseMinClearCount)
+                    skillShakeGround();
+                else
+                    QueueLocalColumnFallAfterClear(clearedCells);
             }
             catch (System.Exception e)
             {
