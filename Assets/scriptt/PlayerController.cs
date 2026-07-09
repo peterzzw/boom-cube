@@ -103,12 +103,6 @@ public class PlayerController : MonoBehaviour
     public System.Func<bool> InterceptBoomChainFinish;
     private bool isDownboom = false;
     private bool isBoomCombe = false;
-    /// <summary>本次消除链中是否出现过达到崩塌阈值的消除。</summary>
-    bool collapseEligibleThisChain = false;
-    /// <summary>消除后全局悬空崩塌：单次消除达到该方块数才触发。</summary>
-    const int CollapseMinClearCount = 20;
-    /// <summary>测试期间关闭全局悬空崩塌；恢复后仅对单次消除≥CollapseMinClearCount 启用。</summary>
-    const bool EnablePostClearCollapse = false;
     public bool IsInClearFallChain => isBoomCombe;
     private bool isCombed = false;
     private int block3Nums = 0;
@@ -198,7 +192,6 @@ public class PlayerController : MonoBehaviour
         fastDropKeyHeld = false;
         isBoomCombe = false;
         isDownboom = false;
-        collapseEligibleThisChain = false;
         isCombed = false;
 
         randomArray = new List<List<Vector3>> { shape };
@@ -309,7 +302,6 @@ public class PlayerController : MonoBehaviour
         DOTween.Kill("BoomFallback");
         isBoomCombe = false;
         isDownboom = false;
-        collapseEligibleThisChain = false;
         isCombed = false;
         reosXz.Clear();
 
@@ -559,7 +551,6 @@ public class PlayerController : MonoBehaviour
         StatusContant.skillStatus=0;
         isDownboom=false;
         isBoomCombe=false;
-        collapseEligibleThisChain = false;
         isCombed=false;
         DOTween.Kill("LandingFallback");
         downCubeType =yCubeDownFlag;
@@ -1792,8 +1783,7 @@ public class PlayerController : MonoBehaviour
         if(downCubeType==1){
             cubeDownEnd(distance);
         }else if(downCubeType==3){
-            // 原为全局悬空下落 autoMoveEvent(0)，已关闭
-            cubeDownEnd(distance);
+            autoMoveEvent(0);
         }else if(downCubeType==4){
             autoMoveEvent2();
         }else if(downCubeType==5){
@@ -1945,14 +1935,7 @@ public class PlayerController : MonoBehaviour
         GameUtils.SetBlockVisualMaterial(block.transform, mat);
     }
 
-    /// <summary>
-    /// 全局悬空扫描下落：GetFloatingBlocks 扫全场后 autoMove。
-    /// 已临时关闭；消除后只走 QueueLocalColumnFallAfterClear（消除格上方列下落）。
-    /// </summary>
     void autoMoveEvent(float yMin){
-        return;
-
-        /*
         reosXz.Clear();
         List<GameObject> floating = GameUtils.GetFloatingBlocks(blocks,yMin);
 
@@ -1976,33 +1959,7 @@ public class PlayerController : MonoBehaviour
                 reosXz.Add(blockPosition);
         }
         autoMove();
-        */
     }
-
-    /// <summary>消除后：仅让被消除格子所在列的上方方块下落（非全场扫描）。</summary>
-    void QueueLocalColumnFallAfterClear(List<Vector3> clearedCellPositions)
-    {
-        reosXz.Clear();
-        var seen = new HashSet<(int x, int y, int z)>();
-        foreach (Vector3 p in clearedCellPositions)
-        {
-            int x = Mathf.RoundToInt(p.x);
-            int y = Mathf.RoundToInt(p.y);
-            int z = Mathf.RoundToInt(p.z);
-            if (seen.Add((x, y, z)))
-                reosXz.Add(new Vector3(x, y, z));
-        }
-
-        if (reosXz.Count == 0)
-        {
-            checkLineBoomActor();
-            return;
-        }
-
-        StatusContant.GAMESTATUS = 2;
-        autoMove();
-    }
-
     void autoMove(){
         if (reosXz.Count == 0)
         {
@@ -2271,7 +2228,6 @@ public class PlayerController : MonoBehaviour
         DOTween.Kill("GamePlay");
         isBoomCombe = false;
         isDownboom = false;
-        collapseEligibleThisChain = false;
         isCombed = false;
         killCount = 0;
         shakeNum = 0;
@@ -2313,7 +2269,6 @@ public class PlayerController : MonoBehaviour
             Debug.LogWarning("Landing fallback: forcing next box");
             isBoomCombe = false;
             isDownboom = false;
-            collapseEligibleThisChain = false;
             isCombed = false;
             StatusContant.GAMESTATUS = 1;
             CreateBox();
@@ -2368,10 +2323,7 @@ public class PlayerController : MonoBehaviour
     void nextUpNew()
     {
         if(StatusContant.GAMESTATUS==2){
-            if (EnablePostClearCollapse
-                && isBoomCombe
-                && collapseEligibleThisChain
-                && GameUtils.GetFloatingBlocks(blocks, 0).Count > 0)
+            if (isBoomCombe && GameUtils.GetFloatingBlocks(blocks, 0).Count > 0)
             {
                 isDownboom = true;
                 checkLineBoomNext(0);
@@ -2407,7 +2359,7 @@ public class PlayerController : MonoBehaviour
             StatusContant.GAMESTATUS = 1;
             return;
         }
-        if (EnablePostClearCollapse && isDownboom)
+        if (isDownboom)
         {
             isDownboom = false;
             StatusContant.GAMESTATUS = 2;
@@ -2467,7 +2419,7 @@ public class PlayerController : MonoBehaviour
             seq.OnComplete(() =>
             {
                 // MainManager.ShakeMusic();
-                // 原为全局悬空 autoMoveEvent(0)，已关闭
+                autoMoveEvent(0);
             });
         // DOTween.To(() => threshold, x => threshold = x, 10f, .1f)
             // .OnUpdate(() =>
@@ -2761,11 +2713,7 @@ public class PlayerController : MonoBehaviour
         if (cam != null)
             cam.transform.DOLocalMove(hitPos, 0.25f).SetEase(Ease.OutQuad);
         isBoomCombe = true;
-        if (EnablePostClearCollapse && desList.Count >= CollapseMinClearCount)
-        {
-            collapseEligibleThisChain = true;
-            isDownboom = true;
-        }
+        isDownboom = true;
         ScheduleBoomFallback();
 
         if (desList.Count / 3 > shakeNum)
@@ -2825,6 +2773,8 @@ public class PlayerController : MonoBehaviour
         List<GameObject> desList = TetrisChecker.GetFullLineBlocks(blocks);
         if (desList.Count == 0)
         {
+            if (isBoomCombe && GameUtils.GetFloatingBlocks(blocks, 0).Count > 0)
+                isDownboom = true;
             checkLineBoomNext(0);
             return;
         }
@@ -2838,14 +2788,8 @@ public class PlayerController : MonoBehaviour
         {
             try
             {
-                var clearedCells = new List<Vector3>(desList.Count);
-                foreach (GameObject b in desList)
-                {
-                    if (b == null) continue;
-                    clearedCells.Add(b.transform.position);
-                }
                 ApplyLineClearRemoval(desList);
-                QueueLocalColumnFallAfterClear(clearedCells);
+                checkLineBoomActor();
             }
             catch (System.Exception e)
             {
