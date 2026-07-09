@@ -150,12 +150,27 @@ public class MoveKeyGuideProgress : MonoBehaviour
             CreateSlot(rowRoot, guideActions[i], i, guideActions.Length);
     }
 
+    const float KeyRowBelowTipGap = 16f;
+
     static void LayoutRow(RectTransform bodyRt, RectTransform rowRt, int keyCount)
     {
-        rowRt.anchorMin = rowRt.anchorMax = new Vector2(0.5f, 0.5f);
-        rowRt.pivot = new Vector2(0.5f, 0.5f);
         rowRt.sizeDelta = new Vector2(Mathf.Max(220f, keyCount * 96f), 96f);
 
+        bool topAnchored = Mathf.Approximately(bodyRt.anchorMax.y, 1f)
+            && Mathf.Approximately(bodyRt.anchorMin.y, 1f);
+        if (topAnchored)
+        {
+            rowRt.anchorMin = rowRt.anchorMax = new Vector2(0.5f, 1f);
+            rowRt.pivot = new Vector2(0.5f, 1f);
+            rowRt.localScale = Vector3.one;
+            float tipBottom = bodyRt.anchoredPosition.y - bodyRt.rect.height;
+            rowRt.anchoredPosition = new Vector2(0f, tipBottom - KeyRowBelowTipGap);
+            return;
+        }
+
+        rowRt.anchorMin = rowRt.anchorMax = new Vector2(0.5f, 0.5f);
+        rowRt.pivot = new Vector2(0.5f, 0.5f);
+        rowRt.localScale = Vector3.one;
         float bodyHalfHeight = Mathf.Max(bodyRt.rect.height, 40f) * 0.5f;
         rowRt.anchoredPosition = new Vector2(0f, bodyRt.anchoredPosition.y - bodyHalfHeight - 56f);
     }

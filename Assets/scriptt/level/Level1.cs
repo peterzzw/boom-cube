@@ -50,6 +50,8 @@ public class Level1:MonoBehaviour,LevelInterface{
     const int KeyGuideRequiredPresses = 3;
     /// <summary>引导文案与按键圆环距底边的留白。</summary>
     const float GuideUiBottomPadding = 56f;
+    /// <summary>按键圆环练习：提示文案距屏幕顶部的距离。</summary>
+    const float KeyGuideTipTopOffset = 100f;
     const float GuideNextButtonBaseBottomY = 89f;
     const float IntroGuideTipFontSize = 36f;
     static readonly Vector2 IntroGuideTipSize = new Vector2(800f, 50f);
@@ -670,7 +672,7 @@ public class Level1:MonoBehaviour,LevelInterface{
 
         if (texts != null && texts.Count > 0 && texts[0] != null)
         {
-            ApplyClearTutorialTipLayout(texts[0], nextBtn as RectTransform);
+            ApplyKeyGuideTipLayout(texts[0]);
             texts[0].text = LocalizationManager.GetText(hintKey);
             texts[0].gameObject.SetActive(true);
             texts[0].ForceMeshUpdate(true);
@@ -1280,6 +1282,32 @@ public class Level1:MonoBehaviour,LevelInterface{
             rt.sizeDelta = new Vector2(520f, 72f);
             rt.anchoredPosition = new Vector2(0f, 114f + GuideUiBottomPadding);
         }
+
+        tip.fontSize = 28f;
+        tip.color = Color.white;
+        tip.richText = true;
+        tip.margin = Vector4.zero;
+        TMP_FontAsset font = GetClearTutorialTipFont();
+        if (font != null)
+            tip.font = font;
+        tip.alignment = TextAlignmentOptions.Center;
+        tip.horizontalAlignment = HorizontalAlignmentOptions.Center;
+        tip.verticalAlignment = VerticalAlignmentOptions.Middle;
+        tip.enableWordWrapping = true;
+    }
+
+    static void ApplyKeyGuideTipLayout(TextMeshProUGUI tip)
+    {
+        if (tip == null)
+            return;
+
+        RectTransform rt = tip.rectTransform;
+        rt.localScale = Vector3.one;
+        rt.pivot = new Vector2(0.5f, 1f);
+        rt.anchorMin = new Vector2(0f, 1f);
+        rt.anchorMax = new Vector2(1f, 1f);
+        rt.sizeDelta = new Vector2(0f, 72f);
+        rt.anchoredPosition = new Vector2(0f, -KeyGuideTipTopOffset);
 
         tip.fontSize = 28f;
         tip.color = Color.white;

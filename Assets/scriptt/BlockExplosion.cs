@@ -201,7 +201,7 @@ public class BlockExplosion : MonoBehaviour
         }
     }
 
-    const float FragmentEmissionIntensity = 24f;
+    const float FragmentEmissionIntensity = 20f;
 
     static void ApplyFragmentMaterial(Renderer renderer, Color color)
     {
