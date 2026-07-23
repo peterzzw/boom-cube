@@ -29,9 +29,19 @@ public class HomeMenuCubeField : MonoBehaviour
         public bool alive;
     }
 
+    struct DecorCube
+    {
+        public Transform t;
+        public Vector3 baseLocal;
+        public float phase;
+        public float amp;
+        public float spinY;
+    }
+
     public static HomeMenuCubeField Instance { get; private set; }
 
     readonly List<FallingCube> falling = new List<FallingCube>();
+    readonly List<DecorCube> decor = new List<DecorCube>();
     readonly Queue<FallingCube> fallPool = new Queue<FallingCube>();
     readonly Queue<GameObject> localFragPool = new Queue<GameObject>();
 
@@ -44,6 +54,30 @@ public class HomeMenuCubeField : MonoBehaviour
     float spawnAcc;
     float boomAcc;
     BlockExplosion cachedFx;
+
+    // 对齐 HTML cube-field layout（左右堆 + 底部横排）
+    static readonly float[][] DecorLayout =
+    {
+        // x%, y%, sizePx, colorIdx, ry, rz, delay, glow(1/0)
+        new[] { 4f, 58f, 58f, 0f, 38f, -8f, 0f, 1f },
+        new[] { 9f, 68f, 48f, 1f, 32f, 4f, 0.2f, 1f },
+        new[] { 2f, 42f, 44f, 2f, 40f, 10f, 0.4f, 0f },
+        new[] { 12f, 48f, 52f, 3f, 28f, -4f, 0.15f, 0f },
+        new[] { 7f, 30f, 40f, 4f, 44f, 6f, 0.55f, 0f },
+        new[] { 15f, 72f, 36f, 0f, 36f, -12f, 0.3f, 1f },
+        new[] { 88f, 56f, 56f, 1f, -34f, 6f, 0.1f, 1f },
+        new[] { 82f, 66f, 46f, 2f, -30f, -5f, 0.25f, 0f },
+        new[] { 92f, 40f, 50f, 0f, -40f, 8f, 0.45f, 1f },
+        new[] { 78f, 46f, 42f, 3f, -28f, -3f, 0.2f, 0f },
+        new[] { 86f, 28f, 38f, 5f, -36f, 12f, 0.6f, 0f },
+        new[] { 74f, 72f, 44f, 4f, -32f, -8f, 0.35f, 0f },
+        new[] { 28f, 82f, 40f, 0f, 30f, -4f, 0.1f, 1f },
+        new[] { 36f, 86f, 48f, 1f, 34f, 3f, 0.25f, 1f },
+        new[] { 46f, 80f, 44f, 2f, 28f, -6f, 0.4f, 0f },
+        new[] { 55f, 87f, 50f, 3f, 36f, 5f, 0.15f, 0f },
+        new[] { 64f, 82f, 42f, 0f, 32f, -2f, 0.5f, 1f },
+        new[] { 72f, 88f, 36f, 4f, 40f, 8f, 0.3f, 0f },
+    };
 
     const float StageHalfW = 4.2f;
     const float SpawnY = 3.4f;
@@ -95,29 +129,36 @@ public class HomeMenuCubeField : MonoBehaviour
         {
             var go = new GameObject("HtmlCubeLayer", typeof(RectTransform), typeof(CanvasRenderer), typeof(RawImage));
             go.transform.SetParent(mainRt, false);
-            int backdropIndex = 0;
-            var backdrop = mainRt.Find("HtmlSolidBackdrop");
-            if (backdrop != null)
-                backdropIndex = backdrop.GetSiblingIndex();
-            go.transform.SetSiblingIndex(backdropIndex + 1);
+            raw = go.GetComponent<RawImage>();
+            raw.raycastTarget = false;
+            raw.color = Color.white;
 
             var rtUi = go.GetComponent<RectTransform>();
             rtUi.anchorMin = Vector2.zero;
             rtUi.anchorMax = Vector2.one;
             rtUi.offsetMin = Vector2.zero;
             rtUi.offsetMax = Vector2.zero;
-
-            raw = go.GetComponent<RawImage>();
-            raw.raycastTarget = false;
-            raw.color = Color.white;
+            layer = go.transform;
         }
         else
         {
             raw = layer.GetComponent<RawImage>();
             if (raw == null)
                 raw = layer.gameObject.AddComponent<RawImage>();
-            layer.SetSiblingIndex(1);
         }
+
+        // 黑底 → world 网格 → 方块 RT
+        int insertAt = 1;
+        var world = mainRt.Find("HtmlWorldLayer");
+        if (world != null)
+            insertAt = world.GetSiblingIndex() + 1;
+        else
+        {
+            var backdrop = mainRt.Find("HtmlSolidBackdrop");
+            if (backdrop != null)
+                insertAt = backdrop.GetSiblingIndex() + 1;
+        }
+        layer.SetSiblingIndex(insertAt);
 
         targetImage = raw;
         if (rt != null)
@@ -192,11 +233,58 @@ public class HomeMenuCubeField : MonoBehaviour
         for (int i = 0; i < MaxFalling; i++)
             fallPool.Enqueue(CreateFalling());
 
+        SpawnDecorCubes();
+
         built = true;
         if (targetImage != null)
             targetImage.texture = rt;
 
         TryBindExplosionFx();
+    }
+
+    void SpawnDecorCubes()
+    {
+        decor.Clear();
+        for (int i = 0; i < DecorLayout.Length; i++)
+        {
+            var d = DecorLayout[i];
+            float xp = d[0], yp = d[1], sizePx = d[2];
+            int ci = Mathf.Clamp(Mathf.RoundToInt(d[3]), 0, Palette.Length - 1);
+            float ry = d[4], rz = d[5], delay = d[6];
+            bool glow = d[7] > 0.5f;
+
+            // 屏幕百分比 → 舞台局部（中间留给菜单）
+            float x = (xp / 100f - 0.5f) * StageHalfW * 2f;
+            float y = (0.5f - yp / 100f) * 5.4f;
+            float z = 0.35f + (i % 3) * 0.25f;
+            float size = sizePx / 110f;
+
+            var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            go.name = "DecorCube_" + i;
+            go.transform.SetParent(stage, false);
+            Object.Destroy(go.GetComponent<Collider>());
+            go.transform.localPosition = new Vector3(x, y, z);
+            go.transform.localRotation = Quaternion.Euler(-28f, ry, rz);
+            go.transform.localScale = Vector3.one * size;
+
+            var rend = go.GetComponent<Renderer>();
+            if (cubeShader != null)
+            {
+                Color col = Palette[ci];
+                rend.material = MakeMat(col);
+                if (glow && rend.material.HasProperty("_EmissionColor"))
+                    rend.material.SetColor("_EmissionColor", col * 0.45f);
+            }
+
+            decor.Add(new DecorCube
+            {
+                t = go.transform,
+                baseLocal = go.transform.localPosition,
+                phase = delay * Mathf.PI * 2f,
+                amp = 0.09f,
+                spinY = (ry >= 0f ? 8f : -8f)
+            });
+        }
     }
 
     void TryBindExplosionFx()
@@ -272,7 +360,7 @@ public class HomeMenuCubeField : MonoBehaviour
         cube.t.localScale = Vector3.one * size;
         cube.size = size;
         cube.color = col;
-        cube.velocity = new Vector3(Random.Range(-0.15f, 0.15f), -Random.Range(1.1f, 2.2f), 0f);
+        cube.velocity = new Vector3(Random.Range(-0.075f, 0.075f), -Random.Range(0.55f, 1.1f), 0f);
         cube.angular = Random.insideUnitSphere * 180f;
         cube.alive = true;
         ApplyColor(cube.rend, col);
@@ -400,6 +488,17 @@ public class HomeMenuCubeField : MonoBehaviour
         if (!show) return;
 
         float dt = Time.unscaledDeltaTime;
+        float t = Time.unscaledTime;
+
+        // 静态装饰轻微上下漂 + 慢转（对齐 HTML cube-float）
+        for (int i = 0; i < decor.Count; i++)
+        {
+            var d = decor[i];
+            if (d.t == null) continue;
+            float bob = Mathf.Sin(t * (Mathf.PI * 2f / 4.2f) + d.phase) * d.amp;
+            d.t.localPosition = d.baseLocal + new Vector3(0f, bob, 0f);
+            d.t.Rotate(0f, d.spinY * dt, 0f, Space.Self);
+        }
 
         spawnAcc += dt;
         if (spawnAcc > 0.42f)
@@ -429,7 +528,7 @@ public class HomeMenuCubeField : MonoBehaviour
             var c = falling[i];
             if (!c.alive) { falling.RemoveAt(i); continue; }
 
-            c.velocity.y -= 2.8f * dt;
+            c.velocity.y -= 1.4f * dt;
             c.t.localPosition += c.velocity * dt;
             c.t.Rotate(c.angular * dt, Space.Self);
 

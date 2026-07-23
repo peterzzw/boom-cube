@@ -108,6 +108,7 @@ public class HtmlStyleHomeMenu : MonoBehaviour
         }
 
         EnsureSolidBackdrop(main.transform as RectTransform);
+        EnsureWorldBackdrop(main.transform as RectTransform);
 
         // Logo：只调透明度/显示，不改 Transform
         foreach (Transform child in main.transform)
@@ -158,6 +159,93 @@ public class HtmlStyleHomeMenu : MonoBehaviour
         var image = go.GetComponent<Image>();
         image.color = Color.black;
         image.raycastTarget = true;
+    }
+
+    /// <summary>对齐 HTML .world：中心微亮径向 + 青/绿网格。</summary>
+    void EnsureWorldBackdrop(RectTransform mainRt)
+    {
+        if (mainRt == null) return;
+
+        Transform layer = mainRt.Find("HtmlWorldLayer");
+        RawImage raw;
+        if (layer == null)
+        {
+            var go = new GameObject("HtmlWorldLayer", typeof(RectTransform), typeof(CanvasRenderer), typeof(RawImage));
+            go.transform.SetParent(mainRt, false);
+            raw = go.GetComponent<RawImage>();
+            raw.raycastTarget = false;
+            raw.color = Color.white;
+
+            var rt = go.GetComponent<RectTransform>();
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.offsetMin = Vector2.zero;
+            rt.offsetMax = Vector2.zero;
+        }
+        else
+        {
+            raw = layer.GetComponent<RawImage>();
+            if (raw == null)
+                raw = layer.gameObject.AddComponent<RawImage>();
+        }
+
+        int backdropIndex = 0;
+        var backdrop = mainRt.Find("HtmlSolidBackdrop");
+        if (backdrop != null)
+            backdropIndex = backdrop.GetSiblingIndex();
+        layer = raw.transform;
+        layer.SetSiblingIndex(backdropIndex + 1);
+
+        if (raw.texture == null)
+            raw.texture = BuildHtmlWorldTexture(640, 360);
+    }
+
+    static Texture2D BuildHtmlWorldTexture(int w, int h)
+    {
+        var tex = new Texture2D(w, h, TextureFormat.RGBA32, false)
+        {
+            name = "HtmlWorldTex",
+            wrapMode = TextureWrapMode.Clamp,
+            filterMode = FilterMode.Bilinear
+        };
+
+        Color center = new Color(0.078f, 0.094f, 0.125f, 1f); // #141820
+        Color cyanLine = new Color(0f, 0.94f, 1f, 0.04f);
+        Color greenLine = new Color(0f, 0.87f, 0.09f, 0.03f);
+        float cell = 40f * (w / 1920f);
+        if (cell < 18f) cell = 18f;
+
+        for (int y = 0; y < h; y++)
+        {
+            for (int x = 0; x < w; x++)
+            {
+                float u = x / (float)(w - 1);
+                float v = y / (float)(h - 1);
+
+                // 椭圆径向：中心偏上 (50%, 40%)
+                float dx = (u - 0.5f) / 0.35f;
+                float dy = (v - 0.60f) / 0.25f; // 纹理 v 向上，对应屏幕约 40%
+                float radial = 1f - Mathf.Clamp01(Mathf.Sqrt(dx * dx + dy * dy));
+                radial = radial * radial;
+
+                Color c = Color.Lerp(Color.black, center, radial * 0.85f);
+
+                // 网格 + 径向 mask
+                float mask = Mathf.Clamp01(1f - Mathf.Sqrt(dx * dx + dy * dy) * 0.55f);
+                mask = Mathf.Pow(mask, 1.4f) * 0.7f;
+                bool onH = (y % Mathf.RoundToInt(cell)) == 0;
+                bool onV = (x % Mathf.RoundToInt(cell)) == 0;
+                if (onH)
+                    c = Color.Lerp(c, new Color(cyanLine.r, cyanLine.g, cyanLine.b, 1f), cyanLine.a * mask * 8f);
+                if (onV)
+                    c = Color.Lerp(c, new Color(greenLine.r, greenLine.g, greenLine.b, 1f), greenLine.a * mask * 8f);
+
+                tex.SetPixel(x, y, c);
+            }
+        }
+
+        tex.Apply(false, true);
+        return tex;
     }
 
     /// <summary>黑底之上叠真 3D 方块（独立相机 RT）。</summary>
