@@ -105,23 +105,27 @@ public class FourStemMusicController : MonoBehaviour,IAtmosphereController
     public void LoadLevelTracks(int levelID)
     {
         useSingleTrack = false;
-        AudioClip mainClip = Resources.Load<AudioClip>($"Music/Level_{levelID}/Main_Audio");
+        AudioClip mainClip = LoadResourceClip($"music/Level_{levelID}/Main_Audio")
+            ?? LoadResourceClip($"Music/Level_{levelID}/Main_Audio");
         if (mainClip != null)
         {
+            Debug.Log($"[FourStem] 单曲模式 Main_Audio → Level_{levelID} ({mainClip.name})");
             LoadSingleTrack(mainClip);
             return;
         }
 
+        Debug.LogWarning($"[FourStem] 未找到 Main_Audio，回退四分轨 Level_{levelID}");
         string[] paths = new string[4] {
-            $"Music/Level_{levelID}/Voice_Audio", // track0 人声
-            $"Music/Level_{levelID}/Bass_Audio",  // track1 贝斯
-            $"Music/Level_{levelID}/Drums_Audio", // track2 鼓
-            $"Music/Level_{levelID}/Other_Audio"  // track3 其他
+            $"music/Level_{levelID}/Voice_Audio", // track0 人声
+            $"music/Level_{levelID}/Bass_Audio",  // track1 贝斯
+            $"music/Level_{levelID}/Drums_Audio", // track2 鼓
+            $"music/Level_{levelID}/Other_Audio"  // track3 其他
         };
 
         for(int i=0;i<4;i++)
         {
-            AudioClip clip = Resources.Load<AudioClip>(paths[i]);
+            AudioClip clip = LoadResourceClip(paths[i])
+                ?? LoadResourceClip(paths[i].Replace("music/", "Music/"));
             if(clip == null)
             {
                 // 如果没有音频，创建空音频占位
@@ -139,11 +143,18 @@ public class FourStemMusicController : MonoBehaviour,IAtmosphereController
             if(!tracks[i].isPlaying)
                 tracks[i].Play();
         }
-        ParticleBreath.Instance.SetParticles(0);
-        BeatAnalyzer.Instance.SetMusicSource(tracks[2]);
+        if (ParticleBreath.Instance != null)
+            ParticleBreath.Instance.SetParticles(0);
+        if (BeatAnalyzer.Instance != null)
+            BeatAnalyzer.Instance.SetMusicSource(tracks[2]);
         // 设置初始档位
         musicLevel = 0;
         ApplyLevel();
+    }
+
+    static AudioClip LoadResourceClip(string path)
+    {
+        return Resources.Load<AudioClip>(path);
     }
 
     void LoadSingleTrack(AudioClip mainClip)
@@ -169,7 +180,8 @@ public class FourStemMusicController : MonoBehaviour,IAtmosphereController
         if (BeatAnalyzer.Instance != null)
             BeatAnalyzer.Instance.SetMusicSource(tracks[0]);
 
-        musicLevel = 0;
+        // 单曲模式先给一点底声，消除后气氛再拉满更明显
+        musicLevel = 1;
         ApplyLevel();
     }
 

@@ -109,20 +109,28 @@ public class FourStemMusicController4 : MonoBehaviour,IAtmosphereController
     IEnumerator LoadLevelTracksAsync(int levelID)
     {
         useSingleTrack = false;
-        ResourceRequest mainReq = Resources.LoadAsync<AudioClip>($"Music/Level_{levelID}/Main_Audio");
+        ResourceRequest mainReq = Resources.LoadAsync<AudioClip>($"music/Level_{levelID}/Main_Audio");
         yield return mainReq;
         AudioClip mainClip = mainReq.asset as AudioClip;
+        if (mainClip == null)
+        {
+            mainReq = Resources.LoadAsync<AudioClip>($"Music/Level_{levelID}/Main_Audio");
+            yield return mainReq;
+            mainClip = mainReq.asset as AudioClip;
+        }
         if (mainClip != null)
         {
+            Debug.Log($"[FourStem4] 单曲模式 Main_Audio → Level_{levelID} ({mainClip.name})");
             LoadSingleTrack(mainClip);
             yield break;
         }
 
+        Debug.LogWarning($"[FourStem4] 未找到 Main_Audio，回退四分轨 Level_{levelID}");
         string[] paths = new string[4] {
-            $"Music/Level_{levelID}/Voice_Audio",
-            $"Music/Level_{levelID}/Bass_Audio",
-            $"Music/Level_{levelID}/Drums_Audio",
-            $"Music/Level_{levelID}/Other_Audio"
+            $"music/Level_{levelID}/Voice_Audio",
+            $"music/Level_{levelID}/Bass_Audio",
+            $"music/Level_{levelID}/Drums_Audio",
+            $"music/Level_{levelID}/Other_Audio"
         };
 
         for (int i = 0; i < 4; i++)
@@ -131,6 +139,12 @@ public class FourStemMusicController4 : MonoBehaviour,IAtmosphereController
             yield return request;
 
             AudioClip clip = request.asset as AudioClip;
+            if (clip == null)
+            {
+                request = Resources.LoadAsync<AudioClip>(paths[i].Replace("music/", "Music/"));
+                yield return request;
+                clip = request.asset as AudioClip;
+            }
 
             if (clip == null)
             {
@@ -151,7 +165,8 @@ public class FourStemMusicController4 : MonoBehaviour,IAtmosphereController
         }
 
         // ParticleBreath.Instance.SetParticles(0);
-        BeatAnalyzer.Instance.SetMusicSource(tracks[2]);
+        if (BeatAnalyzer.Instance != null)
+            BeatAnalyzer.Instance.SetMusicSource(tracks[2]);
 
         musicLevel = 0;
         ApplyLevel();
@@ -178,15 +193,9 @@ public class FourStemMusicController4 : MonoBehaviour,IAtmosphereController
         if (BeatAnalyzer.Instance != null)
             BeatAnalyzer.Instance.SetMusicSource(tracks[0]);
 
-        musicLevel = 0;
+        // 单曲模式先给一点底声，消除后气氛再拉满更明显
+        musicLevel = 1;
         ApplyLevel();
-    }
-
-    float GetLevelVolume(int trackIndex)
-    {
-        return useSingleTrack
-            ? singleTrackVolumes[musicLevel, trackIndex]
-            : levelVolumes[musicLevel, trackIndex];
     }
 
     //========================= 档位控制 =========================//

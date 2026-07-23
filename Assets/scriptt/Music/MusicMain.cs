@@ -37,8 +37,14 @@ public class MusicMain : MonoBehaviour,MusicInterface
         }
     }
     public void PlayDownMusic1(){
-        
-        audioSources[2].Play();
+        MitBitSfxRuntime.EnsureLoaded();
+        if (MitBitSfxRuntime.Land != null && source2 != null)
+        {
+            source2.PlayOneShot(MitBitSfxRuntime.Land, 1f);
+            return;
+        }
+        if (audioSources != null && audioSources.Length > 2 && audioSources[2] != null)
+            audioSources[2].Play();
     }
     public void xiyinEndMusic(){
         source2.PlayOneShot(clipXiyin,1f);
@@ -56,8 +62,10 @@ public class MusicMain : MonoBehaviour,MusicInterface
         // }
     }
     public void PlayDownBoom(){
-        // source2.pitch = 4f;
-        source2.PlayOneShot(clipBoom,1f);
+        MitBitSfxRuntime.EnsureLoaded();
+        AudioClip clip = MitBitSfxRuntime.Clear != null ? MitBitSfxRuntime.Clear : clipBoom;
+        if (clip != null && source2 != null)
+            source2.PlayOneShot(clip, 1f);
     }
     public void DefeatMusic(){
         
@@ -79,7 +87,14 @@ public class MusicMain : MonoBehaviour,MusicInterface
         audioSources[5].Play();
     }
     public void BlockbreakingMusic(){
-        audioSources[9].Play();
+        MitBitSfxRuntime.EnsureLoaded();
+        if (MitBitSfxRuntime.Clear != null && source2 != null)
+        {
+            source2.PlayOneShot(MitBitSfxRuntime.Clear, 1f);
+            return;
+        }
+        if (audioSources != null && audioSources.Length > 9 && audioSources[9] != null)
+            audioSources[9].Play();
     }
     public void NoWayMusic(){
         audioSources[10].Play();
@@ -98,8 +113,10 @@ public class MusicMain : MonoBehaviour,MusicInterface
         
     }
     public void changeCubeMusic(){
-        source2.PlayOneShot(changeCubeClip,1f);
-        
+        MitBitSfxRuntime.EnsureLoaded();
+        AudioClip clip = MitBitSfxRuntime.Transform != null ? MitBitSfxRuntime.Transform : changeCubeClip;
+        if (clip != null && source2 != null)
+            source2.PlayOneShot(clip, 1f);
     }
     public void FlyMusic(){
         audioSources[6].Play();
@@ -118,50 +135,26 @@ public class MusicMain : MonoBehaviour,MusicInterface
     }
     public void KillMusic(int combo)
     {
-        float oldPitch = sourceBoom.pitch;
-
-        // =========================
-        // 🎯 1️⃣ 更明显的Pitch曲线（关键优化）
-        // =========================
-        // float pitch;
-
-        // if (combo < 3)
-        // {
-        //     pitch = 1f + combo * 0.1f;   // 前两次温和
-        // }
-        // else
-        // {
-        //     pitch = 1.2f + (combo - 2) * 0.25f; // 后面快速提升（爽点）
-        // }
-
-        // // 随机扰动（避免机械感）
-        // pitch += Random.Range(-0.05f, 0.05f);
-
-        // // 限制范围（稍微放宽一点更有感觉）
-        // pitch = Mathf.Clamp(pitch, 1f, 2.2f);
-
-        // // =========================
-        // // 🔊 2️⃣ 音量也随连击提升（增强体感）
-        // // =========================
-        // float volume = Mathf.Clamp(0.7f + combo * 0.1f, 0.7f, 1.2f);
-
-        // // =========================
-        // // 🎶 3️⃣ 播放
-        // // =========================
+        MitBitSfxRuntime.EnsureLoaded();
         float combePit= 1+.8f*combo;
         if (combePit>6)
         {
             combePit = 6;
         }
         sourceBoom.pitch = combePit;
-        sourceBoom.PlayOneShot(clipCut, 1f);
-
-        // =========================
-        // 🔄 4️⃣ 恢复
-        // =========================
-        // sourceCut.pitch = oldPitch;
+        AudioClip clip = MitBitSfxRuntime.Clear != null ? MitBitSfxRuntime.Clear : clipCut;
+        sourceBoom.PlayOneShot(clip, 1f);
     }
     public void PlayMoveMusic(){
+        MitBitSfxRuntime.EnsureLoaded();
+        if (MitBitSfxRuntime.Move != null && source2 != null)
+        {
+            source2.PlayOneShot(MitBitSfxRuntime.Move, 0.85f);
+            return;
+        }
+        if (audioSources != null && audioSources.Length > 3 && audioSources[3] != null)
+            audioSources[3].Play();
+    }
         
         audioSources[3].Play();
     }
