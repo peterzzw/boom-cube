@@ -155,9 +155,6 @@ public class MusicMain : MonoBehaviour,MusicInterface
         if (audioSources != null && audioSources.Length > 3 && audioSources[3] != null)
             audioSources[3].Play();
     }
-        
-        audioSources[3].Play();
-    }
     public void KillflyMusic(){
         
         audioSources[5].Play();
