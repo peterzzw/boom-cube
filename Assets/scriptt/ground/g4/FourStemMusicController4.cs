@@ -22,12 +22,23 @@ public class FourStemMusicController4 : MonoBehaviour,IAtmosphereController
         {1f,1f,1f,0.5f}           // 档位4
     };
 
+    private readonly float[,] singleTrackVolumes = new float[5, 4] {
+        {0f, 0f, 0f, 0f},
+        {0.25f, 0f, 0f, 0f},
+        {0.5f, 0f, 0f, 0f},
+        {0.75f, 0f, 0f, 0f},
+        {1f, 0f, 0f, 0f}
+    };
+
     [Header("当前档位")]
     public int musicLevel = 0; // 0~4
 
     private Coroutine[] fadeRoutines = new Coroutine[4];
     public MetallicPulse metallicPulse;
     public BeatLight beatLight;
+    float volumeScale = 1f;
+    Tween volumeScaleTween;
+    bool useSingleTrack;
 
     private void Awake()
     {
@@ -49,6 +60,44 @@ public class FourStemMusicController4 : MonoBehaviour,IAtmosphereController
                 tracks[i].pitch = pitch;
         }
     }
+
+    public void FadeMasterVolume(float targetScale, float duration)
+    {
+        targetScale = Mathf.Clamp01(targetScale);
+        duration = Mathf.Max(0.05f, duration);
+        volumeScaleTween?.Kill();
+        volumeScaleTween = DOTween.To(
+                () => volumeScale,
+                x =>
+                {
+                    volumeScale = x;
+                    ApplyLevelVolumesNow();
+                },
+                targetScale,
+                duration)
+            .SetEase(Ease.InOutSine)
+            .SetUpdate(true)
+            .SetId("AtmosphereMasterVolume");
+    }
+
+    public void RestoreMasterVolume(float duration = 0.35f)
+    {
+        FadeMasterVolume(1f, duration);
+    }
+
+    void ApplyLevelVolumesNow()
+    {
+        for (int i = 0; i < 4; i++)
+        {
+            if (tracks[i] == null) continue;
+            if (fadeRoutines[i] != null)
+            {
+                StopCoroutine(fadeRoutines[i]);
+                fadeRoutines[i] = null;
+            }
+            tracks[i].volume = GetLevelVolume(i) * volumeScale;
+        }
+    }
     //========================= 动态加载关卡音轨 =========================//
     /// <summary>
     /// 根据关卡ID加载四条音轨，缺少的音频用空音频占位
@@ -59,6 +108,16 @@ public class FourStemMusicController4 : MonoBehaviour,IAtmosphereController
     }
     IEnumerator LoadLevelTracksAsync(int levelID)
     {
+        useSingleTrack = false;
+        ResourceRequest mainReq = Resources.LoadAsync<AudioClip>($"Music/Level_{levelID}/Main_Audio");
+        yield return mainReq;
+        AudioClip mainClip = mainReq.asset as AudioClip;
+        if (mainClip != null)
+        {
+            LoadSingleTrack(mainClip);
+            yield break;
+        }
+
         string[] paths = new string[4] {
             $"Music/Level_{levelID}/Voice_Audio",
             $"Music/Level_{levelID}/Bass_Audio",
@@ -96,6 +155,38 @@ public class FourStemMusicController4 : MonoBehaviour,IAtmosphereController
 
         musicLevel = 0;
         ApplyLevel();
+    }
+
+    void LoadSingleTrack(AudioClip mainClip)
+    {
+        useSingleTrack = true;
+        for (int i = 0; i < 4; i++)
+        {
+            if (tracks[i] == null)
+                tracks[i] = gameObject.AddComponent<AudioSource>();
+
+            tracks[i].Stop();
+            tracks[i].clip = i == 0 ? mainClip : AudioClip.Create($"Empty{i}", 1, 1, 44100, false);
+            tracks[i].loop = true;
+            tracks[i].playOnAwake = false;
+            tracks[i].volume = 0f;
+        }
+
+        if (!tracks[0].isPlaying)
+            tracks[0].Play();
+
+        if (BeatAnalyzer.Instance != null)
+            BeatAnalyzer.Instance.SetMusicSource(tracks[0]);
+
+        musicLevel = 0;
+        ApplyLevel();
+    }
+
+    float GetLevelVolume(int trackIndex)
+    {
+        return useSingleTrack
+            ? singleTrackVolumes[musicLevel, trackIndex]
+            : levelVolumes[musicLevel, trackIndex];
     }
 
     //========================= 档位控制 =========================//
@@ -140,7 +231,7 @@ public class FourStemMusicController4 : MonoBehaviour,IAtmosphereController
     {
         for(int i=0;i<4;i++)
         {
-            FadeTrack(i, levelVolumes[musicLevel,i]);
+            FadeTrack(i, GetLevelVolume(i));
         }
     }
 
@@ -151,7 +242,7 @@ public class FourStemMusicController4 : MonoBehaviour,IAtmosphereController
         if(fadeRoutines[index] != null)
             StopCoroutine(fadeRoutines[index]);
 
-        fadeRoutines[index] = StartCoroutine(FadeRoutine(tracks[index], target));
+        fadeRoutines[index] = StartCoroutine(FadeRoutine(tracks[index], target * volumeScale));
     }
 
     private IEnumerator FadeRoutine(AudioSource source, float target)
