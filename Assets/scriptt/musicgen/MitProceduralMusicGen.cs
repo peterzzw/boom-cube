@@ -5,7 +5,6 @@ using UnityEngine;
 
 /// <summary>
 /// MIT 程序化配乐生成器（不依赖 Meta MusicGen 权重 / Sentis）。
-/// 生成适合方块消消乐的电子 loop，输出 PCM / AudioClip。
 /// </summary>
 public static class MitProceduralMusicGen
 {
@@ -13,7 +12,8 @@ public static class MitProceduralMusicGen
     {
         BoomCubeEnergy = 0,
         ChillPuzzle = 1,
-        DarkArcade = 2
+        DarkArcade = 2,
+        Cyberpunk = 3
     }
 
     public struct Settings
@@ -22,7 +22,6 @@ public static class MitProceduralMusicGen
         public float durationSec;
         public int sampleRate;
         public int seed;
-        /// <summary>可选关键词，覆盖预设部分参数。</summary>
         public string prompt;
 
         public static Settings Default(Preset preset)
@@ -48,6 +47,7 @@ public static class MitProceduralMusicGen
         public float drumGain;
         public float swing;
         public bool minor;
+        public bool cyber;
     }
 
     public static AudioClip GenerateClip(Settings settings, string clipName = "MitMusic")
@@ -70,12 +70,14 @@ public static class MitProceduralMusicGen
 
         float beatSec = 60f / p.bpm;
         float barSec = beatSec * 4f;
-        int[] scale = p.minor
-            ? new[] { 0, 2, 3, 5, 7, 8, 10 }   // natural minor
-            : new[] { 0, 2, 4, 5, 7, 9, 11 };  // major
+        // 赛博：Phrygian-ish / harmonic minor flavor via scale pick
+        int[] scale = p.cyber
+            ? new[] { 0, 1, 4, 5, 7, 8, 10 }   // dark neon
+            : p.minor
+                ? new[] { 0, 2, 3, 5, 7, 8, 10 }
+                : new[] { 0, 2, 4, 5, 7, 9, 11 };
 
-        // 预先生成几小节旋律音阶索引
-        int[] motif = new int[8];
+        int[] motif = new int[p.cyber ? 16 : 8];
         for (int i = 0; i < motif.Length; i++)
             motif[i] = scale[rng.Next(0, scale.Length)];
 
@@ -87,59 +89,93 @@ public static class MitProceduralMusicGen
             int barBeat = beatIndex % 4;
             float barPhase = (t % barSec) / barSec;
 
-            // --- Kick / Hat ---
             float drums = 0f;
-            if (barBeat == 0 || barBeat == 2)
+            if (barBeat == 0 || (p.cyber && barBeat == 2))
             {
-                float env = Mathf.Exp(-beatPos * 18f);
-                float kick = Mathf.Sin(2f * Mathf.PI * (80f + 40f * env) * beatPos) * env;
+                float env = Mathf.Exp(-beatPos * (p.cyber ? 14f : 18f));
+                float kick = Mathf.Sin(2f * Mathf.PI * (70f + 55f * env) * beatPos) * env;
                 drums += kick * p.drumGain;
             }
-            if (barBeat == 1 || barBeat == 3)
+            if (barBeat == 1 || barBeat == 3 || (p.cyber && beatPos > 0.5f && beatPos < 0.58f))
             {
-                float hatEnv = Mathf.Exp(-beatPos * 40f);
-                float hat = (PseudoNoise(n, 17) * 2f - 1f) * hatEnv * 0.35f;
+                float hatEnv = Mathf.Exp(-((beatPos > 0.5f ? beatPos - 0.5f : beatPos)) * 45f);
+                float hat = (PseudoNoise(n, 17) * 2f - 1f) * hatEnv * (p.cyber ? 0.28f : 0.35f);
                 drums += hat * p.drumGain;
             }
-            // 偶尔加 snare
-            if (barBeat == 2 && beatPos < 0.2f)
+            if (barBeat == 2 && beatPos < 0.22f)
             {
-                float sn = (PseudoNoise(n, 31) * 2f - 1f) * Mathf.Exp(-beatPos * 22f) * 0.45f;
+                float sn = (PseudoNoise(n, 31) * 2f - 1f) * Mathf.Exp(-beatPos * 20f) * (p.cyber ? 0.55f : 0.45f);
                 drums += sn * p.drumGain;
             }
 
-            // --- Bass (root / fifth pulse) ---
-            int bassDegree = (beatIndex / 2) % 2 == 0 ? 0 : 4;
-            float bassHz = MidiToHz(HzToMidi(p.rootHz) + scale[bassDegree % scale.Length] - (bassDegree >= scale.Length ? 12 : 0));
-            if (bassDegree == 4)
-                bassHz = MidiToHz(HzToMidi(p.rootHz) + 7 - 12);
+            // Bass
+            float bassHz = (beatIndex / 2) % 2 == 0
+                ? p.rootHz
+                : MidiToHz(HzToMidi(p.rootHz) + (p.cyber ? 5 : 7) - 12);
             float bassEnv = 0.55f + 0.45f * Mathf.Sin(beatPos * Mathf.PI);
-            float bass = Mathf.Sin(2f * Mathf.PI * bassHz * t) * 0.55f
-                       + Mathf.Sin(2f * Mathf.PI * bassHz * 2f * t) * 0.15f;
+            float bass = Mathf.Sin(2f * Mathf.PI * bassHz * t) * 0.5f
+                       + Saw(bassHz * t) * (p.cyber ? 0.35f : 0.12f)
+                       + Mathf.Sin(2f * Mathf.PI * bassHz * 2f * t) * 0.12f;
             bass *= bassEnv * p.bassGain;
 
-            // --- Lead arpeggio ---
-            int step = (beatIndex + (beatPos > 0.5f + p.swing * 0.1f ? 1 : 0)) % motif.Length;
-            float leadHz = MidiToHz(HzToMidi(p.rootHz) + 12 + motif[step]);
-            float leadGate = beatPos < 0.45f ? 1f : Mathf.Exp(-(beatPos - 0.45f) * 12f);
-            float lead = Mathf.Sin(2f * Mathf.PI * leadHz * t);
-            // soft square blend
-            lead = Mathf.Lerp(lead, Mathf.Sign(lead) * 0.7f, 0.25f);
-            lead *= leadGate * p.leadGain * 0.35f;
+            // Lead / neon arp
+            int step = (beatIndex * (p.cyber ? 2 : 1) + (beatPos > 0.5f + p.swing * 0.1f ? 1 : 0)) % motif.Length;
+            float leadHz = MidiToHz(HzToMidi(p.rootHz) + 12 + motif[step] + (p.cyber && (beatIndex % 8 > 5) ? 12 : 0));
+            float leadGate = beatPos < (p.cyber ? 0.28f : 0.45f)
+                ? 1f
+                : Mathf.Exp(-(beatPos - (p.cyber ? 0.28f : 0.45f)) * (p.cyber ? 18f : 12f));
+            float lead = p.cyber
+                ? Mathf.Lerp(Pulse(leadHz * t, 0.125f), Saw(leadHz * t), 0.55f)
+                : Mathf.Lerp(Mathf.Sin(2f * Mathf.PI * leadHz * t), Mathf.Sign(Mathf.Sin(2f * Mathf.PI * leadHz * t)) * 0.7f, 0.25f);
+            // slight detune chorus for cyber
+            if (p.cyber)
+                lead = (lead + Pulse(leadHz * 1.003f * t, 0.125f) * 0.45f) * 0.7f;
+            lead *= leadGate * p.leadGain * (p.cyber ? 0.32f : 0.35f);
 
-            // --- Pad ---
+            // Pad / atmosphere
             float padHz1 = MidiToHz(HzToMidi(p.rootHz) + scale[0]);
-            float padHz2 = MidiToHz(HzToMidi(p.rootHz) + scale[4 % scale.Length]);
-            float pad = (Mathf.Sin(2f * Mathf.PI * padHz1 * t) + Mathf.Sin(2f * Mathf.PI * padHz2 * t)) * 0.5f;
-            pad *= (0.35f + 0.15f * Mathf.Sin(barPhase * Mathf.PI * 2f)) * p.padGain;
+            float padHz2 = MidiToHz(HzToMidi(p.rootHz) + scale[Mathf.Min(4, scale.Length - 1)]);
+            float pad = p.cyber
+                ? (Saw(padHz1 * t) * 0.45f + Saw(padHz2 * 1.002f * t) * 0.45f + Mathf.Sin(2f * Mathf.PI * padHz1 * 0.5f * t) * 0.2f)
+                : (Mathf.Sin(2f * Mathf.PI * padHz1 * t) + Mathf.Sin(2f * Mathf.PI * padHz2 * t)) * 0.5f;
+            pad *= (0.35f + 0.2f * Mathf.Sin(barPhase * Mathf.PI * 2f)) * p.padGain;
 
-            float mix = drums + bass + lead + pad;
-            // soft clip
+            // cyber noise wash
+            float wash = 0f;
+            if (p.cyber)
+                wash = (PseudoNoise(n, 99) * 2f - 1f) * 0.04f * (0.5f + 0.5f * Mathf.Sin(t * 0.7f));
+
+            // soft sidechain duck on pad when kick hits
+            if (p.cyber && (barBeat == 0 || barBeat == 2))
+            {
+                float duck = Mathf.Clamp01(beatPos * 6f);
+                pad *= 0.35f + 0.65f * duck;
+            }
+
+            float mix = drums + bass + lead + pad + wash;
+            if (p.cyber)
+            {
+                // mild drive
+                mix = Mathf.Clamp(mix * 1.15f, -1.2f, 1.2f);
+                mix = Mathf.Tanh(mix * 1.1f);
+            }
             samples[n] = Mathf.Clamp(mix * 0.85f, -1f, 1f);
         }
 
         ApplyLoopFriendlyEdges(samples, sampleRate, 0.04f);
         return samples;
+    }
+
+    static float Saw(float phase)
+    {
+        float p = phase - Mathf.Floor(phase);
+        return p * 2f - 1f;
+    }
+
+    static float Pulse(float phase, float duty)
+    {
+        float p = phase - Mathf.Floor(phase);
+        return p < duty ? 1f : -1f;
     }
 
     static PresetParams ResolvePreset(Preset preset, string prompt)
@@ -150,40 +186,39 @@ public static class MitProceduralMusicGen
             case Preset.ChillPuzzle:
                 p = new PresetParams
                 {
-                    bpm = 92f,
-                    rootHz = 196f, // G3
-                    bassGain = 0.55f,
-                    leadGain = 0.45f,
-                    padGain = 0.55f,
-                    drumGain = 0.35f,
-                    swing = 0.2f,
-                    minor = true
+                    bpm = 92f, rootHz = 196f,
+                    bassGain = 0.55f, leadGain = 0.45f, padGain = 0.55f, drumGain = 0.35f,
+                    swing = 0.2f, minor = true, cyber = false
                 };
                 break;
             case Preset.DarkArcade:
                 p = new PresetParams
                 {
-                    bpm = 128f,
-                    rootHz = 146.83f, // D3
-                    bassGain = 0.7f,
-                    leadGain = 0.55f,
-                    padGain = 0.25f,
-                    drumGain = 0.75f,
-                    swing = 0.05f,
-                    minor = true
+                    bpm = 128f, rootHz = 146.83f,
+                    bassGain = 0.7f, leadGain = 0.55f, padGain = 0.25f, drumGain = 0.75f,
+                    swing = 0.05f, minor = true, cyber = false
                 };
                 break;
-            default: // BoomCubeEnergy
+            case Preset.Cyberpunk:
                 p = new PresetParams
                 {
-                    bpm = 118f,
-                    rootHz = 130.81f, // C3
-                    bassGain = 0.65f,
-                    leadGain = 0.6f,
-                    padGain = 0.35f,
-                    drumGain = 0.7f,
-                    swing = 0.08f,
-                    minor = false
+                    bpm = 142f,
+                    rootHz = 103.83f, // G#2 / Ab — dark neon
+                    bassGain = 0.78f,
+                    leadGain = 0.7f,
+                    padGain = 0.5f,
+                    drumGain = 0.82f,
+                    swing = 0.04f,
+                    minor = true,
+                    cyber = true
+                };
+                break;
+            default:
+                p = new PresetParams
+                {
+                    bpm = 118f, rootHz = 130.81f,
+                    bassGain = 0.65f, leadGain = 0.6f, padGain = 0.35f, drumGain = 0.7f,
+                    swing = 0.08f, minor = false, cyber = false
                 };
                 break;
         }
@@ -191,6 +226,14 @@ public static class MitProceduralMusicGen
         if (!string.IsNullOrWhiteSpace(prompt))
         {
             string s = prompt.ToLowerInvariant();
+            if (s.Contains("cyber") || s.Contains("neon") || s.Contains("赛博") || s.Contains("霓虹"))
+            {
+                p.cyber = true;
+                p.minor = true;
+                p.bpm = Mathf.Max(p.bpm, 138f);
+                p.bassGain *= 1.1f;
+                p.leadGain *= 1.1f;
+            }
             if (s.Contains("chill") || s.Contains("slow") || s.Contains("calm") || s.Contains("安静"))
             {
                 p.bpm *= 0.85f;
@@ -244,6 +287,8 @@ public static class MitProceduralMusicGen
         if (string.IsNullOrWhiteSpace(prompt))
             return Preset.BoomCubeEnergy;
         string s = prompt.ToLowerInvariant();
+        if (s.Contains("cyber") || s.Contains("neon") || s.Contains("赛博") || s.Contains("霓虹"))
+            return Preset.Cyberpunk;
         if (s.Contains("chill") || s.Contains("puzzle") || s.Contains("安静") || s.Contains("轻松"))
             return Preset.ChillPuzzle;
         if (s.Contains("dark") || s.Contains("arcade") || s.Contains("黑") || s.Contains("街机"))

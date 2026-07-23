@@ -35,7 +35,7 @@
 |--------|------|
 | BoomCubeEnergy | 偏快电子，适合消块高潮 |
 | ChillPuzzle | 慢速轻松 |
-| DarkArcade | 偏暗街机风 |
+| Cyberpunk | 赛博朋克：暗调霓虹、锯齿/窄脉冲、偏快 |
 
 ## 文件
 

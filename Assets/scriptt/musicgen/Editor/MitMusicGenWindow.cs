@@ -42,6 +42,19 @@ public class MitMusicGenWindow : EditorWindow
         EditorUtility.DisplayDialog("MIT MusicGen", "已导出第二关 Main_Audio.wav\n" + rel, "OK");
     }
 
+    [MenuItem("Tools/MIT MusicGen/Export Level 2 Cyberpunk")]
+    public static void ExportLevel2Cyberpunk()
+    {
+        var settings = MitProceduralMusicGen.Settings.Default(MitProceduralMusicGen.Preset.Cyberpunk);
+        settings.durationSec = 16f;
+        settings.seed = 20260724;
+        settings.prompt = "cyberpunk neon rain";
+        string rel = ExportMainAudio(2, settings, out string abs);
+        AssetDatabase.Refresh();
+        Debug.Log($"[MIT MusicGen] Exported Level_2 Cyberpunk Main_Audio → {abs}");
+        EditorUtility.DisplayDialog("MIT MusicGen", "已导出第二关赛博朋克 Main_Audio.wav\n" + rel, "OK");
+    }
+
     [MenuItem("Tools/MIT MusicGen/Export 8-bit SFX (Land/Transform/Move/Clear)")]
     public static void ExportBitSfx()
     {
@@ -57,7 +70,7 @@ public class MitMusicGenWindow : EditorWindow
         AssetDatabase.Refresh();
         EditorUtility.DisplayDialog(
             "MIT MusicGen",
-            "已导出 8-bit SFX 到 Assets/Resources/Sfx/8bit/\n运行时会自动注入 MusicMain。",
+            "已导出赛博风 SFX 到 Assets/Resources/Sfx/8bit/\n运行时会自动注入 MusicMain。",
             "OK");
     }
 

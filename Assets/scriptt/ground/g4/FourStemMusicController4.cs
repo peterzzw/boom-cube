@@ -95,7 +95,9 @@ public class FourStemMusicController4 : MonoBehaviour,IAtmosphereController
                 StopCoroutine(fadeRoutines[i]);
                 fadeRoutines[i] = null;
             }
-            tracks[i].volume = GetLevelVolume(i) * volumeScale;
+            tracks[i].volume = (useSingleTrack
+                ? singleTrackVolumes[musicLevel, i]
+                : levelVolumes[musicLevel, i]) * volumeScale;
         }
     }
     //========================= 动态加载关卡音轨 =========================//
