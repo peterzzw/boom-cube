@@ -16,11 +16,9 @@ public class HtmlStyleHomeMenu : MonoBehaviour
     static readonly Color BoomCyan = new Color(0f, 0.941f, 1f, 1f);
     static readonly Color CubeGreen = new Color(0f, 0.867f, 0.093f, 1f);
     static readonly Color SelectedYellow = new Color(1f, 0.922f, 0.016f, 1f);
-    static readonly Color HintGray = new Color(1f, 1f, 1f, 0.35f);
 
     bool styledInit;
     bool styledMain;
-    TextMeshProUGUI hintText;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Bootstrap()
@@ -50,7 +48,11 @@ public class HtmlStyleHomeMenu : MonoBehaviour
     public void OnMainPanelShown()
     {
         ApplyMainStyle();
-        FadeInHint();
+        // 主菜单仅鼠标操作，清掉键盘 Tab 导航与当前选中
+        if (ButtonTabNavigator.Instance != null)
+            ButtonTabNavigator.Instance.OnPanelOpened(new List<Button>());
+        if (EventSystem.current != null)
+            EventSystem.current.SetSelectedGameObject(null);
     }
 
     public void OnInitStarted()
@@ -127,7 +129,7 @@ public class HtmlStyleHomeMenu : MonoBehaviour
             StyleMenuButton(btn);
         }
 
-        EnsureHint(main.transform as RectTransform);
+        RemoveHint(main.transform as RectTransform);
         EnsureUiCubes(main.transform as RectTransform);
         styledMain = true;
     }
@@ -271,6 +273,11 @@ public class HtmlStyleHomeMenu : MonoBehaviour
             img.color = c;
         }
 
+        // 禁用方向键/Tab 在按钮间跳转，只保留鼠标
+        var nav = btn.navigation;
+        nav.mode = Navigation.Mode.None;
+        btn.navigation = nav;
+
         var colors = btn.colors;
         colors.normalColor = Color.white;
         colors.highlightedColor = SelectedYellow;
@@ -306,71 +313,12 @@ public class HtmlStyleHomeMenu : MonoBehaviour
         }
     }
 
-    void EnsureHint(RectTransform mainRt)
+    void RemoveHint(RectTransform mainRt)
     {
-        if (hintText != null || mainRt == null) return;
-
-        TMP_FontAsset font = ResolveMenuFont(mainRt);
-        if (font == null || font.material == null)
-        {
-            Debug.LogWarning("HtmlStyleHomeMenu: 找不到可用 TMP 字体，跳过底部提示。");
-            return;
-        }
-
-        var go = new GameObject("HtmlHint", typeof(RectTransform));
-        go.transform.SetParent(mainRt, false);
-        var rt = go.GetComponent<RectTransform>();
-        rt.anchorMin = new Vector2(0.5f, 0f);
-        rt.anchorMax = new Vector2(0.5f, 0f);
-        rt.pivot = new Vector2(0.5f, 0f);
-        rt.anchoredPosition = new Vector2(0f, 36f);
-        rt.sizeDelta = new Vector2(600f, 40f);
-
-        hintText = go.AddComponent<TextMeshProUGUI>();
-        hintText.font = font;
-        hintText.fontSharedMaterial = font.material;
-        hintText.fontSize = 22f;
-        hintText.color = HintGray;
-        hintText.alignment = TextAlignmentOptions.Center;
-        hintText.characterSpacing = 10f;
-        hintText.raycastTarget = false;
-        hintText.enableWordWrapping = false;
-        hintText.richText = false;
-        // 先设字体再设文案，避免 TMP fallback 材质空引用
-        hintText.text = "UP/DOWN Select · ENTER Confirm";
-        hintText.alpha = 0f;
-    }
-
-    static TMP_FontAsset ResolveMenuFont(RectTransform mainRt)
-    {
-        if (mainRt != null)
-        {
-            var tmps = mainRt.GetComponentsInChildren<TextMeshProUGUI>(true);
-            foreach (var tmp in tmps)
-            {
-                if (tmp == null || tmp.gameObject.name == "HtmlHint") continue;
-                if (tmp.font != null && tmp.font.material != null)
-                    return tmp.font;
-            }
-        }
-
-        if (TMP_Settings.defaultFontAsset != null && TMP_Settings.defaultFontAsset.material != null)
-            return TMP_Settings.defaultFontAsset;
-
-        TMP_FontAsset[] fonts = Resources.FindObjectsOfTypeAll<TMP_FontAsset>();
-        foreach (var font in fonts)
-        {
-            if (font != null && font.material != null)
-                return font;
-        }
-
-        return null;
-    }
-
-    void FadeInHint()
-    {
-        if (hintText == null) return;
-        hintText.DOFade(HintGray.a, 0.5f).SetDelay(0.15f);
+        if (mainRt == null) return;
+        var hint = mainRt.Find("HtmlHint");
+        if (hint != null)
+            Destroy(hint.gameObject);
     }
 }
 
@@ -410,14 +358,12 @@ public class HtmlMenuButtonVisual : MonoBehaviour,
     {
         hovering = true;
         Apply(true);
-        if (EventSystem.current != null)
-            EventSystem.current.SetSelectedGameObject(gameObject);
     }
 
     public void OnPointerExit(PointerEventData eventData)
     {
         hovering = false;
-        Apply(selectedNow);
+        Apply(false);
     }
 
     public void OnPointerClick(PointerEventData eventData)

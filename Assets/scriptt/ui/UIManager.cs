@@ -262,8 +262,16 @@ public class UIManager : MonoBehaviour
         {
             List<UnityEngine.UI.Button> buttonsInPanel = GetAllActiveButtons(panelDict[key].transform);
 
-            // 传给ButtonTabNavigator
-            ButtonTabNavigator.Instance.OnPanelOpened(buttonsInPanel);
+            // 主菜单仅鼠标操作，不注册键盘 Tab 导航
+            if (key == "main")
+            {
+                if (ButtonTabNavigator.Instance != null)
+                    ButtonTabNavigator.Instance.OnPanelOpened(new List<UnityEngine.UI.Button>());
+            }
+            else if (ButtonTabNavigator.Instance != null)
+            {
+                ButtonTabNavigator.Instance.OnPanelOpened(buttonsInPanel);
+            }
             AnimatePanelEntrance(key); // 改为执行动画
             if (key == "main")
                 HtmlStyleHomeMenu.Instance?.OnMainPanelShown();
