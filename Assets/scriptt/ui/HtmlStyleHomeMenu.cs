@@ -21,7 +21,6 @@ public class HtmlStyleHomeMenu : MonoBehaviour
     bool styledInit;
     bool styledMain;
     TextMeshProUGUI hintText;
-    HomeMenuCubeField cubeField;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Bootstrap()
@@ -45,62 +44,18 @@ public class HtmlStyleHomeMenu : MonoBehaviour
     void Start()
     {
         ApplyInitStyle();
-        // main 可能稍后才显示，先尝试一次
         ApplyMainStyle();
-        EnsureCubeField();
-        SyncCubeFieldVisibility();
-    }
-
-    void Update()
-    {
-        // 面板开关时同步方块氛围
-        SyncCubeFieldVisibility();
     }
 
     public void OnMainPanelShown()
     {
         ApplyMainStyle();
-        EnsureCubeField();
-        if (cubeField != null)
-            cubeField.SetActive(true);
         FadeInHint();
     }
 
     public void OnInitStarted()
     {
         ApplyInitStyle();
-        EnsureCubeField();
-        if (cubeField != null)
-            cubeField.SetActive(true);
-    }
-
-    void EnsureCubeField()
-    {
-        if (cubeField != null) return;
-        var go = new GameObject("HomeMenuCubeField");
-        cubeField = go.AddComponent<HomeMenuCubeField>();
-    }
-
-    void SyncCubeFieldVisibility()
-    {
-        if (cubeField == null || UIManager.Instance == null) return;
-        bool show = IsPanelActive("init") || IsPanelActive("main");
-        // 进关后 ready/no 等面板出现时关掉
-        if (IsPanelActive("ready") || IsGameplayLike())
-            show = false;
-        cubeField.SetActive(show);
-    }
-
-    bool IsGameplayLike()
-    {
-        // main/init 都不在时视为离开首页
-        return !IsPanelActive("main") && !IsPanelActive("init");
-    }
-
-    bool IsPanelActive(string key)
-    {
-        var panel = UIManager.Instance != null ? UIManager.Instance.GetPanel(key) : null;
-        return panel != null && panel.activeInHierarchy;
     }
 
     void ApplyInitStyle()
@@ -112,6 +67,8 @@ public class HtmlStyleHomeMenu : MonoBehaviour
         var img = init.GetComponent<Image>();
         if (img != null)
             img.color = Color.black;
+
+        EnsureSolidBackdrop(init.transform as RectTransform);
 
         var tmps = init.GetComponentsInChildren<TextMeshProUGUI>(true);
         foreach (var tmp in tmps)
@@ -146,10 +103,11 @@ public class HtmlStyleHomeMenu : MonoBehaviour
         var bg = main.GetComponent<Image>();
         if (bg != null)
         {
-            // 半透明黑，透出后方 3D 方块
-            bg.color = new Color(0f, 0f, 0f, 0.72f);
+            bg.color = Color.black;
             bg.raycastTarget = true;
         }
+
+        EnsureSolidBackdrop(main.transform as RectTransform);
 
         // Logo：只调透明度/显示，不改 Transform
         foreach (Transform child in main.transform)
@@ -169,7 +127,49 @@ public class HtmlStyleHomeMenu : MonoBehaviour
         }
 
         EnsureHint(main.transform as RectTransform);
+        EnsureUiCubes(main.transform as RectTransform);
         styledMain = true;
+    }
+
+    /// <summary>最底层铺满不透明黑底，彻底挡住场景与其它 UI。</summary>
+    void EnsureSolidBackdrop(RectTransform mainRt)
+    {
+        if (mainRt == null) return;
+        var existing = mainRt.Find("HtmlSolidBackdrop");
+        if (existing != null)
+        {
+            var img = existing.GetComponent<Image>();
+            if (img != null) img.color = Color.black;
+            existing.SetAsFirstSibling();
+            return;
+        }
+
+        var go = new GameObject("HtmlSolidBackdrop", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        go.transform.SetParent(mainRt, false);
+        go.transform.SetAsFirstSibling();
+
+        var rt = go.GetComponent<RectTransform>();
+        rt.anchorMin = Vector2.zero;
+        rt.anchorMax = Vector2.one;
+        rt.offsetMin = Vector2.zero;
+        rt.offsetMax = Vector2.zero;
+        rt.localScale = Vector3.one;
+
+        var image = go.GetComponent<Image>();
+        image.color = Color.black;
+        image.raycastTarget = true;
+    }
+
+    /// <summary>黑底之上叠真 3D 方块（独立相机 RT）。</summary>
+    void EnsureUiCubes(RectTransform mainRt)
+    {
+        if (mainRt == null) return;
+        // 清掉旧的 2D 方块装饰
+        var old = mainRt.Find("HtmlUiCubes");
+        if (old != null)
+            Destroy(old.gameObject);
+
+        HomeMenuCubeField.Ensure(mainRt);
     }
 
     void StyleMenuButton(Button btn)
@@ -194,7 +194,7 @@ public class HtmlStyleHomeMenu : MonoBehaviour
         var tmp = btn.GetComponentInChildren<TextMeshProUGUI>(true);
         if (tmp != null)
         {
-            tmp.fontStyle = FontStyles.Bold | FontStyles.Italic;
+            tmp.fontStyle = FontStyles.Bold;
             tmp.fontSize = Mathf.Max(tmp.fontSize, 42f);
             tmp.characterSpacing = 12f;
             tmp.alignment = TextAlignmentOptions.Center;
@@ -222,6 +222,13 @@ public class HtmlStyleHomeMenu : MonoBehaviour
     {
         if (hintText != null || mainRt == null) return;
 
+        TMP_FontAsset font = ResolveMenuFont(mainRt);
+        if (font == null || font.material == null)
+        {
+            Debug.LogWarning("HtmlStyleHomeMenu: 找不到可用 TMP 字体，跳过底部提示。");
+            return;
+        }
+
         var go = new GameObject("HtmlHint", typeof(RectTransform));
         go.transform.SetParent(mainRt, false);
         var rt = go.GetComponent<RectTransform>();
@@ -232,19 +239,44 @@ public class HtmlStyleHomeMenu : MonoBehaviour
         rt.sizeDelta = new Vector2(600f, 40f);
 
         hintText = go.AddComponent<TextMeshProUGUI>();
-        hintText.text = "↑↓ 选择 · Enter 确认";
+        hintText.font = font;
+        hintText.fontSharedMaterial = font.material;
         hintText.fontSize = 22f;
         hintText.color = HintGray;
         hintText.alignment = TextAlignmentOptions.Center;
         hintText.characterSpacing = 10f;
         hintText.raycastTarget = false;
-
-        // 复用场景里已有字体
-        var anyTmp = mainRt.GetComponentInChildren<TextMeshProUGUI>(true);
-        if (anyTmp != null && anyTmp.font != null)
-            hintText.font = anyTmp.font;
-
+        hintText.enableWordWrapping = false;
+        hintText.richText = false;
+        // 先设字体再设文案，避免 TMP fallback 材质空引用
+        hintText.text = "UP/DOWN Select · ENTER Confirm";
         hintText.alpha = 0f;
+    }
+
+    static TMP_FontAsset ResolveMenuFont(RectTransform mainRt)
+    {
+        if (mainRt != null)
+        {
+            var tmps = mainRt.GetComponentsInChildren<TextMeshProUGUI>(true);
+            foreach (var tmp in tmps)
+            {
+                if (tmp == null || tmp.gameObject.name == "HtmlHint") continue;
+                if (tmp.font != null && tmp.font.material != null)
+                    return tmp.font;
+            }
+        }
+
+        if (TMP_Settings.defaultFontAsset != null && TMP_Settings.defaultFontAsset.material != null)
+            return TMP_Settings.defaultFontAsset;
+
+        TMP_FontAsset[] fonts = Resources.FindObjectsOfTypeAll<TMP_FontAsset>();
+        foreach (var font in fonts)
+        {
+            if (font != null && font.material != null)
+                return font;
+        }
+
+        return null;
     }
 
     void FadeInHint()
@@ -256,7 +288,7 @@ public class HtmlStyleHomeMenu : MonoBehaviour
 
 /// <summary>菜单按钮选中/悬停：文字变黄并轻微放大，对齐 HTML。</summary>
 public class HtmlMenuButtonVisual : MonoBehaviour,
-    ISelectHandler, IDeselectHandler, IPointerEnterHandler, IPointerExitHandler
+    ISelectHandler, IDeselectHandler, IPointerEnterHandler, IPointerExitHandler, IPointerClickHandler
 {
     TextMeshProUGUI label;
     Color selected;
@@ -300,12 +332,18 @@ public class HtmlMenuButtonVisual : MonoBehaviour,
         Apply(selectedNow);
     }
 
+    public void OnPointerClick(PointerEventData eventData)
+    {
+        if (HomeMenuCubeField.Instance != null)
+            HomeMenuCubeField.Instance.BoomBurstScreen(eventData.position, 22);
+    }
+
     void Apply(bool on)
     {
         if (label != null)
         {
             label.color = on ? selected : normal;
-            label.fontStyle = FontStyles.Bold | FontStyles.Italic;
+            label.fontStyle = FontStyles.Bold;
         }
         transform.DOKill();
         transform.DOScale(on ? baseScale * 1.04f : baseScale, 0.12f).SetEase(Ease.OutQuad);
