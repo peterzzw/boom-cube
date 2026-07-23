@@ -1,9 +1,10 @@
 using System.Collections.Generic;
+using DG.Tweening;
 using UnityEngine;
 using UnityEngine.UI;
 
 /// <summary>
-/// 对齐 HTML 首页特效：两侧 3D 方块往下掉，落地/定时爆炸成碎片。
+/// 首页氛围：两侧 3D 方块下落；爆炸复用局内 BlockExplosion 同款碎块。
 /// </summary>
 public class HomeMenuCubeField : MonoBehaviour
 {
@@ -24,27 +25,15 @@ public class HomeMenuCubeField : MonoBehaviour
         public Vector3 velocity;
         public Vector3 angular;
         public float size;
-        public bool alive;
-    }
-
-    class BoomBit
-    {
-        public Transform t;
-        public Renderer rend;
-        public Vector3 velocity;
-        public Vector3 angular;
-        public float life;
-        public float lifeMax;
-        public float startSize;
+        public Color color;
         public bool alive;
     }
 
     public static HomeMenuCubeField Instance { get; private set; }
 
     readonly List<FallingCube> falling = new List<FallingCube>();
-    readonly List<BoomBit> bits = new List<BoomBit>();
     readonly Queue<FallingCube> fallPool = new Queue<FallingCube>();
-    readonly Queue<BoomBit> bitPool = new Queue<BoomBit>();
+    readonly Queue<GameObject> localFragPool = new Queue<GameObject>();
 
     Camera cubeCam;
     RenderTexture rt;
@@ -54,12 +43,13 @@ public class HomeMenuCubeField : MonoBehaviour
     RawImage targetImage;
     float spawnAcc;
     float boomAcc;
+    BlockExplosion cachedFx;
 
     const float StageHalfW = 4.2f;
     const float SpawnY = 3.4f;
     const float GroundY = -2.8f;
     const int MaxFalling = 14;
-    const int MaxBits = 80;
+    const float FragmentEmissionIntensity = 20f;
 
     public static HomeMenuCubeField Ensure(RectTransform mainRt)
     {
@@ -84,15 +74,14 @@ public class HomeMenuCubeField : MonoBehaviour
             targetImage.enabled = on;
     }
 
-    /// <summary>菜单点击时炸一下（对齐 HTML boomBurst）。</summary>
+    /// <summary>菜单点击时炸一下。</summary>
     public void BoomBurstScreen(Vector2 screenPos, int count = 18)
     {
-        if (!built || cubeCam == null) return;
-        // 把屏幕点映射到舞台局部 XZ 平面附近
+        if (!built || stage == null) return;
         float nx = (screenPos.x / Mathf.Max(1f, Screen.width)) * 2f - 1f;
         float ny = (screenPos.y / Mathf.Max(1f, Screen.height)) * 2f - 1f;
         Vector3 local = new Vector3(nx * StageHalfW * 0.85f, ny * 2.2f, 1.2f);
-        BoomAt(stage.TransformPoint(local), count);
+        PlayGameExplosion(stage.TransformPoint(local), Palette[Random.Range(0, Palette.Length)], 0.14f, 3);
     }
 
     public void AttachToMenu(RectTransform mainRt)
@@ -200,15 +189,26 @@ public class HomeMenuCubeField : MonoBehaviour
         if (cubeShader == null) cubeShader = Shader.Find("Standard");
         if (cubeShader == null) cubeShader = Shader.Find("Universal Render Pipeline/Unlit");
 
-        // 预热对象池
         for (int i = 0; i < MaxFalling; i++)
             fallPool.Enqueue(CreateFalling());
-        for (int i = 0; i < MaxBits; i++)
-            bitPool.Enqueue(CreateBit());
 
         built = true;
         if (targetImage != null)
             targetImage.texture = rt;
+
+        TryBindExplosionFx();
+    }
+
+    void TryBindExplosionFx()
+    {
+        if (cachedFx != null) return;
+        cachedFx = Object.FindObjectOfType<BlockExplosion>(true);
+        if (cachedFx != null)
+        {
+            if (!cachedFx.gameObject.activeSelf)
+                cachedFx.gameObject.SetActive(true);
+            cachedFx.WarmUp(BlockExplosion.DefaultPoolSize);
+        }
     }
 
     FallingCube CreateFalling()
@@ -222,19 +222,6 @@ public class HomeMenuCubeField : MonoBehaviour
         if (cubeShader != null)
             rend.material = MakeMat(Palette[0]);
         return new FallingCube { t = go.transform, rend = rend, alive = false };
-    }
-
-    BoomBit CreateBit()
-    {
-        var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
-        go.name = "BoomBit";
-        go.transform.SetParent(stage, false);
-        Object.Destroy(go.GetComponent<Collider>());
-        go.SetActive(false);
-        var rend = go.GetComponent<Renderer>();
-        if (cubeShader != null)
-            rend.material = MakeMat(Palette[0]);
-        return new BoomBit { t = go.transform, rend = rend, alive = false };
     }
 
     Material MakeMat(Color col)
@@ -277,47 +264,124 @@ public class HomeMenuCubeField : MonoBehaviour
             : Random.Range(StageHalfW * 0.45f, StageHalfW);
         float z = Random.Range(0.6f, 2.2f);
         float size = Random.Range(0.16f, 0.32f);
+        Color col = Palette[Random.Range(0, Palette.Length)];
 
         cube.t.gameObject.SetActive(true);
         cube.t.localPosition = new Vector3(x, SpawnY, z);
         cube.t.localRotation = Random.rotation;
         cube.t.localScale = Vector3.one * size;
         cube.size = size;
+        cube.color = col;
         cube.velocity = new Vector3(Random.Range(-0.15f, 0.15f), -Random.Range(1.1f, 2.2f), 0f);
         cube.angular = Random.insideUnitSphere * 180f;
         cube.alive = true;
-        ApplyColor(cube.rend, Palette[Random.Range(0, Palette.Length)]);
+        ApplyColor(cube.rend, col);
         falling.Add(cube);
     }
 
-    void BoomAt(Vector3 worldPos, int count)
+    void PlayGameExplosion(Vector3 worldPos, Color color, float fragSize, int blockCount = 2)
     {
-        for (int i = 0; i < count; i++)
+        TryBindExplosionFx();
+        if (cachedFx != null && cachedFx.cubePrefab != null)
         {
-            int aliveBits = 0;
-            for (int b = 0; b < bits.Count; b++)
-                if (bits[b].alive) aliveBits++;
-            if (aliveBits >= MaxBits) break;
-
-            BoomBit bit = bitPool.Count > 0 ? bitPool.Dequeue() : CreateBit();
-            float size = Random.Range(0.05f, 0.14f);
-            Vector3 dir = Random.onUnitSphere;
-            dir.z *= 0.35f;
-            dir.Normalize();
-
-            bit.t.gameObject.SetActive(true);
-            bit.t.position = worldPos;
-            bit.t.localRotation = Random.rotation;
-            bit.t.localScale = Vector3.one * size;
-            bit.velocity = dir * Random.Range(1.8f, 5.5f) + Vector3.up * Random.Range(0.5f, 2.2f);
-            bit.angular = Random.insideUnitSphere * 360f;
-            bit.lifeMax = Random.Range(0.55f, 1.0f);
-            bit.life = bit.lifeMax;
-            bit.startSize = size;
-            bit.alive = true;
-            ApplyColor(bit.rend, Palette[Random.Range(0, Palette.Length)]);
-            bits.Add(bit);
+            cachedFx.ExplodeAtPosition(
+                worldPos,
+                color,
+                4f,
+                blockCount,
+                fragSize,
+                applyLegacyOffset: false,
+                useAtmosphereTint: true,
+                unscaledTime: true);
+            return;
         }
+
+        // 局内控制器未就绪时：同款 2^n 碎块 + DOTween，挂在舞台里给 RT 相机看
+        PlayLocalGameStyleExplosion(worldPos, color, fragSize, blockCount);
+    }
+
+    void PlayLocalGameStyleExplosion(Vector3 worldPos, Color color, float blockSize, int blockCount)
+    {
+        Color fragmentColor = AtmosphereLightCycle.GetCurrentLightColor(color);
+        Vector3 offset = new Vector3(blockCount - 1, blockCount - 1, blockCount - 1) * 0.5f * blockSize;
+        float crackMin = Mathf.Max(0.08f, blockSize * 0.4f);
+        float crackMax = Mathf.Max(crackMin + 0.05f, blockSize * 0.8f);
+
+        for (int x = 0; x < blockCount; x++)
+        {
+            for (int y = 0; y < blockCount; y++)
+            {
+                for (int z = 0; z < blockCount; z++)
+                {
+                    Vector3 spawnPos = worldPos + new Vector3(x, y, z) * blockSize - offset;
+                    GameObject cube = GetLocalFrag();
+                    cube.transform.SetParent(stage, true);
+                    cube.transform.position = spawnPos;
+                    cube.transform.rotation = Quaternion.identity;
+                    cube.transform.localScale = Vector3.one * blockSize;
+                    cube.SetActive(true);
+
+                    var rend = cube.GetComponent<Renderer>();
+                    if (rend != null)
+                        ApplyFragmentMaterial(rend, fragmentColor);
+
+                    Vector3 direction = (cube.transform.position - worldPos);
+                    if (direction.sqrMagnitude < 0.0001f)
+                        direction = Random.onUnitSphere;
+                    direction.Normalize();
+                    Vector3 crackTarget = cube.transform.position + direction * Random.Range(crackMin, crackMax);
+
+                    Sequence sequence = DOTween.Sequence().SetUpdate(true);
+                    sequence.Append(cube.transform.DOMove(crackTarget, 1f).SetEase(Ease.OutSine).SetUpdate(true));
+                    sequence.Join(cube.transform.DOScale(Vector3.zero, 1f).SetEase(Ease.InSine).SetUpdate(true));
+                    sequence.Join(cube.transform.DORotate(new Vector3(
+                        Random.Range(10, 45),
+                        Random.Range(10, 45),
+                        Random.Range(10, 45)
+                    ), 1f, RotateMode.LocalAxisAdd).SetUpdate(true));
+                    sequence.OnComplete(() => ReturnLocalFrag(cube));
+                }
+            }
+        }
+    }
+
+    static void ApplyFragmentMaterial(Renderer renderer, Color color)
+    {
+        Material mat = renderer.material;
+        Color emission = color * FragmentEmissionIntensity;
+        if (mat.HasProperty("_BaseColor"))
+            mat.SetColor("_BaseColor", color);
+        mat.color = color;
+        if (mat.HasProperty("_EmissionColor"))
+        {
+            mat.SetColor("_EmissionColor", emission);
+            mat.EnableKeyword("_EMISSION");
+        }
+    }
+
+    GameObject GetLocalFrag()
+    {
+        if (localFragPool.Count > 0)
+        {
+            var go = localFragPool.Dequeue();
+            DOTween.Kill(go.transform);
+            return go;
+        }
+
+        var created = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        created.name = "MenuBoomFrag";
+        Object.Destroy(created.GetComponent<Collider>());
+        if (cubeShader != null)
+            created.GetComponent<Renderer>().material = MakeMat(Color.white);
+        return created;
+    }
+
+    void ReturnLocalFrag(GameObject cube)
+    {
+        if (cube == null) return;
+        DOTween.Kill(cube.transform);
+        cube.SetActive(false);
+        localFragPool.Enqueue(cube);
     }
 
     void LateUpdate()
@@ -337,7 +401,6 @@ public class HomeMenuCubeField : MonoBehaviour
 
         float dt = Time.unscaledDeltaTime;
 
-        // 定时生成下落方块（对齐 HTML ~420ms）
         spawnAcc += dt;
         if (spawnAcc > 0.42f)
         {
@@ -345,7 +408,6 @@ public class HomeMenuCubeField : MonoBehaviour
             SpawnFalling();
         }
 
-        // 定时侧边爆炸（对齐 HTML ~2.6s）
         boomAcc += dt;
         if (boomAcc > 2.6f)
         {
@@ -355,47 +417,28 @@ public class HomeMenuCubeField : MonoBehaviour
                 ? Random.Range(-StageHalfW * 0.95f, -StageHalfW * 0.55f)
                 : Random.Range(StageHalfW * 0.55f, StageHalfW * 0.95f);
             float y = Random.Range(-0.8f, 1.6f);
-            BoomAt(stage.TransformPoint(new Vector3(x, y, 1.2f)), 14);
+            PlayGameExplosion(
+                stage.TransformPoint(new Vector3(x, y, 1.2f)),
+                Palette[Random.Range(0, Palette.Length)],
+                0.12f,
+                2);
         }
 
-        // 更新下落
         for (int i = falling.Count - 1; i >= 0; i--)
         {
             var c = falling[i];
             if (!c.alive) { falling.RemoveAt(i); continue; }
 
-            c.velocity.y -= 2.8f * dt; // 重力感
+            c.velocity.y -= 2.8f * dt;
             c.t.localPosition += c.velocity * dt;
             c.t.Rotate(c.angular * dt, Space.Self);
 
             if (c.t.localPosition.y <= GroundY)
             {
-                // 落地爆炸（HTML 有 25% 概率，这里提高一点更有感觉）
                 if (Random.value < 0.65f)
-                    BoomAt(c.t.position, 10);
+                    PlayGameExplosion(c.t.position, c.color, Mathf.Clamp(c.size * 0.45f, 0.08f, 0.16f), 2);
                 RecycleFalling(c);
                 falling.RemoveAt(i);
-            }
-        }
-
-        // 更新碎片
-        for (int i = bits.Count - 1; i >= 0; i--)
-        {
-            var b = bits[i];
-            if (!b.alive) { bits.RemoveAt(i); continue; }
-
-            b.velocity.y -= 6.5f * dt;
-            b.t.position += b.velocity * dt;
-            b.t.Rotate(b.angular * dt, Space.Self);
-            b.life -= dt;
-
-            float a = Mathf.Clamp01(b.life / b.lifeMax);
-            b.t.localScale = Vector3.one * (b.startSize * a);
-
-            if (b.life <= 0f)
-            {
-                RecycleBit(b);
-                bits.RemoveAt(i);
             }
         }
     }
@@ -405,13 +448,6 @@ public class HomeMenuCubeField : MonoBehaviour
         c.alive = false;
         c.t.gameObject.SetActive(false);
         fallPool.Enqueue(c);
-    }
-
-    void RecycleBit(BoomBit b)
-    {
-        b.alive = false;
-        b.t.gameObject.SetActive(false);
-        bitPool.Enqueue(b);
     }
 
     void OnDestroy()

@@ -146,11 +146,29 @@ public class BlockExplosion : MonoBehaviour
 
     public void ExplodeAtPosition(Vector3 position, Color fircolor, float length = 4f, int blockCount = 2, float blockSize = .5f)
     {
+        ExplodeAtPosition(position, fircolor, length, blockCount, blockSize, applyLegacyOffset: true, useAtmosphereTint: true, unscaledTime: false);
+    }
+
+    /// <param name="applyLegacyOffset">消行路径需要的格子居中偏移；菜单等自由坐标传 false。</param>
+    /// <param name="useAtmosphereTint">是否用氛围灯改色；菜单装饰可关，保留传入色。</param>
+    public void ExplodeAtPosition(
+        Vector3 position,
+        Color fircolor,
+        float length,
+        int blockCount,
+        float blockSize,
+        bool applyLegacyOffset,
+        bool useAtmosphereTint,
+        bool unscaledTime)
+    {
         EnsureInitialized();
 
-        position.y += 1f;
-        position.x -= 0.5f;
-        position.z -= 0.5f;
+        if (applyLegacyOffset)
+        {
+            position.y += 1f;
+            position.x -= 0.5f;
+            position.z -= 0.5f;
+        }
 
         if (cubePrefab == null)
         {
@@ -158,8 +176,13 @@ public class BlockExplosion : MonoBehaviour
             return;
         }
 
-        Color fragmentColor = AtmosphereLightCycle.GetCurrentLightColor(fircolor);
+        Color fragmentColor = useAtmosphereTint
+            ? AtmosphereLightCycle.GetCurrentLightColor(fircolor)
+            : fircolor;
         Vector3 offset = new Vector3(blockCount - 1, blockCount - 1, blockCount - 1) * 0.5f * blockSize;
+        // 碎片外扩距离随尺寸缩放，菜单小方块也能看清炸开
+        float crackMin = Mathf.Max(0.08f, blockSize * 0.4f);
+        float crackMax = Mathf.Max(crackMin + 0.05f, blockSize * 0.8f);
 
         for (int x = 0; x < blockCount; x++)
         {
@@ -180,17 +203,21 @@ public class BlockExplosion : MonoBehaviour
                     if (renderer != null)
                         ApplyFragmentMaterial(renderer, fragmentColor);
 
-                    Vector3 direction = (cube.transform.position - position).normalized;
-                    Vector3 crackTarget = cube.transform.position + direction * Random.Range(0.2f, 0.4f);
+                    Vector3 direction = (cube.transform.position - position);
+                    if (direction.sqrMagnitude < 0.0001f)
+                        direction = Random.onUnitSphere;
+                    direction.Normalize();
+                    Vector3 crackTarget = cube.transform.position + direction * Random.Range(crackMin, crackMax);
 
                     Sequence sequence = DOTween.Sequence();
-                    sequence.Append(cube.transform.DOMove(crackTarget, 1f).SetEase(Ease.OutSine));
-                    sequence.Join(cube.transform.DOScale(Vector3.zero, 1f).SetEase(Ease.InSine));
+                    sequence.SetUpdate(unscaledTime);
+                    sequence.Append(cube.transform.DOMove(crackTarget, 1f).SetEase(Ease.OutSine).SetUpdate(unscaledTime));
+                    sequence.Join(cube.transform.DOScale(Vector3.zero, 1f).SetEase(Ease.InSine).SetUpdate(unscaledTime));
                     sequence.Join(cube.transform.DORotate(new Vector3(
                         Random.Range(10, 45),
                         Random.Range(10, 45),
                         Random.Range(10, 45)
-                    ), 1f, RotateMode.LocalAxisAdd));
+                    ), 1f, RotateMode.LocalAxisAdd).SetUpdate(unscaledTime));
                     sequence.OnComplete(() =>
                     {
                         cubeCout--;
