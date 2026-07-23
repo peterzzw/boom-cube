@@ -42,6 +42,32 @@ public class MitMusicGenWindow : EditorWindow
         EditorUtility.DisplayDialog("MIT MusicGen", "已导出第二关 Main_Audio.wav\n" + rel, "OK");
     }
 
+    [MenuItem("Tools/MIT MusicGen/Export 8-bit SFX (Land/Transform/Move/Clear)")]
+    public static void ExportBitSfx()
+    {
+        string absDir = Path.Combine(Application.dataPath, "Resources", "Sfx", "8bit");
+        if (!Directory.Exists(absDir))
+            Directory.CreateDirectory(absDir);
+
+        ExportOneSfx(MitBitSfxGen.Kind.Land, Path.Combine(absDir, "land.wav"));
+        ExportOneSfx(MitBitSfxGen.Kind.Transform, Path.Combine(absDir, "transform.wav"));
+        ExportOneSfx(MitBitSfxGen.Kind.Move, Path.Combine(absDir, "move.wav"));
+        ExportOneSfx(MitBitSfxGen.Kind.Clear, Path.Combine(absDir, "clear.wav"));
+
+        AssetDatabase.Refresh();
+        EditorUtility.DisplayDialog(
+            "MIT MusicGen",
+            "已导出 8-bit SFX 到 Assets/Resources/Sfx/8bit/\n运行时会自动注入 MusicMain。",
+            "OK");
+    }
+
+    static void ExportOneSfx(MitBitSfxGen.Kind kind, string absPath)
+    {
+        float[] pcm = MitBitSfxGen.GeneratePcm(kind);
+        WavWriter.WriteMono16(absPath, pcm, MitBitSfxGen.GetSampleRate());
+        Debug.Log("[MitBitSfx] " + absPath);
+    }
+
     void OnDisable()
     {
         StopPreview();

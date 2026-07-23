@@ -2,7 +2,24 @@
 
 纯 **MIT** 许可的本地配乐工具，**不使用** Meta MusicGen 预训练权重（那些是 CC-BY-NC，不可商用），也**不依赖** Unity Sentis（本工程为 Unity 2021.3，无法直接跑官方 Sentis MusicGen）。
 
-## 怎么用
+## 8-bit 游戏音效（落地 / 变换 / 移动 / 消除）
+
+菜单：`Tools → MIT MusicGen → Export 8-bit SFX (Land/Transform/Move/Clear)`
+
+导出目录：`Assets/Resources/Sfx/8bit/`
+
+| 文件 | 用途 |
+|------|------|
+| `land.wav` | 方块落地 |
+| `transform.wav` | 方块变换 |
+| `move.wav` | 方块移动 |
+| `clear.wav` | 消除（脉冲波 + 失真） |
+
+运行时 `MitBitSfxInstaller` 会自动注入 `MusicMain`（无需改场景）。音色为经典方波脉冲，消除带折波失真。
+
+说明：这是 **MIT 程序化 8-bit 合成**，不是 MusicGen-Small 神经网络权重（那些通常不可商用，且本工程 Unity 2021.3 无法跑 Sentis）。
+
+## 怎么用（关卡 BGM）
 
 1. Unity 菜单：`Tools → MIT MusicGen → Open Generator`
 2. 选预设 / 填 prompt → **Generate + Preview** 预听
