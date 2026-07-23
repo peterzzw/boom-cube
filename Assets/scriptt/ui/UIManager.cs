@@ -64,6 +64,12 @@ public class UIManager : MonoBehaviour
         }
     }
 
+    public GameObject GetPanel(string key)
+    {
+        if (string.IsNullOrEmpty(key)) return null;
+        return panelDict.TryGetValue(key, out var panel) ? panel : null;
+    }
+
     Transform GetSettingPanelRoot()
     {
         if (settingPanel == null) return null;
@@ -259,6 +265,8 @@ public class UIManager : MonoBehaviour
             // 传给ButtonTabNavigator
             ButtonTabNavigator.Instance.OnPanelOpened(buttonsInPanel);
             AnimatePanelEntrance(key); // 改为执行动画
+            if (key == "main")
+                HtmlStyleHomeMenu.Instance?.OnMainPanelShown();
         }    
     }
     public void clearCahce(){
@@ -273,6 +281,8 @@ public class UIManager : MonoBehaviour
     {
         if (panelDict.ContainsKey(key))
             panelDict[key].SetActive(true);
+        if (key == "main")
+            HtmlStyleHomeMenu.Instance?.OnMainPanelShown();
     }
     public void AddScore(){
         clearCahce();

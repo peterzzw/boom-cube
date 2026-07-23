@@ -1,51 +1,54 @@
-using System.Collections;
-using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 using TMPro;
 using UnityEngine.EventSystems;
 
-public class StartBu : MonoBehaviour
+public class StartBu : MonoBehaviour, ISelectHandler, IDeselectHandler, IPointerEnterHandler, IPointerExitHandler
 {
     public TextMeshProUGUI textElement;
-    public Color selectedColor = Color.yellow;
+    public Color selectedColor = new Color(1f, 0.922f, 0.016f, 1f);
     public Color normalColor = Color.white;
     public GameObject overlayPanel;
     public GameObject goNextPanel;
-    // Start is called before the first frame update
+
     void Start()
     {
-        
+        if (textElement == null)
+            textElement = GetComponentInChildren<TextMeshProUGUI>(true);
+        ApplyColor(false);
     }
-     public void OnButtonClick()
-    {   
-        
-        // MainManager.startGame();
+
+    public void OnButtonClick()
+    {
         UIManager.Instance.ShowOnly("ready");
         Debug.Log("按钮被点击了！");
-        // 在这里执行你想要的逻辑
     }
-    // Update is called once per frame
-    void Update()
-    {
-        
-    }
+
     public void ShowOverlay()
     {
-        overlayPanel.SetActive(true);
+        if (overlayPanel != null)
+            overlayPanel.SetActive(true);
     }
 
     public void HideOverlay()
     {
-        overlayPanel.SetActive(false);
+        if (overlayPanel != null)
+            overlayPanel.SetActive(false);
     }
-    // public void OnSelect(BaseEventData eventData)
-    // {
-    //     textElement.color = selectedColor;
-    // }
 
-    // public void OnDeselect(BaseEventData eventData)
-    // {
-    //     textElement.color = normalColor;
-    // }
+    public void OnSelect(BaseEventData eventData) => ApplyColor(true);
+    public void OnDeselect(BaseEventData eventData) => ApplyColor(false);
+    public void OnPointerEnter(PointerEventData eventData) => ApplyColor(true);
+    public void OnPointerExit(PointerEventData eventData)
+    {
+        bool selected = EventSystem.current != null &&
+                        EventSystem.current.currentSelectedGameObject == gameObject;
+        ApplyColor(selected);
+    }
+
+    void ApplyColor(bool on)
+    {
+        if (textElement != null)
+            textElement.color = on ? selectedColor : normalColor;
+    }
 }
