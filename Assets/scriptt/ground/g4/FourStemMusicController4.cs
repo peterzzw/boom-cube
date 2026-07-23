@@ -198,6 +198,13 @@ public class FourStemMusicController4 : MonoBehaviour,IAtmosphereController
         ApplyLevel();
     }
 
+    float GetLevelVolume(int trackIndex)
+    {
+        return useSingleTrack
+            ? singleTrackVolumes[musicLevel, trackIndex]
+            : levelVolumes[musicLevel, trackIndex];
+    }
+
     //========================= 档位控制 =========================//
     public void EnterIntense()
     {
