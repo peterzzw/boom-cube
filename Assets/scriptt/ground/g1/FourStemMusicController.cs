@@ -87,6 +87,7 @@ public class FourStemMusicController : MonoBehaviour,IAtmosphereController
 
     void ApplyLevelVolumesNow()
     {
+        float scale = MistyForestAmbientBgm.MuteOriginalBgm ? 0f : volumeScale;
         for (int i = 0; i < 4; i++)
         {
             if (tracks[i] == null) continue;
@@ -95,7 +96,7 @@ public class FourStemMusicController : MonoBehaviour,IAtmosphereController
                 StopCoroutine(fadeRoutines[i]);
                 fadeRoutines[i] = null;
             }
-            tracks[i].volume = GetLevelVolume(i) * volumeScale;
+            tracks[i].volume = GetLevelVolume(i) * scale;
         }
     }
     //========================= 动态加载关卡音轨 =========================//
@@ -245,7 +246,7 @@ public class FourStemMusicController : MonoBehaviour,IAtmosphereController
         if(fadeRoutines[index] != null)
             StopCoroutine(fadeRoutines[index]);
 
-        fadeRoutines[index] = StartCoroutine(FadeRoutine(tracks[index], target * volumeScale));
+        fadeRoutines[index] = StartCoroutine(FadeRoutine(tracks[index], target * (MistyForestAmbientBgm.MuteOriginalBgm ? 0f : volumeScale)));
     }
 
     private IEnumerator FadeRoutine(AudioSource source, float target)
@@ -319,5 +320,82 @@ public class FourStemMusicController : MonoBehaviour,IAtmosphereController
     public void SetTheme(Color color)
     {
         
+    }
+
+    public void OnClearReact(int lineCount, int comboStep)
+    {
+        if (MistyForestAmbientBgm.MuteOriginalBgm)
+            return;
+
+        lineCount = Mathf.Max(1, lineCount);
+        comboStep = Mathf.Max(1, comboStep);
+        bool multi = lineCount >= 2;
+        bool chain = comboStep >= 2;
+
+        if (musicLevel < 1)
+            SetMusicLevel(1);
+
+        if (multi && musicLevel < 4)
+            EnterIntense();
+        else if (chain && comboStep >= 3 && musicLevel < 4)
+            EnterIntense();
+
+        float peakPitch;
+        float peakVol;
+        float duration;
+        if (!multi && !chain)
+        {
+            peakPitch = 1.035f;
+            peakVol = 1.1f;
+            duration = 0.22f;
+        }
+        else if (multi && !chain)
+        {
+            peakPitch = 1.07f + 0.015f * Mathf.Min(lineCount, 4);
+            peakVol = 1.2f + 0.03f * Mathf.Min(lineCount, 4);
+            duration = 0.34f;
+        }
+        else
+        {
+            peakPitch = 1.05f + 0.025f * Mathf.Min(comboStep, 6);
+            peakVol = 1.14f + 0.035f * Mathf.Min(comboStep, 5);
+            duration = 0.28f;
+            if (multi)
+            {
+                peakPitch += 0.02f;
+                peakVol += 0.05f;
+                duration = 0.32f;
+            }
+        }
+
+        AtmosphereClearReact.Pulse(
+            tracks,
+            () => volumeScale,
+            v => { volumeScale = v; ApplyLevelVolumesNow(); },
+            SetTracksPitch,
+            peakPitch,
+            peakVol,
+            duration);
+    }
+
+    public void OnClearComboEnd(int totalCombo)
+    {
+        if (totalCombo < 2)
+        {
+            AtmosphereClearReact.SettlePitch(SetTracksPitch);
+            return;
+        }
+
+        float peakPitch = totalCombo >= 3 ? 1.12f : 1.06f;
+        float peakVol = totalCombo >= 3 ? 1.28f : 1.15f;
+        float duration = totalCombo >= 3 ? 0.42f : 0.28f;
+        AtmosphereClearReact.Pulse(
+            tracks,
+            () => volumeScale,
+            v => { volumeScale = v; ApplyLevelVolumesNow(); },
+            SetTracksPitch,
+            peakPitch,
+            peakVol,
+            duration);
     }
 }

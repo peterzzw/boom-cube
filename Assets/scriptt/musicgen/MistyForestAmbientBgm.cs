@@ -5,10 +5,7 @@ using DG.Tweening;
 using UnityEngine;
 
 /// <summary>
-/// 林间迷雾 4 段气氛 BGM：
-/// - 首次消除：淡入第 1 档，之后每 4 秒自动升一档（对齐视频节奏），双源交叉淡入淡出；
-/// - 再次消除：若未到顶也可立刻升一档；
-/// - 第 4 档循环为最高气氛。
+/// 林间迷雾 4 段气氛 BGM：每消除一次气氛 +1（最高 4），配乐交叉淡入淡出与档位一一对应。
 /// 默认静音原来的 FourStem 电子 BGM。
 /// </summary>
 public class MistyForestAmbientBgm : MonoBehaviour
@@ -16,13 +13,12 @@ public class MistyForestAmbientBgm : MonoBehaviour
     const string TweenId = "MistyForestAmbientXfade";
     const float TargetVolume = 0.55f;
     const float CrossfadeSec = 1.35f;
-    const float StageHoldSec = 4f;
     const float ClipDuration = 24f;
 
     /// <summary>为 true 时原关卡 BGM 音量为 0。</summary>
     public static bool MuteOriginalBgm = true;
 
-    /// <summary>当前气氛档 0=未播，1~4=四段。</summary>
+    /// <summary>当前气氛档 0=未播，1~4=四段配乐。</summary>
     public static int CurrentStage { get; private set; }
 
     static MistyForestAmbientBgm instance;
@@ -33,7 +29,6 @@ public class MistyForestAmbientBgm : MonoBehaviour
     AudioClip[] stageClips = new AudioClip[5]; // 1..4
     bool generating;
     bool allReady;
-    Coroutine autoRiseRoutine;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Bootstrap()
@@ -72,56 +67,42 @@ public class MistyForestAmbientBgm : MonoBehaviour
         Debug.Log("[MistyForestAmbientBgm] 4 stage clips ready");
     }
 
-    /// <summary>消行：升气氛；首次还会启动每 4 秒自动升档。</summary>
+    /// <summary>每次消除：气氛 +1，切换到对应配乐。</summary>
     public static void OnClearRise()
     {
         if (instance == null) Bootstrap();
-        instance?.HandleClear();
+        instance?.RiseOneStage();
     }
 
-    /// <summary>兼容旧调用名。</summary>
     public static void PlayOnFirstClear()
     {
         OnClearRise();
     }
 
-    void HandleClear()
-    {
-        SilenceOriginalBgm();
-        bool first = CurrentStage == 0;
-        RiseOneStage();
-        if (first)
-            StartAutoRiseToPeak();
-    }
-
-    void StartAutoRiseToPeak()
-    {
-        if (autoRiseRoutine != null)
-            StopCoroutine(autoRiseRoutine);
-        autoRiseRoutine = StartCoroutine(AutoRiseRoutine());
-    }
-
-    IEnumerator AutoRiseRoutine()
-    {
-        // 每段约 4 秒（含交叉过渡），升到第 4 档后停
-        while (CurrentStage < 4)
-        {
-            yield return new WaitForSecondsRealtime(StageHoldSec);
-            if (CurrentStage >= 4) break;
-            RiseOneStage();
-        }
-        autoRiseRoutine = null;
-        Debug.Log("[MistyForestAmbientBgm] auto-rise reached peak stage 4");
-    }
-
     void RiseOneStage()
     {
+        SilenceOriginalBgm();
         if (CurrentStage >= 4)
+        {
+            Debug.Log("[MistyForestAmbientBgm] already peak stage 4");
             return;
+        }
 
         int next = CurrentStage + 1;
         EnsureStageClip(next);
         CrossfadeToStage(next);
+        SyncAtmosphereMusicLevel(next);
+    }
+
+    /// <summary>把 FourStem 的 musicLevel 对齐到迷雾档位（音量仍静音，只同步档位状态）。</summary>
+    static void SyncAtmosphereMusicLevel(int stage)
+    {
+        stage = Mathf.Clamp(stage, 0, 4);
+        // 直接写 Instance，避免再走 OnClearReact 递归
+        if (FourStemMusicController4.Instance != null)
+            FourStemMusicController4.Instance.SetMusicLevel(stage);
+        else if (FourStemMusicController.Instance != null)
+            FourStemMusicController.Instance.SetMusicLevel(stage);
     }
 
     void EnsureStageClip(int stage)
@@ -176,7 +157,7 @@ public class MistyForestAmbientBgm : MonoBehaviour
         }
 
         CurrentStage = stage;
-        Debug.Log($"[MistyForestAmbientBgm] → stage {stage}/4 (xfade {dur:0.00}s)");
+        Debug.Log($"[MistyForestAmbientBgm] 气氛 {stage}/4 → 配乐 stage{stage}");
     }
 
     void EnsureSources()
@@ -200,8 +181,6 @@ public class MistyForestAmbientBgm : MonoBehaviour
 
     void OnDestroy()
     {
-        if (autoRiseRoutine != null)
-            StopCoroutine(autoRiseRoutine);
         DOTween.Kill(TweenId);
         for (int i = 0; i < stageClips.Length; i++)
         {

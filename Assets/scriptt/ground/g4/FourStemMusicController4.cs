@@ -356,6 +356,10 @@ public class FourStemMusicController4 : MonoBehaviour,IAtmosphereController
 
     public void OnClearReact(int lineCount, int comboStep)
     {
+        // 迷雾气氛模式：档位/配乐由 MistyForestAmbientBgm 每次消除 +1 驱动，这里不再抬档
+        if (MistyForestAmbientBgm.MuteOriginalBgm)
+            return;
+
         lineCount = Mathf.Max(1, lineCount);
         comboStep = Mathf.Max(1, comboStep);
         bool multi = lineCount >= 2;

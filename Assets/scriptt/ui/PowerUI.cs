@@ -73,42 +73,44 @@ public class PowerUI : MonoBehaviour
         if (animBar != null)
             normalHeight = animBar.rectTransform.sizeDelta.y;
         Canvas.ForceUpdateCanvases();
-        cachedHeight = barRect.rect.height;   
-        // setDownSpeed(); 
-        
-           
+        cachedHeight = barRect.rect.height;
+        HidePowerBar();
     }
     public void ResetBar()
     {
-        barRect.DOKill();
-        barRect.anchoredPosition = new Vector2(0, -cachedHeight-50);
+        HidePowerBar();
     }
 
     public void ShowBar()
     {
-        barRect.DOKill();
-
-        // 强制从地下开始（关键）
-        barRect.anchoredPosition = new Vector2(0, -cachedHeight-50);
-
-        Sequence seq = DOTween.Sequence();
-
-        seq.Append(
-            barRect.DOAnchorPosY(60f, 0.35f).SetEase(Ease.OutCubic)
-        );
-
-        seq.Append(
-            barRect.DOAnchorPosY(50f, 0.2f).SetEase(Ease.OutBack)
-        );
+        HidePowerBar();
     }
 
     public void EnsureBarVisible()
     {
-        if (barRect == null)
-            return;
+        HidePowerBar();
+    }
 
-        if (barRect.anchoredPosition.y < 0f)
-            ShowBar();
+    public void ShowBarFromBottom()
+    {
+        HidePowerBar();
+    }
+
+    void HidePowerBar()
+    {
+        if (barRect == null) return;
+        barRect.DOKill();
+        // 藏到底下，不再升起
+        float h = cachedHeight > 1f ? cachedHeight : barRect.rect.height;
+        barRect.anchoredPosition = new Vector2(0, -h - 200f);
+        barRect.gameObject.SetActive(false);
+        if (ProgressTicksDrawer.Instance != null)
+        {
+            if (ProgressTicksDrawer.Instance.tickRoot != null)
+                ProgressTicksDrawer.Instance.tickRoot.gameObject.SetActive(false);
+            if (ProgressTicksDrawer.Instance.barRect != null)
+                ProgressTicksDrawer.Instance.barRect.gameObject.SetActive(false);
+        }
     }
     public void GenerateTicks()
     {
@@ -133,9 +135,14 @@ public class PowerUI : MonoBehaviour
         AllNumText.text = ""+(ticks.Count);
         LevelScorePanel.EnsureVisible();
         LevelScorePanel.Instance?.Refresh();
-        ProgressTicksDrawer.Instance.segmentCounts=segmentCounts;
-        ProgressTicksDrawer.Instance.GenerateTicks();
-        ProgressTicksDrawer.Instance.DrawTicks();
+        // 底部进度条已关闭，不再绘制刻度
+        if (ProgressTicksDrawer.Instance != null)
+        {
+            ProgressTicksDrawer.Instance.segmentCounts = segmentCounts;
+            if (ProgressTicksDrawer.Instance.tickRoot != null)
+                ProgressTicksDrawer.Instance.tickRoot.gameObject.SetActive(false);
+        }
+        HidePowerBar();
     }
     public void OnEliminate()
     {
@@ -158,7 +165,7 @@ public class PowerUI : MonoBehaviour
         // highBar.fillAmount = ticks[currentStep];
     }
 
-    /// <summary>每消除 10 个方块，能量进度条个数 +1。</summary>
+    /// <summary>消除方块时推进能量条；首次消除直接拉满气氛并启动边框变窄。</summary>
     public void OnBlocksEliminated(int blockCount)
     {
         if (blockCount <= 0) return;
@@ -167,23 +174,36 @@ public class PowerUI : MonoBehaviour
         if (playerController != null && playerController.clearTutorialPauseAutoFall)
             return;
 
+        bool firstClear = eliminatedBlockCount == 0;
         int previousSteps = eliminatedBlockCount / 10;
         eliminatedBlockCount += blockCount;
         int stepsToAdd = eliminatedBlockCount / 10 - previousSteps;
 
-        if (stepsToAdd > 0)
-            RaiseAtmosphereLevel(stepsToAdd);
+        if (firstClear)
+            GameUtils.EnablePostClearGrayFromPlayer(PlayerController.Instance);
 
-        for (int i = 0; i < stepsToAdd; i++)
+        // 每次消除气氛 +1（最高 4），与 MistyForest 配乐档位对齐
+        RaiseAtmosphereLevel(1);
+
+        // 进度条已隐藏：仍推进内部 power（影响下落速度），不播条动画
+        if (firstClear)
         {
             CalcPowerJump();
-            SetProgress(power, 0.5f);
+            for (int i = 1; i < stepsToAdd; i++)
+                CalcPowerJump();
         }
+        else
+        {
+            for (int i = 0; i < stepsToAdd; i++)
+                CalcPowerJump();
+        }
+        GameUtils.ApplyLevelDownSpeed(power, playerController);
+        HidePowerBar();
 
         LevelScorePanel.Instance?.Refresh();
     }
 
-    /// <summary>每消除 10 个方块，气氛等级 +1（最高 4）。</summary>
+    /// <summary>气氛等级升高（最高 4）。</summary>
     void RaiseAtmosphereLevel(int steps)
     {
         if (steps <= 0) return;
@@ -196,24 +216,6 @@ public class PowerUI : MonoBehaviour
         currentMusicLevel = atmosphereLevel;
         AtmosphereProxy.SetMusicLevel(atmosphereLevel);
         ApplyEnergyVisual(levelUp);
-    }
-    public void ShowBarFromBottom()
-    {
-        barRect.DOKill();
-        
-        float height = barRect.rect.height;
-        barRect.anchoredPosition = new Vector2(0, -height - 150f);
-        Sequence seq = DOTween.Sequence();
-
-        seq.Append(
-            barRect.DOAnchorPosY(40f, 0.35f)
-                .SetEase(Ease.OutQuad)
-        );
-
-        seq.Append(
-            barRect.DOAnchorPosY(20f, 0.15f)
-                .SetEase(Ease.OutBack)
-        );
     }
     void StartFlash(float speed)
     {
@@ -717,10 +719,10 @@ public class PowerUI : MonoBehaviour
     {
         switch (currentMusicLevel)
         {
-            case 4: SetColor(new Color(0f, 1f, 0f), levelUp); break;
-            case 3: SetColor(new Color(0.9f, 1f, 0f), levelUp); break;
-            case 2: SetColor(new Color(1f, 0.4f, 0f), levelUp); break;
-            case 1: SetColor(Color.red, levelUp); break;
+            case 4: SetColor(GameUtils.UnifiedBlockColor, levelUp); break;                 // 酸绿
+            case 3: SetColor(new Color(0f, 0.94f, 1f), levelUp); break;                    // 电青
+            case 2: SetColor(new Color(1f, 0.92f, 0.08f), levelUp); break;                 // 电黄
+            case 1: SetColor(new Color(1f, 0.28f, 0.42f), levelUp); break;                 // 品红
         }
     }
     public void SetColor(Color mainColor, bool isLevelUp)
@@ -753,12 +755,13 @@ public class PowerUI : MonoBehaviour
         power=0;
         currentStep = -1;
         eliminatedBlockCount = 0;
+        GameUtils.ForceGrayBlocks = false;
         if (animBar != null)
             animBar.fillAmount = 0f;
         if (frontBar != null)
             frontBar.fillAmount = 0f;
-        ShowBar();
-        SetProgress(0, 0.5f);
+        HidePowerBar();
+        power = 0f;
         LevelScorePanel.EnsureVisible();
         LevelScorePanel.Instance?.Refresh();
     }
