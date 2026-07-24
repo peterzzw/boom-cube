@@ -5,23 +5,22 @@ using DG.Tweening;
 using UnityEngine;
 
 /// <summary>
-/// 林间迷雾 4 段气氛 BGM（与背景视频每 4 秒一段对齐）：
+/// 四档气氛 BGM：从 Resources 加载真实音频，消除一次升一档并交叉淡入淡出。
+/// 路径：Resources/music/MistyForest/stage1 ~ stage4（mp3/wav，不要写扩展名）
 /// 1 死寂灰雾 · 2 幽林初醒 · 3 萤火苏生 · 4 夜林盛放
-/// 每消除一次升一档，配乐交叉淡入淡出。
+/// 未放文件则该档静音（不再用程序生成的「不对味」音乐）。
 /// </summary>
 public class MistyForestAmbientBgm : MonoBehaviour
 {
     const string TweenId = "MistyForestAmbientXfade";
-    const float TargetVolume = 0.55f;
-    // 四档音量也拉开：灰雾最轻，盛放最响
-    static readonly float[] StageVolumes = { 0f, 0.38f, 0.48f, 0.58f, 0.68f };
-    const float CrossfadeSec = 1.0f;
-    const float ClipDuration = 20f;
+    const string ResourceDir = "music/MistyForest/";
+    static readonly float[] StageVolumes = { 0f, 0.55f, 0.6f, 0.65f, 0.7f };
+    const float CrossfadeSec = 1.2f;
 
-    /// <summary>为 true 时原关卡 BGM 音量为 0。</summary>
+    static readonly string[] StageNames = { "", "死寂灰雾", "幽林初醒", "萤火苏生", "夜林盛放" };
+    static readonly string[] ResourceNames = { "", "stage1", "stage2", "stage3", "stage4" };
+
     public static bool MuteOriginalBgm = true;
-
-    /// <summary>当前气氛档 0=未播，1~4=四段配乐。</summary>
     public static int CurrentStage { get; private set; }
 
     static MistyForestAmbientBgm instance;
@@ -29,8 +28,8 @@ public class MistyForestAmbientBgm : MonoBehaviour
     AudioSource sourceA;
     AudioSource sourceB;
     bool aIsActive = true;
-    AudioClip[] stageClips = new AudioClip[5]; // 1..4
-    bool generating;
+    AudioClip[] stageClips = new AudioClip[5];
+    bool loading;
     bool allReady;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -46,8 +45,8 @@ public class MistyForestAmbientBgm : MonoBehaviour
     {
         SilenceOriginalBgm();
         EnsureSources();
-        if (!allReady && !generating)
-            StartCoroutine(GenerateAllAsync());
+        if (!allReady && !loading)
+            StartCoroutine(LoadAllAsync());
     }
 
     static void SilenceOriginalBgm()
@@ -56,63 +55,60 @@ public class MistyForestAmbientBgm : MonoBehaviour
         AtmosphereProxy.FadeMasterVolume(0f, 0.05f);
     }
 
-    IEnumerator GenerateAllAsync()
+    IEnumerator LoadAllAsync()
     {
-        generating = true;
+        loading = true;
+        int found = 0;
         for (int s = 1; s <= 4; s++)
         {
             yield return null;
-            if (stageClips[s] == null)
-                stageClips[s] = MistyForestAmbientGen.Generate(s, ClipDuration, 44100);
+            stageClips[s] = Resources.Load<AudioClip>(ResourceDir + ResourceNames[s]);
+            if (stageClips[s] != null)
+            {
+                found++;
+                Debug.Log($"[MistyForestAmbientBgm] 已加载 {ResourceNames[s]} ({StageNames[s]})");
+            }
+            else
+            {
+                Debug.LogWarning(
+                    $"[MistyForestAmbientBgm] 缺少配乐：Assets/Resources/{ResourceDir}{ResourceNames[s]}.mp3（或 .wav）\n" +
+                    $"请放入「{StageNames[s]}」用的曲子");
+            }
         }
         allReady = true;
-        generating = false;
-        Debug.Log("[MistyForestAmbientBgm] 4 stage clips ready");
+        loading = false;
+        Debug.Log($"[MistyForestAmbientBgm] 配乐就绪 {found}/4（缺的档位会静音，不再播程序生成音）");
     }
 
-    /// <summary>每次消除：气氛 +1，切换到对应配乐。</summary>
     public static void OnClearRise()
     {
         if (instance == null) Bootstrap();
         instance?.RiseOneStage();
     }
 
-    public static void PlayOnFirstClear()
-    {
-        OnClearRise();
-    }
+    public static void PlayOnFirstClear() => OnClearRise();
 
     void RiseOneStage()
     {
         SilenceOriginalBgm();
         if (CurrentStage >= 4)
         {
-            Debug.Log("[MistyForestAmbientBgm] already peak stage 4");
+            Debug.Log("[MistyForestAmbientBgm] 已在最高档");
             return;
         }
 
         int next = CurrentStage + 1;
-        EnsureStageClip(next);
         CrossfadeToStage(next);
         SyncAtmosphereMusicLevel(next);
     }
 
-    /// <summary>把 FourStem 的 musicLevel 对齐到迷雾档位（音量仍静音，只同步档位状态）。</summary>
     static void SyncAtmosphereMusicLevel(int stage)
     {
         stage = Mathf.Clamp(stage, 0, 4);
-        // 直接写 Instance，避免再走 OnClearReact 递归
         if (FourStemMusicController4.Instance != null)
             FourStemMusicController4.Instance.SetMusicLevel(stage);
         else if (FourStemMusicController.Instance != null)
             FourStemMusicController.Instance.SetMusicLevel(stage);
-    }
-
-    void EnsureStageClip(int stage)
-    {
-        stage = Mathf.Clamp(stage, 1, 4);
-        if (stageClips[stage] == null)
-            stageClips[stage] = MistyForestAmbientGen.Generate(stage, ClipDuration, 44100);
     }
 
     void CrossfadeToStage(int stage)
@@ -121,14 +117,26 @@ public class MistyForestAmbientBgm : MonoBehaviour
         if (stage == CurrentStage) return;
 
         EnsureSources();
-        EnsureStageClip(stage);
+
+        // 晚加载兜底
+        if (stageClips[stage] == null)
+            stageClips[stage] = Resources.Load<AudioClip>(ResourceDir + ResourceNames[stage]);
+
+        AudioClip clip = stageClips[stage];
+        if (clip == null)
+        {
+            CurrentStage = stage;
+            Debug.LogWarning($"[MistyForestAmbientBgm] 气氛 {stage} {StageNames[stage]} 无音频文件，保持静音");
+            return;
+        }
 
         AudioSource fadeOut = aIsActive ? sourceA : sourceB;
         AudioSource fadeIn = aIsActive ? sourceB : sourceA;
         aIsActive = !aIsActive;
 
-        fadeIn.clip = stageClips[stage];
+        fadeIn.clip = clip;
         fadeIn.volume = 0f;
+        fadeIn.loop = true;
         if (!fadeIn.isPlaying)
             fadeIn.Play();
 
@@ -136,7 +144,7 @@ public class MistyForestAmbientBgm : MonoBehaviour
 
         bool first = CurrentStage == 0;
         float dur = first ? 1.8f : CrossfadeSec;
-        float vol = StageVolumes[Mathf.Clamp(stage, 1, 4)];
+        float vol = StageVolumes[stage];
 
         var seq = DOTween.Sequence().SetUpdate(true).SetId(TweenId);
         seq.Join(DOTween.To(() => fadeIn.volume, v => fadeIn.volume = v, vol, dur)
@@ -161,19 +169,16 @@ public class MistyForestAmbientBgm : MonoBehaviour
         }
 
         CurrentStage = stage;
-        string[] names = { "", "死寂灰雾", "幽林初醒", "萤火苏生", "夜林盛放" };
-        Debug.Log($"[MistyForestAmbientBgm] 气氛 {stage}/4 {names[stage]} → 配乐切换");
+        Debug.Log($"[MistyForestAmbientBgm] 气氛 {stage}/4 {StageNames[stage]} ← {clip.name}");
     }
 
     void EnsureSources()
     {
-        if (sourceA == null)
-            sourceA = CreateSource("MistyA");
-        if (sourceB == null)
-            sourceB = CreateSource("MistyB");
+        if (sourceA == null) sourceA = CreateSource();
+        if (sourceB == null) sourceB = CreateSource();
     }
 
-    AudioSource CreateSource(string label)
+    AudioSource CreateSource()
     {
         var src = gameObject.AddComponent<AudioSource>();
         src.playOnAwake = false;
@@ -187,12 +192,7 @@ public class MistyForestAmbientBgm : MonoBehaviour
     void OnDestroy()
     {
         DOTween.Kill(TweenId);
-        for (int i = 0; i < stageClips.Length; i++)
-        {
-            if (stageClips[i] != null)
-                Destroy(stageClips[i]);
-            stageClips[i] = null;
-        }
+        // Resources 加载的 clip 不要 Destroy
         if (instance == this)
             instance = null;
     }
