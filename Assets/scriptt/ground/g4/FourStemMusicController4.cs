@@ -87,6 +87,7 @@ public class FourStemMusicController4 : MonoBehaviour,IAtmosphereController
 
     void ApplyLevelVolumesNow()
     {
+        float scale = MistyForestAmbientBgm.MuteOriginalBgm ? 0f : volumeScale;
         for (int i = 0; i < 4; i++)
         {
             if (tracks[i] == null) continue;
@@ -97,7 +98,7 @@ public class FourStemMusicController4 : MonoBehaviour,IAtmosphereController
             }
             tracks[i].volume = (useSingleTrack
                 ? singleTrackVolumes[musicLevel, i]
-                : levelVolumes[musicLevel, i]) * volumeScale;
+                : levelVolumes[musicLevel, i]) * scale;
         }
     }
     //========================= 动态加载关卡音轨 =========================//
@@ -212,14 +213,16 @@ public class FourStemMusicController4 : MonoBehaviour,IAtmosphereController
     {
         musicLevel = Mathf.Clamp(musicLevel + 1, 0, 4);
         ApplyLevel();
-        SceneLightManager4.Instance.EnterIntense();
+        if (SceneLightManager4.Instance != null)
+            SceneLightManager4.Instance.EnterIntense();
     }
 
     public void ExitIntense()
     {
         musicLevel = Mathf.Clamp(musicLevel - 1, 0, 4);
         ApplyLevel();
-        SceneLightManager4.Instance.ExitIntense();
+        if (SceneLightManager4.Instance != null)
+            SceneLightManager4.Instance.ExitIntense();
     }
 
     public void SetMusicLevel(int targetLevel)
@@ -232,7 +235,8 @@ public class FourStemMusicController4 : MonoBehaviour,IAtmosphereController
         {
             musicLevel++;
             ApplyLevel();
-            SceneLightManager4.Instance.EnterIntense();
+            if (SceneLightManager4.Instance != null)
+                SceneLightManager4.Instance.EnterIntense();
         }
 
         // 降档
@@ -240,7 +244,8 @@ public class FourStemMusicController4 : MonoBehaviour,IAtmosphereController
         {
             musicLevel--;
             ApplyLevel();
-            SceneLightManager4.Instance.ExitIntense();
+            if (SceneLightManager4.Instance != null)
+                SceneLightManager4.Instance.ExitIntense();
         }
     }
 
@@ -260,7 +265,7 @@ public class FourStemMusicController4 : MonoBehaviour,IAtmosphereController
         if(fadeRoutines[index] != null)
             StopCoroutine(fadeRoutines[index]);
 
-        fadeRoutines[index] = StartCoroutine(FadeRoutine(tracks[index], target * volumeScale));
+        fadeRoutines[index] = StartCoroutine(FadeRoutine(tracks[index], target * (MistyForestAmbientBgm.MuteOriginalBgm ? 0f : volumeScale)));
     }
 
     private IEnumerator FadeRoutine(AudioSource source, float target)
@@ -281,17 +286,14 @@ public class FourStemMusicController4 : MonoBehaviour,IAtmosphereController
     }
     public void OnDrum()
     {
-        // drumMaterialResponder.OnBeat();
-        //  if (ParticleBreath.Instance != null)
-        // ParticleBreath.Instance.FlashParticles();
-        // metallicPulse.TriggerPulse();
-        Color color = Random.ColorHSV(
-            0f, 1f,      // Hue 全色相
-            0.7f, 1f,    // Saturation 高饱和
-            0.8f, 1f     // Value 高亮度
-        );
-        beatLight.BeatFlash(color);
-        SceneLightManager4.Instance.OnDrum(color);
+        // 固定赛博酸绿/电青，避免随机彩虹冲掉场景风格
+        Color color = GameUtils.UnifiedBlockColor;
+        if (Random.value > 0.55f)
+            color = new Color(0f, 0.94f, 1f);
+        if (beatLight != null)
+            beatLight.BeatFlash(color);
+        if (SceneLightManager4.Instance != null)
+            SceneLightManager4.Instance.OnDrum(color);
     }
     public void FadeOutToSilence(float stepDelay = 0.25f)
     {
@@ -348,6 +350,85 @@ public class FourStemMusicController4 : MonoBehaviour,IAtmosphereController
     }
     public  void SetTheme(Color color)
     {
-        SceneLightManager4.Instance.changeColor(color);
+        if (SceneLightManager4.Instance != null)
+            SceneLightManager4.Instance.changeColor(color);
+    }
+
+    public void OnClearReact(int lineCount, int comboStep)
+    {
+        lineCount = Mathf.Max(1, lineCount);
+        comboStep = Mathf.Max(1, comboStep);
+        bool multi = lineCount >= 2;
+        bool chain = comboStep >= 2;
+
+        // 保证底层有床：单排至少档 1；多排/深连消抬档
+        if (musicLevel < 1)
+            SetMusicLevel(1);
+
+        if (multi && musicLevel < 4)
+            EnterIntense();
+        else if (chain && comboStep >= 3 && musicLevel < 4)
+            EnterIntense();
+
+        float peakPitch;
+        float peakVol;
+        float duration;
+        if (!multi && !chain)
+        {
+            // 单排：轻抬
+            peakPitch = 1.035f;
+            peakVol = 1.1f;
+            duration = 0.22f;
+        }
+        else if (multi && !chain)
+        {
+            // 多排同消：更强抬升
+            peakPitch = 1.07f + 0.015f * Mathf.Min(lineCount, 4);
+            peakVol = 1.2f + 0.03f * Mathf.Min(lineCount, 4);
+            duration = 0.34f;
+        }
+        else
+        {
+            // 连消步进：越叠越高
+            peakPitch = 1.05f + 0.025f * Mathf.Min(comboStep, 6);
+            peakVol = 1.14f + 0.035f * Mathf.Min(comboStep, 5);
+            duration = 0.28f;
+            if (multi)
+            {
+                peakPitch += 0.02f;
+                peakVol += 0.05f;
+                duration = 0.32f;
+            }
+        }
+
+        AtmosphereClearReact.Pulse(
+            tracks,
+            () => volumeScale,
+            v => { volumeScale = v; ApplyLevelVolumesNow(); },
+            SetTracksPitch,
+            peakPitch,
+            peakVol,
+            duration);
+    }
+
+    public void OnClearComboEnd(int totalCombo)
+    {
+        if (totalCombo < 2)
+        {
+            AtmosphereClearReact.SettlePitch(SetTracksPitch);
+            return;
+        }
+
+        float peakPitch = totalCombo >= 3 ? 1.12f : 1.06f;
+        float peakVol = totalCombo >= 3 ? 1.28f : 1.15f;
+        float duration = totalCombo >= 3 ? 0.42f : 0.28f;
+        AtmosphereClearReact.Pulse(
+            tracks,
+            () => volumeScale,
+            v => { volumeScale = v; ApplyLevelVolumesNow(); },
+            SetTracksPitch,
+            peakPitch,
+            peakVol,
+            duration);
     }
 }

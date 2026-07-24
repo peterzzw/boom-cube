@@ -56,6 +56,18 @@ public class SceneLightManager4 : MonoBehaviour
         OffLight();
         SetEmission(brightEmissionColor);
     }
+
+    void OnDisable()
+    {
+        if (Instance == this)
+            Instance = null;
+    }
+
+    void OnDestroy()
+    {
+        if (Instance == this)
+            Instance = null;
+    }
     void Update()
     {
         if (Input.GetKeyDown(KeyCode.G))
