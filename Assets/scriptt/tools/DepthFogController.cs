@@ -53,6 +53,9 @@ public class DepthFogController : MonoBehaviour
     void OnEnable()
     {
         Instance = this;
+        // 运行时关掉深度雾，避免洗背景视频；编辑器里仍可预览
+        if (Application.isPlaying)
+            enableFog = false;
         ApplyFog();
         CacheSnapshot();
     }

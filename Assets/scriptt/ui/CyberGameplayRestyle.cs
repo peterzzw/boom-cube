@@ -82,12 +82,13 @@ public class CyberGameplayRestyle : MonoBehaviour
         var fog = Object.FindObjectOfType<DepthFogController>(true);
         if (fog != null)
         {
+            fog.enableFog = false;
             fog.fogColor = FogAmbient;
             fog.ApplyFog();
         }
         else if (RenderSettings.fog)
         {
-            RenderSettings.fogColor = FogAmbient;
+            RenderSettings.fog = false;
         }
     }
 
