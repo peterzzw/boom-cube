@@ -78,7 +78,7 @@ public class ClearFogScatterVideo : MonoBehaviour
         if (mat == null)
         {
             Shader sh = Shader.Find("Unlit/Texture");
-            if (sh == null) sh = Shader.Find("Legacy Shaders/Diffuse");
+            if (sh == null) sh = Shader.Find("Universal Render Pipeline/Unlit");
             if (sh == null) sh = Shader.Find("Sprites/Default");
             mat = new Material(sh);
             mat.name = "VideoAsTexture";
@@ -86,6 +86,10 @@ public class ClearFogScatterVideo : MonoBehaviour
 
         // 视频 → RT → 材质贴图 → Quad
         mat.mainTexture = rt;
+        if (mat.HasProperty("_MainTex")) mat.SetTexture("_MainTex", rt);
+        if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", rt);
+        if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", Color.white);
+        if (mat.HasProperty("_Color")) mat.SetColor("_Color", Color.white);
         quadMr.enabled = true;
         quadMr.material = mat;
 
@@ -116,10 +120,11 @@ public class ClearFogScatterVideo : MonoBehaviour
     {
         // 每帧保证材质贴的是当前视频帧
         if (mat == null || player == null) return;
-        if (player.texture != null)
-            mat.mainTexture = player.texture;
-        else if (rt != null)
-            mat.mainTexture = rt;
+        Texture t = player.texture != null ? (Texture)player.texture : rt;
+        if (t == null) return;
+        mat.mainTexture = t;
+        if (mat.HasProperty("_MainTex")) mat.SetTexture("_MainTex", t);
+        if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", t);
     }
 
     void OnPrepared(VideoPlayer vp)
