@@ -13,8 +13,10 @@ public class MistyForestAmbientBgm : MonoBehaviour
 {
     const string TweenId = "MistyForestAmbientXfade";
     const float TargetVolume = 0.55f;
-    const float CrossfadeSec = 1.35f;
-    const float ClipDuration = 24f;
+    // 四档音量也拉开：灰雾最轻，盛放最响
+    static readonly float[] StageVolumes = { 0f, 0.38f, 0.48f, 0.58f, 0.68f };
+    const float CrossfadeSec = 1.0f;
+    const float ClipDuration = 20f;
 
     /// <summary>为 true 时原关卡 BGM 音量为 0。</summary>
     public static bool MuteOriginalBgm = true;
@@ -133,10 +135,11 @@ public class MistyForestAmbientBgm : MonoBehaviour
         DOTween.Kill(TweenId);
 
         bool first = CurrentStage == 0;
-        float dur = first ? 2.2f : CrossfadeSec;
+        float dur = first ? 1.8f : CrossfadeSec;
+        float vol = StageVolumes[Mathf.Clamp(stage, 1, 4)];
 
         var seq = DOTween.Sequence().SetUpdate(true).SetId(TweenId);
-        seq.Join(DOTween.To(() => fadeIn.volume, v => fadeIn.volume = v, TargetVolume, dur)
+        seq.Join(DOTween.To(() => fadeIn.volume, v => fadeIn.volume = v, vol, dur)
             .SetEase(Ease.InOutSine));
 
         if (!first && fadeOut.isPlaying)
@@ -158,7 +161,8 @@ public class MistyForestAmbientBgm : MonoBehaviour
         }
 
         CurrentStage = stage;
-        Debug.Log($"[MistyForestAmbientBgm] 气氛 {stage}/4 → 配乐 stage{stage}");
+        string[] names = { "", "死寂灰雾", "幽林初醒", "萤火苏生", "夜林盛放" };
+        Debug.Log($"[MistyForestAmbientBgm] 气氛 {stage}/4 {names[stage]} → 配乐切换");
     }
 
     void EnsureSources()
