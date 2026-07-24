@@ -170,14 +170,13 @@ public class CyberGameplayRestyle : MonoBehaviour
     {
         Color acid = GameUtils.UnifiedBlockColor;
 
-        var m4 = SceneLightManager4.Instance;
-        if (m4 == null)
+        var m4 = SceneLightManager4.Instance != null
+            ? SceneLightManager4.Instance
+            : Object.FindObjectOfType<SceneLightManager4>(true);
+        if (m4 != null)
         {
-            m4 = Object.FindObjectOfType<SceneLightManager4>(false);
-        }
-        // house4 气氛视觉已卸：禁用的管理器不再驱动，避免空引用
-        if (m4 != null && m4.isActiveAndEnabled)
-        {
+            if (!m4.enabled)
+                m4.enabled = true;
             // 场景 wallLevel=0 时强度全 0；档位乘子约 0.1，底色需抬高才看得见
             if (m4.wallLevel < 2)
                 m4.wallLevel = 2;
@@ -196,6 +195,8 @@ public class CyberGameplayRestyle : MonoBehaviour
                 DOTween.Kill(m4.panelMaterial);
                 TintMaterial(m4.panelMaterial, acid);
             }
+            // Awake 里 OffLight 会把灯压暗：强制拉亮
+            m4.OnLight();
             m4.OnDrum(acid);
             if (m4.emissiveMaterial != null)
                 DOTween.Kill(m4.emissiveMaterial);

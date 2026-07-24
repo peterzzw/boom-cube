@@ -3,8 +3,8 @@
 using UnityEngine;
 
 /// <summary>
-/// 运行时隐藏 house4 显示，并解除其上的气氛视觉联动（灯光/脉冲等），避免报错。
-/// FourStemMusicController4 保留，供 AtmosphereProxy / BGM 档位使用。
+/// 运行时隐藏 house4 外观（网格/粒子），保留灯光与 SceneLightManager4，避免场景变黑。
+/// 只摘掉依赖网格的气氛特效脚本，防止空引用。
 /// </summary>
 public class HideHouse4Visuals : MonoBehaviour
 {
@@ -34,13 +34,13 @@ public class HideHouse4Visuals : MonoBehaviour
         Transform house4 = FindNamed("house4");
         if (house4 == null) return;
 
-        HideVisuals(house4);
-        DetachAtmosphereVisuals(house4);
+        HideMeshesAndParticles(house4);
+        DetachMeshBoundFx(house4);
         done = true;
-        Debug.Log("[HideHouse4Visuals] house4 hidden; atmosphere visuals detached.");
+        Debug.Log("[HideHouse4Visuals] house4 meshes hidden; lights kept.");
     }
 
-    static void HideVisuals(Transform house4)
+    static void HideMeshesAndParticles(Transform house4)
     {
         var renderers = house4.GetComponentsInChildren<Renderer>(true);
         for (int i = 0; i < renderers.Length; i++)
@@ -49,12 +49,7 @@ public class HideHouse4Visuals : MonoBehaviour
                 renderers[i].enabled = false;
         }
 
-        var lights = house4.GetComponentsInChildren<Light>(true);
-        for (int i = 0; i < lights.Length; i++)
-        {
-            if (lights[i] != null)
-                lights[i].enabled = false;
-        }
+        // 注意：不要关 Light —— SceneLightManager4 的 lights 里有场景照明，关掉会全黑
 
         var particles = house4.GetComponentsInChildren<ParticleSystem>(true);
         for (int i = 0; i < particles.Length; i++)
@@ -66,10 +61,8 @@ public class HideHouse4Visuals : MonoBehaviour
         }
     }
 
-    /// <summary>关掉 house4 上依赖网格/灯的气氛脚本，并清掉音乐控制器里的引用。</summary>
-    static void DetachAtmosphereVisuals(Transform house4)
+    static void DetachMeshBoundFx(Transform house4)
     {
-        // 音乐控制器：保留组件，只摘掉视觉引用
         var music = house4.GetComponentInChildren<FourStemMusicController4>(true);
         if (music != null)
         {
@@ -77,10 +70,7 @@ public class HideHouse4Visuals : MonoBehaviour
             music.beatLight = null;
         }
 
-        DisableAll<SceneLightManager4>(house4);
-        if (SceneLightManager4.Instance != null && !SceneLightManager4.Instance.isActiveAndEnabled)
-            SceneLightManager4.Instance = null;
-
+        // 保留 SceneLightManager4（负责开灯）；只关网格脉冲类
         DisableAll<BeatLight>(house4);
         DisableAll<MetallicPulse>(house4);
         DisableAll<DrumMaterialResponder>(house4);
