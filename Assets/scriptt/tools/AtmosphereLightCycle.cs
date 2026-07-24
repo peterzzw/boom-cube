@@ -5,9 +5,7 @@ using DG.Tweening;
 
 
 /// <summary>
-
-/// 方块落地时循环方向光气氛（冷淡/热烈/科技/柔和），灯光旋转角度在预设基础上随机偏移。
-
+/// 方块落地时循环方向光气氛（赛博冷霓虹四档），灯光旋转角度在预设基础上随机偏移。
 /// </summary>
 
 public class AtmosphereLightCycle : MonoBehaviour
@@ -65,65 +63,35 @@ public class AtmosphereLightCycle : MonoBehaviour
     [Header("四种气氛")]
 
     public LightPreset[] presets = new LightPreset[]
-
     {
-
         new LightPreset
-
         {
-
-            name = "冷淡",
-
-            localEulerAngles = new Vector3(38f, -32f, 0f),
-
-            color = new Color(0.72f, 0.86f, 1f),
-
-            intensity = 1.45f
-
+            name = "默认",
+            localEulerAngles = new Vector3(50f, -35f, 0f),
+            color = Color.white,
+            intensity = 2.5f
         },
-
         new LightPreset
-
         {
-
-            name = "热烈",
-
-            localEulerAngles = new Vector3(58f, 128f, 0f),
-
-            color = new Color(1f, 0.68f, 0.42f),
-
-            intensity = 2.25f
-
+            name = "默认2",
+            localEulerAngles = new Vector3(50f, -35f, 0f),
+            color = Color.white,
+            intensity = 2.5f
         },
-
         new LightPreset
-
         {
-
-            name = "科技",
-
-            localEulerAngles = new Vector3(62f, 52f, -12f),
-
-            color = new Color(0.52f, 0.82f, 1f),
-
-            intensity = 1.85f
-
+            name = "默认3",
+            localEulerAngles = new Vector3(50f, -35f, 0f),
+            color = Color.white,
+            intensity = 2.5f
         },
-
         new LightPreset
-
         {
-
-            name = "柔和",
-
-            localEulerAngles = new Vector3(44f, 18f, 0f),
-
-            color = new Color(1f, 0.94f, 0.86f),
-
-            intensity = 1.15f
-
+            name = "默认4",
+            localEulerAngles = new Vector3(50f, -35f, 0f),
+            color = Color.white,
+            intensity = 2.5f
         }
-
     };
 
 
@@ -160,24 +128,21 @@ public class AtmosphereLightCycle : MonoBehaviour
 
 
 
-    public static void CycleNext()
+    /// <summary>落地/消行切灯光。本关先关，只保留开场那一档。</summary>
+    public static bool CycleEnabled = false;
 
+    public static void CycleNext()
     {
+        if (!CycleEnabled)
+            return;
 
         if (Instance == null)
-
         {
-
             GameObject host = new GameObject("AtmosphereLightCycle");
-
             Instance = host.AddComponent<AtmosphereLightCycle>();
-
         }
 
-
-
         Instance.DoCycleNext();
-
     }
 
 
@@ -276,6 +241,7 @@ public class AtmosphereLightCycle : MonoBehaviour
             targetLight.color = preset.color;
 
             targetLight.intensity = preset.intensity;
+            EnsureLightCastsShadows(targetLight);
 
             return;
 
@@ -325,6 +291,23 @@ public class AtmosphereLightCycle : MonoBehaviour
 
                 .SetEase(transitionEase));
 
+        EnsureLightCastsShadows(targetLight);
+
+    }
+
+    static void EnsureLightCastsShadows(Light light)
+    {
+        if (light == null) return;
+        light.enabled = true;
+        if (light.shadows == LightShadows.None)
+            light.shadows = LightShadows.Soft;
+        // 阴影要够暗，避免发灰发亮
+        light.shadowStrength = 1f;
+        // 场景默认 bias 过大时，白块投影容易糊掉/看不见
+        if (light.shadowBias > 0.15f)
+            light.shadowBias = 0.05f;
+        if (light.shadowNormalBias > 0.35f)
+            light.shadowNormalBias = 0.2f;
     }
 
 

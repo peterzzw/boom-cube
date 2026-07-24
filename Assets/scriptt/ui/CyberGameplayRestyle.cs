@@ -11,8 +11,8 @@ using UnityEngine.SceneManagement;
 /// </summary>
 public class CyberGameplayRestyle : MonoBehaviour
 {
-    // 略暗环境，给方块投影/暗面留对比度
-    static readonly Color FogAmbient = new Color(0.015f, 0.03f, 0.04f, 1f);
+    // 更暗环境，让方块投影更沉
+    static readonly Color FogAmbient = new Color(0.004f, 0.008f, 0.01f, 1f);
     static readonly Color CyanNeon = new Color(0f, 0.94f, 1f, 1f);
 
     static CyberGameplayRestyle instance;
@@ -159,7 +159,8 @@ public class CyberGameplayRestyle : MonoBehaviour
             cycle.targetLight.enabled = true;
             cycle.targetLight.color = Color.white;
             cycle.targetLight.shadows = LightShadows.Soft;
-            cycle.targetLight.shadowStrength = 0.9f;
+            // 阴影尽量压暗（1=最深）
+            cycle.targetLight.shadowStrength = 1f;
             cycle.targetLight.shadowBias = 0.05f;
             cycle.targetLight.shadowNormalBias = 0.2f;
             if (cycle.targetLight.intensity < 2f)
