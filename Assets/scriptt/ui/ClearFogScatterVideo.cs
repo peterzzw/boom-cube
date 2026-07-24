@@ -3,22 +3,25 @@
 using System;
 using System.IO;
 using UnityEngine;
+using UnityEngine.UI;
 using UnityEngine.Video;
 
 /// <summary>
-/// 第一次消行：把 clear_fog_scatter.mp4 贴到主相机背景 Quad 上播放，播完停在最后一帧。
-/// 先保证能播；暂不考虑深度雾。
+/// 第一次消行：全屏 RawImage 播雾散射视频当背景（URP 下比贴 Quad 材质稳）。
+/// 视频先拷到 C:\Users\...\Temp\ 无空格路径，避免 WMF empty file。
 /// </summary>
 public class ClearFogScatterVideo : MonoBehaviour
 {
     const string FileName = "clear_fog_scatter.mp4";
+    const string CacheFileName = "boomcube_clear_fog_scatter.mp4";
 
     static ClearFogScatterVideo instance;
 
     VideoPlayer player;
     RenderTexture rt;
-    MeshRenderer quadRenderer;
-    Material playMat;
+    Canvas canvas;
+    RawImage rawImage;
+    MeshRenderer sceneQuadRenderer;
     bool hasPlayed;
     bool hooked;
 
@@ -40,40 +43,38 @@ public class ClearFogScatterVideo : MonoBehaviour
 
     void Start()
     {
-        // 预热
-        if (FindQuadRenderer() && SetupPlayer())
-        {
-            if (!player.isPrepared)
-                player.Prepare();
-        }
-    }
-
-    void Update()
-    {
-        if (!hasPlayed || playMat == null || player == null) return;
-        Texture t = player.texture != null ? (Texture)player.texture : rt;
-        if (t != null)
-            playMat.mainTexture = t;
+        // 预拷贝 + Prepare，减少首次卡顿
+        string url = ResolvePlayableUrl();
+        if (!string.IsNullOrEmpty(url))
+            SetupPlayer(url);
+        if (player != null && !player.isPrepared)
+            player.Prepare();
     }
 
     void BeginPlay()
     {
         if (hasPlayed) return;
 
-        if (!FindQuadRenderer())
+        string url = ResolvePlayableUrl();
+        if (string.IsNullOrEmpty(url))
         {
-            Debug.LogError("[ClearFogScatterVideo] 找不到主相机下的背景 Quad");
+            Debug.LogError("[ClearFogScatterVideo] 找不到可播放视频");
             return;
         }
 
-        if (!SetupPlayer())
+        if (!SetupPlayer(url))
+            return;
+
+        if (!EnsureUi())
         {
-            Debug.LogError("[ClearFogScatterVideo] VideoPlayer 初始化失败");
+            Debug.LogError("[ClearFogScatterVideo] UI 背景创建失败");
             return;
         }
 
         hasPlayed = true;
-        ApplyPlayMaterial();
+
+        // 关掉场景里原来的 water Quad，避免挡画面
+        HideSceneQuad();
 
         if (!hooked)
         {
@@ -84,6 +85,10 @@ public class ClearFogScatterVideo : MonoBehaviour
         }
 
         player.isLooping = false;
+        rawImage.enabled = true;
+        canvas.enabled = true;
+        BindTexture();
+
         Debug.Log("[ClearFogScatterVideo] Play → " + player.url);
 
         if (player.isPrepared)
@@ -92,51 +97,66 @@ public class ClearFogScatterVideo : MonoBehaviour
             player.Prepare();
     }
 
-    bool FindQuadRenderer()
+    bool EnsureUi()
     {
-        if (quadRenderer != null) return true;
-
-        Camera cam = Camera.main;
-        if (cam == null)
-        {
-            foreach (var c in FindObjectsOfType<Camera>())
-            {
-                if (c != null && c.CompareTag("MainCamera"))
-                {
-                    cam = c;
-                    break;
-                }
-            }
-        }
+        Camera cam = ResolveCamera();
         if (cam == null) return false;
 
-        var fit = cam.GetComponentInChildren<FitQuadToCamera>(true);
-        if (fit != null)
-            quadRenderer = fit.GetComponent<MeshRenderer>();
-
-        if (quadRenderer == null)
+        if (canvas == null)
         {
-            Transform q = cam.transform.Find("Quad");
-            if (q != null)
-                quadRenderer = q.GetComponent<MeshRenderer>();
+            var canvasGo = new GameObject("FogScatterVideoCanvas");
+            canvasGo.transform.SetParent(transform, false);
+            canvas = canvasGo.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceCamera;
+            canvas.worldCamera = cam;
+            // 比玩法区更远：方块在前，视频在后当背景
+            canvas.planeDistance = 90f;
+            canvas.sortingOrder = -100;
+
+            var scaler = canvasGo.AddComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1920, 1080);
+
+            canvasGo.AddComponent<GraphicRaycaster>().enabled = false;
+
+            var imageGo = new GameObject("FogScatterRawImage", typeof(RectTransform), typeof(CanvasRenderer), typeof(RawImage));
+            imageGo.transform.SetParent(canvasGo.transform, false);
+            rawImage = imageGo.GetComponent<RawImage>();
+            rawImage.color = Color.white;
+            rawImage.raycastTarget = false;
+
+            var rtTrans = rawImage.rectTransform;
+            rtTrans.anchorMin = Vector2.zero;
+            rtTrans.anchorMax = Vector2.one;
+            rtTrans.offsetMin = Vector2.zero;
+            rtTrans.offsetMax = Vector2.zero;
+        }
+        else
+        {
+            canvas.worldCamera = cam;
         }
 
-        return quadRenderer != null;
+        return rawImage != null;
     }
 
-    bool SetupPlayer()
+    void HideSceneQuad()
     {
-        string url = ResolveUrl();
-        if (string.IsNullOrEmpty(url))
+        Camera cam = ResolveCamera();
+        if (cam == null) return;
+        var fit = cam.GetComponentInChildren<FitQuadToCamera>(true);
+        if (fit != null)
         {
-            Debug.LogError("[ClearFogScatterVideo] 找不到视频文件 " + FileName
-                + "\n请确认存在于 StreamingAssets 或 Assets/videos");
-            return false;
+            sceneQuadRenderer = fit.GetComponent<MeshRenderer>();
+            if (sceneQuadRenderer != null)
+                sceneQuadRenderer.enabled = false;
         }
+    }
 
+    bool SetupPlayer(string url)
+    {
         if (rt == null)
         {
-            rt = new RenderTexture(1920, 1080, 0)
+            rt = new RenderTexture(1920, 1080, 0, RenderTextureFormat.ARGB32)
             {
                 name = "FogScatterRT",
                 filterMode = FilterMode.Bilinear
@@ -161,39 +181,43 @@ public class ClearFogScatterVideo : MonoBehaviour
         return true;
     }
 
-    void ApplyPlayMaterial()
+    void BindTexture()
     {
-        if (quadRenderer == null) return;
+        if (rawImage == null) return;
+        Texture tex = rt;
+        if (player != null && player.texture != null)
+            tex = player.texture;
+        rawImage.texture = tex;
+        rawImage.color = Color.white;
+    }
 
-        if (playMat == null)
-        {
-            // 最简单：Unlit 贴图，先不管雾
-            Shader sh = Shader.Find("Unlit/Texture");
-            if (sh == null) sh = Shader.Find("Universal Render Pipeline/Unlit");
-            if (sh == null) sh = Shader.Find("Sprites/Default");
-            playMat = new Material(sh);
-            playMat.name = "FogScatterPlayMat";
-        }
-
-        playMat.color = Color.white;
-        playMat.mainTexture = rt;
-        if (playMat.HasProperty("_BaseMap"))
-            playMat.SetTexture("_BaseMap", rt);
-        if (playMat.HasProperty("_BaseColor"))
-            playMat.SetColor("_BaseColor", Color.white);
-
-        quadRenderer.enabled = true;
-        quadRenderer.material = playMat;
+    void Update()
+    {
+        if (!hasPlayed || rawImage == null) return;
+        BindTexture();
     }
 
     void OnPrepared(VideoPlayer vp)
     {
         Debug.Log("[ClearFogScatterVideo] Prepared " + vp.width + "x" + vp.height);
-        if (hasPlayed)
+        if (vp.width > 16 && vp.height > 16 && rt != null &&
+            ((int)vp.width != rt.width || (int)vp.height != rt.height))
         {
-            ApplyPlayMaterial();
-            vp.Play();
+            var newRt = new RenderTexture((int)vp.width, (int)vp.height, 0, RenderTextureFormat.ARGB32)
+            {
+                name = "FogScatterRT",
+                filterMode = FilterMode.Bilinear
+            };
+            newRt.Create();
+            vp.targetTexture = newRt;
+            rt.Release();
+            Destroy(rt);
+            rt = newRt;
         }
+
+        BindTexture();
+        if (hasPlayed)
+            vp.Play();
     }
 
     void OnEnded(VideoPlayer vp)
@@ -201,56 +225,66 @@ public class ClearFogScatterVideo : MonoBehaviour
         vp.Pause();
         if (vp.frameCount > 1)
             vp.frame = (long)vp.frameCount - 1;
-        if (playMat != null && vp.texture != null)
-            playMat.mainTexture = vp.texture;
+        BindTexture();
         Debug.Log("[ClearFogScatterVideo] 停在最后一帧");
     }
 
     void OnError(VideoPlayer vp, string msg)
     {
         Debug.LogError("[ClearFogScatterVideo] " + msg + "\nurl=" + vp.url);
+        if (rawImage != null)
+            rawImage.color = new Color(0.15f, 0.4f, 0.45f, 1f);
     }
 
-    static string ResolveUrl()
+    static Camera ResolveCamera()
     {
-        string source = null;
-        string a = Path.Combine(Application.streamingAssetsPath, FileName);
-        if (File.Exists(a) && new FileInfo(a).Length > 1024)
-            source = a;
-        else
+        if (Camera.main != null) return Camera.main;
+        foreach (var c in FindObjectsOfType<Camera>())
         {
-            string b = Path.Combine(Application.dataPath, "videos", FileName);
-            if (File.Exists(b) && new FileInfo(b).Length > 1024)
-                source = b;
+            if (c != null && c.CompareTag("MainCamera"))
+                return c;
         }
+        var all = FindObjectsOfType<Camera>();
+        return all != null && all.Length > 0 ? all[0] : null;
+    }
 
+    /// <summary>拷到系统 Temp（通常无空格），WMF 才能打开。</summary>
+    static string ResolvePlayableUrl()
+    {
+        string source = FindSourceFile();
         if (source == null) return null;
 
-        // Windows Media Foundation 无法正确打开带 %20 的 file URI（会报 empty file）。
-        // 工程路径含空格时，复制到无空格缓存目录再播。
         try
         {
-            string cacheDir = Application.temporaryCachePath;
-            Directory.CreateDirectory(cacheDir);
-            string cached = Path.Combine(cacheDir, FileName);
+            string cached = Path.Combine(Path.GetTempPath(), CacheFileName);
             var srcInfo = new FileInfo(source);
-            bool needCopy = !File.Exists(cached) || new FileInfo(cached).Length != srcInfo.Length;
-            if (needCopy)
+            if (!File.Exists(cached) || new FileInfo(cached).Length != srcInfo.Length)
+            {
                 File.Copy(source, cached, true);
+                Debug.Log("[ClearFogScatterVideo] copied to " + cached + " (" + srcInfo.Length + " bytes)");
+            }
 
             if (File.Exists(cached) && new FileInfo(cached).Length > 1024)
-            {
-                Debug.Log("[ClearFogScatterVideo] use cache: " + cached);
-                return cached.Replace('\\', '/');
-            }
+                return cached;
         }
         catch (Exception e)
         {
-            Debug.LogWarning("[ClearFogScatterVideo] cache copy failed: " + e.Message);
+            Debug.LogWarning("[ClearFogScatterVideo] temp copy failed: " + e.Message);
         }
 
-        // 回退：直接本地路径（不要 AbsoluteUri / %20）
-        return source.Replace('\\', '/');
+        // 最后手段：原路径（可能仍因空格失败）
+        return source;
+    }
+
+    static string FindSourceFile()
+    {
+        string a = Path.Combine(Application.streamingAssetsPath, FileName);
+        if (File.Exists(a) && new FileInfo(a).Length > 1024) return a;
+
+        string b = Path.Combine(Application.dataPath, "videos", FileName);
+        if (File.Exists(b) && new FileInfo(b).Length > 1024) return b;
+
+        return null;
     }
 
     void OnDestroy()
@@ -266,7 +300,5 @@ public class ClearFogScatterVideo : MonoBehaviour
             rt.Release();
             Destroy(rt);
         }
-        if (playMat != null)
-            Destroy(playMat);
     }
 }
