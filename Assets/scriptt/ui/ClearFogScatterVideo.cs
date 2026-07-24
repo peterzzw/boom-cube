@@ -6,14 +6,15 @@ using UnityEngine.Video;
 
 /// <summary>
 /// 第一次消行时，在主相机 Quad 上播放雾散射录屏，播完停在最后一帧。
+/// 背景使用无雾 Unlit：深度雾只作用于场景方块，不影响这张背景。
 /// </summary>
 public class ClearFogScatterVideo : MonoBehaviour
 {
     const string FileName = "clear_fog_scatter.mp4";
-    const string ColorProp = "_BaseColor";
-    const string ColorPropAlt = "_Color";
-    const string MainTexProp = "_BaseMap";
-    const string MainTexPropAlt = "_MainTex";
+    const string ColorProp = "_Color";
+    const string ColorPropAlt = "_BaseColor";
+    const string MainTexProp = "_MainTex";
+    const string MainTexPropAlt = "_BaseMap";
 
     static ClearFogScatterVideo instance;
 
@@ -23,6 +24,9 @@ public class ClearFogScatterVideo : MonoBehaviour
     MeshRenderer quadRenderer;
     Material originalMat;
     Material unlitMat;
+    Vector3 savedLocalPos;
+    Vector3 savedLocalScale;
+    bool savedTransform;
     bool hasPlayed;
     bool prepared;
     bool hooked;
@@ -46,7 +50,6 @@ public class ClearFogScatterVideo : MonoBehaviour
 
     void Start()
     {
-        // 提前 Prepare，减少第一次消行卡顿
         if (EnsureSetup() && player != null && !player.isPrepared)
             player.Prepare();
     }
@@ -87,10 +90,23 @@ public class ClearFogScatterVideo : MonoBehaviour
         quadRenderer = quadRoot.GetComponent<MeshRenderer>();
         if (quadRenderer == null) return false;
 
+        if (!savedTransform)
+        {
+            savedLocalPos = quadRoot.localPosition;
+            savedLocalScale = quadRoot.localScale;
+            savedTransform = true;
+        }
+        else
+        {
+            // 绝不改相机距离：改近了会裁掉/漆黑
+            quadRoot.localPosition = savedLocalPos;
+            if (savedLocalScale.sqrMagnitude > 0.0001f)
+                quadRoot.localScale = savedLocalScale;
+        }
+
         if (originalMat == null)
             originalMat = quadRenderer.sharedMaterial;
 
-        // 背景不吃光、不投影
         quadRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         quadRenderer.receiveShadows = false;
         quadRenderer.lightProbeUsage = UnityEngine.Rendering.LightProbeUsage.Off;
@@ -98,7 +114,6 @@ public class ClearFogScatterVideo : MonoBehaviour
 
         if (rt == null)
         {
-            // 先用常见 1080p；prepare 后可按视频尺寸重建
             rt = new RenderTexture(1920, 1080, 0, RenderTextureFormat.ARGB32)
             {
                 name = "ClearFogScatterRT",
@@ -134,7 +149,9 @@ public class ClearFogScatterVideo : MonoBehaviour
     void OnPrepared(VideoPlayer vp)
     {
         prepared = true;
-        if (vp.texture != null && (vp.texture.width != rt.width || vp.texture.height != rt.height))
+        if (vp.texture != null && rt != null &&
+            (vp.texture.width != rt.width || vp.texture.height != rt.height) &&
+            vp.width > 16 && vp.height > 16)
         {
             int w = Mathf.Max(16, (int)vp.width);
             int h = Mathf.Max(16, (int)vp.height);
@@ -151,21 +168,18 @@ public class ClearFogScatterVideo : MonoBehaviour
                 Destroy(rt);
             }
             rt = newRt;
-            if (hasPlayed)
-                ApplyVideoTexture();
         }
 
-        // 若已请求播放但还在 prepare，补播
-        if (hasPlayed && !vp.isPlaying)
+        if (hasPlayed)
         {
             ApplyVideoTexture();
-            vp.Play();
+            if (!vp.isPlaying)
+                vp.Play();
         }
     }
 
     void OnLoopPointReached(VideoPlayer vp)
     {
-        // 停在最后一帧：Pause 并保持 RT 贴在 Quad 上
         vp.Pause();
         if (vp.frameCount > 1)
             vp.frame = (long)vp.frameCount - 1;
@@ -180,65 +194,34 @@ public class ClearFogScatterVideo : MonoBehaviour
         if (unlitMat == null)
             unlitMat = CreateUnlitBackdropMat();
 
+        // 只写 _MainTex（无雾 shader 主贴图），同时兼容 URP 命名
         SetUnlitTexture(unlitMat, rt);
         SetUnlitColor(unlitMat, Color.white);
-        // 强制关掉雾关键字，防止 URP 运行时又打开
-        unlitMat.DisableKeyword("FOG_LINEAR");
-        unlitMat.DisableKeyword("FOG_EXP");
-        unlitMat.DisableKeyword("FOG_EXP2");
         quadRenderer.material = unlitMat;
-        PinQuadNearCamera();
-    }
-
-    /// <summary>把背景拉到近裁剪面内侧，避免深度雾按距离洗掉画面。</summary>
-    void PinQuadNearCamera()
-    {
-        if (quadRoot == null) return;
-        Camera cam = quadRoot.GetComponentInParent<Camera>();
-        if (cam == null) cam = Camera.main;
-        if (cam == null) return;
-
-        float d = Mathf.Max(0.35f, cam.nearClipPlane + 0.05f);
-        Vector3 lp = quadRoot.localPosition;
-        // 相机前方：子物体沿本地 +Z
-        if (Mathf.Abs(lp.z - d) > 0.001f)
-            quadRoot.localPosition = new Vector3(lp.x, lp.y, d);
-
-        var fitter = quadRoot.GetComponent<FitQuadToCamera>();
-        if (fitter != null)
-        {
-            fitter.distance = d;
-            fitter.cam = cam;
-            float height = 2f * d * Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad);
-            float width = height * cam.aspect;
-            quadRoot.localScale = new Vector3(width, height, 1f);
-        }
+        quadRenderer.enabled = true;
     }
 
     static Material CreateUnlitBackdropMat()
     {
-        // 专用无雾 Unlit，避免深度雾把背景视频洗灰
         Shader sh = Shader.Find("Custom/UnlitTextureNoFog");
-        if (sh == null) sh = Shader.Find("Unlit/Texture");
-        if (sh == null) sh = Shader.Find("Sprites/Default");
+        if (sh == null)
+        {
+            Debug.LogWarning("[ClearFogScatterVideo] Custom/UnlitTextureNoFog missing, fallback Unlit/Texture");
+            sh = Shader.Find("Unlit/Texture");
+        }
+        if (sh == null)
+            sh = Shader.Find("Sprites/Default");
 
         var mat = new Material(sh);
         mat.name = "ClearFogScatter_UnlitNoFog";
-        mat.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Geometry - 200;
-        if (mat.HasProperty("_ReceiveShadows"))
-            mat.SetFloat("_ReceiveShadows", 0f);
-        if (mat.HasProperty("_Surface"))
-            mat.SetFloat("_Surface", 0f);
-        mat.DisableKeyword("FOG_LINEAR");
-        mat.DisableKeyword("FOG_EXP");
-        mat.DisableKeyword("FOG_EXP2");
+        mat.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Geometry - 100;
         SetUnlitColor(mat, Color.white);
         return mat;
     }
 
     static void SetUnlitTexture(Material mat, Texture tex)
     {
-        if (mat == null) return;
+        if (mat == null || tex == null) return;
         if (mat.HasProperty(MainTexProp)) mat.SetTexture(MainTexProp, tex);
         if (mat.HasProperty(MainTexPropAlt)) mat.SetTexture(MainTexPropAlt, tex);
     }
