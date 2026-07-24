@@ -6,13 +6,16 @@ using UnityEngine;
 using UnityEngine.Video;
 
 /// <summary>
-/// 最简单：开局就把视频当贴图赋给主相机背景 Quad 的材质并循环播放。
-/// 不依赖消行；路径拷到系统 Temp 避免空格导致 WMF 读失败。
+/// 背景视频分段播放：
+/// - 开局停在 0 秒第一帧
+/// - 每消除一次：播下一段 4 秒（0→4、4→8、8→12、12→16），播完停住
 /// </summary>
 public class ClearFogScatterVideo : MonoBehaviour
 {
     const string FileName = "clear_fog_scatter.mp4";
     const string CacheName = "boomcube_clear_fog_scatter.mp4";
+    const float SegmentSec = 4f;
+    const int MaxSegments = 4;
 
     static ClearFogScatterVideo instance;
 
@@ -20,7 +23,11 @@ public class ClearFogScatterVideo : MonoBehaviour
     RenderTexture rt;
     MeshRenderer quadMr;
     Material mat;
-    bool started;
+    bool ready;
+    bool segmentPlaying;
+    float segmentEndTime;
+    /// <summary>已播完的段数 0~4；下一次从 playedSegments*4 开始播。</summary>
+    int playedSegments;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Bootstrap()
@@ -31,11 +38,16 @@ public class ClearFogScatterVideo : MonoBehaviour
         instance = go.AddComponent<ClearFogScatterVideo>();
     }
 
-    /// <summary>兼容旧调用；现在开局就会播，这里只是再确保一次。</summary>
+    /// <summary>每次消除推进下一段 4 秒。</summary>
     public static void PlayOnFirstClear()
     {
+        AdvanceOnClear();
+    }
+
+    public static void AdvanceOnClear()
+    {
         if (instance == null) Bootstrap();
-        instance?.EnsurePlaying();
+        instance?.PlayNextSegment();
     }
 
     void Start()
@@ -45,19 +57,15 @@ public class ClearFogScatterVideo : MonoBehaviour
 
     IEnumerator BootRoutine()
     {
-        // 等一两帧，确保 Main Camera / Quad 已就绪
         yield return null;
         yield return null;
-        EnsurePlaying();
+        SetupHoldAtZero();
     }
 
-    void EnsurePlaying()
+    void SetupHoldAtZero()
     {
-        if (started && player != null && player.isPlaying) return;
-
         if (!FindQuad())
         {
-            Debug.LogWarning("[ClearFogScatterVideo] 未找到背景 Quad，稍后重试");
             StartCoroutine(RetryFind());
             return;
         }
@@ -77,7 +85,6 @@ public class ClearFogScatterVideo : MonoBehaviour
 
         if (mat == null)
         {
-            // Unlit：显示视频贴图，不受场景光照影响
             Shader sh = Shader.Find("Universal Render Pipeline/Unlit");
             if (sh == null) sh = Shader.Find("Unlit/Texture");
             if (sh == null) sh = Shader.Find("Sprites/Default");
@@ -88,7 +95,6 @@ public class ClearFogScatterVideo : MonoBehaviour
         ApplyVideoTex(rt);
         if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", Color.white);
         if (mat.HasProperty("_Color")) mat.SetColor("_Color", Color.white);
-        // 不投影、不接收阴影
         quadMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         quadMr.receiveShadows = false;
         quadMr.lightProbeUsage = UnityEngine.Rendering.LightProbeUsage.Off;
@@ -100,7 +106,7 @@ public class ClearFogScatterVideo : MonoBehaviour
             player = gameObject.AddComponent<VideoPlayer>();
 
         player.playOnAwake = false;
-        player.isLooping = true;
+        player.isLooping = false;
         player.skipOnDrop = true;
         player.waitForFirstFrame = true;
         player.audioOutputMode = VideoAudioOutputMode.None;
@@ -114,17 +120,75 @@ public class ClearFogScatterVideo : MonoBehaviour
         player.prepareCompleted += OnPrepared;
         player.errorReceived += OnError;
 
-        started = true;
-        Debug.Log("[ClearFogScatterVideo] Prepare " + path);
+        Debug.Log("[ClearFogScatterVideo] Prepare hold@0 " + path);
         player.Prepare();
+    }
+
+    void PlayNextSegment()
+    {
+        if (!ready)
+        {
+            // 尚未准备好：先建好再播
+            SetupHoldAtZero();
+            StartCoroutine(PlayWhenReady());
+            return;
+        }
+
+        if (segmentPlaying)
+            return;
+
+        if (playedSegments >= MaxSegments)
+        {
+            Debug.Log("[ClearFogScatterVideo] 已到最后一段，停在末帧");
+            return;
+        }
+
+        float start = playedSegments * SegmentSec;
+        segmentEndTime = start + SegmentSec;
+        // 不超过片长
+        if (player.length > 0.1 && segmentEndTime > player.length)
+            segmentEndTime = (float)player.length;
+
+        player.Pause();
+        player.time = start;
+        segmentPlaying = true;
+        player.Play();
+        Debug.Log($"[ClearFogScatterVideo] 消除 → 播 {start:0.#}s ~ {segmentEndTime:0.#}s");
+    }
+
+    IEnumerator PlayWhenReady()
+    {
+        float t = 0f;
+        while (!ready && t < 5f)
+        {
+            t += Time.unscaledDeltaTime;
+            yield return null;
+        }
+        if (ready)
+            PlayNextSegment();
     }
 
     void Update()
     {
-        if (mat == null || player == null) return;
-        Texture t = player.texture != null ? (Texture)player.texture : rt;
-        if (t != null)
-            ApplyVideoTex(t);
+        if (mat != null && player != null)
+        {
+            Texture tex = player.texture != null ? (Texture)player.texture : rt;
+            if (tex != null)
+                ApplyVideoTex(tex);
+        }
+
+        if (!segmentPlaying || player == null || !player.isPlaying)
+            return;
+
+        if (player.time + 0.04f >= segmentEndTime)
+        {
+            player.Pause();
+            player.time = segmentEndTime;
+            playedSegments++;
+            segmentPlaying = false;
+            ApplyVideoTex(player.texture != null ? (Texture)player.texture : rt);
+            Debug.Log($"[ClearFogScatterVideo] 停在 {segmentEndTime:0.#}s（第 {playedSegments} 段结束）");
+        }
     }
 
     void ApplyVideoTex(Texture t)
@@ -137,9 +201,16 @@ public class ClearFogScatterVideo : MonoBehaviour
 
     void OnPrepared(VideoPlayer vp)
     {
-        Debug.Log("[ClearFogScatterVideo] OK " + vp.width + "x" + vp.height + " → play");
+        // 开局停在 0 秒，不自动播
+        vp.Pause();
+        vp.time = 0;
+        if (vp.frameCount > 0)
+            vp.frame = 0;
         ApplyVideoTex(rt);
-        vp.Play();
+        ready = true;
+        playedSegments = 0;
+        segmentPlaying = false;
+        Debug.Log("[ClearFogScatterVideo] 就绪，停在 0s");
     }
 
     void OnError(VideoPlayer vp, string msg)
@@ -154,7 +225,7 @@ public class ClearFogScatterVideo : MonoBehaviour
             yield return new WaitForSeconds(0.2f);
             if (FindQuad())
             {
-                EnsurePlaying();
+                SetupHoldAtZero();
                 yield break;
             }
         }
@@ -190,7 +261,6 @@ public class ClearFogScatterVideo : MonoBehaviour
             if (t != null) quadMr = t.GetComponent<MeshRenderer>();
         }
 
-        // 确保铺满视野
         if (quadMr != null)
         {
             var fitter = quadMr.GetComponent<FitQuadToCamera>();
@@ -217,7 +287,6 @@ public class ClearFogScatterVideo : MonoBehaviour
         }
         if (src == null) return null;
 
-        // 无空格路径，给 WMF 用
         string dst = Path.Combine(Path.GetTempPath(), CacheName);
         try
         {

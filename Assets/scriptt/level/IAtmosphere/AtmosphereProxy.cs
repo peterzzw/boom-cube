@@ -76,8 +76,8 @@ public static class AtmosphereProxy
         if (current != null)
             current.OnClearReact(lineCount, comboStep);
         ClearBackgroundFx.React(lineCount, comboStep);
-        ClearFogScatterVideo.PlayOnFirstClear();
-        // 每次消除气氛升一档（最多 4），四段配乐交叉淡入淡出
+        // 背景视频：每消一次推进下一段 4 秒；迷雾配乐同步 +1 档
+        ClearFogScatterVideo.AdvanceOnClear();
         MistyForestAmbientBgm.OnClearRise();
     }
 
