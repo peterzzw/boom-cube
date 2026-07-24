@@ -77,8 +77,8 @@ public class ClearFogScatterVideo : MonoBehaviour
 
         if (mat == null)
         {
-            // 用 URP Lit + BaseMap，和 Inspector 里确认可用的一致
-            Shader sh = Shader.Find("Universal Render Pipeline/Lit");
+            // Unlit：显示视频贴图，不受场景光照影响
+            Shader sh = Shader.Find("Universal Render Pipeline/Unlit");
             if (sh == null) sh = Shader.Find("Unlit/Texture");
             if (sh == null) sh = Shader.Find("Sprites/Default");
             mat = new Material(sh);
@@ -88,12 +88,11 @@ public class ClearFogScatterVideo : MonoBehaviour
         ApplyVideoTex(rt);
         if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", Color.white);
         if (mat.HasProperty("_Color")) mat.SetColor("_Color", Color.white);
-        // Lit 不吃环境光也能看见：略抬一点自发光兜底
-        if (mat.HasProperty("_EmissionColor"))
-        {
-            mat.EnableKeyword("_EMISSION");
-            mat.SetColor("_EmissionColor", Color.white * 0.15f);
-        }
+        // 不投影、不接收阴影
+        quadMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        quadMr.receiveShadows = false;
+        quadMr.lightProbeUsage = UnityEngine.Rendering.LightProbeUsage.Off;
+        quadMr.reflectionProbeUsage = UnityEngine.Rendering.ReflectionProbeUsage.Off;
         quadMr.enabled = true;
         quadMr.material = mat;
 
@@ -122,20 +121,24 @@ public class ClearFogScatterVideo : MonoBehaviour
 
     void Update()
     {
-        // 每帧保证材质贴的是当前视频帧
         if (mat == null || player == null) return;
         Texture t = player.texture != null ? (Texture)player.texture : rt;
-        if (t == null) return;
+        if (t != null)
+            ApplyVideoTex(t);
+    }
+
+    void ApplyVideoTex(Texture t)
+    {
+        if (mat == null || t == null) return;
         mat.mainTexture = t;
-        if (mat.HasProperty("_MainTex")) mat.SetTexture("_MainTex", t);
         if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", t);
+        if (mat.HasProperty("_MainTex")) mat.SetTexture("_MainTex", t);
     }
 
     void OnPrepared(VideoPlayer vp)
     {
         Debug.Log("[ClearFogScatterVideo] OK " + vp.width + "x" + vp.height + " → play");
-        if (mat != null)
-            mat.mainTexture = rt;
+        ApplyVideoTex(rt);
         vp.Play();
     }
 
