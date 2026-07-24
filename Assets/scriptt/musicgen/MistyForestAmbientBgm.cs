@@ -5,8 +5,9 @@ using DG.Tweening;
 using UnityEngine;
 
 /// <summary>
-/// 林间迷雾 4 段气氛 BGM：每消除一次气氛 +1（最高 4），配乐交叉淡入淡出与档位一一对应。
-/// 默认静音原来的 FourStem 电子 BGM。
+/// 林间迷雾 4 段气氛 BGM（与背景视频每 4 秒一段对齐）：
+/// 1 死寂灰雾 · 2 幽林初醒 · 3 萤火苏生 · 4 夜林盛放
+/// 每消除一次升一档，配乐交叉淡入淡出。
 /// </summary>
 public class MistyForestAmbientBgm : MonoBehaviour
 {
