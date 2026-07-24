@@ -6,16 +6,20 @@ using UnityEngine;
 using UnityEngine.Video;
 
 /// <summary>
-/// 背景视频分段播放：
-/// - 开局停在 0 秒第一帧
-/// - 每消除一次：播下一段 4 秒（0→4、4→8、8→12、12→16），播完停住
+/// 背景视频分段：
+/// - 开局停在 0s
+/// - 第1次消除：0→4 停
+/// - 第2次消除：4→8 停
+/// - 第3次消除：8→15 停
+/// - 第4次消除起：15→30 循环（最高档）
 /// </summary>
 public class ClearFogScatterVideo : MonoBehaviour
 {
     const string FileName = "clear_fog_scatter.mp4";
     const string CacheName = "boomcube_clear_fog_scatter.mp4";
-    const float SegmentSec = 4f;
-    const int MaxSegments = 4;
+
+    const float PeakLoopStart = 15f;
+    const float PeakLoopEnd = 30f;
 
     static ClearFogScatterVideo instance;
 
@@ -25,8 +29,9 @@ public class ClearFogScatterVideo : MonoBehaviour
     Material mat;
     bool ready;
     bool segmentPlaying;
+    bool peakLooping;
     float segmentEndTime;
-    /// <summary>已播完的段数 0~4；下一次从 playedSegments*4 开始播。</summary>
+    /// <summary>0=未播；1/2/3=前三段已完成；≥4=最高档循环中。</summary>
     int playedSegments;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -38,11 +43,7 @@ public class ClearFogScatterVideo : MonoBehaviour
         instance = go.AddComponent<ClearFogScatterVideo>();
     }
 
-    /// <summary>每次消除推进下一段 4 秒。</summary>
-    public static void PlayOnFirstClear()
-    {
-        AdvanceOnClear();
-    }
+    public static void PlayOnFirstClear() => AdvanceOnClear();
 
     public static void AdvanceOnClear()
     {
@@ -50,10 +51,7 @@ public class ClearFogScatterVideo : MonoBehaviour
         instance?.PlayNextSegment();
     }
 
-    void Start()
-    {
-        StartCoroutine(BootRoutine());
-    }
+    void Start() => StartCoroutine(BootRoutine());
 
     IEnumerator BootRoutine()
     {
@@ -128,32 +126,74 @@ public class ClearFogScatterVideo : MonoBehaviour
     {
         if (!ready)
         {
-            // 尚未准备好：先建好再播
             SetupHoldAtZero();
             StartCoroutine(PlayWhenReady());
+            return;
+        }
+
+        if (peakLooping)
+        {
+            Debug.Log("[ClearFogScatterVideo] 已在最高档 15~30s 循环");
             return;
         }
 
         if (segmentPlaying)
             return;
 
-        if (playedSegments >= MaxSegments)
+        // 前三段播完后，下一次进入最高档循环
+        if (playedSegments >= 3)
         {
-            Debug.Log("[ClearFogScatterVideo] 已到最后一段，停在末帧");
+            StartPeakLoop();
             return;
         }
 
-        float start = playedSegments * SegmentSec;
-        segmentEndTime = start + SegmentSec;
-        // 不超过片长
-        if (player.length > 0.1 && segmentEndTime > player.length)
-            segmentEndTime = (float)player.length;
+        float start;
+        float end;
+        if (playedSegments == 0)
+        {
+            start = 0f;
+            end = 4f;
+        }
+        else if (playedSegments == 1)
+        {
+            start = 4f;
+            end = 8f;
+        }
+        else
+        {
+            // 第3段接到最高档起点
+            start = 8f;
+            end = PeakLoopStart;
+        }
 
+        if (player.length > 0.1 && end > player.length)
+            end = (float)player.length;
+
+        segmentEndTime = end;
+        player.isLooping = false;
         player.Pause();
         player.time = start;
         segmentPlaying = true;
         player.Play();
-        Debug.Log($"[ClearFogScatterVideo] 消除 → 播 {start:0.#}s ~ {segmentEndTime:0.#}s");
+        Debug.Log($"[ClearFogScatterVideo] 消除 → 播 {start:0.#}s ~ {end:0.#}s");
+    }
+
+    void StartPeakLoop()
+    {
+        float loopEnd = PeakLoopEnd;
+        if (player.length > 0.1 && loopEnd > player.length)
+            loopEnd = (float)player.length;
+
+        peakLooping = true;
+        segmentPlaying = false;
+        playedSegments = 4;
+        segmentEndTime = loopEnd;
+
+        player.isLooping = false; // 手动绕回 15s，避免整片 loop
+        player.Pause();
+        player.time = PeakLoopStart;
+        player.Play();
+        Debug.Log($"[ClearFogScatterVideo] 最高档循环 {PeakLoopStart:0.#}s ~ {loopEnd:0.#}s");
     }
 
     IEnumerator PlayWhenReady()
@@ -177,7 +217,20 @@ public class ClearFogScatterVideo : MonoBehaviour
                 ApplyVideoTex(tex);
         }
 
-        if (!segmentPlaying || player == null || !player.isPlaying)
+        if (player == null) return;
+
+        // 最高档：到 30s 绕回 15s
+        if (peakLooping && player.isPlaying)
+        {
+            float loopEnd = segmentEndTime;
+            if (player.time + 0.05f >= loopEnd)
+            {
+                player.time = PeakLoopStart;
+            }
+            return;
+        }
+
+        if (!segmentPlaying || !player.isPlaying)
             return;
 
         if (player.time + 0.04f >= segmentEndTime)
@@ -187,7 +240,7 @@ public class ClearFogScatterVideo : MonoBehaviour
             playedSegments++;
             segmentPlaying = false;
             ApplyVideoTex(player.texture != null ? (Texture)player.texture : rt);
-            Debug.Log($"[ClearFogScatterVideo] 停在 {segmentEndTime:0.#}s（第 {playedSegments} 段结束）");
+            Debug.Log($"[ClearFogScatterVideo] 停在 {segmentEndTime:0.#}s（完成第 {playedSegments} 段）");
         }
     }
 
@@ -201,7 +254,6 @@ public class ClearFogScatterVideo : MonoBehaviour
 
     void OnPrepared(VideoPlayer vp)
     {
-        // 开局停在 0 秒，不自动播
         vp.Pause();
         vp.time = 0;
         if (vp.frameCount > 0)
@@ -210,6 +262,7 @@ public class ClearFogScatterVideo : MonoBehaviour
         ready = true;
         playedSegments = 0;
         segmentPlaying = false;
+        peakLooping = false;
         Debug.Log("[ClearFogScatterVideo] 就绪，停在 0s");
     }
 
