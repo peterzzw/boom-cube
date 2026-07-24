@@ -6,33 +6,28 @@ using UnityEngine;
 using UnityEngine.Video;
 
 /// <summary>
-/// 第一次消行：把雾散射视频贴到「方块后方」的无雾背景板上。
-/// 距离必须大于玩法区（约 50），否则会挡住方块；并用正确 file URI（路径空格）。
+/// 第一次消行：把 clear_fog_scatter.mp4 贴到主相机背景 Quad 上播放，播完停在最后一帧。
+/// 先保证能播；暂不考虑深度雾。
 /// </summary>
 public class ClearFogScatterVideo : MonoBehaviour
 {
     const string FileName = "clear_fog_scatter.mp4";
-    /// <summary>主相机到方块约 50；背景再远一点，保证在方块后面。</summary>
-    const float BackdropDistance = 75f;
 
     static ClearFogScatterVideo instance;
 
     VideoPlayer player;
     RenderTexture rt;
-    Transform targetQuad;
-    MeshRenderer targetRenderer;
-    Material runtimeMat;
-    Material originalMat;
+    MeshRenderer quadRenderer;
+    Material playMat;
     bool hasPlayed;
     bool hooked;
-    bool appliedTex;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Bootstrap()
     {
         if (instance != null) return;
         var go = new GameObject("ClearFogScatterVideo");
-        Object.DontDestroyOnLoad(go);
+        DontDestroyOnLoad(go);
         instance = go.AddComponent<ClearFogScatterVideo>();
     }
 
@@ -45,134 +40,106 @@ public class ClearFogScatterVideo : MonoBehaviour
 
     void Start()
     {
-        EnsurePlayer();
-        if (player != null && !string.IsNullOrEmpty(player.url) && !player.isPrepared)
-            player.Prepare();
+        // 预热
+        if (FindQuadRenderer() && SetupPlayer())
+        {
+            if (!player.isPrepared)
+                player.Prepare();
+        }
     }
 
-    void LateUpdate()
+    void Update()
     {
-        if (!hasPlayed) return;
-        PushFrameToMaterial();
+        if (!hasPlayed || playMat == null || player == null) return;
+        Texture t = player.texture != null ? (Texture)player.texture : rt;
+        if (t != null)
+            playMat.mainTexture = t;
     }
 
     void BeginPlay()
     {
         if (hasPlayed) return;
 
-        if (!EnsureTargetQuad())
+        if (!FindQuadRenderer())
         {
-            Debug.LogWarning("[ClearFogScatterVideo] no backdrop quad");
+            Debug.LogError("[ClearFogScatterVideo] 找不到主相机下的背景 Quad");
             return;
         }
 
-        if (!EnsurePlayer())
+        if (!SetupPlayer())
         {
-            Debug.LogWarning("[ClearFogScatterVideo] video player setup failed");
+            Debug.LogError("[ClearFogScatterVideo] VideoPlayer 初始化失败");
             return;
         }
 
         hasPlayed = true;
-        ApplyRuntimeMaterial();
-        FitQuadToView();
+        ApplyPlayMaterial();
 
         if (!hooked)
         {
             player.prepareCompleted += OnPrepared;
-            player.started += OnStarted;
-            player.loopPointReached += OnLoopPointReached;
-            player.errorReceived += OnVideoError;
-            player.frameReady += OnFrameReady;
+            player.loopPointReached += OnEnded;
+            player.errorReceived += OnError;
             hooked = true;
         }
 
-        // 需要 frameReady 才能稳定取到第一帧
-        player.sendFrameReadyEvents = true;
         player.isLooping = false;
-
-        Debug.Log("[ClearFogScatterVideo] BeginPlay url=" + player.url);
+        Debug.Log("[ClearFogScatterVideo] Play → " + player.url);
 
         if (player.isPrepared)
-        {
             player.Play();
-            PushFrameToMaterial();
-        }
         else
             player.Prepare();
     }
 
-    bool EnsureTargetQuad()
+    bool FindQuadRenderer()
     {
-        if (targetQuad != null && targetRenderer != null) return true;
+        if (quadRenderer != null) return true;
 
-        Camera cam = ResolveMainCamera();
-        if (cam == null) return false;
-
-        // 优先用场景里挂了 FitQuadToCamera 的背景 Quad
-        var fitters = cam.GetComponentsInChildren<FitQuadToCamera>(true);
-        if (fitters != null && fitters.Length > 0 && fitters[0] != null)
+        Camera cam = Camera.main;
+        if (cam == null)
         {
-            targetQuad = fitters[0].transform;
-            targetRenderer = targetQuad.GetComponent<MeshRenderer>();
-            if (targetRenderer != null)
+            foreach (var c in FindObjectsOfType<Camera>())
             {
-                // 拉到方块后方，避免旧逻辑把板子放到近处挡住一切
-                Vector3 lp = targetQuad.localPosition;
-                float z = Mathf.Abs(lp.z) > 1f ? Mathf.Abs(lp.z) : BackdropDistance;
-                if (z < 55f) z = BackdropDistance;
-                targetQuad.localPosition = new Vector3(lp.x, lp.y, z);
-                fitters[0].distance = z;
-                fitters[0].cam = cam;
-                return true;
+                if (c != null && c.CompareTag("MainCamera"))
+                {
+                    cam = c;
+                    break;
+                }
             }
         }
+        if (cam == null) return false;
 
-        // 没有则自建一块在方块后方
-        var go = GameObject.CreatePrimitive(PrimitiveType.Quad);
-        go.name = "FogScatterBackdrop";
-        Destroy(go.GetComponent<Collider>());
-        go.transform.SetParent(cam.transform, false);
-        go.transform.localPosition = new Vector3(0f, 0f, BackdropDistance);
-        go.transform.localRotation = Quaternion.identity;
-        targetQuad = go.transform;
-        targetRenderer = go.GetComponent<MeshRenderer>();
-        targetRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-        targetRenderer.receiveShadows = false;
-        return targetRenderer != null;
+        var fit = cam.GetComponentInChildren<FitQuadToCamera>(true);
+        if (fit != null)
+            quadRenderer = fit.GetComponent<MeshRenderer>();
+
+        if (quadRenderer == null)
+        {
+            Transform q = cam.transform.Find("Quad");
+            if (q != null)
+                quadRenderer = q.GetComponent<MeshRenderer>();
+        }
+
+        return quadRenderer != null;
     }
 
-    void FitQuadToView()
+    bool SetupPlayer()
     {
-        if (targetQuad == null) return;
-        Camera cam = targetQuad.GetComponentInParent<Camera>();
-        if (cam == null) cam = ResolveMainCamera();
-        if (cam == null) return;
-
-        float dist = Mathf.Abs(targetQuad.localPosition.z);
-        if (dist < 1f) dist = BackdropDistance;
-        float height = 2f * dist * Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad);
-        float width = height * cam.aspect;
-        targetQuad.localScale = new Vector3(width, height, 1f);
-        targetQuad.localRotation = Quaternion.identity;
-    }
-
-    bool EnsurePlayer()
-    {
-        string url = ResolveVideoUrl();
+        string url = ResolveUrl();
         if (string.IsNullOrEmpty(url))
         {
-            Debug.LogError("[ClearFogScatterVideo] video not found: " + FileName
-                + "\nStreamingAssets=" + Application.streamingAssetsPath);
+            Debug.LogError("[ClearFogScatterVideo] 找不到视频文件 " + FileName
+                + "\n请确认存在于 StreamingAssets 或 Assets/videos");
             return false;
         }
 
         if (rt == null)
         {
-            rt = new RenderTexture(1920, 1080, 0, RenderTextureFormat.ARGB32)
+            rt = new RenderTexture(1920, 1080, 0)
             {
-                name = "ClearFogScatterRT",
-                filterMode = FilterMode.Bilinear,
-                wrapMode = TextureWrapMode.Clamp
+                name = "FogScatterRT",
+                filterMode = FilterMode.Bilinear
             };
             rt.Create();
         }
@@ -194,157 +161,73 @@ public class ClearFogScatterVideo : MonoBehaviour
         return true;
     }
 
-    void ApplyRuntimeMaterial()
+    void ApplyPlayMaterial()
     {
-        if (targetRenderer == null) return;
-        if (originalMat == null)
-            originalMat = targetRenderer.sharedMaterial;
+        if (quadRenderer == null) return;
 
-        if (runtimeMat == null)
-            runtimeMat = CreateVideoMaterial();
+        if (playMat == null)
+        {
+            // 最简单：Unlit 贴图，先不管雾
+            Shader sh = Shader.Find("Unlit/Texture");
+            if (sh == null) sh = Shader.Find("Universal Render Pipeline/Unlit");
+            if (sh == null) sh = Shader.Find("Sprites/Default");
+            playMat = new Material(sh);
+            playMat.name = "FogScatterPlayMat";
+        }
 
-        runtimeMat.color = Color.white;
-        SetTex(runtimeMat, rt);
-        targetRenderer.enabled = true;
-        targetRenderer.material = runtimeMat;
-        appliedTex = true;
-    }
+        playMat.color = Color.white;
+        playMat.mainTexture = rt;
+        if (playMat.HasProperty("_BaseMap"))
+            playMat.SetTexture("_BaseMap", rt);
+        if (playMat.HasProperty("_BaseColor"))
+            playMat.SetColor("_BaseColor", Color.white);
 
-    void PushFrameToMaterial()
-    {
-        if (runtimeMat == null) return;
-
-        Texture frame = null;
-        if (player != null && player.texture != null)
-            frame = player.texture;
-        else if (rt != null)
-            frame = rt;
-
-        if (frame == null) return;
-        SetTex(runtimeMat, frame);
-    }
-
-    static void SetTex(Material mat, Texture tex)
-    {
-        if (mat == null || tex == null) return;
-        mat.mainTexture = tex;
-        if (mat.HasProperty("_MainTex")) mat.SetTexture("_MainTex", tex);
-        if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", tex);
-        if (mat.HasProperty("_Color")) mat.SetColor("_Color", Color.white);
-        if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", Color.white);
-    }
-
-    static Material CreateVideoMaterial()
-    {
-        Shader sh = Shader.Find("Custom/UnlitTextureNoFog");
-        if (sh == null) sh = Shader.Find("Unlit/Texture");
-        if (sh == null) sh = Shader.Find("Universal Render Pipeline/Unlit");
-        if (sh == null) sh = Shader.Find("Sprites/Default");
-
-        var mat = new Material(sh);
-        mat.name = "FogScatterVideo_NoFog";
-        // Background 队列：先画背景，方块后画盖在上面
-        mat.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Background + 10;
-        if (mat.HasProperty("_Color")) mat.SetColor("_Color", Color.white);
-        if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", Color.white);
-        return mat;
+        quadRenderer.enabled = true;
+        quadRenderer.material = playMat;
     }
 
     void OnPrepared(VideoPlayer vp)
     {
-        Debug.Log("[ClearFogScatterVideo] prepared " + vp.width + "x" + vp.height);
-        if (vp.width > 16 && vp.height > 16 && rt != null &&
-            ((int)vp.width != rt.width || (int)vp.height != rt.height))
-        {
-            var newRt = new RenderTexture((int)vp.width, (int)vp.height, 0, RenderTextureFormat.ARGB32)
-            {
-                name = "ClearFogScatterRT",
-                filterMode = FilterMode.Bilinear,
-                wrapMode = TextureWrapMode.Clamp
-            };
-            newRt.Create();
-            vp.targetTexture = newRt;
-            rt.Release();
-            Destroy(rt);
-            rt = newRt;
-        }
-
-        ApplyRuntimeMaterial();
+        Debug.Log("[ClearFogScatterVideo] Prepared " + vp.width + "x" + vp.height);
         if (hasPlayed)
         {
+            ApplyPlayMaterial();
             vp.Play();
-            PushFrameToMaterial();
         }
     }
 
-    void OnStarted(VideoPlayer vp)
-    {
-        Debug.Log("[ClearFogScatterVideo] started");
-        PushFrameToMaterial();
-    }
-
-    void OnFrameReady(VideoPlayer vp, long frameIdx)
-    {
-        PushFrameToMaterial();
-        // 只需确认前几帧贴上即可，避免一直开 frameReady 开销
-        if (frameIdx > 3 && player != null)
-            player.sendFrameReadyEvents = false;
-    }
-
-    void OnLoopPointReached(VideoPlayer vp)
+    void OnEnded(VideoPlayer vp)
     {
         vp.Pause();
         if (vp.frameCount > 1)
             vp.frame = (long)vp.frameCount - 1;
-        PushFrameToMaterial();
-        Debug.Log("[ClearFogScatterVideo] held last frame");
+        if (playMat != null && vp.texture != null)
+            playMat.mainTexture = vp.texture;
+        Debug.Log("[ClearFogScatterVideo] 停在最后一帧");
     }
 
-    void OnVideoError(VideoPlayer vp, string message)
+    void OnError(VideoPlayer vp, string msg)
     {
-        Debug.LogError("[ClearFogScatterVideo] ERROR: " + message + "\nurl=" + vp.url);
-        if (runtimeMat != null)
-            runtimeMat.color = new Color(0.1f, 0.35f, 0.4f, 1f);
+        Debug.LogError("[ClearFogScatterVideo] " + msg + "\nurl=" + vp.url);
     }
 
-    static Camera ResolveMainCamera()
+    static string ResolveUrl()
     {
-        if (Camera.main != null) return Camera.main;
-        var cams = Object.FindObjectsOfType<Camera>();
-        for (int i = 0; i < cams.Length; i++)
-        {
-            if (cams[i] != null && cams[i].CompareTag("MainCamera"))
-                return cams[i];
-        }
-        return cams != null && cams.Length > 0 ? cams[0] : null;
-    }
+        string a = Path.Combine(Application.streamingAssetsPath, FileName);
+        if (File.Exists(a)) return ToUri(a);
 
-    static string ResolveVideoUrl()
-    {
-        string streaming = Path.Combine(Application.streamingAssetsPath, FileName);
-        if (File.Exists(streaming))
-            return ToFileUrl(streaming);
-
-        string assetsVideos = Path.Combine(Application.dataPath, "videos", FileName);
-        if (File.Exists(assetsVideos))
-            return ToFileUrl(assetsVideos);
+        string b = Path.Combine(Application.dataPath, "videos", FileName);
+        if (File.Exists(b)) return ToUri(b);
 
         return null;
     }
 
-    /// <summary>路径含空格时必须用 Uri，否则 VideoPlayer 播不出来。</summary>
-    static string ToFileUrl(string path)
+    static string ToUri(string path)
     {
-        try
-        {
-            return new Uri(path).AbsoluteUri;
-        }
+        try { return new Uri(path).AbsoluteUri; }
         catch
         {
-            path = path.Replace("\\", "/");
-            if (!path.StartsWith("file://"))
-                path = "file:///" + path;
-            return path.Replace(" ", "%20");
+            return "file:///" + path.Replace("\\", "/").Replace(" ", "%20");
         }
     }
 
@@ -353,17 +236,15 @@ public class ClearFogScatterVideo : MonoBehaviour
         if (player != null)
         {
             player.prepareCompleted -= OnPrepared;
-            player.started -= OnStarted;
-            player.loopPointReached -= OnLoopPointReached;
-            player.errorReceived -= OnVideoError;
-            player.frameReady -= OnFrameReady;
+            player.loopPointReached -= OnEnded;
+            player.errorReceived -= OnError;
         }
         if (rt != null)
         {
             rt.Release();
             Destroy(rt);
         }
-        if (runtimeMat != null)
-            Destroy(runtimeMat);
+        if (playMat != null)
+            Destroy(playMat);
     }
 }
