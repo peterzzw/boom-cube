@@ -77,19 +77,23 @@ public class ClearFogScatterVideo : MonoBehaviour
 
         if (mat == null)
         {
-            Shader sh = Shader.Find("Unlit/Texture");
-            if (sh == null) sh = Shader.Find("Universal Render Pipeline/Unlit");
+            // 用 URP Lit + BaseMap，和 Inspector 里确认可用的一致
+            Shader sh = Shader.Find("Universal Render Pipeline/Lit");
+            if (sh == null) sh = Shader.Find("Unlit/Texture");
             if (sh == null) sh = Shader.Find("Sprites/Default");
             mat = new Material(sh);
-            mat.name = "VideoAsTexture";
+            mat.name = "Video As Texture";
         }
 
-        // 视频 → RT → 材质贴图 → Quad
-        mat.mainTexture = rt;
-        if (mat.HasProperty("_MainTex")) mat.SetTexture("_MainTex", rt);
-        if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", rt);
+        ApplyVideoTex(rt);
         if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", Color.white);
         if (mat.HasProperty("_Color")) mat.SetColor("_Color", Color.white);
+        // Lit 不吃环境光也能看见：略抬一点自发光兜底
+        if (mat.HasProperty("_EmissionColor"))
+        {
+            mat.EnableKeyword("_EMISSION");
+            mat.SetColor("_EmissionColor", Color.white * 0.15f);
+        }
         quadMr.enabled = true;
         quadMr.material = mat;
 
