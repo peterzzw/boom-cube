@@ -213,22 +213,44 @@ public class ClearFogScatterVideo : MonoBehaviour
 
     static string ResolveUrl()
     {
+        string source = null;
         string a = Path.Combine(Application.streamingAssetsPath, FileName);
-        if (File.Exists(a)) return ToUri(a);
-
-        string b = Path.Combine(Application.dataPath, "videos", FileName);
-        if (File.Exists(b)) return ToUri(b);
-
-        return null;
-    }
-
-    static string ToUri(string path)
-    {
-        try { return new Uri(path).AbsoluteUri; }
-        catch
+        if (File.Exists(a) && new FileInfo(a).Length > 1024)
+            source = a;
+        else
         {
-            return "file:///" + path.Replace("\\", "/").Replace(" ", "%20");
+            string b = Path.Combine(Application.dataPath, "videos", FileName);
+            if (File.Exists(b) && new FileInfo(b).Length > 1024)
+                source = b;
         }
+
+        if (source == null) return null;
+
+        // Windows Media Foundation 无法正确打开带 %20 的 file URI（会报 empty file）。
+        // 工程路径含空格时，复制到无空格缓存目录再播。
+        try
+        {
+            string cacheDir = Application.temporaryCachePath;
+            Directory.CreateDirectory(cacheDir);
+            string cached = Path.Combine(cacheDir, FileName);
+            var srcInfo = new FileInfo(source);
+            bool needCopy = !File.Exists(cached) || new FileInfo(cached).Length != srcInfo.Length;
+            if (needCopy)
+                File.Copy(source, cached, true);
+
+            if (File.Exists(cached) && new FileInfo(cached).Length > 1024)
+            {
+                Debug.Log("[ClearFogScatterVideo] use cache: " + cached);
+                return cached.Replace('\\', '/');
+            }
+        }
+        catch (Exception e)
+        {
+            Debug.LogWarning("[ClearFogScatterVideo] cache copy failed: " + e.Message);
+        }
+
+        // 回退：直接本地路径（不要 AbsoluteUri / %20）
+        return source.Replace('\\', '/');
     }
 
     void OnDestroy()
