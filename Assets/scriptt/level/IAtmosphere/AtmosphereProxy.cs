@@ -57,5 +57,36 @@ public static class AtmosphereProxy
         else
             Debug.Log("没有注册任何气氛类");
     }
+
+    public static void FadeMasterVolume(float targetScale, float duration)
+    {
+        if (current != null)
+            current.FadeMasterVolume(targetScale, duration);
+    }
+
+    public static void RestoreMasterVolume(float duration = 0.35f)
+    {
+        if (current != null)
+            current.RestoreMasterVolume(duration);
+    }
+
+    /// <summary>单排 / 多排 / 连消步进 → BGM 反应。</summary>
+    public static void OnClearReact(int lineCount, int comboStep)
+    {
+        if (current != null)
+            current.OnClearReact(lineCount, comboStep);
+        ClearBackgroundFx.React(lineCount, comboStep);
+        ClearFogScatterVideo.PlayOnFirstClear();
+        // 每次消除气氛升一档（最多 4），四段配乐交叉淡入淡出
+        MistyForestAmbientBgm.OnClearRise();
+    }
+
+    /// <summary>连消链结束 → BGM 收尾。</summary>
+    public static void OnClearComboEnd(int totalCombo)
+    {
+        if (current != null)
+            current.OnClearComboEnd(totalCombo);
+        ClearBackgroundFx.ComboEnd(totalCombo);
+    }
     
 }
