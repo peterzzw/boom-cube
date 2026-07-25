@@ -76,9 +76,21 @@ public static class AtmosphereProxy
         if (current != null)
             current.OnClearReact(lineCount, comboStep);
         ClearBackgroundFx.React(lineCount, comboStep);
-        // 背景视频：每消一次推进下一段 4 秒；迷雾配乐同步 +1 档
+
+        // 已过 14s 峰值自循环：不推视频/升气氛，偶尔出彩色拖尾
+        if (ClearFogScatterVideo.IsPeakLooping)
+        {
+            float chance = comboStep >= 2 ? 0.38f : 0.22f;
+            if (Random.value < chance)
+                AtmosphereOverlayFx.PlayColorfulBurst();
+            return;
+        }
+
         ClearFogScatterVideo.AdvanceOnClear();
-        MistyForestAmbientBgm.OnClearRise();
+
+        // 刚跨入峰值则不再升档（视频已自循环）
+        if (comboStep >= 2 && !ClearFogScatterVideo.IsPeakLooping)
+            MistyForestAmbientBgm.OnClearRise();
     }
 
     /// <summary>连消链结束 → BGM 收尾。</summary>

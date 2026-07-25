@@ -182,7 +182,7 @@ public class PowerUI : MonoBehaviour
         if (firstClear)
             GameUtils.EnablePostClearGrayFromPlayer(PlayerController.Instance);
 
-        // 每次消除气氛 +1（最高 4），与 MistyForest 配乐档位对齐
+        // 每次消除气氛 +1；音频侧只播过渡音效，循环 BGM 等视频最高档
         RaiseAtmosphereLevel(1);
 
         // 进度条已隐藏：仍推进内部 power（影响下落速度），不播条动画
@@ -719,7 +719,7 @@ public class PowerUI : MonoBehaviour
     {
         switch (currentMusicLevel)
         {
-            case 4: SetColor(GameUtils.UnifiedBlockColor, levelUp); break;                 // 酸绿
+            case 4: SetColor(GameUtils.UnifiedBlockColor, levelUp); break;                 // 白
             case 3: SetColor(new Color(0f, 0.94f, 1f), levelUp); break;                    // 电青
             case 2: SetColor(new Color(1f, 0.92f, 0.08f), levelUp); break;                 // 电黄
             case 1: SetColor(new Color(1f, 0.28f, 0.42f), levelUp); break;                 // 品红

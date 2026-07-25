@@ -28,10 +28,10 @@ public static class MainManager
     }
     public static void ChengeLeve(){
     }
-    public static void PlayBoom(List<GameObject> list){
+    public static void PlayBoom(List<GameObject> list, int combo = 1, int lineCount = 1){
         if (!Level1.IsClearTutorialRunning)
         {
-            GameUtils.ShowBlockClearScore(list.Count, 1);
+            GameUtils.ShowBlockClearScore(list.Count, 1, combo, lineCount);
             if (list.Count > 0 && Score2Manager.Instance != null)
                 Score2Manager.Instance.AddScore(list.Count);
         }
@@ -98,6 +98,11 @@ public static class MainManager
         if(ile.KillMusic()){
             MusicManager.Instance.KillMusic(index);
         };
+    }
+    public static void KillMusicFinale(int combo = -1)
+    {
+        if (MusicManager.Instance != null)
+            MusicManager.Instance.KillMusicFinale(combo);
     }
     public static void DownMusic(){
         if (PlayerController.Instance != null && PlayerController.Instance.IsInClearFallChain)

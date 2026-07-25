@@ -55,7 +55,7 @@ public class MitMusicGenWindow : EditorWindow
         EditorUtility.DisplayDialog("MIT MusicGen", "已导出第二关赛博朋克 Main_Audio.wav\n" + rel, "OK");
     }
 
-    [MenuItem("Tools/MIT MusicGen/Export 8-bit SFX (Land/Transform/Move/Clear)")]
+    [MenuItem("Tools/MIT MusicGen/Export 8-bit SFX (Land/Transform/Move/Clear/Wall)")]
     public static void ExportBitSfx()
     {
         string absDir = Path.Combine(Application.dataPath, "Resources", "Sfx", "8bit");
@@ -66,11 +66,15 @@ public class MitMusicGenWindow : EditorWindow
         ExportOneSfx(MitBitSfxGen.Kind.Transform, Path.Combine(absDir, "transform.wav"));
         ExportOneSfx(MitBitSfxGen.Kind.Move, Path.Combine(absDir, "move.wav"));
         ExportOneSfx(MitBitSfxGen.Kind.Clear, Path.Combine(absDir, "clear.wav"));
+        ExportOneSfx(MitBitSfxGen.Kind.ClearChord, Path.Combine(absDir, "clear_chord.wav"));
+        ExportOneSfx(MitBitSfxGen.Kind.ClearGain, Path.Combine(absDir, "clear_gain.wav"));
+        ExportOneSfx(MitBitSfxGen.Kind.Wall, Path.Combine(absDir, "wall.wav"));
+        ExportOneSfx(MitBitSfxGen.Kind.Ui, Path.Combine(absDir, "ui.wav"));
 
         AssetDatabase.Refresh();
         EditorUtility.DisplayDialog(
             "MIT MusicGen",
-            "已导出赛博风 SFX 到 Assets/Resources/Sfx/8bit/\n运行时会自动注入 MusicMain。",
+            "已导出科技风 SFX 到 Assets/Resources/Sfx/8bit/\n运行时默认走生成器，不依赖旧 wav。",
             "OK");
     }
 

@@ -1,0 +1,14 @@
+---
+description: Never edit Unity scene YAML for boom-cube project
+alwaysApply: true
+---
+
+# Do Not Edit SampleScene.unity
+
+For the boom-cube Unity project (`D:\project\unity\My project (8)`):
+
+- **Never modify** `Assets/Scenes/SampleScene.unity` or other `.unity` scene files unless the user explicitly asks to edit the scene file.
+- Mountain/terrain work: change **only** `.cs` scripts and `.shader` files.
+- Do **not** add/remove/reparent GameObjects in scene YAML.
+- Do **not** change Transform, hierarchy, or components on existing nodes via scene file edits.
+- User adjusts position/size in Unity Inspector; scripts must not reset existing child Transforms.

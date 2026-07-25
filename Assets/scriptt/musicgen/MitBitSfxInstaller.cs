@@ -3,7 +3,7 @@
 using UnityEngine;
 
 /// <summary>
-/// 启动时预热 8-bit SFX；真正播放已接到 MusicMain 方法里。
+/// 启动时预热科技风 SFX；真正播放已接到 MusicMain 方法里。
 /// </summary>
 public class MitBitSfxInstaller : MonoBehaviour
 {
@@ -28,7 +28,7 @@ public class MitBitSfxInstaller : MonoBehaviour
             if (main != null)
                 PatchClips(main);
         }
-        Debug.Log("[MitBitSfx] ready · land/transform/move/clear");
+        Debug.Log("[MitBitSfx] ready · tech land/transform/move/clear/chord/gain/wall/ui");
     }
 
     static void PatchClips(MusicMain main)
@@ -37,9 +37,14 @@ public class MitBitSfxInstaller : MonoBehaviour
         if (MitBitSfxRuntime.Transform != null)
             main.changeCubeClip = MitBitSfxRuntime.Transform;
         if (MitBitSfxRuntime.Clear != null)
-        {
             main.clipCut = MitBitSfxRuntime.Clear;
-            main.clipBoom = MitBitSfxRuntime.Clear;
-        }
+        if (MitBitSfxRuntime.ClearGain != null)
+            main.clipBoom = MitBitSfxRuntime.ClearGain;
+        if (MitBitSfxRuntime.Wall != null)
+            main.donot = MitBitSfxRuntime.Wall;
+        if (MitBitSfxRuntime.Move != null)
+            main.clip = MitBitSfxRuntime.Move;
+        if (MitBitSfxRuntime.ClearChord != null)
+            main.newCombeClip = MitBitSfxRuntime.ClearChord;
     }
 }

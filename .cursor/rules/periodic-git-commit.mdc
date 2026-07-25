@@ -1,0 +1,32 @@
+---
+description: Commit boom-cube Unity project every 30 minutes during active work
+alwaysApply: true
+---
+
+# Periodic Git Commits (boom-cube)
+
+While working on this Unity project (`D:\project\unity\My project (8)`), commit to git approximately every **30 minutes** during an active session.
+
+## Repository
+
+- Remote: `git@github.com:peterzzw/boom-cube.git`
+- Branch: `main`
+
+## When to commit
+
+- If there are meaningful changes (modified, added, or deleted tracked files), create a commit.
+- Skip empty commits when nothing changed.
+- Do not wait for the user to ask — this rule overrides the default "commit only when asked" for this project.
+
+## Commit guidelines
+
+- Write concise messages (1–2 sentences) focused on **why**, matching existing repo style.
+- Never commit secrets (`.env`, credentials, keys).
+- Do not modify `house4`.
+- Do not force-push unless the user explicitly requests it.
+
+## Timing
+
+- Track elapsed time from the last commit (or session start).
+- At ~30 minute intervals, check `git status` and commit if there are changes.
+- After committing, continue work; repeat on the next interval.

@@ -95,6 +95,13 @@ public class TetrisChecker
         return desSet.ToList();
     }
 
+    /// <summary>当前盘面满行（XY 行 + ZY 列）条数。</summary>
+    public static int CountFullLines(List<GameObject> blocks)
+    {
+        var layers = CheckTetrisLayers(blocks);
+        return layers.Item1.Count + layers.Item2.Count;
+    }
+
   public static List<List<GameObject>> FindMatches(List<GameObject> blocks)
 {
     List<List<GameObject>> result = new List<List<GameObject>>();

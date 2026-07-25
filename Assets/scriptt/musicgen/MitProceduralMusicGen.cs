@@ -157,7 +157,7 @@ public static class MitProceduralMusicGen
             {
                 // mild drive
                 mix = Mathf.Clamp(mix * 1.15f, -1.2f, 1.2f);
-                mix = Mathf.Tanh(mix * 1.1f);
+                mix = (float)System.Math.Tanh(mix * 1.1f);
             }
             samples[n] = Mathf.Clamp(mix * 0.85f, -1f, 1f);
         }

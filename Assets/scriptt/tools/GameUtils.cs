@@ -48,25 +48,83 @@ public static class GameUtils
                 return 0;
         }
     }
+    /// <summary>局内统一外观色（初始即为白色）。</summary>
+    public static readonly Color UnifiedBlockColor = new Color(0.92f, 0.92f, 0.94f);
+
+    /// <summary>首次消除后的全局色（白色，与初始一致）。</summary>
+    public static readonly Color PostClearGrayColor = new Color(0.92f, 0.92f, 0.94f);
+
+    /// <summary>为 true 时新建/重上色方块一律用灰色。</summary>
+    public static bool ForceGrayBlocks;
+
+    /// <summary>装饰/氛围可用；局内玩法方块请用 GetActivePlayColor()。</summary>
+    public static readonly Color[] CyberPalette =
+    {
+        UnifiedBlockColor,
+        new Color(0f, 0.94f, 1f),
+        new Color(1f, 0.92f, 0.08f),
+        new Color(1f, 0.28f, 0.42f),
+        new Color(0.62f, 0.28f, 1f),
+        Color.white
+    };
+
+    public static Color GetActivePlayColor()
+    {
+        return ForceGrayBlocks ? PostClearGrayColor : UnifiedBlockColor;
+    }
+
     public static Color GetColor(BlockColorType type)
     {
-        switch (type)
+        return GetActivePlayColor();
+    }
+
+    /// <summary>消除后是否刷成统一白色。</summary>
+    public static bool PostClearRecolorEnabled = true;
+
+    /// <summary>开启灰色/白色模式，并把场上已有方块全部刷色。</summary>
+    public static void EnablePostClearGray(IEnumerable<GameObject> blocks)
+    {
+        if (!PostClearRecolorEnabled) return;
+        ForceGrayBlocks = true;
+        RecolorAllTrackedBlocks(blocks);
+    }
+
+    /// <summary>刷色玩家控制器里所有相关列表。</summary>
+    public static void EnablePostClearGrayFromPlayer(PlayerController pc)
+    {
+        if (!PostClearRecolorEnabled) return;
+        ForceGrayBlocks = true;
+        var set = new HashSet<GameObject>();
+        if (pc != null)
         {
-            case BlockColorType.Red: 
-                return new Color(1f, 0.2f, 0.2f);   // 更亮的红
+            AddRangeUnique(set, pc.blocks);
+            AddRangeUnique(set, pc.clones);
+        }
+        AddRangeUnique(set, PlayerController.AllBlocks);
+        RecolorAllTrackedBlocks(set);
+    }
 
-            case BlockColorType.Blue: 
-                return new Color(0f, 1f, 1f);       // 保持（很好）
+    static void AddRangeUnique(HashSet<GameObject> set, IEnumerable<GameObject> src)
+    {
+        if (src == null || set == null) return;
+        foreach (GameObject go in src)
+        {
+            if (go != null)
+                set.Add(go);
+        }
+    }
 
-            case BlockColorType.Green: 
-                return new Color(0.2f, 1f, 0.2f);   // 更亮绿
-
-            case BlockColorType.Yellow: 
-                return new Color(1f, 1f, 0.2f);     // 偏电黄
-
-            case BlockColorType.Purple: 
-                return new Color(0.8f, 0.2f, 1f);   // 亮紫（关键❗）
-            default: return Color.white;
+    static void RecolorAllTrackedBlocks(IEnumerable<GameObject> blocks)
+    {
+        Color gray = PostClearGrayColor;
+        if (blocks == null) return;
+        foreach (GameObject block in blocks)
+        {
+            if (block == null || !block.activeInHierarchy) continue;
+            KillBlockColorTweens(block.transform);
+            SetBlockVisualColor(block.transform, gray);
+            // 灰色块要吃光、接阴影，体积感才出得来
+            SetBlockShadowCasting(block.transform, true);
         }
     }
     public static BlockColorType GetRandomType(BlockColorType[] types, float[] probabilities)
@@ -397,7 +455,23 @@ public static class GameUtils
 
     public static void SetBlockVisualColor(Transform blockRoot, Color color)
     {
-        // 保留预制体默认颜色，不覆盖
+        if (blockRoot == null)
+            return;
+
+        float rim = ForceGrayBlocks ? GrayRimEmissionScale : BlockRimEmissionScale;
+        Color emission = color * rim;
+        foreach (Renderer renderer in GetBlockVisualRenderers(blockRoot))
+        {
+            if (renderer == null)
+                continue;
+            Material mat = renderer.material;
+            ApplyMaterialColors(mat, color, emission);
+            ApplyBlockDepthLook(mat);
+        }
+
+        Cube cube = blockRoot.GetComponent<Cube>();
+        if (cube != null)
+            cube.setBlockColorType(color);
     }
 
     public static Color GetBlockVisualColor(Transform blockRoot)
@@ -444,6 +518,8 @@ public static class GameUtils
             renderer.material = material;
             ApplyBlockDepthLook(renderer.material);
         }
+        if (ForceGrayBlocks)
+            SetBlockVisualColor(blockRoot, PostClearGrayColor);
     }
 
     static string GetBaseColorProperty(Material mat)
@@ -469,9 +545,10 @@ public static class GameUtils
         return Color.black;
     }
 
-    const float BlockMetallic = 0.2f;
-    const float BlockSmoothness = 0.68f;
-    const float BlockRimEmissionScale = 0.1f;
+    // 不再强制改 Metallic/Smoothness，用材质自身默认；灰色模式只压自发光并保证接阴影
+    public const float BlockRimEmissionScale = 0.08f;
+    const float FallingRimEmissionScale = 0.04f;
+    const float GrayRimEmissionScale = 0f;
 
     public static void ApplyBlockDepthLook(Material mat)
     {
@@ -482,25 +559,38 @@ public static class GameUtils
         if (!shaderName.Contains("Lit") && !shaderName.Contains("Universal"))
             return;
 
-        if (mat.HasProperty("_Metallic"))
-            mat.SetFloat("_Metallic", BlockMetallic);
-        if (mat.HasProperty("_Smoothness"))
-            mat.SetFloat("_Smoothness", BlockSmoothness);
-        if (mat.HasProperty("_EnvironmentReflections"))
-            mat.SetFloat("_EnvironmentReflections", 1f);
-        if (mat.HasProperty("_GlossyReflections"))
-            mat.SetFloat("_GlossyReflections", 1f);
-        if (mat.HasProperty("_SpecularHighlights"))
-            mat.SetFloat("_SpecularHighlights", 1f);
+        if (mat.HasProperty("_ReceiveShadows"))
+            mat.SetFloat("_ReceiveShadows", 1f);
+
+        // Metallic / Smoothness：不覆盖，沿用材质默认或 Inspector 值
 
         Color baseColor = GetMaterialBaseColor(mat);
-        Color currentEmission = GetMaterialEmissionColor(mat);
-        if (mat.HasProperty("_EmissionColor") && currentEmission.maxColorComponent < 0.35f)
+        if (mat.HasProperty("_EmissionColor"))
         {
-            Color rimEmission = baseColor * BlockRimEmissionScale;
-            mat.SetColor("_EmissionColor", rimEmission);
-            if (rimEmission.maxColorComponent > 0.001f)
-                mat.EnableKeyword("_EMISSION");
+            float rimScale = ForceGrayBlocks ? GrayRimEmissionScale : BlockRimEmissionScale;
+            Color rimEmission = baseColor * rimScale;
+            if (ForceGrayBlocks || GetMaterialEmissionColor(mat).maxColorComponent > rimEmission.maxColorComponent + 0.05f)
+            {
+                mat.SetColor("_EmissionColor", rimEmission);
+                if (rimEmission.maxColorComponent > 0.001f)
+                    mat.EnableKeyword("_EMISSION");
+                else
+                    mat.DisableKeyword("_EMISSION");
+            }
+            else
+            {
+                Color currentEmission = GetMaterialEmissionColor(mat);
+                if (currentEmission.maxColorComponent < 0.35f)
+                {
+                    mat.SetColor("_EmissionColor", rimEmission);
+                    if (rimEmission.maxColorComponent > 0.001f)
+                        mat.EnableKeyword("_EMISSION");
+                }
+                else if (currentEmission.maxColorComponent > 0.001f)
+                {
+                    mat.EnableKeyword("_EMISSION");
+                }
+            }
         }
     }
 
@@ -526,6 +616,9 @@ public static class GameUtils
 
     static Color GetBlockRestColor(Transform blockRoot)
     {
+        if (ForceGrayBlocks)
+            return PostClearGrayColor;
+
         if (blockRoot == null)
             return Color.white;
 
@@ -547,6 +640,12 @@ public static class GameUtils
         Cube cube = blockRoot.GetComponent<Cube>();
         if (cube == null)
             return;
+
+        if (ForceGrayBlocks)
+        {
+            cube.setBlockColorType(PostClearGrayColor);
+            return;
+        }
 
         if (cube.originalColor.a > 0f)
             return;
@@ -588,7 +687,8 @@ public static class GameUtils
                 .SetTarget(blockRoot)
                 .OnComplete(() =>
                 {
-                    ApplyMaterialColors(mat, restColor, Color.black);
+                    Color finalBase = GetActivePlayColor();
+                    ApplyMaterialColors(mat, finalBase, finalBase * BlockRimEmissionScale);
                     ApplyBlockDepthLook(mat);
                 });
         }
@@ -601,18 +701,25 @@ public static class GameUtils
 
         KillBlockColorTweens(blockRoot);
 
-        Color baseColor = GetBlockRestColor(blockRoot);
+        Color baseColor = ForceGrayBlocks ? PostClearGrayColor : GetBlockRestColor(blockRoot);
+        if (ForceGrayBlocks)
+        {
+            Cube cube = blockRoot.GetComponent<Cube>();
+            if (cube != null)
+                cube.setBlockColorType(baseColor);
+        }
+
         foreach (Renderer renderer in GetBlockVisualRenderers(blockRoot))
         {
             if (renderer == null)
                 continue;
 
-            ApplyMaterialColors(renderer.material, baseColor, Color.black);
+            ApplyMaterialColors(renderer.material, baseColor, baseColor * BlockRimEmissionScale);
             ApplyBlockDepthLook(renderer.material);
         }
     }
 
-    public static void PlayLandingHighlight(Transform blockRoot, float duration = 0.4f, float emissionScale = 16f)
+    public static void PlayLandingHighlight(Transform blockRoot, float duration = 0.4f, float emissionScale = 1.6f)
     {
         if (blockRoot == null)
             return;
@@ -637,9 +744,9 @@ public static class GameUtils
             Material mat = renderer.material;
             string baseProp = GetBaseColorProperty(mat);
             Color originalBase = restColor;
-            Color originalEmission = Color.black;
+            Color originalEmission = originalBase * BlockRimEmissionScale;
             Color highlightEmission = originalBase * emissionScale;
-            Color peakBase = Color.Lerp(originalBase, Color.white, 0.45f);
+            Color peakBase = Color.Lerp(originalBase, Color.white, 0.25f);
 
             ApplyMaterialColors(mat, originalBase, originalEmission);
 
@@ -656,7 +763,12 @@ public static class GameUtils
 
             restoreActions.Add(() =>
             {
-                ApplyMaterialColors(mat, originalBase, originalEmission);
+                // 消除后可能已切灰色：恢复时以当前玩法色为准，避免 tween 把绿色刷回来
+                Color finalBase = GetActivePlayColor();
+                Cube cube = blockRoot.GetComponent<Cube>();
+                if (cube != null)
+                    cube.setBlockColorType(finalBase);
+                ApplyMaterialColors(mat, finalBase, finalBase * BlockRimEmissionScale);
                 ApplyBlockDepthLook(mat);
             });
         }
@@ -687,9 +799,9 @@ public static class GameUtils
         cam.transform.DOShakeRotation(0.2f, new Vector3(0.375f, 0.375f, 0f), 10, 90f, true);
     }
 
-    public static void ShowBlockClearScore(int blockCount, int scorePerBlock = 1)
+    public static void ShowBlockClearScore(int blockCount, int scorePerBlock = 1, int combo = 1, int lineCount = 1)
     {
-        BlockPlusOneText.ShowCenter(blockCount, scorePerBlock);
+        ComboPraiseText.ShowForClear(combo, lineCount);
     }
 
     public static void InitializeBlockVisual(GameObject block, BlockColorType colorType, bool castShadows = true)
@@ -703,26 +815,45 @@ public static class GameUtils
         attr.ColorType = colorType;
 
         ShowBlockVisual(block.transform);
-        CaptureBlockRestColor(block.transform);
-        attr.setBlockColorType(GetBlockRestColor(block.transform));
 
-        ShadowCastingMode shadowMode = castShadows ? ShadowCastingMode.On : ShadowCastingMode.Off;
+        Color cyberColor = GetColor(colorType);
+        float rim = ForceGrayBlocks
+            ? GrayRimEmissionScale
+            : (castShadows ? BlockRimEmissionScale : FallingRimEmissionScale);
+        // 直接上色；灰色模式用更低自发光，靠灯光塑形
+        foreach (Renderer renderer in GetBlockVisualRenderers(block.transform))
+        {
+            if (renderer == null) continue;
+            Material mat = renderer.material;
+            ApplyMaterialColors(mat, cyberColor, cyberColor * rim);
+            ApplyBlockDepthLook(mat);
+        }
+        attr.setBlockColorType(cyberColor);
+
+        // 灰色玩法：下落块也接阴影，方便看出光照
+        bool recv = ForceGrayBlocks || castShadows;
+        ShadowCastingMode shadowMode = castShadows || ForceGrayBlocks
+            ? ShadowCastingMode.On
+            : ShadowCastingMode.Off;
         foreach (Renderer renderer in GetBlockVisualRenderers(block.transform))
         {
             renderer.sortingOrder = 5;
             renderer.shadowCastingMode = shadowMode;
-            renderer.receiveShadows = castShadows;
-            ApplyBlockDepthLook(renderer.material);
+            renderer.receiveShadows = recv;
         }
     }
 
     public static void SetBlockShadowCasting(Transform blockRoot, bool castShadows)
     {
+        // 消除变白后始终投射/接收阴影，避免下落阶段把阴影关掉
+        if (ForceGrayBlocks)
+            castShadows = true;
+
         ShadowCastingMode shadowMode = castShadows ? ShadowCastingMode.On : ShadowCastingMode.Off;
         foreach (Renderer renderer in GetBlockVisualRenderers(blockRoot))
         {
             renderer.shadowCastingMode = shadowMode;
-            renderer.receiveShadows = castShadows;
+            renderer.receiveShadows = true;
         }
     }
 

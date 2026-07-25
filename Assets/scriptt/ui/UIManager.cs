@@ -201,7 +201,7 @@ public class UIManager : MonoBehaviour
                     continue;
 
                 // 第一关引导 UI，等 Level1.gameGo 完成后再清理
-                if (child.name == "GuideRoot" || child.name == "LevelScorePanel")
+                if (child.name == "GuideRoot" || child.name == "LevelScorePanel" || child.name == "FogVideoDebug")
                     continue;
 
                 if (panelRoots.Contains(child))
@@ -408,6 +408,7 @@ public class UIManager : MonoBehaviour
         // Score2Manager.Instance.lessStartData();
         // if(StatusContant.levelIndex>50){
             LevelManager.Instance.LoadLevel(StatusContant.levelIndex);
+            MistyForestAmbientBgm.NotifyGameplayStarted();
             // 第一关需先完成 GuideRoot 引导，再剥离 UI
             if (StatusContant.levelIndex != 1)
                 UIManager.Instance.ShowOnly("no");

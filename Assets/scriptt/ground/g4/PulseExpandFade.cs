@@ -74,9 +74,22 @@ public class PulseExpandFade : MonoBehaviour
         }
     }
 
-    void StartPulse()
+    public void StartPulse()
     {
+        PlayPulse(1f);
+    }
+
+    /// <summary>消行触发的地面扩散波；scaleMul 控制最大扩散倍率。</summary>
+    public void PlayPulse(float scaleMul = 1f)
+    {
+        scaleMul = Mathf.Max(0.4f, scaleMul);
         timer = 0f;
         playing = true;
+        duration = Mathf.Clamp(1.2f / scaleMul, 0.45f, 2.2f);
+        endScaleX = 5f * scaleMul;
+        endScaleZ = 5f * scaleMul;
+        transform.localScale = new Vector3(startScaleX, startY, startScaleZ);
+        if (targetMaterial != null)
+            targetMaterial.SetColor("_BaseColor", startColor);
     }
 }

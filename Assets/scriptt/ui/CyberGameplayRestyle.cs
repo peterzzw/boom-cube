@@ -13,7 +13,6 @@ public class CyberGameplayRestyle : MonoBehaviour
 {
     // 更暗环境，让方块投影更沉
     static readonly Color FogAmbient = new Color(0.004f, 0.008f, 0.01f, 1f);
-    static readonly Color CyanNeon = new Color(0f, 0.94f, 1f, 1f);
 
     static CyberGameplayRestyle instance;
     Coroutine retryRoutine;
@@ -170,7 +169,9 @@ public class CyberGameplayRestyle : MonoBehaviour
 
     static void ApplyWallManagers()
     {
-        Color acid = GameUtils.UnifiedBlockColor;
+        // 白色半透明墙（不再用酸绿）
+        Color wallWhite = new Color(1f, 1f, 1f, 0.32f);
+        Color wallWhiteOpaqueBoost = new Color(1f, 1f, 1f, 1f);
 
         var m4 = SceneLightManager4.Instance != null
             ? SceneLightManager4.Instance
@@ -179,30 +180,28 @@ public class CyberGameplayRestyle : MonoBehaviour
         {
             if (!m4.enabled)
                 m4.enabled = true;
-            // 场景 wallLevel=0 时强度全 0；档位乘子约 0.1，底色需抬高才看得见
             if (m4.wallLevel < 2)
                 m4.wallLevel = 2;
-            Color wallBase = acid * 5f;
-            EnsureWallColors(ref m4.wallBaseColors, wallBase);
-            m4.brightEmissionColor = acid;
+            EnsureWallColors(ref m4.wallBaseColors, wallWhiteOpaqueBoost);
+            m4.brightEmissionColor = new Color(0.85f, 0.9f, 1f, 1f);
             if (m4.panelMaterial != null && m4.wallBaseColors != null && m4.wallBaseColors.Length >= 4)
-                m4.changeColor(wallBase);
+                m4.changeColor(wallWhiteOpaqueBoost);
+            m4.OnLight();
+            m4.OnDrum(wallWhiteOpaqueBoost);
+            if (m4.emissiveMaterial != null)
+                DOTween.Kill(m4.emissiveMaterial);
+            ForceEmission(m4.emissiveMaterial, new Color(0.7f, 0.75f, 0.85f, 1f), 0.6f);
+            // 最后再涂白色半透明，避免 OnDrum/ApplyWall 盖掉
             if (m4.wallMaterial != null)
             {
                 DOTween.Kill(m4.wallMaterial);
-                TintMaterial(m4.wallMaterial, acid * 0.55f);
+                TintWallSemiTransparent(m4.wallMaterial, wallWhite);
             }
             if (m4.panelMaterial != null)
             {
                 DOTween.Kill(m4.panelMaterial);
-                TintMaterial(m4.panelMaterial, acid);
+                TintWallSemiTransparent(m4.panelMaterial, wallWhite);
             }
-            // Awake 里 OffLight 会把灯压暗：强制拉亮
-            m4.OnLight();
-            m4.OnDrum(acid);
-            if (m4.emissiveMaterial != null)
-                DOTween.Kill(m4.emissiveMaterial);
-            ForceEmission(m4.emissiveMaterial, acid, 1.6f);
         }
 
         var m1 = SceneLightManager1.Instance != null
@@ -210,10 +209,10 @@ public class CyberGameplayRestyle : MonoBehaviour
             : Object.FindObjectOfType<SceneLightManager1>(true);
         if (m1 != null)
         {
-            EnsureWallColors(ref m1.wallBaseColors, acid);
-            m1.brightEmissionColor = CyanNeon;
-            TintMaterial(m1.wallMaterial, acid * 0.45f);
-            ForceEmission(m1.emissiveMaterial, CyanNeon, 1.4f);
+            EnsureWallColors(ref m1.wallBaseColors, wallWhiteOpaqueBoost);
+            m1.brightEmissionColor = new Color(0.85f, 0.9f, 1f, 1f);
+            TintWallSemiTransparent(m1.wallMaterial, wallWhite);
+            ForceEmission(m1.emissiveMaterial, new Color(0.7f, 0.75f, 0.85f, 1f), 0.5f);
         }
     }
 
@@ -232,6 +231,34 @@ public class CyberGameplayRestyle : MonoBehaviour
             mat.SetColor("_BaseColor", color);
         if (mat.HasProperty("_Color"))
             mat.SetColor("_Color", color);
+    }
+
+    /// <summary>墙：白色 + 半透明（URP Lit Surface=Transparent）。</summary>
+    static void TintWallSemiTransparent(Material mat, Color color)
+    {
+        if (mat == null) return;
+        TintMaterial(mat, color);
+
+        if (mat.HasProperty("_Surface"))
+        {
+            mat.SetFloat("_Surface", 1f); // Transparent
+            if (mat.HasProperty("_Blend"))
+                mat.SetFloat("_Blend", 0f); // Alpha
+            mat.SetOverrideTag("RenderType", "Transparent");
+            mat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
+            mat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+            mat.SetInt("_ZWrite", 0);
+            mat.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
+            mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            mat.DisableKeyword("_ALPHAPREMULTIPLY_ON");
+        }
+
+        // 压低自发光，避免半透明墙发绿光
+        if (mat.HasProperty("_EmissionColor"))
+        {
+            mat.EnableKeyword("_EMISSION");
+            mat.SetColor("_EmissionColor", new Color(0.15f, 0.17f, 0.2f, 1f));
+        }
     }
 
     static void ForceEmission(Material mat, Color color, float intensity)

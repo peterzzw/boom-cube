@@ -59,6 +59,13 @@ public class MusicManager : MonoBehaviour
         musicMain.speedDownMusic();
     }
     public void PlayDownMusic2(int key){
+        // 落地统一走赛博音效；旧分轨 MusicInterface 仅作兜底
+        if (musicMain != null)
+        {
+            musicMain.PlayDownMusic1();
+            return;
+        }
+        if (musics == null) return;
         foreach (Transform  child in musics.transform)
         {
             MusicInterface[] playables = child.GetComponents<MusicInterface>();
@@ -138,6 +145,11 @@ public class MusicManager : MonoBehaviour
         //     }
         // }
         musicMain.KillMusic(index);
+    }
+    public void KillMusicFinale(int combo = -1)
+    {
+        if (musicMain != null)
+            musicMain.KillMusicFinale(combo);
     }
     public void PlayBoomMusic(int key){
         foreach (Transform  child in musics.transform)

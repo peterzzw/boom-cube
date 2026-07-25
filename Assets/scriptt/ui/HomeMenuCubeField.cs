@@ -8,15 +8,7 @@ using UnityEngine.UI;
 /// </summary>
 public class HomeMenuCubeField : MonoBehaviour
 {
-    static readonly Color[] Palette =
-    {
-        new Color(0f, 0.94f, 1f),
-        new Color(0f, 0.87f, 0.09f),
-        new Color(1f, 0.92f, 0.02f),
-        new Color(1f, 0.35f, 0.24f),
-        new Color(0.48f, 0.42f, 1f),
-        Color.white
-    };
+    static readonly Color[] Palette = { GameUtils.UnifiedBlockColor };
 
     class FallingCube
     {
@@ -29,19 +21,9 @@ public class HomeMenuCubeField : MonoBehaviour
         public bool alive;
     }
 
-    struct DecorCube
-    {
-        public Transform t;
-        public Vector3 baseLocal;
-        public float phase;
-        public float amp;
-        public float spinY;
-    }
-
     public static HomeMenuCubeField Instance { get; private set; }
 
     readonly List<FallingCube> falling = new List<FallingCube>();
-    readonly List<DecorCube> decor = new List<DecorCube>();
     readonly Queue<FallingCube> fallPool = new Queue<FallingCube>();
     readonly Queue<GameObject> localFragPool = new Queue<GameObject>();
 
@@ -52,37 +34,14 @@ public class HomeMenuCubeField : MonoBehaviour
     bool built;
     RawImage targetImage;
     float spawnAcc;
-    float boomAcc;
     BlockExplosion cachedFx;
-
-    // 对齐 HTML cube-field layout（左右堆 + 底部横排）
-    static readonly float[][] DecorLayout =
-    {
-        // x%, y%, sizePx, colorIdx, ry, rz, delay, glow(1/0)
-        new[] { 4f, 58f, 58f, 0f, 38f, -8f, 0f, 1f },
-        new[] { 9f, 68f, 48f, 1f, 32f, 4f, 0.2f, 1f },
-        new[] { 2f, 42f, 44f, 2f, 40f, 10f, 0.4f, 0f },
-        new[] { 12f, 48f, 52f, 3f, 28f, -4f, 0.15f, 0f },
-        new[] { 7f, 30f, 40f, 4f, 44f, 6f, 0.55f, 0f },
-        new[] { 15f, 72f, 36f, 0f, 36f, -12f, 0.3f, 1f },
-        new[] { 88f, 56f, 56f, 1f, -34f, 6f, 0.1f, 1f },
-        new[] { 82f, 66f, 46f, 2f, -30f, -5f, 0.25f, 0f },
-        new[] { 92f, 40f, 50f, 0f, -40f, 8f, 0.45f, 1f },
-        new[] { 78f, 46f, 42f, 3f, -28f, -3f, 0.2f, 0f },
-        new[] { 86f, 28f, 38f, 5f, -36f, 12f, 0.6f, 0f },
-        new[] { 74f, 72f, 44f, 4f, -32f, -8f, 0.35f, 0f },
-        new[] { 28f, 82f, 40f, 0f, 30f, -4f, 0.1f, 1f },
-        new[] { 36f, 86f, 48f, 1f, 34f, 3f, 0.25f, 1f },
-        new[] { 46f, 80f, 44f, 2f, 28f, -6f, 0.4f, 0f },
-        new[] { 55f, 87f, 50f, 3f, 36f, 5f, 0.15f, 0f },
-        new[] { 64f, 82f, 42f, 0f, 32f, -2f, 0.5f, 1f },
-        new[] { 72f, 88f, 36f, 4f, 40f, 8f, 0.3f, 0f },
-    };
+    float explodeLocalY = -2.2f;
 
     const float StageHalfW = 4.2f;
     const float SpawnY = 3.4f;
-    const float GroundY = -2.8f;
-    const int MaxFalling = 14;
+    const float ExplodeScreenBottomPx = 200f;
+    const float FallPlaneLocalZ = 1.2f;
+    const int MaxFalling = 6;
     const float FragmentEmissionIntensity = 20f;
 
     public static HomeMenuCubeField Ensure(RectTransform mainRt)
@@ -233,7 +192,7 @@ public class HomeMenuCubeField : MonoBehaviour
         for (int i = 0; i < MaxFalling; i++)
             fallPool.Enqueue(CreateFalling());
 
-        SpawnDecorCubes();
+        RecalcExplodeHeight();
 
         built = true;
         if (targetImage != null)
@@ -242,49 +201,14 @@ public class HomeMenuCubeField : MonoBehaviour
         TryBindExplosionFx();
     }
 
-    void SpawnDecorCubes()
+    /// <summary>把「距屏幕底边 200px」换成舞台局部 Y，避免 viewport 抖动导致半空就炸。</summary>
+    void RecalcExplodeHeight()
     {
-        decor.Clear();
-        for (int i = 0; i < DecorLayout.Length; i++)
-        {
-            var d = DecorLayout[i];
-            float xp = d[0], yp = d[1], sizePx = d[2];
-            int ci = Mathf.Clamp(Mathf.RoundToInt(d[3]), 0, Palette.Length - 1);
-            float ry = d[4], rz = d[5], delay = d[6];
-            bool glow = d[7] > 0.5f;
-
-            // 屏幕百分比 → 舞台局部（中间留给菜单）
-            float x = (xp / 100f - 0.5f) * StageHalfW * 2f;
-            float y = (0.5f - yp / 100f) * 5.4f;
-            float z = 0.35f + (i % 3) * 0.25f;
-            float size = sizePx / 110f;
-
-            var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            go.name = "DecorCube_" + i;
-            go.transform.SetParent(stage, false);
-            Object.Destroy(go.GetComponent<Collider>());
-            go.transform.localPosition = new Vector3(x, y, z);
-            go.transform.localRotation = Quaternion.Euler(-28f, ry, rz);
-            go.transform.localScale = Vector3.one * size;
-
-            var rend = go.GetComponent<Renderer>();
-            if (cubeShader != null)
-            {
-                Color col = Palette[ci];
-                rend.material = MakeMat(col);
-                if (glow && rend.material.HasProperty("_EmissionColor"))
-                    rend.material.SetColor("_EmissionColor", col * 0.45f);
-            }
-
-            decor.Add(new DecorCube
-            {
-                t = go.transform,
-                baseLocal = go.transform.localPosition,
-                phase = delay * Mathf.PI * 2f,
-                amp = 0.09f,
-                spinY = (ry >= 0f ? 8f : -8f)
-            });
-        }
+        if (cubeCam == null || stage == null) return;
+        float vpY = ExplodeScreenBottomPx / Mathf.Max(1f, Screen.height);
+        float dist = Mathf.Abs(cubeCam.transform.localPosition.z - FallPlaneLocalZ);
+        Vector3 world = cubeCam.ViewportToWorldPoint(new Vector3(0.5f, vpY, dist));
+        explodeLocalY = stage.InverseTransformPoint(world).y;
     }
 
     void TryBindExplosionFx()
@@ -317,12 +241,12 @@ public class HomeMenuCubeField : MonoBehaviour
         var mat = new Material(cubeShader);
         if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", col);
         if (mat.HasProperty("_Color")) mat.SetColor("_Color", col);
-        if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", 0.4f);
-        if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", 0.05f);
+        if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", 0.42f);
+        if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", 0.02f);
         if (mat.HasProperty("_EmissionColor"))
         {
             mat.EnableKeyword("_EMISSION");
-            mat.SetColor("_EmissionColor", col * 0.15f);
+            mat.SetColor("_EmissionColor", col * GameUtils.BlockRimEmissionScale);
         }
         return mat;
     }
@@ -335,7 +259,14 @@ public class HomeMenuCubeField : MonoBehaviour
         if (rend.material.HasProperty("_Color"))
             rend.material.SetColor("_Color", col);
         if (rend.material.HasProperty("_EmissionColor"))
-            rend.material.SetColor("_EmissionColor", col * 0.15f);
+        {
+            rend.material.EnableKeyword("_EMISSION");
+            rend.material.SetColor("_EmissionColor", col * GameUtils.BlockRimEmissionScale);
+        }
+        if (rend.material.HasProperty("_Metallic"))
+            rend.material.SetFloat("_Metallic", 0.02f);
+        if (rend.material.HasProperty("_Smoothness"))
+            rend.material.SetFloat("_Smoothness", 0.42f);
     }
 
     void SpawnFalling()
@@ -350,7 +281,7 @@ public class HomeMenuCubeField : MonoBehaviour
         float x = left
             ? Random.Range(-StageHalfW, -StageHalfW * 0.45f)
             : Random.Range(StageHalfW * 0.45f, StageHalfW);
-        float z = Random.Range(0.6f, 2.2f);
+        float z = FallPlaneLocalZ + Random.Range(-0.3f, 0.5f);
         float size = Random.Range(0.16f, 0.32f);
         Color col = Palette[Random.Range(0, Palette.Length)];
 
@@ -360,7 +291,7 @@ public class HomeMenuCubeField : MonoBehaviour
         cube.t.localScale = Vector3.one * size;
         cube.size = size;
         cube.color = col;
-        cube.velocity = new Vector3(Random.Range(-0.075f, 0.075f), -Random.Range(0.55f, 1.1f), 0f);
+        cube.velocity = new Vector3(Random.Range(-0.01875f, 0.01875f), -Random.Range(0.1375f, 0.275f), 0f);
         cube.angular = Random.insideUnitSphere * 180f;
         cube.alive = true;
         ApplyColor(cube.rend, col);
@@ -488,39 +419,12 @@ public class HomeMenuCubeField : MonoBehaviour
         if (!show) return;
 
         float dt = Time.unscaledDeltaTime;
-        float t = Time.unscaledTime;
-
-        // 静态装饰轻微上下漂 + 慢转（对齐 HTML cube-float）
-        for (int i = 0; i < decor.Count; i++)
-        {
-            var d = decor[i];
-            if (d.t == null) continue;
-            float bob = Mathf.Sin(t * (Mathf.PI * 2f / 4.2f) + d.phase) * d.amp;
-            d.t.localPosition = d.baseLocal + new Vector3(0f, bob, 0f);
-            d.t.Rotate(0f, d.spinY * dt, 0f, Space.Self);
-        }
 
         spawnAcc += dt;
-        if (spawnAcc > 0.42f)
+        if (spawnAcc > 0.9f)
         {
             spawnAcc = 0f;
             SpawnFalling();
-        }
-
-        boomAcc += dt;
-        if (boomAcc > 2.6f)
-        {
-            boomAcc = 0f;
-            bool left = Random.value < 0.5f;
-            float x = left
-                ? Random.Range(-StageHalfW * 0.95f, -StageHalfW * 0.55f)
-                : Random.Range(StageHalfW * 0.55f, StageHalfW * 0.95f);
-            float y = Random.Range(-0.8f, 1.6f);
-            PlayGameExplosion(
-                stage.TransformPoint(new Vector3(x, y, 1.2f)),
-                Palette[Random.Range(0, Palette.Length)],
-                0.12f,
-                2);
         }
 
         for (int i = falling.Count - 1; i >= 0; i--)
@@ -528,14 +432,16 @@ public class HomeMenuCubeField : MonoBehaviour
             var c = falling[i];
             if (!c.alive) { falling.RemoveAt(i); continue; }
 
-            c.velocity.y -= 1.4f * dt;
+            c.velocity.y -= 0.35f * dt;
             c.t.localPosition += c.velocity * dt;
             c.t.Rotate(c.angular * dt, Space.Self);
 
-            if (c.t.localPosition.y <= GroundY)
+            // 统一落到距底边约 200px 的高度再炸（不再有定时半空爆炸）
+            if (c.t.localPosition.y <= explodeLocalY)
             {
-                if (Random.value < 0.65f)
-                    PlayGameExplosion(c.t.position, c.color, Mathf.Clamp(c.size * 0.45f, 0.08f, 0.16f), 2);
+                Vector3 boomPos = c.t.position;
+                boomPos.y = stage.TransformPoint(new Vector3(0f, explodeLocalY, FallPlaneLocalZ)).y;
+                PlayGameExplosion(boomPos, c.color, Mathf.Clamp(c.size * 0.45f, 0.08f, 0.16f), 2);
                 RecycleFalling(c);
                 falling.RemoveAt(i);
             }

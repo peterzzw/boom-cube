@@ -643,7 +643,7 @@ public class PlayerController : MonoBehaviour
 
     void PlayLandingSoundIfNeeded()
     {
-        if (downType != 2 && !isBoomCombe)
+        if (!isBoomCombe)
             MainManager.PlayDownMusic1();
     }
     void  goonCreate(){
@@ -1258,7 +1258,6 @@ public class PlayerController : MonoBehaviour
             float duration =.5f;
             List<GameObject> result2 = GetLowestYClones();
             int pendingBounces = 0;
-            MainManager.DownMusic2();
             
             foreach (GameObject clone in clones)
             {
@@ -2263,6 +2262,12 @@ public class PlayerController : MonoBehaviour
         DOTween.Kill("LandingFallback");
         DOTween.Kill("BoomFallback");
         DOTween.Kill("GamePlay");
+        int endedCombo = killCount;
+        // 3 层以上连击结束后补短促增益爆音；单层只保留脉冲
+        if (endedCombo >= 2)
+            AtmosphereProxy.OnClearComboEnd(endedCombo);
+        if (endedCombo >= 3)
+            MainManager.KillMusicFinale(endedCombo);
         isBoomCombe = false;
         isDownboom = false;
         isCombed = false;
@@ -2657,8 +2662,11 @@ public class PlayerController : MonoBehaviour
             return;
         }
         killCount++;
-        if (FloatTextManager.Instance != null && desList.Count > 0)
-            FloatTextManager.Instance.Show("+" + desList.Count * killCount, desList.Count * killCount, killCount, desList[0].transform);
+        // 旧技能链路径：按块数粗估行数，并驱动 BGM
+        int approxLines = Mathf.Max(1, desList.Count / 10);
+        AtmosphereProxy.OnClearReact(approxLines, killCount);
+        if (killCount == 1)
+            GameUtils.EnablePostClearGrayFromPlayer(this);
 
         float time = (0.1f-killCount*.01f)<0.01f?0.01f:(0.5f-killCount*.1f);
         DOVirtual.DelayedCall(time, () =>
@@ -2681,7 +2689,7 @@ public class PlayerController : MonoBehaviour
                     AtmosphereProxy.SetTheme(c);
                 }
                 MainManager.KillMusic(killCount);
-                MainManager.PlayBoom(desList);
+                MainManager.PlayBoom(desList, killCount, approxLines);
                 foreach (GameObject b in desList)
                 {
                     if (b == null) continue;
@@ -2712,7 +2720,7 @@ public class PlayerController : MonoBehaviour
     {
         FinishBoomChain();
     }
-    void PlayLineClearPresentation(List<GameObject> desList)
+    void PlayLineClearPresentation(List<GameObject> desList, int lineCount = 1)
     {
         Camera cam = Camera.main;
         if (cam != null)
@@ -2721,6 +2729,9 @@ public class PlayerController : MonoBehaviour
         ScheduleBoomFallback();
 
         killCount++;
+        AtmosphereProxy.OnClearReact(Mathf.Max(1, lineCount), killCount);
+        if (killCount == 1)
+            GameUtils.EnablePostClearGrayFromPlayer(this);
 
         var fxData = new List<(Vector3 pos, Color color)>(desList.Count);
         foreach (GameObject b in desList)
@@ -2754,10 +2765,10 @@ public class PlayerController : MonoBehaviour
         }
     }
 
-    void ApplyLineClearRemoval(List<GameObject> desList)
+    void ApplyLineClearRemoval(List<GameObject> desList, int lineCount = 1)
     {
         MainManager.KillMusic(killCount);
-        MainManager.PlayBoom(desList);
+        MainManager.PlayBoom(desList, killCount, lineCount);
         foreach (GameObject b in desList)
         {
             if (b == null) continue;
@@ -2779,7 +2790,8 @@ public class PlayerController : MonoBehaviour
             return;
         }
 
-        PlayLineClearPresentation(desList);
+        int lineCount = TetrisChecker.CountFullLines(blocks);
+        PlayLineClearPresentation(desList, Mathf.Max(1, lineCount));
 
         if (Level1.AwaitingColLineClear)
             Level1.NotifyColLineClear();
@@ -2791,11 +2803,12 @@ public class PlayerController : MonoBehaviour
             clearedCells.Add(b.transform.position);
         }
 
+        int clearLines = Mathf.Max(1, lineCount);
         DOVirtual.DelayedCall(0.08f, () =>
         {
             try
             {
-                ApplyLineClearRemoval(desList);
+                ApplyLineClearRemoval(desList, clearLines);
                 if (desList.Count >= CollapseMinClearCount)
                     skillShakeGround();
                 else

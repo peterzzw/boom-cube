@@ -13,8 +13,8 @@ public class HtmlStyleHomeMenu : MonoBehaviour
 {
     public static HtmlStyleHomeMenu Instance { get; private set; }
 
-    static readonly Color BoomCyan = new Color(0f, 0.941f, 1f, 1f);
-    static readonly Color CubeGreen = new Color(0f, 0.867f, 0.093f, 1f);
+    static readonly Color BoomCyan = new Color(0f, 0.94f, 1f, 1f);
+    static readonly Color CubeGreen = new Color(0.15f, 1f, 0.35f, 1f);
     static readonly Color SelectedYellow = new Color(1f, 0.922f, 0.016f, 1f);
 
     bool styledInit;
@@ -356,6 +356,8 @@ public class HtmlMenuButtonVisual : MonoBehaviour,
 
     public void OnPointerEnter(PointerEventData eventData)
     {
+        if (!hovering && MusicManager.Instance != null)
+            MusicManager.Instance.changeCubeMusic();
         hovering = true;
         Apply(true);
     }

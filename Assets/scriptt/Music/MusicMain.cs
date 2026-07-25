@@ -22,12 +22,66 @@ public class MusicMain : MonoBehaviour,MusicInterface
     public int id => 21;
     private bool isMusicStopped = false;
     public AudioSource[] audioSources;
-    
+    AudioSource sfxOneShot;
+    AudioSource sfxPitch;
+    int lastClearCombo;
+
     void Start(){
         audioSources = GetComponentsInChildren<AudioSource>(includeInactive: true);
         // AudioSource[] audioSources = GetComponentsInChildren<AudioSource>(includeInactive: true);
         PlayAllAudio();
+        MitBitSfxRuntime.EnsureLoaded();
     }
+
+    AudioSource SfxSource()
+    {
+        MitBitSfxRuntime.EnsureLoaded();
+        if (source2 != null)
+        {
+            source2.pitch = 1f;
+            return source2;
+        }
+        if (sfxOneShot == null)
+        {
+            var go = new GameObject("MitCyberSfxSource");
+            go.transform.SetParent(transform, false);
+            sfxOneShot = go.AddComponent<AudioSource>();
+            sfxOneShot.playOnAwake = false;
+            sfxOneShot.spatialBlend = 0f;
+        }
+        sfxOneShot.pitch = 1f;
+        return sfxOneShot;
+    }
+
+    AudioSource PitchSfxSource()
+    {
+        if (sfxPitch == null)
+        {
+            var go = new GameObject("MitCyberSfxPitch");
+            go.transform.SetParent(transform, false);
+            sfxPitch = go.AddComponent<AudioSource>();
+            sfxPitch.playOnAwake = false;
+            sfxPitch.spatialBlend = 0f;
+        }
+        return sfxPitch;
+    }
+
+    void PlaySfx(AudioClip clip, float volume = 1f)
+    {
+        if (clip == null) return;
+        AudioSource src = SfxSource();
+        if (src != null)
+            src.PlayOneShot(clip, volume);
+    }
+
+    void PlaySfxPitched(AudioClip clip, float pitch, float volume = 1f)
+    {
+        if (clip == null) return;
+        AudioSource src = PitchSfxSource();
+        src.pitch = Mathf.Clamp(pitch, 0.5f, 2.5f);
+        src.PlayOneShot(clip, volume);
+    }
+
      public void stopAllAudio()
     {
         
@@ -38,34 +92,47 @@ public class MusicMain : MonoBehaviour,MusicInterface
     }
     public void PlayDownMusic1(){
         MitBitSfxRuntime.EnsureLoaded();
-        if (MitBitSfxRuntime.Land != null && source2 != null)
+        if (MitBitSfxRuntime.Land != null)
         {
-            source2.PlayOneShot(MitBitSfxRuntime.Land, 1f);
+            PlayLandDebounced();
             return;
         }
         if (audioSources != null && audioSources.Length > 2 && audioSources[2] != null)
             audioSources[2].Play();
     }
+
+    float lastLandSfxTime = -10f;
+    void PlayLandDebounced()
+    {
+        float now = Time.unscaledTime;
+        if (now - lastLandSfxTime < 0.08f)
+            return;
+        lastLandSfxTime = now;
+        PlaySfx(MitBitSfxRuntime.Land, 1f);
+    }
+
+    public void PlayDownMusic2(){
+        MitBitSfxRuntime.EnsureLoaded();
+        if (MitBitSfxRuntime.Land != null)
+        {
+            // 与 PlayDownMusic1 共用同一落地音，走防抖，避免叠两声
+            PlayLandDebounced();
+            return;
+        }
+        if (audioSources != null && audioSources.Length > 8 && audioSources[8] != null)
+            audioSources[8].Play();
+    }
     public void xiyinEndMusic(){
         source2.PlayOneShot(clipXiyin,1f);
     }
-    public  void newCombeMusic(int index){
-        // if (index==1)
-        // {
-        //     source2.pitch = 1.5f;
-        //     source2.PlayOneShot(newCombeClip,1f);
-        // }
-        // if (index==2)
-        // {
-            source2.pitch = 2;
-            source2.PlayOneShot(newCombeClip,1f);
-        // }
+    public void newCombeMusic(int index){
+        MitBitSfxRuntime.EnsureLoaded();
+        AudioClip clip = MitBitSfxRuntime.ClearChord != null ? MitBitSfxRuntime.ClearChord : MitBitSfxRuntime.Transform;
+        PlaySfxPitched(clip, 1f + 0.08f * Mathf.Max(0, index), 0.85f);
     }
     public void PlayDownBoom(){
         MitBitSfxRuntime.EnsureLoaded();
-        AudioClip clip = MitBitSfxRuntime.Clear != null ? MitBitSfxRuntime.Clear : clipBoom;
-        if (clip != null && source2 != null)
-            source2.PlayOneShot(clip, 1f);
+        PlaySfx(MitBitSfxRuntime.ClearGain != null ? MitBitSfxRuntime.ClearGain : MitBitSfxRuntime.Clear, 1f);
     }
     public void DefeatMusic(){
         
@@ -84,50 +151,63 @@ public class MusicMain : MonoBehaviour,MusicInterface
         source2.PlayOneShot(vectoryBoomClip,1f);
     }
     public void GetScoreMusic(){
-        audioSources[5].Play();
+        MitBitSfxRuntime.EnsureLoaded();
+        PlaySfx(MitBitSfxRuntime.Ui != null ? MitBitSfxRuntime.Ui : MitBitSfxRuntime.Move, 0.9f);
     }
     public void BlockbreakingMusic(){
         MitBitSfxRuntime.EnsureLoaded();
-        if (MitBitSfxRuntime.Clear != null && source2 != null)
+        if (MitBitSfxRuntime.Clear != null)
         {
-            source2.PlayOneShot(MitBitSfxRuntime.Clear, 1f);
+            PlaySfx(MitBitSfxRuntime.Clear, 1f);
             return;
         }
         if (audioSources != null && audioSources.Length > 9 && audioSources[9] != null)
             audioSources[9].Play();
     }
     public void NoWayMusic(){
-        audioSources[10].Play();
+        MitBitSfxRuntime.EnsureLoaded();
+        if (MitBitSfxRuntime.Wall != null)
+        {
+            PlaySfx(MitBitSfxRuntime.Wall, 0.75f);
+            return;
+        }
+        if (audioSources != null && audioSources.Length > 10 && audioSources[10] != null)
+            audioSources[10].Play();
     }
     public void ButtonChioseMusic(){
-        audioSources[11].Play();
+        MitBitSfxRuntime.EnsureLoaded();
+        PlaySfx(MitBitSfxRuntime.Ui != null ? MitBitSfxRuntime.Ui : MitBitSfxRuntime.Move, 1f);
     }
     public void ShakeMusic(){
-        sourceCut.PlayOneShot(clipBoom, 1f);
+        MitBitSfxRuntime.EnsureLoaded();
+        PlaySfx(MitBitSfxRuntime.Wall != null ? MitBitSfxRuntime.Wall : clipBoom, 0.9f);
     }
     public void donotMusic(){
-        audioSources[13].Play();
+        MitBitSfxRuntime.EnsureLoaded();
+        if (MitBitSfxRuntime.Wall != null)
+        {
+            PlaySfx(MitBitSfxRuntime.Wall, 0.75f);
+            return;
+        }
+        if (audioSources != null && audioSources.Length > 13 && audioSources[13] != null)
+            audioSources[13].Play();
     }
     public void speedDownMusic(){
-        source2.PlayOneShot(clip,1f);
-        
+        MitBitSfxRuntime.EnsureLoaded();
+        PlaySfx(MitBitSfxRuntime.Move != null ? MitBitSfxRuntime.Move : clip, 1f);
     }
     public void changeCubeMusic(){
         MitBitSfxRuntime.EnsureLoaded();
         AudioClip clip = MitBitSfxRuntime.Transform != null ? MitBitSfxRuntime.Transform : changeCubeClip;
-        if (clip != null && source2 != null)
-            source2.PlayOneShot(clip, 1f);
+        PlaySfx(clip, 1f);
     }
     public void FlyMusic(){
-        audioSources[6].Play();
+        MitBitSfxRuntime.EnsureLoaded();
+        PlaySfxPitched(MitBitSfxRuntime.Transform != null ? MitBitSfxRuntime.Transform : MitBitSfxRuntime.Move, 1.35f, 0.8f);
     }
     public void CountdownMusic(){
-        
-        audioSources[7].Play();
-    }
-    public void PlayDownMusic2(){
-        
-        audioSources[8].Play();
+        MitBitSfxRuntime.EnsureLoaded();
+        PlaySfx(MitBitSfxRuntime.Ui != null ? MitBitSfxRuntime.Ui : MitBitSfxRuntime.Move, 1f);
     }
     public void DownMusic(){
         
@@ -136,20 +216,72 @@ public class MusicMain : MonoBehaviour,MusicInterface
     public void KillMusic(int combo)
     {
         MitBitSfxRuntime.EnsureLoaded();
-        float combePit= 1+.8f*combo;
-        if (combePit>6)
+        lastClearCombo = Mathf.Max(1, combo);
+
+        AudioClip pulse = MitBitSfxRuntime.Clear != null ? MitBitSfxRuntime.Clear : clipCut;
+        AudioClip chord = MitBitSfxRuntime.ClearChord;
+
+        // 1~2 层：单脉冲；3 层以上：脉冲底 + 叠加和弦
+        if (combo < 3)
         {
-            combePit = 6;
+            float pitch = combo <= 1 ? 1f : 1.08f;
+            if (sourceBoom != null)
+            {
+                sourceBoom.pitch = pitch;
+                if (pulse != null)
+                    sourceBoom.PlayOneShot(pulse, 1f);
+            }
+            else
+                PlaySfxPitched(pulse, pitch, 1f);
+            return;
         }
-        sourceBoom.pitch = combePit;
-        AudioClip clip = MitBitSfxRuntime.Clear != null ? MitBitSfxRuntime.Clear : clipCut;
-        sourceBoom.PlayOneShot(clip, 1f);
+
+        // 3+：叠加和弦，层数越高多叠几层音程
+        PlaySfx(pulse, 0.55f);
+        if (chord != null)
+        {
+            PlaySfx(chord, 0.95f);
+            if (combo >= 4)
+                PlaySfxPitched(chord, 1.12f, 0.72f);
+            if (combo >= 5)
+                PlaySfxPitched(chord, 1.26f, 0.62f);
+            if (combo >= 6)
+                PlaySfxPitched(chord, 1.4f, 0.5f);
+        }
+        else if (pulse != null)
+        {
+            PlaySfxPitched(pulse, 1.2f, 0.8f);
+            PlaySfxPitched(pulse, 1.5f, 0.65f);
+        }
+    }
+
+    /// <summary>连击链结束：短促增益爆音。</summary>
+    public void KillMusicFinale(int combo = -1)
+    {
+        MitBitSfxRuntime.EnsureLoaded();
+        int c = combo >= 0 ? combo : lastClearCombo;
+        if (c <= 0) return;
+
+        AudioClip gain = MitBitSfxRuntime.ClearGain != null
+            ? MitBitSfxRuntime.ClearGain
+            : (MitBitSfxRuntime.Clear != null ? MitBitSfxRuntime.Clear : clipBoom);
+        float vol = c >= 3 ? 1f : 0.75f;
+        if (sourceBoom != null)
+        {
+            sourceBoom.pitch = 1f;
+            if (gain != null)
+                sourceBoom.PlayOneShot(gain, vol);
+        }
+        else
+            PlaySfx(gain, vol);
+
+        lastClearCombo = 0;
     }
     public void PlayMoveMusic(){
         MitBitSfxRuntime.EnsureLoaded();
-        if (MitBitSfxRuntime.Move != null && source2 != null)
+        if (MitBitSfxRuntime.Move != null)
         {
-            source2.PlayOneShot(MitBitSfxRuntime.Move, 0.85f);
+            PlaySfx(MitBitSfxRuntime.Move, 0.85f);
             return;
         }
         if (audioSources != null && audioSources.Length > 3 && audioSources[3] != null)
