@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.UI;
 using System;
 using TMPro;
 using DG.Tweening;
@@ -61,8 +62,8 @@ public class Level1:MonoBehaviour,LevelInterface{
         new Vector2(397f, 0f),
         new Vector2(428f, -227f),
     };
-    /// <summary>分数 Fill 引导：提示文案距分数面板底部的垂直间距。</summary>
-    const float ScoreFillTipBelowPanelOffset = 200f;
+    /// <summary>分数 Fill 引导：提示文案与分数面板垂直居中对齐；水平留在面板右侧。</summary>
+    const float ScoreFillTipRightGap = 24f;
     const string MovePracticeHintKey = "Info_yindi_MovePractice";
     const string RotatePracticeHintKey = "Info_yindi_RotatePractice";
     const string LookPracticeHintKey = "Info_yindi_LookPractice";
@@ -197,7 +198,7 @@ public class Level1:MonoBehaviour,LevelInterface{
             );
             StatusContant.moveType=1;
         }
-        else if (StatusContant.levelIndex==2)
+        else if (StatusContant.levelIndex==2 || StatusContant.levelIndex == ChapterUtil.Chapter2FirstLevelId)
         {
             BlockColorType[] colors = new BlockColorType[]
             {
@@ -237,7 +238,7 @@ public class Level1:MonoBehaviour,LevelInterface{
             StatusContant.moveType=1;
         }
         // List<GameObject> cutList = MoreCube.Instance.getCutCubes();
-        Sequence sequence = DOTween.Sequence();
+        Sequence sequence = DOTween.Sequence().SetUpdate(true);
         // int index = 0;
         // playerController.go();
         //     // UIprogessHideOr();
@@ -301,9 +302,16 @@ public class Level1:MonoBehaviour,LevelInterface{
                         
                 //     // });
                 // }else{
+                if (StatusContant.levelIndex == 1)
+                {
                     sequence.Join(
-                        clone.transform.DOMove(point, 0.5f).SetEase(Ease.Linear)
+                        clone.transform.DOMove(point, 0.5f).SetEase(Ease.Linear).SetUpdate(true)
                     );
+                }
+                else
+                {
+                    clone.transform.position = point;
+                }
                 // }
                 
                 // clone.transform.DOScale(Vector3.one, 1f).SetEase(Ease.OutBack);
@@ -350,26 +358,63 @@ public class Level1:MonoBehaviour,LevelInterface{
                 //     //     // cutList[0].transform.localScale = Vector3.zero;
                 //     // })
                 // )
-                sequence.Join(
-                    clone.transform.DOMove(point, 0.5f).SetEase(Ease.Linear)
-                );
+                if (StatusContant.levelIndex == 1)
+                {
+                    sequence.Join(
+                        clone.transform.DOMove(point, 0.5f).SetEase(Ease.Linear).SetUpdate(true)
+                    );
+                }
+                else
+                {
+                    clone.transform.position = point;
+                }
             }
+        }
+
+        if (StatusContant.levelIndex != 1)
+        {
+            if (sequence != null)
+                sequence.Kill(false);
+            BeginPlayAfterReady();
+            return;
         }
         
         sequence.OnComplete(() =>
         {
-           playerController.go();
-            // UIprogessHideOr();
-            StatusContant.isAutogenerate = 0;
-            StatusContant.UPDATEFLAG=1;
-            StatusContant.FLAG=1;
-            
-            
+           BeginPlayAfterReady();
         });
+    }
+
+    void BeginPlayAfterReady()
+    {
+        Time.timeScale = 1f;
+        Time.fixedDeltaTime = 0.02f;
+
+        if (playerController != null)
+            playerController.clearTutorialPauseAutoFall = false;
+
+        StatusContant.isAutogenerate = 0;
+        StatusContant.UPDATEFLAG = 1;
+        StatusContant.FLAG = 1;
+        StatusContant.GAMESTATUS = 1;
+        if (ChapterUtil.PlaysLikeChapter1Level2)
+        {
+            StatusContant.moveType = 1;
+            StatusContant.FILDTYPE = 1;
+        }
+
+        if (StatusContant.down1_speed <= 0.0001f)
+            StatusContant.down1_speed = 0.02f;
+
+        InputStatus.SetAll(true);
+        playerController.go();
+        Debug.Log($"[Level1] BeginPlay level={StatusContant.levelIndex} clones={playerController.clones?.Count} speed={StatusContant.down1_speed} FLAG={StatusContant.FLAG} GS={StatusContant.GAMESTATUS} move={StatusContant.moveType}");
     }
     public void startGame(){
         if (StatusContant.levelIndex==1)
         {
+            LevelAtmosphereGate.ApplyForCurrentLevel();
+            Level1BlackBackdrop.Apply();
             ResetLevel1TutorialState();
             if (UIManager.Instance != null)
                 UIManager.Instance.PrepareGuideUI();
@@ -486,8 +531,36 @@ public class Level1:MonoBehaviour,LevelInterface{
         return nextBtn as RectTransform;
     }
 
+    bool IsGuideNextButtonReady()
+    {
+        if (yindao == null || !yindao.activeInHierarchy)
+            return false;
+
+        RectTransform nextBtn = GetGuideNextButtonRect();
+        if (nextBtn == null || !nextBtn.gameObject.activeInHierarchy)
+            return false;
+
+        Button btn = nextBtn.GetComponent<Button>();
+        return btn == null || btn.interactable;
+    }
+
+    bool TryAdvanceGuideWithEnter()
+    {
+        if (!Input.GetKeyDown(KeyCode.Return) && !Input.GetKeyDown(KeyCode.KeypadEnter))
+            return false;
+        if (!IsGuideNextButtonReady())
+            return false;
+
+        showText();
+        return true;
+    }
+
     void Update()
     {
+        // 引导 Next 可见时：Enter / 小键盘 Enter 等同点击下一步
+        if (TryAdvanceGuideWithEnter())
+            return;
+
         if (shapeGuideRunning && keyGuideProgress != null)
         {
             if (Input.GetKeyDown(GameUtils.GetKeyForAction("shapeswitch"))
@@ -695,7 +768,7 @@ public class Level1:MonoBehaviour,LevelInterface{
             scoreFillGuideRunning = false;
             yindao.SetActive(false);
             SetGuideOverlayVisible(false);
-            gameGo();
+            FinishTutorialOfferChallenge();
             return;
         }
 
@@ -889,7 +962,7 @@ public class Level1:MonoBehaviour,LevelInterface{
             fillTarget = LevelScorePanel.GetFillRect();
         if (fillTarget == null || yindao == null)
         {
-            gameGo();
+            FinishTutorialOfferChallenge();
             return;
         }
 
@@ -1329,7 +1402,7 @@ public class Level1:MonoBehaviour,LevelInterface{
 
         RectTransform rt = tip.rectTransform;
         rt.localScale = Vector3.one;
-        rt.pivot = new Vector2(0.5f, 0.5f);
+        rt.pivot = new Vector2(0f, 0.5f);
 
         RectTransform parent = rt.parent as RectTransform;
         if (parent == null)
@@ -1337,14 +1410,17 @@ public class Level1:MonoBehaviour,LevelInterface{
 
         Canvas.ForceUpdateCanvases();
 
-        rt.anchorMin = new Vector2(0f, 0.5f);
-        rt.anchorMax = new Vector2(1f, 0.5f);
-        rt.sizeDelta = new Vector2(0f, 72f);
+        // 与分数面板同一高度（垂直居中对齐），文字放在面板右侧
+        Vector3 panelCenter = scorePanel.TransformPoint(scorePanel.rect.center);
+        Vector3 panelRightCenter = scorePanel.TransformPoint(
+            new Vector3(scorePanel.rect.xMax, scorePanel.rect.center.y, 0f));
+        Vector3 localCenter = parent.InverseTransformPoint(panelCenter);
+        Vector3 localRight = parent.InverseTransformPoint(panelRightCenter);
 
-        Vector3 panelBottomCenter = scorePanel.TransformPoint(
-            new Vector3(scorePanel.rect.center.x, scorePanel.rect.yMin, 0f));
-        float tipY = parent.InverseTransformPoint(panelBottomCenter).y - ScoreFillTipBelowPanelOffset;
-        rt.anchoredPosition = new Vector2(0f, tipY);
+        rt.anchorMin = new Vector2(0.5f, 0.5f);
+        rt.anchorMax = new Vector2(0.5f, 0.5f);
+        rt.sizeDelta = new Vector2(420f, 72f);
+        rt.anchoredPosition = new Vector2(localRight.x + ScoreFillTipRightGap, localCenter.y);
 
         tip.fontSize = 28f;
         tip.color = Color.white;
@@ -1353,8 +1429,8 @@ public class Level1:MonoBehaviour,LevelInterface{
         TMP_FontAsset font = GetClearTutorialTipFont();
         if (font != null)
             tip.font = font;
-        tip.alignment = TextAlignmentOptions.Center;
-        tip.horizontalAlignment = HorizontalAlignmentOptions.Center;
+        tip.alignment = TextAlignmentOptions.Left;
+        tip.horizontalAlignment = HorizontalAlignmentOptions.Left;
         tip.verticalAlignment = VerticalAlignmentOptions.Middle;
         tip.enableWordWrapping = true;
     }
@@ -1425,6 +1501,46 @@ public class Level1:MonoBehaviour,LevelInterface{
             guideHighlight.hole.gameObject.SetActive(visible);
     }
 
+    /// <summary>引导全部结束后：收束 UI，弹「开启挑战」，不直接开打。</summary>
+    void FinishTutorialOfferChallenge()
+    {
+        StopClearTutorialArrowBlink();
+        IsClearTutorialRunning = false;
+        IsMoveKeyGuideRunning = false;
+        shapeGuideRunning = false;
+        scoreFillGuideRunning = false;
+        shapeGuidePhase = ShapeGuidePhase.None;
+        postClearKeyGuidePhase = PostClearKeyGuidePhase.None;
+        keyGuideRunning = false;
+        AwaitingColLineClear = false;
+        ColLineClearDone = false;
+        LocalizationManager.OnLanguageChanged -= OnClearTutorialLanguageChanged;
+        clearTutorialHintKey = null;
+
+        if (yindao != null)
+            yindao.SetActive(false);
+        SetGuideOverlayVisible(false);
+
+        LevelScorePanel.Instance?.RestoreAfterGuide();
+        if (playerController != null)
+        {
+            playerController.EndShapeGuide();
+            playerController.ResetViewRotation();
+            playerController.reset();
+        }
+
+        InputStatus.SetAll(false);
+        StatusContant.GAMESTATUS = 0;
+
+        if (PowerUI.Instance != null)
+            PowerUI.Instance.transform.root.gameObject.SetActive(false);
+
+        if (LevelScorePanel.Instance != null)
+            LevelScorePanel.Instance.gameObject.SetActive(false);
+
+        Level1ChallengeOffer.Show();
+    }
+
     void gameGo()
     {
         StopClearTutorialArrowBlink();
@@ -1445,12 +1561,22 @@ public class Level1:MonoBehaviour,LevelInterface{
         LevelScorePanel.Instance?.RestoreAfterGuide();
         hideAllGround(1);
 
+        Time.timeScale = 1f;
+        Time.fixedDeltaTime = 0.02f;
         playerController.EndShapeGuide();
         playerController.ResetViewRotation();
+        playerController.clearTutorialPauseAutoFall = false;
+        playerController.InterceptBoomChainFinish = null;
         // playerController.down1_speed = StatusContant.down1_speed;
         // playerController.downType=1;
         playerController.reset();
         InputStatus.SetAll(true);
+        StatusContant.isAutogenerate = 0;
+        StatusContant.UPDATEFLAG = 1;
+        StatusContant.FLAG = 1;
+        StatusContant.GAMESTATUS = 1;
+        if (StatusContant.down1_speed <= 0.0001f)
+            StatusContant.down1_speed = 0.02f;
         if (PowerUI.Instance != null)
             PowerUI.Instance.transform.root.gameObject.SetActive(true);
         if (PowerUI.Instance != null)

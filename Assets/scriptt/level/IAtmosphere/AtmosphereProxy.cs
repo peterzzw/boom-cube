@@ -77,11 +77,15 @@ public static class AtmosphereProxy
             current.OnClearReact(lineCount, comboStep);
         ClearBackgroundFx.React(lineCount, comboStep);
 
+        // 雾林套件仅在对应关卡生效；第 1 关等经典关只用 house4 分轨反应
+        if (!LevelAtmosphereGate.UsesDawnFogAtmosphere)
+            return;
+
         // 已过 14s 峰值自循环：不推视频/升气氛，偶尔出彩色拖尾
         if (ClearFogScatterVideo.IsPeakLooping)
         {
             float chance = comboStep >= 2 ? 0.38f : 0.22f;
-            if (Random.value < chance)
+            if (UnityEngine.Random.value < chance)
                 AtmosphereOverlayFx.PlayColorfulBurst();
             return;
         }

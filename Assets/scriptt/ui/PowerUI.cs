@@ -560,7 +560,11 @@ public class PowerUI : MonoBehaviour
         highBar.gameObject.SetActive(true);
         highTimer = GetHighCountdownDuration();
         highValue.fillAmount = 1f;
-        StatusContant.FILDTYPE = 2;
+        // 第 2 关 / 第二章第 1 关（同款）固定软下落，不因高能保护切硬落
+        if (!ChapterUtil.PlaysLikeChapter1Level2)
+            StatusContant.FILDTYPE = 2;
+        else
+            StatusContant.FILDTYPE = 1;
     }
      float GetHighCountdownDuration()
     {
@@ -751,7 +755,7 @@ public class PowerUI : MonoBehaviour
         AtmosphereProxy.SetMusicLevel(0);
         isFinish=true;
         isSucssese = false;
-        StatusContant.FILDTYPE = 2;
+        StatusContant.FILDTYPE = ChapterUtil.PlaysLikeChapter1Level2 ? 1 : 2;
         power=0;
         currentStep = -1;
         eliminatedBlockCount = 0;

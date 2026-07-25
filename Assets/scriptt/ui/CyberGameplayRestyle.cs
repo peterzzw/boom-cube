@@ -15,6 +15,7 @@ public class CyberGameplayRestyle : MonoBehaviour
     static readonly Color FogAmbient = new Color(0.004f, 0.008f, 0.01f, 1f);
 
     static CyberGameplayRestyle instance;
+    static bool packageEnabled;
     Coroutine retryRoutine;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -25,12 +26,21 @@ public class CyberGameplayRestyle : MonoBehaviour
         Object.DontDestroyOnLoad(go);
         instance = go.AddComponent<CyberGameplayRestyle>();
         SceneManager.sceneLoaded += OnSceneLoaded;
-        instance.BeginApply();
+        // 默认不改环境；进雾林关再 Apply
+    }
+
+    /// <summary>仅雾林关启用赛博环境覆写；经典 house4 关不碰灯光/雾。</summary>
+    public static void SetEnabled(bool on)
+    {
+        packageEnabled = on;
+        if (instance == null) Bootstrap();
+        if (on)
+            instance.BeginApply();
     }
 
     static void OnSceneLoaded(Scene scene, LoadSceneMode mode)
     {
-        if (instance != null)
+        if (instance != null && packageEnabled)
             instance.BeginApply();
     }
 
@@ -66,6 +76,7 @@ public class CyberGameplayRestyle : MonoBehaviour
 
     public void ApplyAll()
     {
+        if (!packageEnabled) return;
         ApplyEnvironment();
         ApplySkybox();
         ApplyLightCycle();

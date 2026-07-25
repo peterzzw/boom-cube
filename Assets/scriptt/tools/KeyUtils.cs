@@ -5,7 +5,19 @@ public static class KeyUtils
 {
     public static Key ToKey(KeyCode code)
     {
-        // 大部分 KeyCode 和 Key 枚举名字一样
-        return (Key)System.Enum.Parse(typeof(Key), code.ToString());
+        if (code == KeyCode.None)
+            return Key.None;
+
+        // 大部分 KeyCode 与 Key 枚举名一致
+        if (System.Enum.TryParse(code.ToString(), out Key key))
+            return key;
+
+        // 常见不一致映射
+        switch (code)
+        {
+            case KeyCode.Return: return Key.Enter;
+            case KeyCode.KeypadEnter: return Key.NumpadEnter;
+            default: return Key.None;
+        }
     }
 }

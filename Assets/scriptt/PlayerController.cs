@@ -383,6 +383,8 @@ public class PlayerController : MonoBehaviour
         
         // setEvelCubes();
         downCubeType = yCubeDownFlag;
+        clearTutorialPauseAutoFall = false;
+        StatusContant.GAMESTATUS = 1;
         if (PowerUI.Instance != null)
             PowerUI.Instance.EnsureBarVisible();
         changePanelHeight();
@@ -547,7 +549,7 @@ public class PlayerController : MonoBehaviour
     }
     private void CreateBox()
     {
-        if (PowerUI.Instance.isSucssese)
+        if (PowerUI.Instance != null && PowerUI.Instance.isSucssese)
         {
             PowerUI.Instance.OnPowerFull();
         }
@@ -556,6 +558,7 @@ public class PlayerController : MonoBehaviour
         isDownboom=false;
         isBoomCombe=false;
         isCombed=false;
+        clearTutorialPauseAutoFall = false;
         DOTween.Kill("LandingFallback");
         downCubeType =yCubeDownFlag;
         frameTime = 0;
@@ -575,6 +578,7 @@ public class PlayerController : MonoBehaviour
         // }else{
         if(checkOver()){
             MainManager.ile.Defeat();
+            return;
         }
         clones.Clear();
         // if(MainManager.ile.checkOver()){
@@ -583,12 +587,19 @@ public class PlayerController : MonoBehaviour
         if (StatusContant.isAutogenerate == 0)
         {
             goonCreate();
-            Camera.main.transform.DOLocalMove(normalPos, 0.35f).SetEase(Ease.OutCubic);
+            if (Camera.main != null)
+                Camera.main.transform.DOLocalMove(normalPos, 0.35f).SetEase(Ease.OutCubic);
         }
         else
         {
             Autogenerate();
         }
+
+        // 确保生成后处于可下落状态
+        StatusContant.GAMESTATUS = 1;
+        StatusContant.FLAG = 1;
+        StatusContant.UPDATEFLAG = 1;
+        clearTutorialPauseAutoFall = false;
         
         // foreach(GameObject tsCube in tsCubes){
         //     tsCube.SetActive(true);
@@ -596,7 +607,8 @@ public class PlayerController : MonoBehaviour
         // updateTS();
         DOVirtual.DelayedCall(.2f, () =>
         {
-            SceneLightTest.Instance.autoComtroler();
+            if (SceneLightTest.Instance != null)
+                SceneLightTest.Instance.autoComtroler();
         });
         
         // fastDropKeyHeld=false;
@@ -3039,22 +3051,14 @@ public class PlayerController : MonoBehaviour
         return heilist[index];
     }
 
-    /// <summary>消除教学：按一次 fastdrop 直接落到底。</summary>
+    /// <summary>
+    /// 消除教学曾用瞬时硬落；现改为走主流程 soft drop（按住 fastdrop 逐格下落）。
+    /// 保留入口，便于以后切换回硬落。
+    /// </summary>
     bool TryClearTutorialInstantDrop(bool pressedThisFrame)
     {
-        if (!Level1.IsClearTutorialRunning || !clearTutorialPauseAutoFall)
-            return false;
-        if (!pressedThisFrame || !InputStatus.GetKey("fastdrop"))
-            return false;
-        if (StatusContant.GAMESTATUS != 1 || clones == null || clones.Count == 0)
-            return false;
-
-        HideTsCube();
-        StatusContant.GAMESTATUS = 2;
-        float distance = setOneTup();
-        cubeDownEndType2(distance);
-        fastDropKeyHeld = false;
-        return true;
+        // 第一关下落教学：软下落（不在此瞬时落底）
+        return false;
     }
 
     public void FreezeColorEffect()
@@ -3463,16 +3467,26 @@ public class PlayerController : MonoBehaviour
             // setEvelCubes();
             // elvelIndex++;
         }
-        var key2 = KeyUtils.ToKey(GameUtils.GetKeyForAction("fastdrop"));
         KeyCode fastDropKeyCode = GameUtils.GetKeyForAction("fastdrop");
-        bool fastDropPressedThisFrame = Keyboard.current != null
-            ? Keyboard.current[key2].wasPressedThisFrame
-            : Input.GetKeyDown(fastDropKeyCode);
+        if (fastDropKeyCode == KeyCode.None)
+            fastDropKeyCode = KeyCode.DownArrow;
+
+        var key2 = KeyUtils.ToKey(fastDropKeyCode);
+
+        // 引导瞬时下落：新旧输入任一检测到按下即可
+        bool fastDropPressedThisFrame = Input.GetKeyDown(fastDropKeyCode);
+        if (!fastDropPressedThisFrame
+            && Keyboard.current != null
+            && key2 != UnityEngine.InputSystem.Key.None)
+        {
+            fastDropPressedThisFrame = Keyboard.current[key2].wasPressedThisFrame;
+        }
 
         if (TryClearTutorialInstantDrop(fastDropPressedThisFrame))
             return;
 
-        if (Keyboard.current != null)
+        // 主流程 soft drop：保持原逻辑（Input System 用按下/抬起闩锁，避免 Both 模式下 GetKey 连帧误触）
+        if (Keyboard.current != null && key2 != UnityEngine.InputSystem.Key.None)
         {
             if (Keyboard.current[key2].wasPressedThisFrame)
                 fastDropKeyHeld = true;

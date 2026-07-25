@@ -58,14 +58,14 @@ public class LevelManager : MonoBehaviour
                 levelGO.SetActive(false);
             }
 
-            // 2. 激活当前关卡
-            if (levelNumber - 1 < 0 || levelNumber > allLevelObjects.Count)
+            // 2. 激活玩法脚本槽（按章节映射，不是按 levelNumber 直接当下标）
+            int index = GameConfig.GetLevelScriptSlot(levelNumber);
+            if (index < 0 || index >= allLevelObjects.Count)
             {
-                Debug.LogError("Invalid level number: " + levelNumber);
+                Debug.LogError("Invalid level script slot: " + index + " for level " + levelNumber);
                 return;
             }
-            int index = GameConfig.LEVEL_STAR_LEVEL[levelNumber-1];
-            
+
             currentLevelGO = allLevelObjects[index];
             currentLevelGO.SetActive(true);
 

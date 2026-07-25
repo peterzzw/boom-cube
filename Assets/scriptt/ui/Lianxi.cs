@@ -41,7 +41,9 @@ public class Lianxi : MonoBehaviour
                     
         UIManager.Instance.ShowOnly("no");
         LevelManager.Instance.LoadLevel2();
-        MistyForestAmbientBgm.NotifyGameplayStarted();
+        LevelAtmosphereGate.ApplyForCurrentLevel();
+        if (LevelAtmosphereGate.UsesDawnFogAtmosphere)
+            MistyForestAmbientBgm.NotifyGameplayStarted();
              
     }
     

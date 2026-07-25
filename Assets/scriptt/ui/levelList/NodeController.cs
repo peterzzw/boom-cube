@@ -102,7 +102,8 @@ public class NodeController : MonoBehaviour
         StatusContant.cubeColor = GameUtils.GetRandomBrightColor();
         Score2Manager.Instance?.resetScore();
         FakeLoadingBarManager.Instance.StartLoading();
-        SceneSwitcher.Instance.SwitchScene(StatusContant.levelConfig.scene);
+        ChapterSceneRouter.SwitchForCurrentLevel(StatusContant.levelConfig.scene);
+        LevelAtmosphereGate.ApplyForCurrentLevel();
         GameUtils.ApplyLevelDownSpeed(0f, LevelManager.Instance != null ? LevelManager.Instance.playerController : null);
         PowerUI.Instance?.setDownSpeed();
         if (TotalText != null)
@@ -116,7 +117,7 @@ public class NodeController : MonoBehaviour
            
         }else{
             
-            int index = GameConfig.LEVEL_STAR_LEVEL[StatusContant.levelIndex-1];
+            int index = GameConfig.GetLevelScriptSlot(StatusContant.levelIndex);
             if (index >= 0 && index < LevelDataGenerator.LevelGenerators.Length)
             {
                 LevelDataGenerator.LevelGenerators[index]();  // 动态调用

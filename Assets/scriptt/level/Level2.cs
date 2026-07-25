@@ -159,6 +159,7 @@ public class Level2:MonoBehaviour,LevelInterface{
     }
     public void startGame(){
         hideAllGround(1);
+        StatusContant.FILDTYPE = 1;
         playerController.down1_speed = 0.05f;
         playerController.downType=2;
         playerController.reset();

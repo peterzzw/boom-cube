@@ -513,6 +513,9 @@ public static class GameUtils
 
     public static void SetBlockVisualMaterial(Transform blockRoot, Material material)
     {
+        if (blockRoot == null)
+            return;
+
         foreach (Renderer renderer in GetBlockVisualRenderers(blockRoot))
         {
             renderer.material = material;
@@ -817,6 +820,7 @@ public static class GameUtils
         ShowBlockVisual(block.transform);
 
         Color cyberColor = GetColor(colorType);
+
         float rim = ForceGrayBlocks
             ? GrayRimEmissionScale
             : (castShadows ? BlockRimEmissionScale : FallingRimEmissionScale);
@@ -1018,6 +1022,9 @@ public static class GameUtils
     {
         string keyStr = PlayerPrefs.GetString("KeyBind_" + actionName, "");
 
+        if (string.IsNullOrEmpty(keyStr))
+            return GetDefaultKeyForAction(actionName);
+
         switch (keyStr)
         {
             case "↑": return KeyCode.UpArrow;
@@ -1026,11 +1033,28 @@ public static class GameUtils
             case "→": return KeyCode.RightArrow;
             case "␣": return KeyCode.Space;
             default:
-                // 其他直接用枚举名解析
-                if (System.Enum.TryParse(keyStr, out KeyCode parsedKey))
+                if (System.Enum.TryParse(keyStr, out KeyCode parsedKey) && parsedKey != KeyCode.None)
                     return parsedKey;
-                else
-                    return KeyCode.None;
+                return GetDefaultKeyForAction(actionName);
+        }
+    }
+
+    /// <summary>与 TextBlinkTMP / KeyBindButton 默认一致，避免未写入 PlayerPrefs 时读到 None。</summary>
+    public static KeyCode GetDefaultKeyForAction(string actionName)
+    {
+        switch (actionName)
+        {
+            case "moveleft": return KeyCode.A;
+            case "moveright": return KeyCode.D;
+            case "moveforward": return KeyCode.W;
+            case "movebackward": return KeyCode.S;
+            case "roteleft": return KeyCode.LeftArrow;
+            case "roteright": return KeyCode.RightArrow;
+            case "lookdown": return KeyCode.E;
+            case "lookup": return KeyCode.Q;
+            case "fastdrop": return KeyCode.DownArrow;
+            case "shapeswitch": return KeyCode.Space;
+            default: return KeyCode.None;
         }
     }
     public static List<Vector3> GetRandomPoints(List<GameObject> blocks, int n,int maxHeight)

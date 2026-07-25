@@ -9,7 +9,7 @@ using UnityEngine.Networking;
 /// <summary>
 /// 气氛音频：
 /// - 进关卡开始游戏后才播清晨雾床
-/// - 视频进度 0~4s：随机 7~15 秒计时，到点播指定音效并触发拖尾
+/// - 视频进度 0~4s：随机 10~20 秒计时，到点播指定音效并触发拖尾
 /// - 视频进度 5~8s：另一首音效间隔循环播放
 /// - 视频进度 8~14s：只播「雾林素影」
 /// - 视频进度 >14s：只播「雾林灰影」
@@ -38,7 +38,7 @@ public class MistyForestAmbientBgm : MonoBehaviour
 
     static readonly string[] TransitionNames = { "", "过渡·微启", "过渡·苏醒", "过渡·脉动" };
 
-    public static bool MuteOriginalBgm = true;
+    public static bool MuteOriginalBgm = false;
     public static int CurrentStage { get; private set; }
     public static bool PeakLoopPlaying { get; private set; }
 
@@ -62,7 +62,7 @@ public class MistyForestAmbientBgm : MonoBehaviour
     bool pendingGameplayStart;
     int transitionCount;
 
-    // 视频进度 0~4s：随机 7~15 秒计时，到时播一次指定音效
+    // 视频进度 0~4s：随机 10~20 秒计时，到时播一次指定音效
     const float Zone04Min = 0f;
     const float Zone04Max = 4f;
     const float Zone04Vol = 0.58f;
@@ -105,8 +105,19 @@ public class MistyForestAmbientBgm : MonoBehaviour
     /// <summary>关卡开始游戏时调用：才开雾床 / 0~4 音效。</summary>
     public static void NotifyGameplayStarted()
     {
+        if (!LevelAtmosphereGate.UsesDawnFogAtmosphere)
+        {
+            NotifyGameplayEnded();
+            return;
+        }
         if (instance == null) Bootstrap();
         instance?.OnGameplayStarted();
+    }
+
+    /// <summary>失败 / 胜利 / 关卡结束：停掉全部雾林气氛音乐。</summary>
+    public static void NotifyGameplayEnded()
+    {
+        instance?.StopAllAmbient();
     }
 
     void OnGameplayStarted()
@@ -127,6 +138,38 @@ public class MistyForestAmbientBgm : MonoBehaviour
         pendingGameplayStart = false;
         StartBedLoop();
         Debug.Log("[MistyForestAmbientBgm] 开始游戏 → 雾床启动");
+    }
+
+    void StopAllAmbient()
+    {
+        gameplayActive = false;
+        pendingGameplayStart = false;
+        PeakLoopPlaying = false;
+        zone815Active = false;
+        CurrentStage = 0;
+        nextZone04At = float.PositiveInfinity;
+        nextZone58At = float.PositiveInfinity;
+
+        DOTween.Kill(TweenId);
+        DOTween.Kill(BedTweenId);
+        DOTween.Kill(Zone815TweenId);
+
+        StopSrc(bedSource);
+        StopSrc(sfxSource);
+        StopSrc(loopSource);
+        StopSrc(zone04Source);
+        StopSrc(zone58Source);
+        StopSrc(zone815Source);
+
+        Debug.Log("[MistyForestAmbientBgm] 游戏结束 → 气氛音乐已停");
+    }
+
+    static void StopSrc(AudioSource src)
+    {
+        if (src == null) return;
+        src.Stop();
+        src.volume = 0f;
+        src.clip = null;
     }
 
     static void SilenceOriginalBgm()
@@ -275,13 +318,13 @@ public class MistyForestAmbientBgm : MonoBehaviour
         }
 
         if (nextZone04At < 0f)
-            nextZone04At = Time.unscaledTime + Random.Range(7f, 15f);
+            nextZone04At = Time.unscaledTime + Random.Range(10f, 20f);
 
         if (Time.unscaledTime < nextZone04At)
             return;
 
         PlayZone04Clip();
-        nextZone04At = Time.unscaledTime + Random.Range(7f, 15f);
+        nextZone04At = Time.unscaledTime + Random.Range(10f, 20f);
     }
 
     void TickZone58Sfx()
@@ -299,13 +342,13 @@ public class MistyForestAmbientBgm : MonoBehaviour
         }
 
         if (nextZone58At < 0f)
-            nextZone58At = Time.unscaledTime + Random.Range(7f, 15f);
+            nextZone58At = Time.unscaledTime + Random.Range(10f, 20f);
 
         if (Time.unscaledTime < nextZone58At)
             return;
 
         PlayZone58Clip();
-        nextZone58At = Time.unscaledTime + Random.Range(7f, 15f);
+        nextZone58At = Time.unscaledTime + Random.Range(10f, 20f);
     }
 
     void TickZone815Music()
@@ -419,6 +462,7 @@ public class MistyForestAmbientBgm : MonoBehaviour
     /// <summary>每次消除升气氛：过渡音效 + 拖尾特效。</summary>
     public static void OnClearRise()
     {
+        if (!LevelAtmosphereGate.UsesDawnFogAtmosphere) return;
         if (instance == null) Bootstrap();
         instance?.PlayTransitionOnRise();
     }
@@ -428,6 +472,7 @@ public class MistyForestAmbientBgm : MonoBehaviour
     /// <summary>视频进入 14↔27 循环动效：加重循环 BGM + 拖尾。</summary>
     public static void EnterPeakLoop()
     {
+        if (!LevelAtmosphereGate.UsesDawnFogAtmosphere) return;
         if (instance == null) Bootstrap();
         instance?.StartPeakLoopMusic();
     }

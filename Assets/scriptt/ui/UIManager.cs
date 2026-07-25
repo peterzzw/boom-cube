@@ -408,7 +408,9 @@ public class UIManager : MonoBehaviour
         // Score2Manager.Instance.lessStartData();
         // if(StatusContant.levelIndex>50){
             LevelManager.Instance.LoadLevel(StatusContant.levelIndex);
-            MistyForestAmbientBgm.NotifyGameplayStarted();
+            LevelAtmosphereGate.ApplyForCurrentLevel();
+            if (LevelAtmosphereGate.UsesDawnFogAtmosphere)
+                MistyForestAmbientBgm.NotifyGameplayStarted();
             // 第一关需先完成 GuideRoot 引导，再剥离 UI
             if (StatusContant.levelIndex != 1)
                 UIManager.Instance.ShowOnly("no");

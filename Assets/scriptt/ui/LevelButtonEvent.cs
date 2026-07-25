@@ -31,7 +31,8 @@ public class LevelButtonEvent : MonoBehaviour, IPointerEnterHandler, IPointerCli
         GenerateLevel(StatusContant.levelIndex);
         StatusContant.cubeColor = GameUtils.GetRandomBrightColor();
         FakeLoadingBarManager.Instance.StartLoading();
-        SceneSwitcher.Instance.SwitchScene(StatusContant.levelConfig.scene);
+        ChapterSceneRouter.SwitchForCurrentLevel(StatusContant.levelConfig.scene);
+        LevelAtmosphereGate.ApplyForCurrentLevel();
         
         // FourStemMusicController.Instance.ExitIntense();
         AtmosphereProxy.LoadLevelTracks(StatusContant.levelConfig.music);  
@@ -42,7 +43,7 @@ public class LevelButtonEvent : MonoBehaviour, IPointerEnterHandler, IPointerCli
            
         }else{
             
-            int index = GameConfig.LEVEL_STAR_LEVEL[StatusContant.levelIndex-1];
+            int index = GameConfig.GetLevelScriptSlot(StatusContant.levelIndex);
             if (index >= 0 && index < LevelDataGenerator.LevelGenerators.Length)
             {
                 LevelDataGenerator.LevelGenerators[index]();  // 动态调用

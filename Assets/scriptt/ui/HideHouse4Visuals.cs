@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 boom-cube contributors
+using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
-/// 运行时隐藏 house4 外观（网格/粒子），保留灯光与 SceneLightManager4，避免场景变黑。
-/// 只摘掉依赖网格的气氛特效脚本，防止空引用。
+/// 按关卡隐藏 / 恢复 house4 外观。仅雾林关隐藏；第 1 关等经典关完整保留。
 /// </summary>
 public class HideHouse4Visuals : MonoBehaviour
 {
     static HideHouse4Visuals instance;
-    bool done;
+    static bool hidden;
+    static readonly List<Renderer> disabledRenderers = new List<Renderer>(64);
+    static readonly List<ParticleSystem> stoppedParticles = new List<ParticleSystem>(16);
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Bootstrap()
@@ -18,38 +20,34 @@ public class HideHouse4Visuals : MonoBehaviour
         var go = new GameObject("HideHouse4Visuals");
         Object.DontDestroyOnLoad(go);
         instance = go.AddComponent<HideHouse4Visuals>();
-        instance.TryApply();
+        // 默认不藏：等进关再 ApplyForCurrentLevel
     }
 
-    void Start() => TryApply();
-
-    void LateUpdate()
+    public static void SetHidden(bool hide)
     {
-        if (!done)
-            TryApply();
+        if (instance == null) Bootstrap();
+        if (hide)
+            instance.ApplyHide();
+        else
+            instance.ApplyRestore();
     }
 
-    void TryApply()
+    void ApplyHide()
     {
+        if (hidden) return;
         Transform house4 = FindNamed("house4");
         if (house4 == null) return;
 
-        HideMeshesAndParticles(house4);
-        DetachMeshBoundFx(house4);
-        done = true;
-        Debug.Log("[HideHouse4Visuals] house4 meshes hidden; lights kept.");
-    }
+        disabledRenderers.Clear();
+        stoppedParticles.Clear();
 
-    static void HideMeshesAndParticles(Transform house4)
-    {
         var renderers = house4.GetComponentsInChildren<Renderer>(true);
         for (int i = 0; i < renderers.Length; i++)
         {
-            if (renderers[i] != null)
-                renderers[i].enabled = false;
+            if (renderers[i] == null || !renderers[i].enabled) continue;
+            renderers[i].enabled = false;
+            disabledRenderers.Add(renderers[i]);
         }
-
-        // 注意：不要关 Light —— SceneLightManager4 的 lights 里有场景照明，关掉会全黑
 
         var particles = house4.GetComponentsInChildren<ParticleSystem>(true);
         for (int i = 0; i < particles.Length; i++)
@@ -58,11 +56,9 @@ public class HideHouse4Visuals : MonoBehaviour
             var em = particles[i].emission;
             em.enabled = false;
             particles[i].Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            stoppedParticles.Add(particles[i]);
         }
-    }
 
-    static void DetachMeshBoundFx(Transform house4)
-    {
         var music = house4.GetComponentInChildren<FourStemMusicController4>(true);
         if (music != null)
         {
@@ -70,11 +66,50 @@ public class HideHouse4Visuals : MonoBehaviour
             music.beatLight = null;
         }
 
-        // 保留 SceneLightManager4（负责开灯）；只关网格脉冲类
         DisableAll<BeatLight>(house4);
         DisableAll<MetallicPulse>(house4);
         DisableAll<DrumMaterialResponder>(house4);
         DisableAll<SceneLightTest>(house4);
+
+        hidden = true;
+        Debug.Log("[HideHouse4Visuals] house4 meshes hidden (dawn-fog level)");
+    }
+
+    void ApplyRestore()
+    {
+        for (int i = 0; i < disabledRenderers.Count; i++)
+        {
+            if (disabledRenderers[i] != null)
+                disabledRenderers[i].enabled = true;
+        }
+        disabledRenderers.Clear();
+
+        for (int i = 0; i < stoppedParticles.Count; i++)
+        {
+            var ps = stoppedParticles[i];
+            if (ps == null) continue;
+            var em = ps.emission;
+            em.enabled = true;
+        }
+        stoppedParticles.Clear();
+
+        // 若从未藏过（冷启动进第 1 关），确保 house4 网格是开的
+        if (!hidden)
+        {
+            Transform house4 = FindNamed("house4");
+            if (house4 != null)
+            {
+                var renderers = house4.GetComponentsInChildren<Renderer>(true);
+                for (int i = 0; i < renderers.Length; i++)
+                {
+                    if (renderers[i] != null)
+                        renderers[i].enabled = true;
+                }
+            }
+        }
+
+        hidden = false;
+        Debug.Log("[HideHouse4Visuals] house4 restored (classic level)");
     }
 
     static void DisableAll<T>(Transform root) where T : Behaviour

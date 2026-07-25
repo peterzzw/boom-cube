@@ -25,7 +25,7 @@ public class Ready : MonoBehaviour
            
         }else{
             
-            int index = GameConfig.LEVEL_STAR_LEVEL[StatusContant.levelIndex-1];
+            int index = GameConfig.GetLevelScriptSlot(StatusContant.levelIndex);
             if (index >= 0 && index < LevelDataGenerator.LevelGenerators.Length)
             {
                 LevelDataGenerator.LevelGenerators[index]();  // 动态调用

@@ -38,22 +38,20 @@ public class NodeController2 : MonoBehaviour
         // 隐藏模板节点
         templateNode.SetActive(false);
 
-        // 更新显示状态
-        UpdateNodes();
+        // 创建完节点后再按解锁状态刷新（第 2 章第 1 关开放）
+        SetIndex();
     }
     void OnButtonClicked(int index)
     {
         Debug.Log("点击了按钮 index = " + index);
-        // int unlockedLevel = SaveManager.GetMaxUnlockedLevel();
-        // if(unlockedLevel<index){
-        //     return;
-        // }
-        int nums = (chapterIndex-1)*10+index;
+        int nums = (chapterIndex - 1) * ChapterUtil.LevelsPerChapter + index;
+        // 未解锁关不可进
+        if (nums > this.index)
+            return;
+
         StatusContant.levelIndex = nums + 1;
         UIManager.Instance.ShowOnly("ready");
         loadingGame();
-        // 你可以在这里调用别的系统
-        // 比如：SetIndex(index);
     }
     public void startGame()
     {
@@ -69,26 +67,36 @@ public class NodeController2 : MonoBehaviour
     }
      public void loadingGame()
     {
-        panelMaterial.color = new Color(1f,1f,1f, .2f);
-        AchievementManager.Instance.ResetPerGameAchievements();//单局成就计数重置
-        if (StatusContant.levelIndex>1)
+        if (panelMaterial != null)
+            panelMaterial.color = new Color(1f, 1f, 1f, .2f);
+        AchievementManager.Instance.ResetPerGameAchievements();
+        if (panelMove != null)
         {
-            panelMove.MoveRight();
+            if (StatusContant.levelIndex > 1)
+                panelMove.MoveRight();
+            else
+                panelMove.LeftRight();
         }
-        else
+        StatusContant.isToFuck = 1;
+        LevelConfig config = LevelConfigLoader.Instance != null
+            ? LevelConfigLoader.Instance.GetLevel(StatusContant.levelIndex)
+            : null;
+        if (config == null)
         {
-            panelMove.LeftRight();
+            Debug.LogError($"[NodeController2] 找不到关卡配置 levelId={StatusContant.levelIndex}");
+            return;
         }
-        StatusContant.isToFuck=1;
-        LevelConfig config = LevelConfigLoader.Instance.GetLevel(StatusContant.levelIndex);
         StatusContant.levelConfig = config;
+        if (config.difficultyObject?.paramsData?.colorTypes != null)
+            StatusContant.colorTypes = GameUtils.ConvertTypes(config.difficultyObject.paramsData.colorTypes);
         GenerateLevel(StatusContant.levelIndex);
         StatusContant.cubeColor = GameUtils.GetRandomBrightColor();
+        Score2Manager.Instance?.resetScore();
         FakeLoadingBarManager.Instance.StartLoading();
-        SceneSwitcher.Instance.SwitchScene(StatusContant.levelConfig.scene);
-        
-        // FourStemMusicController.Instance.ExitIntense();
-        
+        ChapterSceneRouter.SwitchForCurrentLevel(StatusContant.levelConfig.scene);
+        LevelAtmosphereGate.ApplyForCurrentLevel();
+        GameUtils.ApplyLevelDownSpeed(0f, LevelManager.Instance != null ? LevelManager.Instance.playerController : null);
+        PowerUI.Instance?.setDownSpeed();
     }
     public void GenerateLevel(int levelIndex)
     {   
@@ -96,7 +104,7 @@ public class NodeController2 : MonoBehaviour
            
         }else{
             
-            int index = GameConfig.LEVEL_STAR_LEVEL[StatusContant.levelIndex-1];
+            int index = GameConfig.GetLevelScriptSlot(StatusContant.levelIndex);
             if (index >= 0 && index < LevelDataGenerator.LevelGenerators.Length)
             {
                 LevelDataGenerator.LevelGenerators[index]();  // 动态调用
@@ -123,13 +131,12 @@ public class NodeController2 : MonoBehaviour
             TMP_Text tmp3 = yes2.GetComponentInChildren<TMP_Text>();
             tmp3.text =  chapterIndex+"-"+(1 + i);
            
-           int nums = (chapterIndex-1)*10+i;
+           int nums = (chapterIndex - 1) * ChapterUtil.LevelsPerChapter + i;
             if (nums < index)
             {
                 yes.gameObject.SetActive(true);
                 yes2.gameObject.SetActive(false);
                 no.gameObject.SetActive(false);
-                
             }
             else if (nums == index)
             {
@@ -137,13 +144,12 @@ public class NodeController2 : MonoBehaviour
                 yes2.gameObject.SetActive(true);
                 no.gameObject.SetActive(false);
             }
-            else // i > index + 1
+            else
             {
                 yes.gameObject.SetActive(false);
                 yes2.gameObject.SetActive(false);
                 no.gameObject.SetActive(true);
             }
-            
         }
     }
     void OnEnable(){
@@ -153,6 +159,13 @@ public class NodeController2 : MonoBehaviour
     public void SetIndex()
     {
         int unlockedLevel = SaveManager.GetMaxUnlockedLevel();
+        // 第 2 章至少开放第 1 关（进度比较值 = (chapter-1)*10 → 对应 levelId 11）
+        if (chapterIndex >= 2)
+        {
+            int chapterFirstProgress = (chapterIndex - 1) * ChapterUtil.LevelsPerChapter;
+            if (unlockedLevel < chapterFirstProgress)
+                unlockedLevel = chapterFirstProgress;
+        }
         index = unlockedLevel;
         UpdateNodes();
     }

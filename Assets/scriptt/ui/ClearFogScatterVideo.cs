@@ -46,6 +46,7 @@ public class ClearFogScatterVideo : MonoBehaviour
     bool standbyPreparing;
     Coroutine standbyPrepRoutine;
     float peakLoopEndActual = PeakLoopWrapAt;
+    bool packageActive;
 
     Text debugText;
     readonly StringBuilder debugSb = new StringBuilder(128);
@@ -54,7 +55,7 @@ public class ClearFogScatterVideo : MonoBehaviour
     {
         get
         {
-            if (instance == null || instance.player == null) return 0f;
+            if (instance == null || instance.player == null || !instance.packageActive) return 0f;
             return (float)instance.player.time;
         }
     }
@@ -63,7 +64,7 @@ public class ClearFogScatterVideo : MonoBehaviour
     {
         get
         {
-            if (instance == null || instance.player == null) return false;
+            if (instance == null || instance.player == null || !instance.packageActive) return false;
             return instance.player.isPlaying && (instance.playingWithCredit || instance.peakLooping);
         }
     }
@@ -80,18 +81,51 @@ public class ClearFogScatterVideo : MonoBehaviour
     public static void PlayOnFirstClear() => AdvanceOnClear();
 
     /// <summary>是否已进入 14↔27 峰值自循环（此后消除不再推视频额度）。</summary>
-    public static bool IsPeakLooping => instance != null && instance.peakLooping;
+    public static bool IsPeakLooping => instance != null && instance.packageActive && instance.peakLooping;
+
+    /// <summary>按关卡开关雾林背景视频；经典 house4 关关闭。</summary>
+    public static void SetPackageActive(bool on)
+    {
+        if (instance == null) Bootstrap();
+        instance?.ApplyPackageActive(on);
+    }
+
+    void ApplyPackageActive(bool on)
+    {
+        packageActive = on;
+        if (!on)
+        {
+            playingWithCredit = false;
+            peakLooping = false;
+            if (player != null && player.isPlaying) player.Pause();
+            if (playerB != null && playerB.isPlaying) playerB.Pause();
+            if (quadMr != null) quadMr.enabled = false;
+            if (debugText != null && debugText.transform.parent != null)
+                debugText.transform.parent.gameObject.SetActive(false);
+            return;
+        }
+
+        if (debugText != null && debugText.transform.parent != null)
+            debugText.transform.parent.gameObject.SetActive(true);
+        if (quadMr != null) quadMr.enabled = true;
+        if (!ready)
+            SetupHoldAtStart();
+    }
 
     /// <summary>每次消除：视频额度 +1s（峰值循环中无效）。</summary>
     public static void AdvanceOnClear()
     {
-        if (instance == null) Bootstrap();
-        instance?.AddClearCredit();
+        if (instance == null || !instance.packageActive) return;
+        instance.AddClearCredit();
     }
 
     public static void AdvanceOnCombo() => AdvanceOnClear();
 
-    void Start() => StartCoroutine(BootRoutine());
+    void Start()
+    {
+        // 等进关 Apply；默认不启动，避免污染第 1 关 house4
+        packageActive = false;
+    }
 
     void EnsureDebugUi()
     {
@@ -378,6 +412,8 @@ public class ClearFogScatterVideo : MonoBehaviour
 
     void AddClearCredit()
     {
+        if (!packageActive) return;
+
         if (!ready)
         {
             SetupHoldAtStart();
@@ -479,6 +515,8 @@ public class ClearFogScatterVideo : MonoBehaviour
 
     void Update()
     {
+        if (!packageActive) return;
+
         if (mat != null && player != null)
         {
             Texture tex = player.texture != null ? (Texture)player.texture : rt;

@@ -84,6 +84,7 @@ public static class MainManager
     }
     public static void StopAll(){
         MusicManager.Instance.StopAll();
+        MistyForestAmbientBgm.NotifyGameplayEnded();
     }
     
     public static void FlyMusic(){

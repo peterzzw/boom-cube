@@ -68,7 +68,9 @@ public class FakeLoadingBarManager : MonoBehaviour
         if (fillImage != null)
             fillImage.fillAmount = 0f;
 
-        AtmosphereProxy.LoadLevelTracks(StatusContant.levelConfig.music);
+        LevelAtmosphereGate.ApplyForCurrentLevel();
+        if (StatusContant.levelConfig != null)
+            AtmosphereProxy.LoadLevelTracks(StatusContant.levelConfig.music);
     }
     IEnumerator LoadMusicNextFrame()
     {

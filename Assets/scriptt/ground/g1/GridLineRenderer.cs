@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.Rendering;
 
 public class GridLineRenderer : MonoBehaviour
 {
@@ -14,16 +15,26 @@ public class GridLineRenderer : MonoBehaviour
     public bool centerGrid = false;
 
     [Header("Anti Z-Fighting")]
-    public float yOffset = 0.01f;      // ⭐关键：抬高一点点
+    public float yOffset = 0.01f;      // 抬高一点点
 
     [Header("Line Appearance")]
-    public Color lineColor = Color.cyan;
+    public Color lineColor = Color.white;
+
+    [Header("Black / White Style")]
+    [Tooltip("运行时强制：白线 + 平台黑底")]
+    public bool forceBlackWhiteStyle = true;
 
     private LineRenderer[] lines;
 
     void Start()
     {
+        if (forceBlackWhiteStyle)
+            lineColor = Color.white;
+
         CreateGrid();
+
+        if (forceBlackWhiteStyle)
+            ApplyBlackPlatformBase();
     }
 
     void CreateGrid()
@@ -84,11 +95,51 @@ public class GridLineRenderer : MonoBehaviour
         }
     }
 
+    /// <summary>把 g1/tai 平台底改成不透明黑，衬托白线。</summary>
+    void ApplyBlackPlatformBase()
+    {
+        Transform tai = transform.Find("tai");
+        if (tai == null)
+            return;
+
+        Renderer rend = tai.GetComponent<Renderer>();
+        if (rend == null)
+            return;
+
+        Material mat = rend.material;
+        Color black = Color.black;
+
+        if (mat.HasProperty("_BaseColor"))
+            mat.SetColor("_BaseColor", black);
+        if (mat.HasProperty("_Color"))
+            mat.SetColor("_Color", black);
+        if (mat.HasProperty("_EmissionColor"))
+            mat.SetColor("_EmissionColor", Color.black);
+
+        // 透明 URP 材质改为不透明黑底
+        if (mat.HasProperty("_Surface"))
+            mat.SetFloat("_Surface", 0f);
+        if (mat.HasProperty("_SrcBlend"))
+            mat.SetFloat("_SrcBlend", (float)BlendMode.One);
+        if (mat.HasProperty("_DstBlend"))
+            mat.SetFloat("_DstBlend", (float)BlendMode.Zero);
+        if (mat.HasProperty("_ZWrite"))
+            mat.SetFloat("_ZWrite", 1f);
+        mat.DisableKeyword("_SURFACE_TYPE_TRANSPARENT");
+        mat.renderQueue = (int)RenderQueue.Geometry;
+        mat.SetOverrideTag("RenderType", "Opaque");
+    }
+
     // 外部调节透明度
     public void SetAlpha(float a)
     {
+        if (lines == null)
+            return;
+
         foreach (var line in lines)
         {
+            if (line == null)
+                continue;
             Color c = line.startColor;
             c.a = a;
             line.startColor = line.endColor = c;
