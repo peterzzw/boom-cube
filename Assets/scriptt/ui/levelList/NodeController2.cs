@@ -70,13 +70,9 @@ public class NodeController2 : MonoBehaviour
         if (panelMaterial != null)
             panelMaterial.color = new Color(1f, 1f, 1f, .2f);
         AchievementManager.Instance.ResetPerGameAchievements();
+        // 进关先收起；真正开始后由 GoButtonClicked 延迟 2 秒 MoveRight
         if (panelMove != null)
-        {
-            if (StatusContant.levelIndex > 1)
-                panelMove.MoveRight();
-            else
-                panelMove.LeftRight();
-        }
+            panelMove.SnapCollapsed();
         StatusContant.isToFuck = 1;
         LevelConfig config = LevelConfigLoader.Instance != null
             ? LevelConfigLoader.Instance.GetLevel(StatusContant.levelIndex)
@@ -90,7 +86,10 @@ public class NodeController2 : MonoBehaviour
         if (config.difficultyObject?.paramsData?.colorTypes != null)
             StatusContant.colorTypes = GameUtils.ConvertTypes(config.difficultyObject.paramsData.colorTypes);
         GenerateLevel(StatusContant.levelIndex);
-        StatusContant.cubeColor = GameUtils.GetRandomBrightColor();
+        if (StatusContant.levelIndex == 1)
+            StatusContant.cubeColor = GameUtils.Chapter1Level1BlockColor;
+        else
+            StatusContant.cubeColor = GameUtils.GetRandomBrightColor();
         Score2Manager.Instance?.resetScore();
         FakeLoadingBarManager.Instance.StartLoading();
         ChapterSceneRouter.SwitchForCurrentLevel(StatusContant.levelConfig.scene);
@@ -159,12 +158,19 @@ public class NodeController2 : MonoBehaviour
     public void SetIndex()
     {
         int unlockedLevel = SaveManager.GetMaxUnlockedLevel();
-        // 第 2 章至少开放第 1 关（进度比较值 = (chapter-1)*10 → 对应 levelId 11）
+        // 第 2 / 3 章至少开放第 1 关（进度比较值 = (chapter-1)*10）
         if (chapterIndex >= 2)
         {
             int chapterFirstProgress = (chapterIndex - 1) * ChapterUtil.LevelsPerChapter;
             if (unlockedLevel < chapterFirstProgress)
                 unlockedLevel = chapterFirstProgress;
+        }
+        // 第二章额外开放第 2 关（levelId=12 → progress index 11）
+        if (chapterIndex == 2)
+        {
+            int chapterSecondProgress = (chapterIndex - 1) * ChapterUtil.LevelsPerChapter + 1;
+            if (unlockedLevel < chapterSecondProgress)
+                unlockedLevel = chapterSecondProgress;
         }
         index = unlockedLevel;
         UpdateNodes();

@@ -24,6 +24,8 @@ public class MusicMain : MonoBehaviour,MusicInterface
     public AudioSource[] audioSources;
     AudioSource sfxOneShot;
     AudioSource sfxPitch;
+    /// <summary>成功界面专用 2D 音源（不受 Listener.pause / 3D 衰减影响）。</summary>
+    AudioSource victoryUiSource;
     int lastClearCombo;
 
     void Start(){
@@ -82,12 +84,46 @@ public class MusicMain : MonoBehaviour,MusicInterface
         src.PlayOneShot(clip, volume);
     }
 
+    AudioSource VictoryUiSource()
+    {
+        if (victoryUiSource == null)
+        {
+            var go = new GameObject("VictoryUiSfx");
+            go.transform.SetParent(transform, false);
+            victoryUiSource = go.AddComponent<AudioSource>();
+            victoryUiSource.playOnAwake = false;
+            victoryUiSource.spatialBlend = 0f;
+            victoryUiSource.loop = false;
+            victoryUiSource.ignoreListenerPause = true; // 通关 AudioListener.pause 时仍可播
+            victoryUiSource.volume = 1f;
+        }
+        victoryUiSource.mute = false;
+        victoryUiSource.volume = 1f;
+        victoryUiSource.spatialBlend = 0f;
+        victoryUiSource.ignoreListenerPause = true;
+        return victoryUiSource;
+    }
+
+    static MusicMain VictoryAudio()
+    {
+        return MusicManager.Instance != null ? MusicManager.Instance.musicMain : null;
+    }
+
+    void PlayVictoryUiSfx(AudioClip clip, float volume = 1f, float pitch = 1f)
+    {
+        if (clip == null) return;
+        AudioSource src = VictoryUiSource();
+        src.pitch = Mathf.Clamp(pitch, 0.5f, 2.5f);
+        src.PlayOneShot(clip, Mathf.Clamp01(volume));
+    }
+
      public void stopAllAudio()
     {
-        
+        if (audioSources == null) return;
         foreach (AudioSource audioSource in audioSources)
         {
-            audioSource.Stop();
+            if (audioSource != null && audioSource != victoryUiSource)
+                audioSource.Stop();
         }
     }
     public void PlayDownMusic1(){
@@ -138,17 +174,143 @@ public class MusicMain : MonoBehaviour,MusicInterface
         
         audioSources[3].Play();
     }
-    public void VctoryMusic(){
-        
-        audioSources[4].Play();
+    /// <summary>兼容旧入口：真正节奏由 UIManager 胜利面板动画回调驱动。</summary>
+    public void VctoryMusic()
+    {
+        // 不在此处整段播放胜利曲，避免盖掉「落下→喜悦」分层配音。
     }
+
+    /// <summary>毛玻璃刚罩上（冷感折射，不叠卡通和弦）。</summary>
+    public void VictoryFrostAppear()
+    {
+        MitBitSfxRuntime.EnsureLoaded();
+        MitBitSfxRuntime.ReloadVictoryFx(); // 用最新生成器，避免旧卡通缓存
+        AudioClip flash = MitBitSfxRuntime.FrostFlash != null
+            ? MitBitSfxRuntime.FrostFlash
+            : MitBitSfxRuntime.Transform;
+        PlayVictoryUiSfx(flash, 0.85f, 0.92f);
+        PlayVictoryUiSfx(flash, 0.35f, 1.08f); // 轻叠高一层，像玻璃双层折射
+    }
+
+    /// <summary>毛玻璃每一次闪（pitch 微升，克制）。</summary>
+    public void VictoryFrostFlashTick(int tickIndex)
+    {
+        MitBitSfxRuntime.EnsureLoaded();
+        AudioClip flash = MitBitSfxRuntime.FrostFlash != null
+            ? MitBitSfxRuntime.FrostFlash
+            : MitBitSfxRuntime.Ui;
+        float pitch = 0.97f + 0.028f * Mathf.Max(0, tickIndex);
+        PlayVictoryUiSfx(flash, 0.62f, pitch);
+    }
+
+    /// <summary>单个方块炸成粒子（数字解离感）。</summary>
+    public void VictoryCubeBurst(int index = 0)
+    {
+        MitBitSfxRuntime.EnsureLoaded();
+        AudioClip burst = MitBitSfxRuntime.CubeBurst != null
+            ? MitBitSfxRuntime.CubeBurst
+            : (MitBitSfxRuntime.ClearGain != null ? MitBitSfxRuntime.ClearGain : MitBitSfxRuntime.Clear);
+        // 窄幅 pitch，避免连炸听成卡通音阶
+        float pitch = 0.96f + 0.018f * (index % 5);
+        PlayVictoryUiSfx(burst, 0.38f, pitch);
+    }
+
+    public static void PlayVictoryFrostAppear()
+    {
+        VictoryCyberSfx.FrostAppear();
+    }
+
+    public static void PlayVictoryFrostFlashTick(int tickIndex)
+    {
+        VictoryCyberSfx.FrostFlashTick(tickIndex);
+    }
+
+    public static void PlayVictoryCubeBurst(int index)
+    {
+        VictoryCyberSfx.CubeBurst(index);
+    }
+
+    /// <summary>界面开始下落：仅短 whoosh，不播长胜利曲。</summary>
+    public void VictoryUiFall()
+    {
+        MitBitSfxRuntime.EnsureLoaded();
+        AudioClip whoosh = MitBitSfxRuntime.VictoryWhoosh;
+        if (whoosh == null)
+            whoosh = MitBitSfxRuntime.Move;
+        PlayVictoryUiSfx(whoosh, 1f, 0.92f);
+    }
+
+    /// <summary>OutBounce 砸地：撞击 + 喜悦号角。</summary>
+    public void VictoryUiLand()
+    {
+        MitBitSfxRuntime.EnsureLoaded();
+        if (vectoryBoomClip != null)
+            PlayVictoryUiSfx(vectoryBoomClip, 1f, 1f);
+        else
+            PlayVictoryUiSfx(MitBitSfxRuntime.Land, 1f, 1f);
+
+        PlayVictoryUiSfx(MitBitSfxRuntime.VictoryJoy, 1f, 1.05f);
+        if (MitBitSfxRuntime.ClearGain != null)
+            PlayVictoryUiSfx(MitBitSfxRuntime.ClearGain, 0.7f, 1.2f);
+    }
+
+    /// <summary>落稳后：喜悦胜利主题。</summary>
+    public void VictoryUiJoyTheme()
+    {
+        MitBitSfxRuntime.EnsureLoaded();
+        // 再补一记明亮和弦，强调「过关喜悦」
+        if (MitBitSfxRuntime.ClearChord != null)
+            PlayVictoryUiSfx(MitBitSfxRuntime.ClearChord, 0.85f, 1.15f);
+
+        AudioClip themeClip = null;
+        if (audioSources != null && audioSources.Length > 4 && audioSources[4] != null)
+            themeClip = audioSources[4].clip;
+
+        AudioSource src = VictoryUiSource();
+        if (themeClip != null)
+        {
+            src.Stop();
+            src.clip = themeClip;
+            src.pitch = 1.08f;
+            src.volume = 0f;
+            src.Play();
+            StartCoroutine(CoFadeIn(src, 1f, 0.4f));
+        }
+        else if (audioSources != null && audioSources.Length > 4 && audioSources[4] != null)
+        {
+            // 回退：直接播原胜利轨
+            AudioSource theme = audioSources[4];
+            theme.ignoreListenerPause = true;
+            theme.spatialBlend = 0f;
+            theme.pitch = 1.08f;
+            theme.volume = 1f;
+            theme.Play();
+        }
+    }
+
+    IEnumerator CoFadeIn(AudioSource src, float targetVol, float duration)
+    {
+        if (src == null) yield break;
+        float t = 0f;
+        while (t < duration && src != null)
+        {
+            t += Time.unscaledDeltaTime;
+            src.volume = Mathf.Lerp(0f, targetVol, Mathf.Clamp01(t / duration));
+            yield return null;
+        }
+        if (src != null)
+            src.volume = targetVol;
+    }
+
     public void vectoryRedeyMusic()
     {
-        source2.PlayOneShot(vectoryRedeyClip,1f);
+        if (vectoryRedeyClip != null)
+            PlaySfx(vectoryRedeyClip, 1f);
     }
     public void vectoryBoomMusic()
     {
-        source2.PlayOneShot(vectoryBoomClip,1f);
+        if (vectoryBoomClip != null)
+            PlaySfx(vectoryBoomClip, 1f);
     }
     public void GetScoreMusic(){
         MitBitSfxRuntime.EnsureLoaded();
@@ -180,7 +342,22 @@ public class MusicMain : MonoBehaviour,MusicInterface
     }
     public void ShakeMusic(){
         MitBitSfxRuntime.EnsureLoaded();
-        PlaySfx(MitBitSfxRuntime.Wall != null ? MitBitSfxRuntime.Wall : clipBoom, 0.9f);
+        // 多排震塌：用专用隆鸣，不再复用撞墙音
+        AudioClip quake = MitBitSfxRuntime.CollapseQuake != null
+            ? MitBitSfxRuntime.CollapseQuake
+            : MitBitSfxRuntime.Wall;
+        PlaySfx(quake, 0.95f);
+        if (MitBitSfxRuntime.CollapseQuake != null && MitBitSfxRuntime.Wall != null)
+            PlaySfxPitched(MitBitSfxRuntime.Wall, 0.78f, 0.35f);
+    }
+
+    public void CollapseFallMusic()
+    {
+        MitBitSfxRuntime.EnsureLoaded();
+        AudioClip fall = MitBitSfxRuntime.CollapseFall != null
+            ? MitBitSfxRuntime.CollapseFall
+            : MitBitSfxRuntime.VictoryWhoosh;
+        PlaySfx(fall, 0.9f);
     }
     public void donotMusic(){
         MitBitSfxRuntime.EnsureLoaded();
@@ -206,8 +383,27 @@ public class MusicMain : MonoBehaviour,MusicInterface
         PlaySfxPitched(MitBitSfxRuntime.Transform != null ? MitBitSfxRuntime.Transform : MitBitSfxRuntime.Move, 1.35f, 0.8f);
     }
     public void CountdownMusic(){
+        CountdownTickMusic();
+    }
+
+    /// <summary>倒计时 3/2/1：咚</summary>
+    public void CountdownTickMusic(float pitch = 1f)
+    {
         MitBitSfxRuntime.EnsureLoaded();
-        PlaySfx(MitBitSfxRuntime.Ui != null ? MitBitSfxRuntime.Ui : MitBitSfxRuntime.Move, 1f);
+        AudioClip clip = MitBitSfxRuntime.CountdownTick != null
+            ? MitBitSfxRuntime.CountdownTick
+            : MitBitSfxRuntime.Ui;
+        PlaySfxPitched(clip, pitch, 1f);
+    }
+
+    /// <summary>倒计时 GO：丁</summary>
+    public void CountdownGoMusic()
+    {
+        MitBitSfxRuntime.EnsureLoaded();
+        AudioClip clip = MitBitSfxRuntime.CountdownGo != null
+            ? MitBitSfxRuntime.CountdownGo
+            : MitBitSfxRuntime.Ui;
+        PlaySfx(clip, 1f);
     }
     public void DownMusic(){
         

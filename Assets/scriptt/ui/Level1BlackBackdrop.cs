@@ -5,20 +5,21 @@ using UnityEngine.Rendering;
 
 /// <summary>
 /// 第 1 关纯黑背景：只改相机/天空/雾，不隐藏墙、地面、house4 玩法几何。
+/// 冷启动时存一份 baseline，避免 L2 赛博污染后再 Apply 时把脏状态当成还原基线。
 /// </summary>
 public class Level1BlackBackdrop : MonoBehaviour
 {
     static Level1BlackBackdrop instance;
     static bool wantActive;
 
-    CameraClearFlags savedFlags;
-    Color savedBg;
-    Color savedAmbient;
-    AmbientMode savedAmbientMode;
-    bool savedFog;
-    Material savedSkybox;
-    Color savedFogColor;
-    bool envSaved;
+    CameraClearFlags coldFlags;
+    Color coldBg;
+    Color coldAmbient;
+    AmbientMode coldAmbientMode;
+    bool coldFog;
+    Material coldSkybox;
+    Color coldFogColor;
+    bool coldBaselineSaved;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Bootstrap()
@@ -27,6 +28,7 @@ public class Level1BlackBackdrop : MonoBehaviour
         var go = new GameObject("Level1BlackBackdrop");
         Object.DontDestroyOnLoad(go);
         instance = go.AddComponent<Level1BlackBackdrop>();
+        instance.CaptureColdBaseline();
     }
 
     public static void Apply()
@@ -51,43 +53,48 @@ public class Level1BlackBackdrop : MonoBehaviour
 
     void ApplyNow()
     {
-        SaveEnvOnce();
+        if (!coldBaselineSaved)
+            CaptureColdBaseline();
         EnforceCameraAndEnv();
     }
 
     void RestoreNow()
     {
-        if (!envSaved) return;
+        if (!coldBaselineSaved) return;
 
         Camera cam = FindMainCam();
         if (cam != null)
         {
-            cam.clearFlags = savedFlags;
-            cam.backgroundColor = savedBg;
+            cam.clearFlags = coldFlags;
+            cam.backgroundColor = coldBg;
         }
-        RenderSettings.ambientMode = savedAmbientMode;
-        RenderSettings.ambientLight = savedAmbient;
-        RenderSettings.fog = savedFog;
-        RenderSettings.fogColor = savedFogColor;
-        RenderSettings.skybox = savedSkybox;
-        envSaved = false;
+        RenderSettings.ambientMode = coldAmbientMode;
+        RenderSettings.ambientLight = coldAmbient;
+        RenderSettings.fog = coldFog;
+        RenderSettings.fogColor = coldFogColor;
+        RenderSettings.skybox = coldSkybox;
     }
 
-    void SaveEnvOnce()
+    void CaptureColdBaseline()
     {
-        if (envSaved) return;
+        if (coldBaselineSaved) return;
         Camera cam = FindMainCam();
         if (cam != null)
         {
-            savedFlags = cam.clearFlags;
-            savedBg = cam.backgroundColor;
+            coldFlags = cam.clearFlags;
+            coldBg = cam.backgroundColor;
         }
-        savedAmbientMode = RenderSettings.ambientMode;
-        savedAmbient = RenderSettings.ambientLight;
-        savedFog = RenderSettings.fog;
-        savedFogColor = RenderSettings.fogColor;
-        savedSkybox = RenderSettings.skybox;
-        envSaved = true;
+        else
+        {
+            coldFlags = CameraClearFlags.Skybox;
+            coldBg = Color.black;
+        }
+        coldAmbientMode = RenderSettings.ambientMode;
+        coldAmbient = RenderSettings.ambientLight;
+        coldFog = RenderSettings.fog;
+        coldFogColor = RenderSettings.fogColor;
+        coldSkybox = RenderSettings.skybox;
+        coldBaselineSaved = true;
     }
 
     void EnforceCameraAndEnv()
@@ -102,8 +109,11 @@ public class Level1BlackBackdrop : MonoBehaviour
         RenderSettings.skybox = null;
         RenderSettings.fog = false;
         RenderSettings.ambientMode = AmbientMode.Flat;
-        // 够照亮墙/方块，背景仍是相机清出的纯黑
-        RenderSettings.ambientLight = new Color(0.28f, 0.28f, 0.3f, 1f);
+        // 第二章黑底需要更亮环境光，否则金属块容易「融进」背景
+        if (ChapterUtil.IsChapter2)
+            RenderSettings.ambientLight = new Color(0.55f, 0.55f, 0.6f, 1f);
+        else
+            RenderSettings.ambientLight = new Color(0.28f, 0.28f, 0.3f, 1f);
         RenderSettings.ambientIntensity = 1f;
         RenderSettings.reflectionIntensity = 0f;
     }

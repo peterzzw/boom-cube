@@ -81,7 +81,8 @@ public static class AtmosphereProxy
         if (!LevelAtmosphereGate.UsesDawnFogAtmosphere)
             return;
 
-        // 已过 14s 峰值自循环：不推视频/升气氛，偶尔出彩色拖尾
+        // 已过 60% 目标分进入视频高潮循环：不升气氛，偶尔出彩色拖尾
+        // 视频进度改由得分比例驱动（Score2Manager → ClearFogScatterVideo.SyncFromScore）
         if (ClearFogScatterVideo.IsPeakLooping)
         {
             float chance = comboStep >= 2 ? 0.38f : 0.22f;
@@ -90,10 +91,7 @@ public static class AtmosphereProxy
             return;
         }
 
-        ClearFogScatterVideo.AdvanceOnClear();
-
-        // 刚跨入峰值则不再升档（视频已自循环）
-        if (comboStep >= 2 && !ClearFogScatterVideo.IsPeakLooping)
+        if (comboStep >= 2)
             MistyForestAmbientBgm.OnClearRise();
     }
 

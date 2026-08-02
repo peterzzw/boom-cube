@@ -283,19 +283,8 @@ public class BlockExplosion : MonoBehaviour
 
         cube.SetActive(true);
 
-
-
-        GameObject cMainObject = GameObject.FindWithTag("cMain");
-
-        if (cMainObject != null && cMainObject.activeInHierarchy)
-
-            cube.transform.SetParent(cMainObject.transform, worldPositionStays: true);
-
-        else
-
-            cube.transform.SetParent(null, worldPositionStays: true);
-
-
+        // 留在世界空间：不要挂 cMain/相机，否则转视角或镜头推近会跟着跑
+        cube.transform.SetParent(null, worldPositionStays: true);
 
         return cube;
 

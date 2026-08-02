@@ -33,18 +33,14 @@ public class Lianxi : MonoBehaviour
         // AtmosphereProxy.LoadLevelTracks(StatusContant.levelConfig.music);  
     }
     public void GoButtonClicked(){
-        // 
-        // HideAlpha("ready");
-        // LevelManager.Instance.LoadLevel(StatusContant.levelIndex);
-        // Score2Manager.Instance.lessStartData();
-     
-                    
-        UIManager.Instance.ShowOnly("no");
-        LevelManager.Instance.LoadLevel2();
-        LevelAtmosphereGate.ApplyForCurrentLevel();
-        if (LevelAtmosphereGate.UsesDawnFogAtmosphere)
-            MistyForestAmbientBgm.NotifyGameplayStarted();
-             
+        LevelStartCountdown.PlayThen(() =>
+        {
+            UIManager.Instance.ShowOnly("no");
+            LevelManager.Instance.LoadLevel2();
+            LevelAtmosphereGate.ApplyForCurrentLevel();
+            if (LevelAtmosphereGate.UsesDawnFogAtmosphere)
+                MistyForestAmbientBgm.NotifyGameplayStarted();
+        });
     }
     
 

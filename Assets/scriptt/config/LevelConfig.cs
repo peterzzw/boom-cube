@@ -36,4 +36,6 @@ public class DifficultyParams
     public float comboWindow;
     public string[] colorTypes;
     public float[] colorProbabilities;
+    /// <summary>本关目标总分；驱动背景视频 2-2-2-4 进度。≤0 时由 LevelGoalUtil 回退推算。</summary>
+    public int targetScore;
 }

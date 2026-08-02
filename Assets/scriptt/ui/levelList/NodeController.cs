@@ -86,20 +86,18 @@ public class NodeController : MonoBehaviour
     {
         // panelMaterial.color = new Color(1f,1f,1f, .2f);
         AchievementManager.Instance.ResetPerGameAchievements();//单局成就计数重置
-        if (StatusContant.levelIndex>1)
-        {
-            panelMove.MoveRight();
-        }
-        else
-        {
-            panelMove.LeftRight();
-        }
+        // 进关先收起；真正开始后由 GoButtonClicked 延迟 2 秒 MoveRight
+        if (panelMove != null)
+            panelMove.SnapCollapsed();
         StatusContant.isToFuck=1;
         LevelConfig config = LevelConfigLoader.Instance.GetLevel(StatusContant.levelIndex);
         StatusContant.levelConfig = config;
         StatusContant.colorTypes = GameUtils.ConvertTypes(StatusContant.levelConfig.difficultyObject.paramsData.colorTypes); 
         GenerateLevel(StatusContant.levelIndex);
-        StatusContant.cubeColor = GameUtils.GetRandomBrightColor();
+        if (StatusContant.levelIndex == 1)
+            StatusContant.cubeColor = GameUtils.Chapter1Level1BlockColor;
+        else
+            StatusContant.cubeColor = GameUtils.GetRandomBrightColor();
         Score2Manager.Instance?.resetScore();
         FakeLoadingBarManager.Instance.StartLoading();
         ChapterSceneRouter.SwitchForCurrentLevel(StatusContant.levelConfig.scene);

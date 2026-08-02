@@ -13,9 +13,35 @@ public class BlockSpawnData
 }
 public static class GameUtils
 {
-    public const string BlockVisualNodeName = "Cube1";
+    public const string Chapter1Level3BlockVisualNodeName = "Cube0";
+    public const string Chapter1BlockVisualNodeName = "Cube1";
+    public const string Chapter2BlockVisualNodeName = "Cube2";
     private const string LegacyBlockVisualNodeName = "boom-temp";
     private static readonly string[] BoomVisualNodeNames = { "boom", "boom1" };
+    private static readonly string[] AllBlockVisualNodeNames =
+    {
+        Chapter1Level3BlockVisualNodeName,
+        Chapter1BlockVisualNodeName,
+        Chapter2BlockVisualNodeName,
+        LegacyBlockVisualNodeName
+    };
+
+    /// <summary>
+    /// 第一章第 3 关：Cube0；其余第一章 / 第二章：Cube1；第三章：Cube2。
+    /// </summary>
+    public static string BlockVisualNodeName
+    {
+        get
+        {
+            if (StatusContant.levelIndex == 3)
+                return Chapter1Level3BlockVisualNodeName;
+            if (ChapterUtil.IsChapter3)
+                return Chapter2BlockVisualNodeName;
+            return Chapter1BlockVisualNodeName;
+        }
+    }
+
+    public static string GetBlockVisualNodeName() => BlockVisualNodeName;
 
     public static List<Vector3> points = new List<Vector3>();
     private class VertexData
@@ -48,14 +74,87 @@ public static class GameUtils
                 return 0;
         }
     }
-    /// <summary>局内统一外观色（初始即为白色）。</summary>
-    public static readonly Color UnifiedBlockColor = new Color(0.92f, 0.92f, 0.94f);
+    /// <summary>第一关专用银白（今天主题色/灰改动一律不碰第一关）。</summary>
+    public static readonly Color Chapter1Level1BlockColor = new Color(0.9f, 0.9f, 0.92f);
 
-    /// <summary>首次消除后的全局色（白色，与初始一致）。</summary>
-    public static readonly Color PostClearGrayColor = new Color(0.92f, 0.92f, 0.94f);
+    /// <summary>局内统一外观色（非第一关：亮灰）。</summary>
+    public static readonly Color UnifiedBlockColor = new Color(0.72f, 0.73f, 0.75f);
 
-    /// <summary>为 true 时新建/重上色方块一律用灰色。</summary>
+    /// <summary>首次消除后的默认全局色（同亮灰；第一关不走此逻辑）。</summary>
+    public static readonly Color PostClearGrayColor = new Color(0.72f, 0.73f, 0.75f);
+
+    /// <summary>为 true 时新建/重上色方块一律用 ForcedPlayColor。</summary>
     public static bool ForceGrayBlocks;
+
+    /// <summary>强制统一玩法色（多排消除主题色 / 首消灰色）。</summary>
+    public static Color ForcedPlayColor = PostClearGrayColor;
+
+    /// <summary>第一关：禁用今天加的主题色 / 统一灰 / 消行变色。</summary>
+    public static bool IsLevel1 => StatusContant.levelIndex == 1;
+
+    public static bool PlayColorThemeEnabled => !IsLevel1;
+
+    /// <summary>进关时按关卡复位玩法色（第 1 关银白，并关掉主题灰锁）。</summary>
+    public static void ApplyPlayColorForCurrentLevel()
+    {
+        if (IsLevel1)
+        {
+            ForceGrayBlocks = false;
+            ForcedPlayColor = PostClearGrayColor;
+            StatusContant.cubeColor = Chapter1Level1BlockColor;
+            return;
+        }
+
+        // 非第 1 关：若尚未进主题灰，至少给统一玩法底色，避免沿用第 1 关银白
+        if (!ForceGrayBlocks)
+            StatusContant.cubeColor = UnifiedBlockColor;
+    }
+
+    /// <summary>多排消除可选主题色（赛博亮色，不含白）。</summary>
+    public static readonly Color[] MultiClearThemePalette =
+    {
+        new Color(0f, 0.94f, 1f),      // 电青
+        new Color(1f, 0.92f, 0.08f),   // 电黄
+        new Color(1f, 0.28f, 0.42f),   // 品红
+        new Color(0.62f, 0.28f, 1f),   // 紫
+        new Color(0.2f, 1f, 0.45f),    // 电绿
+        new Color(1f, 0.45f, 0.15f),   // 橙
+    };
+
+    static int lastMultiClearThemeIndex = -1;
+    static Color lastRawMultiClearTheme = new Color(0f, 0.94f, 1f);
+
+    public static Color GetLastRawMultiClearTheme() => lastRawMultiClearTheme;
+
+    // 多排主题色定稿（原调参面板默认，写死在代码里）
+    public const float ThemeBrightness = 0.72f;
+    public const float ThemeSaturation = 1.05f;
+    public const float ThemeEmissionScale = 0.38f;
+    public const float ThemeParticleBoost = 1.35f;
+    public const float ThemeHueShift = 0f;
+
+    /// <summary>对调色板原色做亮度/饱和度处理。</summary>
+    public static Color ProcessMultiClearThemeColor(Color raw)
+    {
+        Color.RGBToHSV(raw, out float h, out float s, out float v);
+        h = (h + ThemeHueShift / 360f) % 1f;
+        if (h < 0f) h += 1f;
+        s = Mathf.Clamp01(s * ThemeSaturation);
+        v = Mathf.Clamp01(v * ThemeBrightness);
+        Color c = Color.HSVToRGB(h, s, v);
+        c.a = 1f;
+        return c;
+    }
+
+    public static Color ApplyMultiClearParticleBoost(Color theme)
+    {
+        float b = ThemeParticleBoost;
+        return new Color(
+            Mathf.Clamp01(theme.r * b),
+            Mathf.Clamp01(theme.g * b),
+            Mathf.Clamp01(theme.b * b),
+            1f);
+    }
 
     /// <summary>装饰/氛围可用；局内玩法方块请用 GetActivePlayColor()。</summary>
     public static readonly Color[] CyberPalette =
@@ -65,12 +164,14 @@ public static class GameUtils
         new Color(1f, 0.92f, 0.08f),
         new Color(1f, 0.28f, 0.42f),
         new Color(0.62f, 0.28f, 1f),
-        Color.white
+        new Color(0.72f, 0.73f, 0.75f)
     };
 
     public static Color GetActivePlayColor()
     {
-        return ForceGrayBlocks ? PostClearGrayColor : UnifiedBlockColor;
+        if (IsLevel1)
+            return Chapter1Level1BlockColor;
+        return ForceGrayBlocks ? ForcedPlayColor : UnifiedBlockColor;
     }
 
     public static Color GetColor(BlockColorType type)
@@ -78,30 +179,79 @@ public static class GameUtils
         return GetActivePlayColor();
     }
 
-    /// <summary>消除后是否刷成统一白色。</summary>
+    /// <summary>消除后是否刷成统一色。</summary>
     public static bool PostClearRecolorEnabled = true;
 
-    /// <summary>开启灰色/白色模式，并把场上已有方块全部刷色。</summary>
+    /// <summary>开启统一色模式，并把场上已有方块全部刷色。</summary>
     public static void EnablePostClearGray(IEnumerable<GameObject> blocks)
     {
+        if (!PlayColorThemeEnabled) return;
         if (!PostClearRecolorEnabled) return;
         ForceGrayBlocks = true;
+        ForcedPlayColor = PostClearGrayColor;
         RecolorAllTrackedBlocks(blocks);
     }
 
-    /// <summary>刷色玩家控制器里所有相关列表。</summary>
+    /// <summary>刷色玩家控制器里所有相关列表（默认白色）。</summary>
     public static void EnablePostClearGrayFromPlayer(PlayerController pc)
     {
+        if (!PlayColorThemeEnabled) return;
+        EnableForcedPlayColorFromPlayer(pc, PostClearGrayColor);
+    }
+
+    /// <summary>多排消除：全场 + 后续方块切到同一主题色。</summary>
+    public static void EnableForcedPlayColorFromPlayer(PlayerController pc, Color color)
+    {
+        if (!PlayColorThemeEnabled) return;
         if (!PostClearRecolorEnabled) return;
         ForceGrayBlocks = true;
+        ForcedPlayColor = color;
+        color.a = 1f;
+        StatusContant.cubeColor = color;
         var set = new HashSet<GameObject>();
         if (pc != null)
         {
             AddRangeUnique(set, pc.blocks);
             AddRangeUnique(set, pc.clones);
+            AddRangeUnique(set, pc.PreviewBlocks);
         }
         AddRangeUnique(set, PlayerController.AllBlocks);
         RecolorAllTrackedBlocks(set);
+    }
+
+    /// <summary>多排消除主题色：随机一档，尽量不与上次重复。</summary>
+    public static Color NextMultiClearThemeColor()
+    {
+        int next = Random.Range(0, MultiClearThemePalette.Length);
+        if (next == lastMultiClearThemeIndex && MultiClearThemePalette.Length > 1)
+            next = (next + 1 + Random.Range(0, MultiClearThemePalette.Length - 1)) % MultiClearThemePalette.Length;
+        lastMultiClearThemeIndex = next;
+        lastRawMultiClearTheme = MultiClearThemePalette[next];
+        return ProcessMultiClearThemeColor(lastRawMultiClearTheme);
+    }
+
+    /// <summary>把玩家相关列表全部刷成当前玩法色（开局统一灰 / 主题色）。第一关跳过。</summary>
+    public static void UnifyAllPlayBlocksFromPlayer(PlayerController pc)
+    {
+        if (!PlayColorThemeEnabled) return;
+        Color play = GetActivePlayColor();
+        var set = new HashSet<GameObject>();
+        if (pc != null)
+        {
+            AddRangeUnique(set, pc.blocks);
+            AddRangeUnique(set, pc.clones);
+            AddRangeUnique(set, pc.PreviewBlocks);
+        }
+        AddRangeUnique(set, PlayerController.AllBlocks);
+        float emis = ForceGrayBlocks ? ThemeEmissionScale : 0f;
+        foreach (GameObject block in set)
+        {
+            if (block == null) continue;
+            KillBlockColorTweens(block.transform);
+            try { ShowBlockVisual(block.transform); } catch { /* ignore */ }
+            ForceSetBlockVisualColor(block.transform, play, emis);
+            SetBlockShadowCasting(block.transform, true);
+        }
     }
 
     static void AddRangeUnique(HashSet<GameObject> set, IEnumerable<GameObject> src)
@@ -116,14 +266,16 @@ public static class GameUtils
 
     static void RecolorAllTrackedBlocks(IEnumerable<GameObject> blocks)
     {
-        Color gray = PostClearGrayColor;
+        Color theme = ForcedPlayColor;
         if (blocks == null) return;
         foreach (GameObject block in blocks)
         {
-            if (block == null || !block.activeInHierarchy) continue;
+            if (block == null) continue;
+            // 含未激活子节点：消除瞬间外观可能刚切过
             KillBlockColorTweens(block.transform);
-            SetBlockVisualColor(block.transform, gray);
-            // 灰色块要吃光、接阴影，体积感才出得来
+            try { ShowBlockVisual(block.transform); } catch { /* ignore */ }
+            // 用通关同款强刷（底色+自发光），避免银白材质几乎看不出变色
+            ForceSetBlockVisualColor(block.transform, theme);
             SetBlockShadowCasting(block.transform, true);
         }
     }
@@ -378,6 +530,27 @@ public static class GameUtils
     }
     public static void ShowOnlyChild(Transform parent, string childNameToShow)
     {
+        if (parent == null || string.IsNullOrEmpty(childNameToShow))
+            return;
+
+        // 目标不存在时绝不能把所有子节点关掉
+        if (parent.Find(childNameToShow) == null)
+        {
+            Transform fallback = null;
+            for (int i = 0; i < AllBlockVisualNodeNames.Length; i++)
+            {
+                string name = AllBlockVisualNodeNames[i];
+                if (name == childNameToShow)
+                    continue;
+                fallback = parent.Find(name);
+                if (fallback != null)
+                    break;
+            }
+            if (fallback == null)
+                return;
+            childNameToShow = fallback.name;
+        }
+
         for (int i = 0; i < parent.childCount; i++)
         {
             Transform child = parent.GetChild(i);
@@ -391,11 +564,23 @@ public static class GameUtils
         if (blockRoot == null)
             return null;
 
-        Transform visual = blockRoot.Find(BlockVisualNodeName);
+        string preferred = GetBlockVisualNodeName();
+        Transform visual = blockRoot.Find(preferred);
         if (visual != null)
             return visual;
 
-        return blockRoot.Find(LegacyBlockVisualNodeName);
+        // 缺目标节点时按 Cube0 → Cube1 → Cube2 → boom-temp 回退
+        for (int i = 0; i < AllBlockVisualNodeNames.Length; i++)
+        {
+            string name = AllBlockVisualNodeNames[i];
+            if (name == preferred)
+                continue;
+            visual = blockRoot.Find(name);
+            if (visual != null)
+                return visual;
+        }
+
+        return null;
     }
 
     public static void ShowBlockVisual(Transform blockRoot)
@@ -404,6 +589,7 @@ public static class GameUtils
         if (visual == null)
             return;
 
+        // 只亮当前关卡外观；Cube0/Cube1/Cube2/boom 等一并关掉
         ShowOnlyChild(blockRoot, visual.name);
     }
 
@@ -436,8 +622,28 @@ public static class GameUtils
 
         Transform visual = GetBlockVisualRoot(blockRoot);
         Transform boom = GetBoomVisualRoot(blockRoot);
+
+        for (int i = 0; i < AllBlockVisualNodeNames.Length; i++)
+        {
+            Transform cube = blockRoot.Find(AllBlockVisualNodeNames[i]);
+            if (cube != null)
+                cube.gameObject.SetActive(false);
+        }
         if (visual != null)
-            visual.gameObject.SetActive(false);
+        {
+            bool isNamedVisual = false;
+            for (int i = 0; i < AllBlockVisualNodeNames.Length; i++)
+            {
+                if (visual.name == AllBlockVisualNodeNames[i])
+                {
+                    isNamedVisual = true;
+                    break;
+                }
+            }
+            if (!isNamedVisual)
+                visual.gameObject.SetActive(false);
+        }
+
         if (boom != null)
             boom.gameObject.SetActive(true);
         else if (visual != null)
@@ -458,15 +664,33 @@ public static class GameUtils
         if (blockRoot == null)
             return;
 
-        float rim = ForceGrayBlocks ? GrayRimEmissionScale : BlockRimEmissionScale;
-        Color emission = color * rim;
+        // 强制主题色时不跳过：多排消除 / 统一玩法色必须可见
+        if (!ForceGrayBlocks
+            && (Cube0GlossyStyle.KeepPrefabMaterial || ChapterUtil.KeepsPrefabBlockMaterial))
+        {
+            Cube ch2 = blockRoot.GetComponent<Cube>();
+            if (ch2 != null)
+                ch2.setBlockColorType(GetBlockVisualColor(blockRoot));
+            return;
+        }
+
+        // 主题色用强刷；普通路径仍偏哑光银白
+        if (ForceGrayBlocks)
+        {
+            ForceSetBlockVisualColor(blockRoot, color);
+            return;
+        }
+
         foreach (Renderer renderer in GetBlockVisualRenderers(blockRoot))
         {
             if (renderer == null)
                 continue;
             Material mat = renderer.material;
-            ApplyMaterialColors(mat, color, emission);
-            ApplyBlockDepthLook(mat);
+            ApplyMaterialColors(mat, color, Color.black);
+            if (mat.HasProperty("_Metallic"))
+                mat.SetFloat("_Metallic", 0.08f);
+            if (mat.HasProperty("_Smoothness"))
+                mat.SetFloat("_Smoothness", 0.55f);
         }
 
         Cube cube = blockRoot.GetComponent<Cube>();
@@ -474,13 +698,269 @@ public static class GameUtils
             cube.setBlockColorType(color);
     }
 
+    /// <summary>通关改色用的 Renderer：优先外观节点，否则整棵方块上所有 Mesh/Skinned。</summary>
+    public static List<Renderer> GetBlockRecolorRenderers(Transform blockRoot)
+    {
+        var list = new List<Renderer>(8);
+        if (blockRoot == null) return list;
+
+        try { ShowBlockVisual(blockRoot); } catch { /* ignore */ }
+
+        Renderer[] fromVisual = GetBlockVisualRenderers(blockRoot);
+        for (int i = 0; i < fromVisual.Length; i++)
+        {
+            if (fromVisual[i] != null)
+                list.Add(fromVisual[i]);
+        }
+
+        if (list.Count == 0)
+        {
+            var all = blockRoot.GetComponentsInChildren<Renderer>(true);
+            for (int i = 0; i < all.Length; i++)
+            {
+                Renderer r = all[i];
+                if (r == null) continue;
+                if (r is ParticleSystemRenderer) continue;
+                list.Add(r);
+            }
+        }
+
+        return list;
+    }
+
+    /// <summary>通关/主题色：强制改色（含自发光 + MPB），并写入 Cube.originalColor。</summary>
+    public static void ForceSetBlockVisualColor(Transform blockRoot, Color color, float emissionScale = -1f)
+    {
+        if (blockRoot == null) return;
+
+        if (emissionScale < 0f)
+            emissionScale = ThemeEmissionScale;
+
+        color.a = 1f;
+        Color emission = color * Mathf.Max(0f, emissionScale);
+
+        // 第二章 Lit 样式走专用写入，避免只改 BaseColor 不够亮
+        if (Chapter2BlockStyle.ShouldApply)
+        {
+            Chapter2BlockStyle.ApplyForcedColor(blockRoot, color);
+            Cube cubeCh2 = blockRoot.GetComponent<Cube>();
+            if (cubeCh2 != null)
+                cubeCh2.setBlockColorType(color);
+            return;
+        }
+
+        var renderers = GetBlockRecolorRenderers(blockRoot);
+        var mpb = new MaterialPropertyBlock();
+        for (int i = 0; i < renderers.Count; i++)
+        {
+            Renderer renderer = renderers[i];
+            if (renderer == null) continue;
+            renderer.enabled = true;
+
+            // 打断 GPU Instancing / sharedMaterial，确保每块独立可见色
+            Material mat = renderer.material;
+            if (mat != null)
+                mat.enableInstancing = false;
+
+            ApplyMaterialColors(mat, color, emission);
+            if (mat != null && mat.HasProperty("_TintColor"))
+                mat.SetColor("_TintColor", color);
+            if (mat != null && mat.HasProperty("_EmissionColor"))
+            {
+                mat.EnableKeyword("_EMISSION");
+                mat.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
+            }
+
+            // Instancing 路径下再推一份 MPB，双保险
+            renderer.GetPropertyBlock(mpb);
+            if (mat != null && mat.HasProperty("_BaseColor"))
+                mpb.SetColor("_BaseColor", color);
+            if (mat != null && mat.HasProperty("_Color"))
+                mpb.SetColor("_Color", color);
+            mpb.SetColor("_EmissionColor", emission);
+            renderer.SetPropertyBlock(mpb);
+        }
+
+        Cube cube = blockRoot.GetComponent<Cube>();
+        if (cube != null)
+            cube.setBlockColorType(color);
+    }
+
+    /// <summary>爆炸粒子优先读通关改色后的 Cube.originalColor。</summary>
+    public static Color GetBlockBurstColor(Transform blockRoot)
+    {
+        if (blockRoot == null) return Color.white;
+        Cube cube = blockRoot.GetComponent<Cube>();
+        if (cube != null && cube.originalColor.a > 0.01f && cube.originalColor.maxColorComponent > 0.02f)
+            return cube.originalColor;
+        return GetBlockVisualColor(blockRoot);
+    }
+
+    /// <summary>通关毛玻璃闪烁期间：同层同色（按 Y 层上色）。</summary>
+    public static void TweenBlocksToVictoryColors(IList<GameObject> blocks, float duration = 1f)
+    {
+        if (blocks == null || blocks.Count == 0)
+        {
+            Debug.LogWarning("[GameUtils] TweenBlocksToVictoryColors：场上没有方块");
+            return;
+        }
+        duration = Mathf.Max(0.05f, duration);
+
+        Color[] palette =
+        {
+            new Color(0f, 0.94f, 1f),      // 电青
+            new Color(1f, 0.92f, 0.08f),   // 电黄
+            new Color(1f, 0.28f, 0.42f),   // 品红
+            new Color(0.62f, 0.28f, 1f)    // 紫
+        };
+
+        // 层键从高到低排序，同层同色
+        var layerKeys = new List<int>();
+        var layerToColor = new Dictionary<int, Color>();
+        for (int i = 0; i < blocks.Count; i++)
+        {
+            if (blocks[i] == null) continue;
+            int key = GetBlockLayerKey(blocks[i].transform);
+            if (!layerKeys.Contains(key))
+                layerKeys.Add(key);
+        }
+        layerKeys.Sort(); // 低→高
+        // 从下往上轮换调色板，保证同层同色
+        for (int i = 0; i < layerKeys.Count; i++)
+            layerToColor[layerKeys[i]] = palette[i % palette.Length];
+
+        DOTween.Kill("VictoryRecolor");
+
+        int tinted = 0;
+        for (int i = 0; i < blocks.Count; i++)
+        {
+            GameObject b = blocks[i];
+            if (b == null) continue;
+
+            Transform root = b.transform;
+            int key = GetBlockLayerKey(root);
+            Color to = layerToColor.TryGetValue(key, out Color mapped) ? mapped : palette[0];
+
+            Cube cube = b.GetComponent<Cube>();
+            if (cube != null)
+                cube.setBlockColorType(to);
+
+            var renderers = GetBlockRecolorRenderers(root);
+            if (renderers.Count == 0)
+            {
+                ForceSetBlockVisualColor(root, to);
+                continue;
+            }
+
+            // 立刻先跳一点色，避免「完全看不出变色」
+            ForceSetBlockVisualColor(root, Color.Lerp(GetBlockVisualColor(root), to, 0.35f));
+
+            for (int r = 0; r < renderers.Count; r++)
+            {
+                Renderer renderer = renderers[r];
+                if (renderer == null) continue;
+                renderer.enabled = true;
+                Material mat = renderer.material;
+                string baseProp = GetBaseColorProperty(mat);
+                Color fromBase = GetMaterialBaseColor(mat);
+                Color fromEm = GetMaterialEmissionColor(mat);
+                Color toEm = to * 0.55f;
+
+                if (mat.HasProperty("_EmissionColor"))
+                {
+                    mat.EnableKeyword("_EMISSION");
+                    mat.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
+                }
+
+                float progress = 0f;
+                Color captureTo = to;
+                DOTween.To(() => progress, x =>
+                {
+                    progress = x;
+                    if (mat == null) return;
+                    Color c = Color.Lerp(fromBase, captureTo, x);
+                    Color e = Color.Lerp(fromEm, toEm, x);
+                    if (mat.HasProperty(baseProp))
+                        mat.SetColor(baseProp, c);
+                    mat.color = c;
+                    if (mat.HasProperty("_TintColor"))
+                        mat.SetColor("_TintColor", c);
+                    if (mat.HasProperty("_EmissionColor"))
+                        mat.SetColor("_EmissionColor", e);
+                }, 1f, duration)
+                    .SetEase(Ease.InOutSine)
+                    .SetUpdate(true)
+                    .SetId("VictoryRecolor")
+                    .OnComplete(() =>
+                    {
+                        if (b != null)
+                            ForceSetBlockVisualColor(b.transform, captureTo, 0.55f);
+                    });
+                tinted++;
+            }
+        }
+
+        Debug.Log($"[GameUtils] 通关改色：blocks={blocks.Count} layers={layerKeys.Count} rendererTweens={tinted}");
+    }
+
+    /// <summary>按世界 Y 映射到层（与消行层逻辑一致）。</summary>
+    public static int GetBlockLayerKey(Transform blockRoot, float tolerance = 0.05f)
+    {
+        if (blockRoot == null) return 0;
+        return Mathf.RoundToInt(blockRoot.position.y / Mathf.Max(0.001f, tolerance));
+    }
+
+    public static List<GameObject> CollectFieldBlocks()
+    {
+        var set = new HashSet<GameObject>();
+        var pc = PlayerController.Instance;
+        if (pc != null)
+        {
+            if (pc.blocks != null)
+            {
+                for (int i = 0; i < pc.blocks.Count; i++)
+                {
+                    if (pc.blocks[i] != null)
+                        set.Add(pc.blocks[i]);
+                }
+            }
+            if (pc.clones != null)
+            {
+                for (int i = 0; i < pc.clones.Count; i++)
+                {
+                    if (pc.clones[i] != null)
+                        set.Add(pc.clones[i]);
+                }
+            }
+        }
+
+        // 再兜底扫场上带 Cube 的物体
+        if (set.Count == 0)
+        {
+            var cubes = UnityEngine.Object.FindObjectsOfType<Cube>();
+            for (int i = 0; i < cubes.Length; i++)
+            {
+                if (cubes[i] != null)
+                    set.Add(cubes[i].gameObject);
+            }
+        }
+
+        return new List<GameObject>(set);
+    }
+
     public static Color GetBlockVisualColor(Transform blockRoot)
     {
         Renderer[] renderers = GetBlockVisualRenderers(blockRoot);
-        if (renderers.Length == 0)
+        if (renderers.Length == 0 || renderers[0] == null)
             return Color.white;
 
-        return renderers[0].material.color;
+        // 第二章读 sharedMaterial，避免 .material 实例化改到默认材质
+        Material mat = ChapterUtil.KeepsPrefabBlockMaterial
+            ? renderers[0].sharedMaterial
+            : renderers[0].material;
+        if (mat == null)
+            return Color.white;
+        return GetMaterialBaseColor(mat);
     }
 
     public static void ApplyLevelDownSpeed(float power, PlayerController player)
@@ -502,27 +982,83 @@ public static class GameUtils
         index = Mathf.Clamp(index, 0, paramsData.downSpeed1.Length - 1);
         index = Mathf.Clamp(index, 0, paramsData.downSpeed2.Length - 1);
 
-        if (player != null)
-            player.downType = index + 1;
-
         StatusContant.down1_speed = paramsData.downSpeed1[index];
         StatusContant.down1_speedTemp = paramsData.downSpeed1[index];
         StatusContant.down2_speed = paramsData.downSpeed2[index];
         StatusContant.down2_speedTemp = paramsData.downSpeed2[index];
+
+        // 落地回弹改由得分进度驱动，不再跟能量段绑定
+        ApplyLandingBounceFromScore(player);
+    }
+
+    /// <summary>
+    /// 落地回弹随本关得分进度切换：0–30%→1 无回弹，30–60%→3 小跳，60–100%→4 高块上跳。
+    /// </summary>
+    public static void ApplyLandingBounceFromScore(PlayerController player)
+    {
+        if (player == null) return;
+
+        int goal = LevelGoalUtil.GetTargetScore();
+        int score = Score2Manager.Instance != null ? Score2Manager.Instance.LogicalScore : 0;
+        float ratio = goal > 0 ? (float)score / goal : 0f;
+
+        if (ratio < 0.3f)
+            player.downType = 1;
+        else if (ratio < 0.6f)
+            player.downType = 3;
+        else
+            player.downType = 4;
     }
 
     public static void SetBlockVisualMaterial(Transform blockRoot, Material material)
     {
         if (blockRoot == null)
             return;
+        if (Cube0GlossyStyle.KeepPrefabMaterial || ChapterUtil.KeepsPrefabBlockMaterial)
+        {
+            // 预制体材质章：不换材质，但仍要能刷主题色
+            if (ForceGrayBlocks && PlayColorThemeEnabled)
+                ForceSetBlockVisualColor(blockRoot, ForcedPlayColor);
+            return;
+        }
 
         foreach (Renderer renderer in GetBlockVisualRenderers(blockRoot))
         {
             renderer.material = material;
-            ApplyBlockDepthLook(renderer.material);
+            // 仅第一章默认材质「普通」锁哑光参数；技能材质保持原样
+            if (!ChapterUtil.KeepsPrefabBlockMaterial
+                && PlayerController.Instance != null
+                && material == PlayerController.Instance.staticMaterial
+                && !ForceGrayBlocks)
+            {
+                Material mat = renderer.material;
+                if (mat.HasProperty("_Metallic"))
+                    mat.SetFloat("_Metallic", 0.08f);
+                if (mat.HasProperty("_Smoothness"))
+                    mat.SetFloat("_Smoothness", 0.55f);
+                if (mat.HasProperty("_EmissionColor"))
+                {
+                    mat.SetColor("_EmissionColor", Color.black);
+                    mat.DisableKeyword("_EMISSION");
+                }
+            }
         }
-        if (ForceGrayBlocks)
-            SetBlockVisualColor(blockRoot, PostClearGrayColor);
+        if (ForceGrayBlocks && PlayColorThemeEnabled)
+            ForceSetBlockVisualColor(blockRoot, ForcedPlayColor);
+        else if (PlayColorThemeEnabled
+            && PlayerController.Instance != null
+            && (material == PlayerController.Instance.staticMaterial
+                || material == PlayerController.Instance.dynamicMaterial))
+        {
+            // 换材质后必须重刷统一灰，否则下落件会残留材质默认白/池内旧色
+            ForceSetBlockVisualColor(blockRoot, UnifiedBlockColor, 0f);
+        }
+        else if (IsLevel1
+            && PlayerController.Instance != null
+            && material == PlayerController.Instance.staticMaterial)
+        {
+            ForceSetBlockVisualColor(blockRoot, Chapter1Level1BlockColor, 0f);
+        }
     }
 
     static string GetBaseColorProperty(Material mat)
@@ -548,10 +1084,9 @@ public static class GameUtils
         return Color.black;
     }
 
-    // 不再强制改 Metallic/Smoothness，用材质自身默认；灰色模式只压自发光并保证接阴影
+    // 不再强制改 Metallic/Smoothness；主题色自发光用 ThemeEmissionScale
     public const float BlockRimEmissionScale = 0.08f;
     const float FallingRimEmissionScale = 0.04f;
-    const float GrayRimEmissionScale = 0f;
 
     public static void ApplyBlockDepthLook(Material mat)
     {
@@ -565,14 +1100,18 @@ public static class GameUtils
         if (mat.HasProperty("_ReceiveShadows"))
             mat.SetFloat("_ReceiveShadows", 1f);
 
-        // Metallic / Smoothness：不覆盖，沿用材质默认或 Inspector 值
+        // 主题色模式：同步底色+自发光，避免后续 DepthLook 把发光压黑导致「没变色」
+        if (ForceGrayBlocks)
+        {
+            ApplyMaterialColors(mat, ForcedPlayColor, ForcedPlayColor * ThemeEmissionScale);
+            return;
+        }
 
         Color baseColor = GetMaterialBaseColor(mat);
         if (mat.HasProperty("_EmissionColor"))
         {
-            float rimScale = ForceGrayBlocks ? GrayRimEmissionScale : BlockRimEmissionScale;
-            Color rimEmission = baseColor * rimScale;
-            if (ForceGrayBlocks || GetMaterialEmissionColor(mat).maxColorComponent > rimEmission.maxColorComponent + 0.05f)
+            Color rimEmission = baseColor * BlockRimEmissionScale;
+            if (GetMaterialEmissionColor(mat).maxColorComponent > rimEmission.maxColorComponent + 0.05f)
             {
                 mat.SetColor("_EmissionColor", rimEmission);
                 if (rimEmission.maxColorComponent > 0.001f)
@@ -620,7 +1159,7 @@ public static class GameUtils
     static Color GetBlockRestColor(Transform blockRoot)
     {
         if (ForceGrayBlocks)
-            return PostClearGrayColor;
+            return ForcedPlayColor;
 
         if (blockRoot == null)
             return Color.white;
@@ -646,7 +1185,7 @@ public static class GameUtils
 
         if (ForceGrayBlocks)
         {
-            cube.setBlockColorType(PostClearGrayColor);
+            cube.setBlockColorType(ForcedPlayColor);
             return;
         }
 
@@ -663,11 +1202,30 @@ public static class GameUtils
 
         DOTween.Kill(blockRoot, "FlashRed");
         DOTween.Kill(blockRoot, "LandingHighlight");
+        DOTween.Kill(blockRoot, "ClearRowFlash");
+    }
+
+    /// <summary>消除行立刻刷成随机主题色（粒子/碎块取色用）。第一关跳过。</summary>
+    public static void PaintClearRowRandomColor(IList<GameObject> desList, Color color)
+    {
+        if (!PlayColorThemeEnabled) return;
+        if (desList == null) return;
+        color.a = 1f;
+        float emis = Mathf.Max(0.2f, ThemeEmissionScale);
+        for (int i = 0; i < desList.Count; i++)
+        {
+            GameObject b = desList[i];
+            if (b == null) continue;
+            KillBlockColorTweens(b.transform);
+            ForceSetBlockVisualColor(b.transform, color, emis);
+        }
     }
 
     public static void PlayFlashRed(Transform blockRoot, float duration = 0.3f)
     {
         if (blockRoot == null)
+            return;
+        if (Cube0GlossyStyle.KeepPrefabMaterial || ChapterUtil.KeepsPrefabBlockMaterial)
             return;
 
         CaptureBlockRestColor(blockRoot);
@@ -691,7 +1249,8 @@ public static class GameUtils
                 .OnComplete(() =>
                 {
                     Color finalBase = GetActivePlayColor();
-                    ApplyMaterialColors(mat, finalBase, finalBase * BlockRimEmissionScale);
+                    float emis = ForceGrayBlocks ? ThemeEmissionScale : BlockRimEmissionScale;
+                    ApplyMaterialColors(mat, finalBase, finalBase * emis);
                     ApplyBlockDepthLook(mat);
                 });
         }
@@ -704,27 +1263,22 @@ public static class GameUtils
 
         KillBlockColorTweens(blockRoot);
 
-        Color baseColor = ForceGrayBlocks ? PostClearGrayColor : GetBlockRestColor(blockRoot);
-        if (ForceGrayBlocks)
+        // 回池 / 恢复
+        if (IsLevel1)
         {
-            Cube cube = blockRoot.GetComponent<Cube>();
-            if (cube != null)
-                cube.setBlockColorType(baseColor);
+            ForceSetBlockVisualColor(blockRoot, Chapter1Level1BlockColor, 0f);
+            return;
         }
-
-        foreach (Renderer renderer in GetBlockVisualRenderers(blockRoot))
-        {
-            if (renderer == null)
-                continue;
-
-            ApplyMaterialColors(renderer.material, baseColor, baseColor * BlockRimEmissionScale);
-            ApplyBlockDepthLook(renderer.material);
-        }
+        Color play = GetActivePlayColor();
+        ForceSetBlockVisualColor(blockRoot, play, ForceGrayBlocks ? ThemeEmissionScale : 0f);
     }
 
     public static void PlayLandingHighlight(Transform blockRoot, float duration = 0.4f, float emissionScale = 1.6f)
     {
         if (blockRoot == null)
+            return;
+        // 第 3 关 Cube0 / 第二三章：不做落地闪色
+        if (Cube0GlossyStyle.KeepPrefabMaterial || ChapterUtil.KeepsPrefabBlockMaterial)
             return;
 
         CaptureBlockRestColor(blockRoot);
@@ -766,12 +1320,13 @@ public static class GameUtils
 
             restoreActions.Add(() =>
             {
-                // 消除后可能已切灰色：恢复时以当前玩法色为准，避免 tween 把绿色刷回来
+                // 消除后可能已切主题色：恢复时以当前玩法色为准，避免 tween 把旧色刷回来
                 Color finalBase = GetActivePlayColor();
                 Cube cube = blockRoot.GetComponent<Cube>();
                 if (cube != null)
                     cube.setBlockColorType(finalBase);
-                ApplyMaterialColors(mat, finalBase, finalBase * BlockRimEmissionScale);
+                float emis = ForceGrayBlocks ? ThemeEmissionScale : BlockRimEmissionScale;
+                ApplyMaterialColors(mat, finalBase, finalBase * emis);
                 ApplyBlockDepthLook(mat);
             });
         }
@@ -802,7 +1357,7 @@ public static class GameUtils
         cam.transform.DOShakeRotation(0.2f, new Vector3(0.375f, 0.375f, 0f), 10, 90f, true);
     }
 
-    public static void ShowBlockClearScore(int blockCount, int scorePerBlock = 1, int combo = 1, int lineCount = 1)
+    public static void ShowBlockClearScore(int scoreGained, int scorePerBlock = 1, int combo = 1, int lineCount = 1)
     {
         ComboPraiseText.ShowForClear(combo, lineCount);
     }
@@ -819,19 +1374,95 @@ public static class GameUtils
 
         ShowBlockVisual(block.transform);
 
-        Color cyberColor = GetColor(colorType);
-
-        float rim = ForceGrayBlocks
-            ? GrayRimEmissionScale
-            : (castShadows ? BlockRimEmissionScale : FallingRimEmissionScale);
-        // 直接上色；灰色模式用更低自发光，靠灯光塑形
-        foreach (Renderer renderer in GetBlockVisualRenderers(block.transform))
+        // 第一章第 3 关：Cube0 用预制体默认材质，仍刷统一玩法色
+        if (Cube0GlossyStyle.KeepPrefabMaterial)
         {
-            if (renderer == null) continue;
-            Material mat = renderer.material;
-            ApplyMaterialColors(mat, cyberColor, cyberColor * rim);
-            ApplyBlockDepthLook(mat);
+            Cube0GlossyStyle.ApplyDefaultVisualOnly(block, colorType, castShadows);
+            ForceSetBlockVisualColor(block.transform, GetActivePlayColor(), ForceGrayBlocks ? -1f : 0f);
+            return;
         }
+
+        // 第二章：glossy Lit 样式
+        if (Chapter2BlockStyle.TryApplyToBlock(block, colorType, castShadows))
+        {
+            ForceSetBlockVisualColor(block.transform, GetActivePlayColor(), ForceGrayBlocks ? -1f : 0f);
+            return;
+        }
+
+        // 第三等章：保留 Cube2 材质，仍刷统一玩法色
+        if (ChapterUtil.KeepsPrefabBlockMaterial)
+        {
+            Renderer[] rs = GetBlockVisualRenderers(block.transform);
+            foreach (Renderer renderer in rs)
+            {
+                if (renderer == null) continue;
+                renderer.sortingOrder = 5;
+                renderer.shadowCastingMode = castShadows ? ShadowCastingMode.On : ShadowCastingMode.Off;
+                renderer.receiveShadows = true;
+            }
+            ForceSetBlockVisualColor(block.transform, GetActivePlayColor(), ForceGrayBlocks ? -1f : 0f);
+            return;
+        }
+
+        // 第一章：用 staticMaterial（普通）
+        Material chapter1Mat = PlayerController.Instance != null
+            ? PlayerController.Instance.staticMaterial
+            : null;
+        if (chapter1Mat != null)
+        {
+            foreach (Renderer renderer in GetBlockVisualRenderers(block.transform))
+            {
+                if (renderer == null) continue;
+                renderer.sharedMaterial = chapter1Mat;
+            }
+        }
+
+        // 第一关：清掉对象池残留（第二关 MPB/主题灰），强制银白 + 普通材质
+        if (IsLevel1)
+        {
+            Color silver = Chapter1Level1BlockColor;
+            foreach (Renderer renderer in GetBlockVisualRenderers(block.transform))
+            {
+                if (renderer == null) continue;
+                // 关键：L2 ForceSet 留下的 MPB 会盖掉材质色
+                renderer.SetPropertyBlock(null);
+                if (chapter1Mat != null)
+                    renderer.sharedMaterial = chapter1Mat;
+                renderer.sortingOrder = 5;
+                renderer.shadowCastingMode = castShadows ? ShadowCastingMode.On : ShadowCastingMode.Off;
+                renderer.receiveShadows = castShadows;
+            }
+            ForceSetBlockVisualColor(block.transform, silver, 0f);
+            // ForceSet 会再写 MPB；第一关再压一次自发光为黑，避免主题发光残留观感
+            foreach (Renderer renderer in GetBlockVisualRenderers(block.transform))
+            {
+                if (renderer == null) continue;
+                Material mat = renderer.material;
+                ApplyMaterialColors(mat, silver, Color.black);
+                if (mat.HasProperty("_Metallic"))
+                    mat.SetFloat("_Metallic", 0.08f);
+                if (mat.HasProperty("_Smoothness"))
+                    mat.SetFloat("_Smoothness", 0.55f);
+                if (mat.HasProperty("_ReceiveShadows"))
+                    mat.SetFloat("_ReceiveShadows", 1f);
+                var mpb = new MaterialPropertyBlock();
+                renderer.GetPropertyBlock(mpb);
+                if (mat.HasProperty("_BaseColor")) mpb.SetColor("_BaseColor", silver);
+                if (mat.HasProperty("_Color")) mpb.SetColor("_Color", silver);
+                mpb.SetColor("_EmissionColor", Color.black);
+                renderer.SetPropertyBlock(mpb);
+            }
+            attr.setBlockColorType(silver);
+            return;
+        }
+
+        Color cyberColor = GetActivePlayColor();
+
+        // 始终强刷统一玩法色，避免 sharedMaterial / 对象池残留导致初始色不齐
+        ForceSetBlockVisualColor(
+            block.transform,
+            cyberColor,
+            ForceGrayBlocks ? -1f : 0f);
         attr.setBlockColorType(cyberColor);
 
         // 灰色玩法：下落块也接阴影，方便看出光照
@@ -858,6 +1489,50 @@ public static class GameUtils
         {
             renderer.shadowCastingMode = shadowMode;
             renderer.receiveShadows = true;
+        }
+    }
+
+    /// <summary>第二/三章：保留 Cube2 默认材质，不再运行时压暗/改色。</summary>
+    public static void ApplyPrefabStackDepth(Transform blockRoot, HashSet<Vector3Int> occupied = null)
+    {
+    }
+
+    public static HashSet<Vector3Int> BuildOccupiedSetFromTrackedBlocks()
+    {
+        var set = new HashSet<Vector3Int>();
+        AddOccupiedFromList(set, PlayerController.AllBlocks);
+        if (PlayerController.Instance != null)
+        {
+            AddOccupiedFromList(set, PlayerController.Instance.blocks);
+            AddOccupiedFromList(set, PlayerController.Instance.clones);
+        }
+        return set;
+    }
+
+    static void AddOccupiedFromList(HashSet<Vector3Int> set, IEnumerable<GameObject> list)
+    {
+        if (set == null || list == null) return;
+        foreach (GameObject go in list)
+        {
+            if (go == null) continue;
+            set.Add(Vector3Int.RoundToInt(go.transform.position));
+        }
+    }
+
+    /// <summary>落地/消行后刷新场上预制体方块的堆叠层次。</summary>
+    public static void RefreshPrefabStackDepth(IEnumerable<GameObject> blocks)
+    {
+        if (blocks == null)
+            return;
+
+        if (Chapter2BlockStyle.ShouldApply)
+        {
+            foreach (GameObject go in blocks)
+            {
+                if (go == null) continue;
+                Chapter2BlockStyle.RefreshStackDepth(go.transform);
+            }
+            return;
         }
     }
 
@@ -942,7 +1617,7 @@ public static class GameUtils
                 t = 1f;
             }
 
-            colors[i] = Color.Lerp(baseColor, Color.white, t);
+            colors[i] = Color.Lerp(baseColor, UnifiedBlockColor, t);
         }
 
         return colors;

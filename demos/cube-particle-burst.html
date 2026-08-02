@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Boom Cube — Points 粒子爆炸</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;600;700&family=Syne:wght@700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --text: #eef2f8;
+      --muted: rgba(238, 242, 248, 0.55);
+      --accent: #5ad6ff;
+      --panel: rgba(10, 12, 18, 0.9);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%;
+      overflow: hidden;
+      background: #05070c;
+      color: var(--text);
+      font-family: "Noto Sans SC", Syne, sans-serif;
+    }
+    canvas { display: block; }
+    .hud {
+      position: fixed; left: 18px; top: 16px; z-index: 2;
+      pointer-events: none;
+    }
+    .hud .brand {
+      font-family: Syne, sans-serif;
+      font-size: 11px; letter-spacing: 0.2em; text-transform: uppercase;
+      color: rgba(255,255,255,0.35); margin-bottom: 10px;
+    }
+    .hud h1 { font-size: 22px; font-weight: 700; letter-spacing: 0.06em; margin-bottom: 6px; }
+    .hud p { font-size: 13px; color: var(--muted); line-height: 1.5; max-width: 300px; }
+    .controls {
+      position: fixed; right: 16px; bottom: 16px; z-index: 2;
+      width: min(280px, calc(100vw - 32px));
+      padding: 14px 16px 12px;
+      background: var(--panel);
+      border: 1px solid rgba(255,255,255,0.08);
+      backdrop-filter: blur(10px);
+      font-size: 12px;
+    }
+    .controls h2 {
+      font-family: Syne, sans-serif;
+      font-size: 10px; letter-spacing: 0.16em; text-transform: uppercase;
+      color: rgba(255,255,255,0.4); margin-bottom: 10px;
+    }
+    .row {
+      display: grid; grid-template-columns: 64px 1fr 40px;
+      gap: 8px; align-items: center; margin-bottom: 8px;
+    }
+    .row label { color: var(--muted); }
+    .row .val { text-align: right; color: var(--accent); font-variant-numeric: tabular-nums; }
+    input[type="range"] { width: 100%; accent-color: var(--accent); }
+    .actions { display: flex; gap: 8px; margin-top: 10px; }
+    .actions button {
+      flex: 1; border: 1px solid rgba(255,255,255,0.12);
+      background: rgba(255,255,255,0.05); color: var(--text);
+      font-family: inherit; font-size: 12px; letter-spacing: 0.06em;
+      padding: 9px 8px; cursor: pointer;
+    }
+    .actions button.primary {
+      background: linear-gradient(180deg, #3ad0ef, #12a8bc);
+      border-color: transparent; color: #fff; font-weight: 600;
+    }
+    .actions button:hover { filter: brightness(1.08); }
+    .hint { margin-top: 8px; font-size: 11px; color: rgba(255,255,255,0.3); line-height: 1.4; }
+  </style>
+</head>
+<body>
+  <div class="hud">
+    <div class="brand">Boom Cube</div>
+    <h1>粒子系统爆炸</h1>
+    <p>THREE.Points 粒子系统：方块炸成光点向四周飞散。空格 / 点「爆炸」。</p>
+  </div>
+
+  <aside class="controls">
+    <h2>Points System</h2>
+    <div class="row">
+      <label>粒子数</label>
+      <input id="count" type="range" min="80" max="600" step="20" value="100" />
+      <span class="val" id="countVal">100</span>
+    </div>
+    <div class="row">
+      <label>力度</label>
+      <input id="force" type="range" min="2" max="16" step="0.5" value="16" />
+      <span class="val" id="forceVal">16.0</span>
+    </div>
+    <div class="row">
+      <label>大小</label>
+      <input id="size" type="range" min="0.04" max="0.28" step="0.01" value="0.28" />
+      <span class="val" id="sizeVal">0.28</span>
+    </div>
+    <div class="row">
+      <label>寿命</label>
+      <input id="life" type="range" min="0.5" max="2.5" step="0.1" value="2.5" />
+      <span class="val" id="lifeVal">2.5</span>
+    </div>
+    <div class="actions">
+      <button type="button" class="primary" id="boom">爆炸</button>
+      <button type="button" id="respawn">重生方块</button>
+    </div>
+    <p class="hint">BufferGeometry + PointsMaterial（AdditiveBlending）。</p>
+  </aside>
+
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
+    }
+  }
+  </script>
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+    import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+    import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+    import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+    const COLORS = [0x4fc3f7, 0x81c784, 0xff8a65, 0xffd54f, 0xce93d8, 0x4dd0e1];
+
+    // 程序生成圆形粒子贴图
+    function makeParticleTexture() {
+      const size = 64;
+      const canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext('2d');
+      const g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+      g.addColorStop(0, 'rgba(255,255,255,1)');
+      g.addColorStop(0.25, 'rgba(255,255,255,0.85)');
+      g.addColorStop(0.55, 'rgba(255,255,255,0.25)');
+      g.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, size, size);
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    const particleTex = makeParticleTexture();
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x05070c);
+    scene.fog = new THREE.FogExp2(0x05070c, 0.032);
+
+    const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 100);
+    camera.position.set(5.5, 4.2, 7.5);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.05;
+    document.body.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.target.set(0, 0.8, 0);
+    controls.maxPolarAngle = Math.PI * 0.49;
+
+    scene.add(new THREE.AmbientLight(0x8899bb, 0.45));
+    const key = new THREE.DirectionalLight(0xffffff, 1.1);
+    key.position.set(4, 8, 3);
+    scene.add(key);
+
+    const ground = new THREE.Mesh(
+      new THREE.PlaneGeometry(24, 24),
+      new THREE.MeshStandardMaterial({ color: 0x0a0e16, roughness: 0.95, metalness: 0.05 })
+    );
+    ground.rotation.x = -Math.PI / 2;
+    scene.add(ground);
+
+    const grid = new THREE.GridHelper(16, 16, 0x2a3348, 0x151a24);
+    grid.position.y = 0.01;
+    scene.add(grid);
+
+    /** @type {THREE.Mesh[]} */
+    let cubes = [];
+    /** @type {ParticleBurst[]} */
+    const systems = [];
+
+    const cubeGeo = new THREE.BoxGeometry(0.92, 0.92, 0.92);
+
+    function spawnCubes() {
+      clearCubes();
+      const layout = [
+        [0, 0.46, 0],
+        [-1.05, 0.46, 0],
+        [1.05, 0.46, 0],
+        [0, 1.42, 0],
+        [-0.52, 0.46, 1.05],
+        [0.52, 0.46, -1.05],
+      ];
+      for (let i = 0; i < layout.length; i++) {
+        const [x, y, z] = layout[i];
+        const mat = new THREE.MeshStandardMaterial({
+          color: COLORS[i % COLORS.length],
+          roughness: 0.42,
+          metalness: 0.28,
+          emissive: new THREE.Color(COLORS[i % COLORS.length]).multiplyScalar(0.15),
+        });
+        const mesh = new THREE.Mesh(cubeGeo, mat);
+        mesh.position.set(x, y, z);
+        mesh.userData.baseY = y;
+        mesh.userData.phase = Math.random() * Math.PI * 2;
+        scene.add(mesh);
+        cubes.push(mesh);
+      }
+    }
+
+    function clearCubes() {
+      for (const c of cubes) {
+        scene.remove(c);
+        c.material.dispose();
+      }
+      cubes = [];
+    }
+
+    /** Points 粒子系统爆炸 */
+    class ParticleBurst {
+      constructor(origin, colorHex, count, force, pointSize, life) {
+        this.life = life;
+        this.age = 0;
+        this.alive = true;
+        this.count = count;
+
+        const positions = new Float32Array(count * 3);
+        const colors = new Float32Array(count * 3);
+        const velocities = new Float32Array(count * 3);
+        this.velocities = velocities;
+
+        const base = new THREE.Color(colorHex);
+        const white = new THREE.Color(0xffffff);
+
+        for (let i = 0; i < count; i++) {
+          // 在方块体内采样起点
+          positions[i * 3] = origin.x + (Math.random() - 0.5) * 0.85;
+          positions[i * 3 + 1] = origin.y + (Math.random() - 0.5) * 0.85;
+          positions[i * 3 + 2] = origin.z + (Math.random() - 0.5) * 0.85;
+
+          // 球面均匀方向飞向四周
+          const u = Math.random();
+          const v = Math.random();
+          const theta = 2 * Math.PI * u;
+          const phi = Math.acos(2 * v - 1);
+          let dx = Math.sin(phi) * Math.cos(theta);
+          let dy = Math.sin(phi) * Math.sin(theta);
+          let dz = Math.cos(phi);
+          // 略偏上
+          dy = Math.abs(dy) * 0.5 + 0.4;
+          const len = Math.hypot(dx, dy, dz) || 1;
+          dx /= len; dy /= len; dz /= len;
+
+          const speed = force * (0.45 + Math.random() * 1.1);
+          velocities[i * 3] = dx * speed;
+          velocities[i * 3 + 1] = dy * speed;
+          velocities[i * 3 + 2] = dz * speed;
+
+          // 颜色：本体色 → 略偏白高亮
+          const mix = Math.random() * 0.45;
+          const c = base.clone().lerp(white, mix);
+          colors[i * 3] = c.r;
+          colors[i * 3 + 1] = c.g;
+          colors[i * 3 + 2] = c.b;
+        }
+
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+        const mat = new THREE.PointsMaterial({
+          size: pointSize,
+          map: particleTex,
+          transparent: true,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+          vertexColors: true,
+          sizeAttenuation: true,
+          opacity: 1,
+        });
+        mat.userData.baseSize = pointSize;
+
+        this.points = new THREE.Points(geo, mat);
+        this.points.frustumCulled = false;
+        scene.add(this.points);
+        this.geo = geo;
+        this.mat = mat;
+      }
+
+      update(dt) {
+        this.age += dt;
+        const t = this.age / this.life;
+        if (t >= 1) {
+          this.dispose();
+          this.alive = false;
+          return;
+        }
+
+        const pos = this.geo.attributes.position.array;
+        const gravity = 8.5;
+        const drag = Math.exp(-2.2 * dt);
+
+        for (let i = 0; i < this.count; i++) {
+          const ix = i * 3;
+          this.velocities[ix] *= drag;
+          this.velocities[ix + 1] = this.velocities[ix + 1] * drag - gravity * dt;
+          this.velocities[ix + 2] *= drag;
+
+          pos[ix] += this.velocities[ix] * dt;
+          pos[ix + 1] += this.velocities[ix + 1] * dt;
+          pos[ix + 2] += this.velocities[ix + 2] * dt;
+
+          if (pos[ix + 1] < 0.02) {
+            pos[ix + 1] = 0.02;
+            this.velocities[ix + 1] *= -0.22;
+            this.velocities[ix] *= 0.75;
+            this.velocities[ix + 2] *= 0.75;
+          }
+        }
+
+        this.geo.attributes.position.needsUpdate = true;
+        this.mat.opacity = Math.pow(1 - t, 1.4);
+        this.mat.size = this.mat.userData.baseSize * (1 - t * 0.55);
+      }
+
+      dispose() {
+        scene.remove(this.points);
+        this.geo.dispose();
+        this.mat.dispose();
+      }
+    }
+
+    function explodeAll() {
+      if (cubes.length === 0) spawnCubes();
+
+      const count = Number(countInput.value);
+      const force = Number(forceInput.value);
+      const pointSize = Number(sizeInput.value);
+      const life = Number(lifeInput.value);
+      const perCube = Math.max(40, Math.floor(count / Math.max(1, cubes.length)));
+
+      const snapshot = cubes.slice();
+      clearCubes();
+
+      for (const cube of snapshot) {
+        systems.push(new ParticleBurst(
+          cube.position.clone(),
+          cube.material.color.getHex(),
+          perCube,
+          force,
+          pointSize,
+          life
+        ));
+      }
+
+      const base = camera.position.clone();
+      let shake = 0.1;
+      const id = setInterval(() => {
+        camera.position.x = base.x + (Math.random() - 0.5) * shake;
+        camera.position.y = base.y + (Math.random() - 0.5) * shake * 0.5;
+        shake *= 0.8;
+        if (shake < 0.008) {
+          clearInterval(id);
+          camera.position.copy(base);
+        }
+      }, 16);
+    }
+
+    const countInput = document.getElementById('count');
+    const forceInput = document.getElementById('force');
+    const sizeInput = document.getElementById('size');
+    const lifeInput = document.getElementById('life');
+    document.getElementById('countVal');
+    const countVal = document.getElementById('countVal');
+    const forceVal = document.getElementById('forceVal');
+    const sizeVal = document.getElementById('sizeVal');
+    const lifeVal = document.getElementById('lifeVal');
+
+    countInput.oninput = () => { countVal.textContent = countInput.value; };
+    forceInput.oninput = () => { forceVal.textContent = Number(forceInput.value).toFixed(1); };
+    sizeInput.oninput = () => { sizeVal.textContent = Number(sizeInput.value).toFixed(2); };
+    lifeInput.oninput = () => { lifeVal.textContent = Number(lifeInput.value).toFixed(1); };
+
+    document.getElementById('boom').onclick = explodeAll;
+    document.getElementById('respawn').onclick = () => {
+      for (const s of systems) s.dispose();
+      systems.length = 0;
+      spawnCubes();
+    };
+
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'Space') {
+        e.preventDefault();
+        explodeAll();
+      }
+    });
+
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    renderer.domElement.addEventListener('pointerdown', (e) => {
+      pointer.x = (e.clientX / innerWidth) * 2 - 1;
+      pointer.y = -(e.clientY / innerHeight) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObjects(cubes);
+      if (hits.length) {
+        const cube = hits[0].object;
+        const n = Math.max(60, Math.floor(Number(countInput.value) * 0.5));
+        systems.push(new ParticleBurst(
+          cube.position.clone(),
+          cube.material.color.getHex(),
+          n,
+          Number(forceInput.value),
+          Number(sizeInput.value),
+          Number(lifeInput.value)
+        ));
+        scene.remove(cube);
+        cube.material.dispose();
+        cubes = cubes.filter((c) => c !== cube);
+      } else if (cubes.length) {
+        explodeAll();
+      } else {
+        spawnCubes();
+      }
+    });
+
+    const composer = new EffectComposer(renderer);
+    composer.addPass(new RenderPass(scene, camera));
+    const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.7, 0.5, 0.2);
+    composer.addPass(bloom);
+    composer.addPass(new OutputPass());
+
+    function resize() {
+      const w = innerWidth, h = innerHeight;
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+      composer.setSize(w, h);
+      bloom.setSize(w, h);
+    }
+    window.addEventListener('resize', resize);
+    resize();
+    spawnCubes();
+
+    const clock = new THREE.Clock();
+    function tick() {
+      const dt = Math.min(0.033, clock.getDelta());
+      const t = clock.elapsedTime;
+
+      for (const c of cubes) {
+        c.position.y = c.userData.baseY + Math.sin(t * 1.4 + c.userData.phase) * 0.04;
+        c.rotation.y = Math.sin(t * 0.55 + c.userData.phase) * 0.08;
+      }
+
+      for (let i = systems.length - 1; i >= 0; i--) {
+        systems[i].update(dt);
+        if (!systems[i].alive) systems.splice(i, 1);
+      }
+
+      controls.update();
+      composer.render();
+      requestAnimationFrame(tick);
+    }
+    tick();
+  </script>
+</body>
+</html>

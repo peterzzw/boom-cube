@@ -164,6 +164,11 @@ public class SceneLightManager4 : MonoBehaviour
         }
     }
 
+    public void ApplyWallImmediatePublic()
+    {
+        ApplyWallImmediate();
+    }
+
     private void ApplyWallImmediate()
     {
         if (wallMaterial == null) return;

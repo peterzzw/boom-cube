@@ -96,6 +96,32 @@ public class UIManager : MonoBehaviour
         settingPanel.SetActive(true);
     }
 
+    /// <summary>引导结束 / 开局：右侧「修改按键」先收起。</summary>
+    public void CollapseSettingKeyPanel(bool animated = true)
+    {
+        EnsureSettingPanelVisible();
+        PanelMove pm = GetSettingPanelMove();
+        if (pm != null)
+            pm.SnapCollapsed();
+    }
+
+    /// <summary>游戏开始后 2 秒调用 MoveRight（展开修改按键）。</summary>
+    public void ScheduleSettingKeyExpandAfterStart(float delaySec = 2f)
+    {
+        EnsureSettingPanelVisible();
+        PanelMove pm = GetSettingPanelMove();
+        if (pm != null)
+            pm.ScheduleMoveRightAfter(delaySec);
+    }
+
+    PanelMove GetSettingPanelMove()
+    {
+        if (settingPanel == null) return null;
+        PanelMove self = settingPanel.GetComponent<PanelMove>();
+        if (self != null) return self;
+        return settingPanel.GetComponentInChildren<PanelMove>(true);
+    }
+
     /// <summary>第一关引导：收起菜单面板，只保留右侧设置栏供遮罩挖洞高亮。</summary>
     public void PrepareGuideUI()
     {
@@ -201,7 +227,7 @@ public class UIManager : MonoBehaviour
                     continue;
 
                 // 第一关引导 UI，等 Level1.gameGo 完成后再清理
-                if (child.name == "GuideRoot" || child.name == "LevelScorePanel" || child.name == "FogVideoDebug")
+                if (child.name == "GuideRoot" || child.name == "LevelScorePanel")
                     continue;
 
                 if (panelRoots.Contains(child))
@@ -255,6 +281,7 @@ public class UIManager : MonoBehaviour
             StripGameplayUiExceptSettings();
             LevelScorePanel.EnsureVisible();
             LevelScorePanel.Instance?.RestoreAfterGuide();
+            CollapseSettingKeyPanel(animated: false);
             return;
         }
 
@@ -355,7 +382,7 @@ public class UIManager : MonoBehaviour
     public void OnStartButtonClicked()
     {
         // ++StatusContant.levelIndex;
-        StatusContant.levelIndex = SaveManager.GetMaxUnlockedLevel();
+        StatusContant.levelIndex = Mathf.Max(1, SaveManager.GetMaxUnlockedLevel());
         UIManager.Instance.ShowOnly("ready");
         Debug.Log("Start Game");
         // 开始游戏逻辑
@@ -402,18 +429,33 @@ public class UIManager : MonoBehaviour
     }
     
     public void GoButtonClicked(){
-        // 
-        // HideAlpha("ready");
-        // LevelManager.Instance.LoadLevel(StatusContant.levelIndex);
-        // Score2Manager.Instance.lessStartData();
-        // if(StatusContant.levelIndex>50){
-            LevelManager.Instance.LoadLevel(StatusContant.levelIndex);
+        // 进关前确保加载页已收起
+        Hide("ready");
+
+        // 第一关进引导：不要 3-2-1 倒计时
+        if (StatusContant.levelIndex == 1)
+        {
+            BeginGameplayAfterCountdown();
+            return;
+        }
+        // 其它关：加载完后先 3-2-1，再真正进关
+        LevelStartCountdown.PlayThen(BeginGameplayAfterCountdown);
+    }
+
+    void BeginGameplayAfterCountdown()
+    {
+        // 先收起；非第 1 关：开始后第 2 秒 MoveRight。第 1 关等引导结束再调度。
+        CollapseSettingKeyPanel(animated: false);
+        LevelManager.Instance.LoadLevel(StatusContant.levelIndex);
             LevelAtmosphereGate.ApplyForCurrentLevel();
             if (LevelAtmosphereGate.UsesDawnFogAtmosphere)
                 MistyForestAmbientBgm.NotifyGameplayStarted();
             // 第一关需先完成 GuideRoot 引导，再剥离 UI
             if (StatusContant.levelIndex != 1)
+            {
                 UIManager.Instance.ShowOnly("no");
+                ScheduleSettingKeyExpandAfterStart(2f);
+            }
             // return;
         // }        
         // int unlockedLevel = SaveManager.GetMaxUnlockedLevel();
@@ -515,35 +557,69 @@ public class UIManager : MonoBehaviour
             // 渐变显示
             // firstChild.DOFade(1f, 8f);  // 1.5秒淡入
         }
-        else if (key == "victory") // 胜利面板：从中间放大
+        else if (key == "victory") // 胜利面板：下→冲到半屏高度 → 再从半屏高度落下回弹
         {
-            LevelData data = SaveManager.GetLevelData(StatusContant.levelIndex);
-            
-            rectTransform.localScale = Vector3.zero; // 初始缩小到0
-            rectTransform.DOScale(Vector3.one, 0.2f).SetEase(Ease.OutBack).OnComplete(() =>
+            DOTween.Kill(rectTransform);
+            rectTransform.localScale = Vector3.one;
+
+            Vector2 endPos = Vector2.zero;
+            float screenH = Mathf.Max(Screen.height, 720f);
+            float belowY = -(screenH + 220f);   // 屏幕下方外
+            float midY = screenH * 0.5f;        // 屏幕一半高度（上升终点 = 下落起点）
+
+            // 上抛：先快后慢（重力减速），顶点略停，再下落
+            const float riseDur = 0.45f;
+            const float apexHang = 0.08f;
+            const float dropDur = 0.85f;
+            const float landAt = 0.55f;
+            float dropStartAt = riseDur + apexHang;
+
+            rectTransform.anchoredPosition = new Vector2(endPos.x, belowY);
+
+            AudioListener.pause = false;
+            Sequence dropSeq = DOTween.Sequence().SetUpdate(true);
+
+            // 1) 上抛到半屏：OutCubic ≈ 初速大、被重力减速停住
+            dropSeq.AppendCallback(() =>
+            {
+                if (MusicManager.Instance != null && MusicManager.Instance.musicMain != null)
+                    MusicManager.Instance.musicMain.VictoryUiJoyTheme();
+            });
+            dropSeq.Append(
+                rectTransform
+                    .DOAnchorPos(new Vector2(endPos.x, midY), riseDur)
+                    .SetEase(Ease.OutCubic));
+            dropSeq.AppendInterval(apexHang);
+
+            // 2) 顶点停住后，从半屏高度往下 OutBounce
+            dropSeq.AppendCallback(() =>
+            {
+                if (MusicManager.Instance != null && MusicManager.Instance.musicMain != null)
+                    MusicManager.Instance.musicMain.VictoryUiFall();
+            });
+            dropSeq.Append(
+                rectTransform
+                    .DOAnchorPos(endPos, dropDur)
+                    .SetEase(Ease.OutBounce));
+            dropSeq.InsertCallback(dropStartAt + dropDur * landAt, () =>
+            {
+                if (MusicManager.Instance != null && MusicManager.Instance.musicMain != null)
+                    MusicManager.Instance.musicMain.VictoryUiLand();
+            });
+            dropSeq.OnComplete(() =>
             {
                 Transform victoryIcon = rectTransform.Find("start/VictoryIcon");
+                if (victoryIcon == null) return;
 
-                // Icon 心跳震动
-                Sequence iconSeq = DOTween.Sequence();
-                int vibrateCount = 3;
-                float scaleFactor = 1.2f;
-                float duration = 0.3f;
-
+                Sequence iconSeq = DOTween.Sequence().SetUpdate(true);
+                const int vibrateCount = 3;
+                const float scaleFactor = 1.2f;
+                const float duration = 0.3f;
                 for (int i = 0; i < vibrateCount; i++)
                 {
                     iconSeq.Append(victoryIcon.DOScale(scaleFactor, duration).SetEase(Ease.OutQuad));
                     iconSeq.Append(victoryIcon.DOScale(1f, duration).SetEase(Ease.InQuad));
                 }
-
-                // 震动结束后播放星星评分
-                iconSeq.OnComplete(() =>
-                {
-                    // 播放星星盖章动画 (假设你有一个 StarStampAnimator 脚本)
-                    // int starCount = data.stars;  // 你根据得分计算获得几颗星
-                    // // MainManager.GetScoreMusic();
-                    // FindObjectOfType<StarStampAnimator>().PlayStampEffect(starCount);
-                });
             });
         }
         else

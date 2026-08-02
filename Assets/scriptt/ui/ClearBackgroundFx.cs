@@ -35,7 +35,7 @@ public static class ClearBackgroundFx
     public static void ComboEnd(int totalCombo)
     {
         if (totalCombo < 2) return;
-        Color accent = Color.Lerp(GameUtils.UnifiedBlockColor, Color.white, 0.35f);
+        Color accent = Color.Lerp(GameUtils.UnifiedBlockColor, new Color(0.7f, 0.72f, 0.75f), 0.35f);
         DOTween.Kill(TweenId);
 
         FlashLights(accent, totalCombo >= 3 ? 1f : 0.7f);

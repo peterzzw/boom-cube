@@ -73,8 +73,20 @@ public class CubeManager : MonoBehaviour
         cube.transform.rotation = rotation;
         cube.SetActive(true);
         GameUtils.ShowBlockVisual(cube.transform);
-        foreach (Renderer renderer in GameUtils.GetBlockVisualRenderers(cube.transform))
-            GameUtils.ApplyBlockDepthLook(renderer.material);
+        // 第一关不要在取池时刷 DepthLook/主题灰，交给 InitializeBlockVisual 统一银白
+        if (!ChapterUtil.KeepsPrefabBlockMaterial && !GameUtils.IsLevel1)
+        {
+            foreach (Renderer renderer in GameUtils.GetBlockVisualRenderers(cube.transform))
+                GameUtils.ApplyBlockDepthLook(renderer.material);
+        }
+        else if (GameUtils.IsLevel1)
+        {
+            foreach (Renderer renderer in GameUtils.GetBlockVisualRenderers(cube.transform))
+            {
+                if (renderer != null)
+                    renderer.SetPropertyBlock(null);
+            }
+        }
 
         if (!activeCubes.Contains(cube))
             activeCubes.Add(cube); // 添加到活跃列表

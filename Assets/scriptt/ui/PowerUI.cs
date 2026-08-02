@@ -171,6 +171,8 @@ public class PowerUI : MonoBehaviour
         if (blockCount <= 0) return;
         if (Level1.IsClearTutorialRunning)
             return;
+        if (Level1.IsTutorialFlowActive)
+            return;
         if (playerController != null && playerController.clearTutorialPauseAutoFall)
             return;
 
@@ -265,110 +267,101 @@ public class PowerUI : MonoBehaviour
     }
     public void OnPowerFull()
     {
-        // DG.Tweening.DOTween.KillAll();
-        StatusContant.score +=  Score2Manager.Instance.getScore();
-        
+        BeginVictory("能量满格");
+    }
 
-        ClearCountUI.Instance?.SetCount(ticks.Count);  
-        // SlowBorderController.Instance.ForceEndSlowTime();
-        SlowBorderPowerController.Instance.ForceEndSlowTime();
-        isFinish=true;
-        StatusContant.UPDATEFLAG=2;
-        StatusContant.FLAG=2;
-        Debug.Log("能量满格 ⚡");
-        
-        AtmosphereProxy.VictoryFinish();
-        MainManager.vectoryRedeyMusic();
-        StartFlash(.5f);
-        DOVirtual.DelayedCall(2, () =>
-         {
-            StopFlashAndPulseY();
-            Camera.main.transform.DOShakePosition(0.25f, 1f);
-            Sequence seq = DOTween.Sequence();
+    /// <summary>累计得分达到本关目标总分时通关（与能量满格共用过关演出）。</summary>
+    public void TryVictoryByTargetScore()
+    {
+        if (StatusContant.FLAG == 2 || StatusContant.UPDATEFLAG == 2)
+            return;
+        if (Level1.IsTutorialFlowActive || Level1.IsClearTutorialRunning)
+            return;
+        if (Score2Manager.Instance == null) return;
 
-            foreach(GameObject tsCube in playerController.tsCubes){
-                if (tsCube == null) continue;
+        int goal = LevelGoalUtil.GetTargetScore();
+        if (goal <= 0) return;
+        if (Score2Manager.Instance.LogicalScore < goal) return;
 
-                Transform t = tsCube.transform;
+        Debug.Log($"[PowerUI] TryVictoryByTargetScore goal={goal} score={Score2Manager.Instance.LogicalScore}");
+        BeginVictory("目标总分");
+    }
 
-                Vector3 startPos = t.position;
-                Vector3 upPos = startPos + Vector3.up * 3f;
-                Vector3 dropPos = new Vector3(startPos.x, -30f, startPos.z);
+    /// <summary>调试：强制走完整通关演出（毛玻璃→闪→炸方块→成功界面）。</summary>
+    public void DebugForceVictory()
+    {
+        if (StatusContant.FLAG == 2)
+            return;
+        BeginVictory("调试K");
+    }
 
-                t.DOKill();
+    public void BeginVictory(string reason)
+    {
+        if (StatusContant.FLAG == 2)
+            return;
 
-                // 每个方块自己的动作序列
-                Sequence one1 = DOTween.Sequence();
+        if (Score2Manager.Instance != null)
+            StatusContant.score += Score2Manager.Instance.getScore();
 
-                one1.Append(
-                    t.DOMove(upPos, 1f)
-                    .SetEase(Ease.OutQuad)
-                );
+        ClearCountUI.Instance?.SetCount(ticks.Count);
+        SlowBorderPowerController.Instance?.ForceEndSlowTime();
+        isFinish = true;
+        StatusContant.UPDATEFLAG = 2;
+        StatusContant.FLAG = 2;
+        Debug.Log($"通关 ⚡ {reason}");
 
-                one1.Append(
-                    t.DOMove(dropPos, .5f)
-                    .SetEase(Ease.InQuad)
-                );
+        // 立刻停掉下落件 / 加速落 / 落地回调，避免通关演出中还有块在掉
+        PlayerController pcStop = playerController != null ? playerController : PlayerController.Instance;
+        pcStop?.StopGameplayForVictory();
 
-                // ⭐ 并入主序列（同时执行）
-                seq.Join(one1);
-            } 
+        // 停音 → 毛玻璃立刻出现并闪烁 → 方块逐个炸 → 成功界面
+        VictoryScreenFx.Play(() =>
+        {
+            if (Camera.main != null)
+                Camera.main.transform.DOShakePosition(0.2f, 0.35f).SetUpdate(true);
 
-            foreach (var b in playerController.blocks)
+            var fieldBlocks = new List<GameObject>();
+            PlayerController pc = playerController != null ? playerController : PlayerController.Instance;
+            if (pc != null)
             {
-                if (b == null) continue;
+                if (pc.tsCubes != null)
+                {
+                    foreach (GameObject ts in pc.tsCubes)
+                    {
+                        if (ts != null)
+                            ts.SetActive(false);
+                    }
+                }
 
-                Transform t = b.transform;
-
-                Vector3 startPos = t.position;
-                Vector3 upPos = startPos + Vector3.up * 3f;
-                Vector3 dropPos = new Vector3(startPos.x, -30f, startPos.z);
-
-                t.DOKill();
-
-                // 每个方块自己的动作序列
-                Sequence one = DOTween.Sequence();
-
-                one.Append(
-                    t.DOMove(upPos, 1f)
-                    .SetEase(Ease.OutQuad)
-                );
-
-                one.Append(
-                    t.DOMove(dropPos, .5f)
-                    .SetEase(Ease.InQuad)
-                );
-
-                // ⭐ 并入主序列（同时执行）
-                seq.Join(one);
+                if (pc.blocks != null)
+                {
+                    for (int i = 0; i < pc.blocks.Count; i++)
+                    {
+                        GameObject b = pc.blocks[i];
+                        if (b != null)
+                            fieldBlocks.Add(b);
+                    }
+                }
             }
 
-            seq.OnComplete(() =>
+            CubeParticleBurstFx.ExplodeBlocksStaggered(fieldBlocks, () =>
             {
-                AchievementManager.Instance.victoryAction();
-                // AtmosphereProxy.VictoryFinish();
-                LevelManager.Instance.Victory();
-            });
-        }); 
-        
-
-        // ===== 3️⃣ 动画完成后触发方块砸地 =====
-        // powerFullSeq.OnComplete(() =>
-        // {
-        //     // LevelManager.Instance.Victory();
-        // });
-
-        // ===== 3️⃣ 所有方块轻微砸地（超适合你） =====
-        // SmashBlocks();
-
-        // ===== 4️⃣ 屏幕震动（如果有）=====
-        // CameraShake.Instance?.Shake(0.2f, 0.15f);
-
-        // ===== 5️⃣ 音效 =====
-        // AudioManager.Play("PowerFull");
+                VictoryScreenFx.Hide();
+                VictoryScreenFx.ResumeAudioForVictoryUi();
+                if (AchievementManager.Instance != null)
+                    AchievementManager.Instance.victoryAction();
+                if (LevelManager.Instance != null)
+                    LevelManager.Instance.Victory();
+            }, CubeParticleBurstFx.StaggerSec);
+        });
     }
     public void OverGame()
     {
+        // 引导收尾 / 弹窗等待 / 未开打：禁止能量空导致失败
+        if (Level1.IsTutorialFlowActive || Level1ChallengeOffer.IsVisible)
+            return;
+        if (StatusContant.GAMESTATUS != 1 || StatusContant.FLAG != 1)
+            return;
         MainManager.ile.Defeat();
     }
     private void Update()
@@ -377,6 +370,13 @@ public class PowerUI : MonoBehaviour
         {
             return;
         }
+        // 第 1 关引导中能量常为 0，绝不能因此判失败
+        if (Level1.IsTutorialFlowActive || Level1.IsClearTutorialRunning || Level1.IsMoveKeyGuideRunning)
+            return;
+        if (Level1ChallengeOffer.IsVisible)
+            return;
+        if (StatusContant.GAMESTATUS != 1 || StatusContant.FLAG != 1)
+            return;
         if (power==0)
         {
             isFinish=true;
@@ -461,8 +461,15 @@ public class PowerUI : MonoBehaviour
         switch (type)
         {
             case 1:
-                ShowOnlyChildByName(GameUtils.BlockVisualNodeName);
-                // 这里可以触发 Image 渐变、音效、粒子
+                // 按章节解析实际存在的外观节点（缺 Cube2 时回退 Cube1）
+                if (playerController != null)
+                {
+                    foreach (var block in playerController.blocks)
+                    {
+                        if (block != null)
+                            GameUtils.ShowBlockVisual(block.transform);
+                    }
+                }
                 break;
 
             case 2:
@@ -476,15 +483,8 @@ public class PowerUI : MonoBehaviour
         foreach (var block in playerController.blocks)
         {
             if (block == null) continue;
-
-            Transform parent = block.transform;
-
-            for (int i = 0; i < parent.childCount; i++)
-            {
-                Transform child = parent.GetChild(i);
-                bool active = child.name == childName;
-                child.gameObject.SetActive(active);
-            }
+            // 走安全版：缺 Cube2 时不会把整块关掉
+            GameUtils.ShowOnlyChild(block.transform, childName);
         }
     }
     public void UpdatePowerLevelVisual()
@@ -723,7 +723,7 @@ public class PowerUI : MonoBehaviour
     {
         switch (currentMusicLevel)
         {
-            case 4: SetColor(GameUtils.UnifiedBlockColor, levelUp); break;                 // 白
+            case 4: SetColor(GameUtils.UnifiedBlockColor, levelUp); break;                 // 灰
             case 3: SetColor(new Color(0f, 0.94f, 1f), levelUp); break;                    // 电青
             case 2: SetColor(new Color(1f, 0.92f, 0.08f), levelUp); break;                 // 电黄
             case 1: SetColor(new Color(1f, 0.28f, 0.42f), levelUp); break;                 // 品红
@@ -760,6 +760,14 @@ public class PowerUI : MonoBehaviour
         currentStep = -1;
         eliminatedBlockCount = 0;
         GameUtils.ForceGrayBlocks = false;
+        GameUtils.ForcedPlayColor = GameUtils.PostClearGrayColor;
+        if (GameUtils.IsLevel1)
+            StatusContant.cubeColor = GameUtils.Chapter1Level1BlockColor;
+        else
+        {
+            StatusContant.cubeColor = GameUtils.UnifiedBlockColor;
+            GameUtils.UnifyAllPlayBlocksFromPlayer(playerController != null ? playerController : PlayerController.Instance);
+        }
         if (animBar != null)
             animBar.fillAmount = 0f;
         if (frontBar != null)

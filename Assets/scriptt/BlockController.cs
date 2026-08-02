@@ -6,10 +6,23 @@ public class BlockController : MonoBehaviour
 
     void Awake()
     {
-        Transform boomTemp = transform.Find(GameUtils.BlockVisualNodeName);
-        if (boomTemp != null)
+        Transform visual = GameUtils.GetBlockVisualRoot(transform);
+        if (visual != null)
+            explosion = visual.GetComponent<CubeExplosion>();
+
+        if (explosion == null)
         {
-            explosion = boomTemp.GetComponent<CubeExplosion>();
+            for (int i = 0; i < 3; i++)
+            {
+                string name = i == 0 ? GameUtils.Chapter1Level3BlockVisualNodeName
+                    : i == 1 ? GameUtils.Chapter1BlockVisualNodeName
+                    : GameUtils.Chapter2BlockVisualNodeName;
+                Transform t = transform.Find(name);
+                if (t == null) continue;
+                explosion = t.GetComponent<CubeExplosion>();
+                if (explosion != null)
+                    break;
+            }
         }
 
         GameUtils.ShowBlockVisual(transform);

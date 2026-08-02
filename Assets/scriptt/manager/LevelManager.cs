@@ -25,7 +25,11 @@ public class LevelManager : MonoBehaviour
     }
     
     public void LoadLevel(int levelNumber)
-    {   
+    {
+        // 进关保持收起；MoveRight 由开始后 2 秒调度
+        if (UIManager.Instance != null)
+            UIManager.Instance.CollapseSettingKeyPanel(animated: false);
+
         if(levelNumber==100){
             // showText.gameObject.SetActive(false);
             foreach (var levelGO in allLevelObjects)
@@ -85,7 +89,9 @@ public class LevelManager : MonoBehaviour
     }
     public void LoadLevel2()
     {
-        
+        if (UIManager.Instance != null)
+            UIManager.Instance.CollapseSettingKeyPanel(animated: false);
+
             // showText.gameObject.SetActive(true);
             // levelNumber--;
             // levelNumber = levelNumber%10+1;
@@ -136,10 +142,10 @@ public class LevelManager : MonoBehaviour
         
         StatusContant.UPDATEFLAG=2;
         StatusContant.FLAG=2;
-        UIManager.Instance.ShowOnly("victory");
         LevelManager.Instance.close();
         MainManager.StopAll();
-        MainManager.VctoryMusic();
+        // 配音挂在 UIManager 胜利面板落下动画回调里（Fall → Land → Joy）
+        UIManager.Instance.ShowOnly("victory");
         
         LevelData data = SaveManager.GetLevelData(StatusContant.levelIndex);
         gameComplate();

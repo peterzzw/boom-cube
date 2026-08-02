@@ -90,7 +90,24 @@ public class MusicManager : MonoBehaviour
     }
     
     public void VctoryMusic(){
-        musicMain.VctoryMusic();
+        // 成功配音改由胜利面板动画驱动；保留空实现以免旧调用报错
+        if (musicMain != null)
+            musicMain.VctoryMusic();
+    }
+
+    public void VictoryUiFall()
+    {
+        if (musicMain != null) musicMain.VictoryUiFall();
+    }
+
+    public void VictoryUiLand()
+    {
+        if (musicMain != null) musicMain.VictoryUiLand();
+    }
+
+    public void VictoryUiJoyTheme()
+    {
+        if (musicMain != null) musicMain.VictoryUiJoyTheme();
     }
     public void NoWayMusic(){
         musicMain.NoWayMusic();
@@ -100,6 +117,9 @@ public class MusicManager : MonoBehaviour
     }
     public void ShakeMusic(){
         musicMain.ShakeMusic();
+    }
+    public void CollapseFallMusic(){
+        musicMain.CollapseFallMusic();
     }
     public  void xiyinEndMusic(){
         musicMain.xiyinEndMusic();
@@ -112,6 +132,12 @@ public class MusicManager : MonoBehaviour
     
     public void CountdownMusic(){
         musicMain.CountdownMusic();
+    }
+    public void CountdownTickMusic(float pitch = 1f){
+        musicMain.CountdownTickMusic(pitch);
+    }
+    public void CountdownGoMusic(){
+        musicMain.CountdownGoMusic();
     }
     public void FlyMusic(){
         musicMain.FlyMusic();

@@ -49,10 +49,35 @@ public class ScreenWaterRippleFx : MonoBehaviour
     /// <summary>仅雾林关开启自动水滴。</summary>
     public static void SetAutoEnabled(bool on)
     {
+        if (stopped && on) return;
         autoEnabled = on;
         if (!on && instance != null)
             instance.nextAutoDropAt = -1f;
     }
+
+    /// <summary>通关 / 结束：立刻停水滴、清波纹、关自动。</summary>
+    public static void StopAll()
+    {
+        stopped = true;
+        autoEnabled = false;
+        effectActive = false;
+        for (int i = 0; i < MaxRipples; i++)
+            ripples[i] = new Vector4(0f, 0f, -100f, 0f);
+        if (instance != null)
+        {
+            instance.nextAutoDropAt = -1f;
+            if (instance.sfxSource != null && instance.sfxSource.isPlaying)
+                instance.sfxSource.Stop();
+        }
+    }
+
+    /// <summary>新开局可再开水滴（由 LevelAtmosphereGate 再 SetAutoEnabled）。</summary>
+    public static void ResumeForGameplay()
+    {
+        stopped = false;
+    }
+
+    static bool stopped;
 
     void Awake()
     {
@@ -68,6 +93,9 @@ public class ScreenWaterRippleFx : MonoBehaviour
 
     void Update()
     {
+        if (stopped)
+            return;
+
         if (Input.GetKeyDown(TriggerKey) && autoEnabled)
             TriggerRandom();
 
@@ -119,6 +147,7 @@ public class ScreenWaterRippleFx : MonoBehaviour
 
     void TriggerRandom()
     {
+        if (stopped || !autoEnabled) return;
         // 避开屏幕中下部操作台，落点偏向上半屏与两侧背景
         float u, v;
         PickFarFromConsole(out u, out v);

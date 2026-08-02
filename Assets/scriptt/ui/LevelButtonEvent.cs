@@ -29,7 +29,13 @@ public class LevelButtonEvent : MonoBehaviour, IPointerEnterHandler, IPointerCli
         LevelConfig config = LevelConfigLoader.Instance.GetLevel(StatusContant.levelIndex);
         StatusContant.levelConfig = config;
         GenerateLevel(StatusContant.levelIndex);
-        StatusContant.cubeColor = GameUtils.GetRandomBrightColor();
+        if (StatusContant.levelIndex == 1)
+            StatusContant.cubeColor = GameUtils.Chapter1Level1BlockColor;
+        else
+            StatusContant.cubeColor = GameUtils.GetRandomBrightColor();
+        // 进关收起右侧修改按键
+        if (UIManager.Instance != null)
+            UIManager.Instance.CollapseSettingKeyPanel(animated: false);
         FakeLoadingBarManager.Instance.StartLoading();
         ChapterSceneRouter.SwitchForCurrentLevel(StatusContant.levelConfig.scene);
         LevelAtmosphereGate.ApplyForCurrentLevel();

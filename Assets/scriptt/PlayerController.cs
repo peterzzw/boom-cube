@@ -18,7 +18,7 @@ public class PlayerController : MonoBehaviour
     public List<GroupedDataSaver.DataGroup> allGroups;
     public Material skyboxMaterial;
     public Material TimeStopMaterial;
-    public Material staticMaterial;    // 类型 A 材质（触底停）
+    public Material staticMaterial;    // 第一章正式材质「普通」
     public Material shakeMaterial;
     public Material dynamicMaterial;   // 类型 B 材质（继续掉）
     public Material doomMaterial;   // 类型 c 材质（继续掉）
@@ -69,6 +69,10 @@ public class PlayerController : MonoBehaviour
     private List<GameObject> Lines = new List<GameObject>();
     public static HashSet<GameObject> AllBlocks = new HashSet<GameObject>();
     public List<GameObject> blocks = new List<GameObject>();
+
+    /// <summary>下一组预览块（多排主题色刷色用）。</summary>
+    public List<GameObject> PreviewBlocks => clonesFront;
+
     private List<Vector3> reosXz = new List<Vector3>();
     private Dictionary<Renderer, Color> originalColors = new Dictionary<Renderer, Color>();
     public List<List<Vector3>> randomArray;
@@ -85,6 +89,11 @@ public class PlayerController : MonoBehaviour
     bool fastDropUsed = false;   // 当前方块是否已经触发过 fastdrop
     bool fastDropHolding = false; // 玩家是否还在按住
     public bool fastDropKeyHeld = false;
+    float fastDropPressUnscaledTime = -1f;
+    bool fastDropAccelActive = false;
+    /// <summary>落地后若仍按住 ↓：忽略直到松手，避免下一块继续加速/误硬落。</summary>
+    bool fastDropAwaitRelease;
+    int stuckLandingFrames;
     /// <summary>第一关消除教学：暂停自动下落，仅允许快速下落。</summary>
     public bool clearTutorialPauseAutoFall = false;
     /// <summary>形态教学：单组 L 形悬停。</summary>
@@ -107,6 +116,8 @@ public class PlayerController : MonoBehaviour
     const int CollapseMinClearCount = 20;
     /// <summary>全局悬空扫描开关；局部列下落不受此影响。</summary>
     const bool EnableGlobalBlockCollapse = true;
+    /// <summary>接下来的 autoMove 是否播放多排崩落音效。</summary>
+    bool playCollapseFallSfx;
     public bool IsInClearFallChain => isBoomCombe;
     private bool isCombed = false;
     private int block3Nums = 0;
@@ -144,6 +155,8 @@ public class PlayerController : MonoBehaviour
     public void reset(){
         EndShapeGuide();
         clearTutorialPauseAutoFall = false;
+        ClearFastDropHoldState();
+        fastDropAwaitRelease = false;
         InterceptBoomChainFinish = null;
         CubeManager.Instance.RecycleAllCubes();
         CubeEvelManager.Instance.RecycleAllCubes();
@@ -193,7 +206,7 @@ public class PlayerController : MonoBehaviour
         clonesType = 0;
         downCubeType = 1;
         yCubeDownFlag = 1;
-        fastDropKeyHeld = false;
+        ClearFastDropHoldState();
         isBoomCombe = false;
         isDownboom = false;
         isCombed = false;
@@ -383,7 +396,8 @@ public class PlayerController : MonoBehaviour
         
         // setEvelCubes();
         downCubeType = yCubeDownFlag;
-        clearTutorialPauseAutoFall = false;
+        if (!Level1.IsClearTutorialRunning && !Level1.IsMoveKeyGuideRunning)
+            clearTutorialPauseAutoFall = false;
         StatusContant.GAMESTATUS = 1;
         if (PowerUI.Instance != null)
             PowerUI.Instance.EnsureBarVisible();
@@ -477,12 +491,26 @@ public class PlayerController : MonoBehaviour
         }
     }
     void initTSCube(){
-        GameObject original = GameObject.FindWithTag("tsCube");
-        for(int i=0;i<4;i++){
+        // 直接用场景里调好的 yingzi（或带 tsCube 标签的同节点），不改材质/子物体缩放
+        GameObject original = GameObject.Find("yingzi");
+        if (original == null)
+            original = GameObject.FindWithTag("tsCube");
+        if (original == null)
+        {
+            Debug.LogWarning("[PlayerController] 找不到 yingzi / tsCube，落地预览不可用");
+            return;
+        }
+
+        for (int i = 0; i < 4; i++)
+        {
             GameObject clone = Instantiate(original);
+            clone.name = "yingzi_ghost_" + i;
+            clone.SetActive(false);
             tsCubes.Add(clone);
         }
-        
+
+        // 模板只用于克隆，避免留在场上参与显示/干扰
+        original.SetActive(false);
     }
     int GetWeightedRandom()
     {
@@ -549,16 +577,26 @@ public class PlayerController : MonoBehaviour
     }
     private void CreateBox()
     {
+        // 已通关 / 结算中：禁止再生成下落件，也禁止把 FLAG 改回 1
+        if (StatusContant.FLAG == 2 || StatusContant.UPDATEFLAG == 2)
+        {
+            ClearFastDropHoldState();
+            clones?.Clear();
+            return;
+        }
+
         if (PowerUI.Instance != null && PowerUI.Instance.isSucssese)
         {
             PowerUI.Instance.OnPowerFull();
+            return;
         }
 
         StatusContant.skillStatus=0;
         isDownboom=false;
         isBoomCombe=false;
         isCombed=false;
-        clearTutorialPauseAutoFall = false;
+        if (!Level1.IsClearTutorialRunning && !Level1.IsMoveKeyGuideRunning)
+            clearTutorialPauseAutoFall = false;
         DOTween.Kill("LandingFallback");
         downCubeType =yCubeDownFlag;
         frameTime = 0;
@@ -569,7 +607,7 @@ public class PlayerController : MonoBehaviour
         killNums[1] = 0;
         killNums[2] = 0;
         ResetKillBars();
-        fastDropKeyHeld=false;
+        ClearFastDropHoldState();
         // ProgressUI.Instance.SetProgress(0);
         // if(!moreCubeobj.isRunning){
         //     setEvelCubes();
@@ -577,8 +615,11 @@ public class PlayerController : MonoBehaviour
         changePanelHeight();
         // }else{
         if(checkOver()){
-            MainManager.ile.Defeat();
-            return;
+            if (!(Level1.IsTutorialFlowActive || Level1.IsClearTutorialRunning || Level1.IsMoveKeyGuideRunning))
+            {
+                MainManager.ile.Defeat();
+                return;
+            }
         }
         clones.Clear();
         // if(MainManager.ile.checkOver()){
@@ -599,7 +640,8 @@ public class PlayerController : MonoBehaviour
         StatusContant.GAMESTATUS = 1;
         StatusContant.FLAG = 1;
         StatusContant.UPDATEFLAG = 1;
-        clearTutorialPauseAutoFall = false;
+        if (!Level1.IsClearTutorialRunning && !Level1.IsMoveKeyGuideRunning)
+            clearTutorialPauseAutoFall = false;
         
         // foreach(GameObject tsCube in tsCubes){
         //     tsCube.SetActive(true);
@@ -848,7 +890,15 @@ public class PlayerController : MonoBehaviour
         } 
     }
     void changeCube() {
+        if (randomArray == null || randomArray.Count == 0)
+            return;
+        if (clones == null || clones.Count == 0)
+            return;
+        if (boxIndex < 0 || boxIndex >= randomArray.Count)
+            boxIndex = 0;
         var tempPs = randomArray[boxIndex];
+        if (tempPs == null || tempPs.Count == 0 || clones.Count < tempPs.Count)
+            return;
         var fp = clones[0].transform.position;
         List<Vector3> tempV = new List<Vector3>();
         tempV.Add(fp);
@@ -1227,6 +1277,7 @@ public class PlayerController : MonoBehaviour
     
     
     void cubeDownEnd(float distance){
+        GameUtils.ApplyLandingBounceFromScore(this);
         EnableLandedBlockShadows();
         ScheduleLandingFallback();
         if(downType==1){
@@ -1415,32 +1466,80 @@ public class PlayerController : MonoBehaviour
         }
     }
     public void HideTsCube(){
-        foreach(GameObject tsCube in tsCubes){
-            tsCube.SetActive(false);
-        } 
+        if (tsCubes == null) return;
+        foreach (GameObject tsCube in tsCubes)
+        {
+            if (tsCube != null)
+                tsCube.SetActive(false);
+        }
     }
+    /// <summary>
+    /// 整块落到地面：以当前最低块为准抬到 y=0，保持形状相对高度。
+    /// 修复旧逻辑用 shape 相对值当世界 y，导致部分块落到地面下。
+    /// </summary>
+    void SnapFallingPieceToGround()
+    {
+        float minY = float.PositiveInfinity;
+        for (int i = 0; i < clones.Count; i++)
+        {
+            if (clones[i] == null) continue;
+            minY = Mathf.Min(minY, clones[i].transform.position.y);
+        }
+        if (float.IsPositiveInfinity(minY))
+            return;
+
+        float dy = 0f - minY;
+        for (int i = 0; i < clones.Count; i++)
+        {
+            if (clones[i] == null) continue;
+            Vector3 p = clones[i].transform.position;
+            p.y = Mathf.Max(0f, p.y + dy);
+            // 对齐整数格，避免浮点残留在地面下
+            p.y = Mathf.Max(0f, Mathf.Round(p.y));
+            clones[i].transform.position = p;
+        }
+    }
+
+    /// <summary>安全网：场上任何块不得低于地面 y=0。</summary>
+    public void ClampBlocksAboveGround()
+    {
+        if (blocks == null) return;
+        foreach (GameObject block in blocks)
+        {
+            if (block == null) continue;
+            Vector3 p = block.transform.position;
+            if (p.y < 0f)
+            {
+                p.y = 0f;
+                block.transform.position = p;
+            }
+        }
+        if (clones == null) return;
+        foreach (GameObject clone in clones)
+        {
+            if (clone == null) continue;
+            Vector3 p = clone.transform.position;
+            if (p.y < 0f)
+            {
+                p.y = 0f;
+                clone.transform.position = p;
+            }
+        }
+    }
+
     (bool, float) checkBoom() {
         // Debug.Log(23333322222);
         //  Debug.Log(clonesType);
         if(clonesType==2){
             if (randomArray != null)
             {
-                var nowArray = randomArray[boxIndex];
                 for (var i = 0; i < clones.Count; i++)
                 {
                     Vector3 currentPosition = clones[i].transform.position;
-                    if (currentPosition.y < 0)
+                    // 软下落步进 1 时，y 会到 -1；用 <= 0 才能及时落地
+                    if (currentPosition.y <= 0f)
                     {
-                        currentPosition.y = 0;
-                        clones[i].transform.position = currentPosition;
-                        for (var index = 0; index < clones.Count; index++)
-                        {
-
-                            var timeY = nowArray[index].y - nowArray[i].y;
-                            Vector3 currentP = clones[index].transform.position;
-                            currentP.y = timeY;
-                            clones[index].transform.position = currentP;
-                        }
+                        SnapFallingPieceToGround();
                         changePanelHeight();
                         HideTsCube();
                         DoShake();
@@ -1460,12 +1559,12 @@ public class PlayerController : MonoBehaviour
                             currentPosition.y - blockPosition.y < 1 && currentPosition.y - blockPosition.y > -1
                         )
                         {
-                            float temp = blockPosition.y + 1;
+                            float temp = Mathf.Max(0f, blockPosition.y + 1f);
                             foreach (GameObject clone in clones)
                             {
                                 Vector3 tepPosition = clone.transform.position;
                                 var cha = tepPosition.y - currentPosition.y;
-                                clone.transform.position = new Vector3(tepPosition.x, temp + cha, tepPosition.z);
+                                clone.transform.position = new Vector3(tepPosition.x, Mathf.Max(0f, temp + cha), tepPosition.z);
                             }
                             
                             changePanelHeight();
@@ -1485,22 +1584,12 @@ public class PlayerController : MonoBehaviour
         }else{
             if (randomArray != null)
             {
-                var nowArray = randomArray[boxIndex];
                 for (var i = 0; i < clones.Count; i++)
                 {
                     Vector3 currentPosition = clones[i].transform.position;
-                    if (currentPosition.y < 0)
+                    if (currentPosition.y <= 0f)
                     {
-                        currentPosition.y = 0;
-                        clones[i].transform.position = currentPosition;
-                        for (var index = 0; index < clones.Count; index++)
-                        {
-
-                            var timeY = nowArray[index].y - nowArray[i].y;
-                            Vector3 currentP = clones[index].transform.position;
-                            currentP.y = timeY;
-                            clones[index].transform.position = currentP;
-                        }
+                        SnapFallingPieceToGround();
                         HideTsCube();
                         DoShake();
                         return (true, 0); // 返回元组;
@@ -1518,12 +1607,12 @@ public class PlayerController : MonoBehaviour
                             Mathf.RoundToInt(blockPosition.z)  == Mathf.RoundToInt(currentPosition.z) && 
                             currentPosition.y - blockPosition.y < 1 && currentPosition.y - blockPosition.y > -1)
                         {
-                            float temp = blockPosition.y + 1;
+                            float temp = Mathf.Max(0f, blockPosition.y + 1f);
                             foreach (GameObject clone in clones)
                             {
                                 Vector3 tepPosition = clone.transform.position;
                                 var cha = tepPosition.y - currentPosition.y;
-                                clone.transform.position = new Vector3(tepPosition.x, temp + cha, tepPosition.z);
+                                clone.transform.position = new Vector3(tepPosition.x, Mathf.Max(0f, temp + cha), tepPosition.z);
                             }
                             
                             HideTsCube();
@@ -1779,6 +1868,7 @@ public class PlayerController : MonoBehaviour
 
     public void blockdown2()
     {
+        ClampBlocksAboveGround();
         GameUtils.PlayLandingScreenShake();
         foreach (GameObject clone in clones)
         {
@@ -1788,6 +1878,8 @@ public class PlayerController : MonoBehaviour
             GameUtils.PlayLandingHighlight(clone.transform);
         }
         EnableLandedBlockShadows();
+        GameUtils.RefreshPrefabStackDepth(blocks);
+        ClampBlocksAboveGround();
     }
     void cubeDownEndType2(float distance){
         if (!Level1.IsClearTutorialRunning && !Level1.IsMoveKeyGuideRunning)
@@ -1979,6 +2071,7 @@ public class PlayerController : MonoBehaviour
             if (!exists)
                 reosXz.Add(blockPosition);
         }
+        playCollapseFallSfx = true;
         autoMove();
     }
 
@@ -2003,14 +2096,21 @@ public class PlayerController : MonoBehaviour
         }
 
         StatusContant.GAMESTATUS = 2;
+        playCollapseFallSfx = false;
         autoMove();
     }
 
     void autoMove(){
         if (reosXz.Count == 0)
         {
+            playCollapseFallSfx = false;
             OnClearFallAnimationComplete();
             return;
+        }
+        if (playCollapseFallSfx)
+        {
+            playCollapseFallSfx = false;
+            MainManager.CollapseFallMusic();
         }
         ScheduleLandingFallback();
         Sequence sequence = DOTween.Sequence();
@@ -2038,10 +2138,14 @@ public class PlayerController : MonoBehaviour
             
             objectsTop.Sort((a, b) => a.transform.position.y.CompareTo(b.transform.position.y));
             GameObject maxYCube = null;
+            // 空列时支撑面视为地面下方一格，使 y+i+1 从 0 起堆
             float y = -1f;
             if(objectsBottm.Count>0){
                 maxYCube= objectsBottm.OrderByDescending(cube => cube.transform.position.y).FirstOrDefault();
                 y = maxYCube.transform.position.y;
+                // 地下残留块不能当支撑
+                if (y < -0.01f)
+                    y = -1f;
             }
            
             for(var i=0;i<objectsTop.Count;i++){
@@ -2063,7 +2167,7 @@ public class PlayerController : MonoBehaviour
                             {
                                 Vector3 pos = obj.transform.position;
                                 pos.x = Mathf.Round(pos.x);
-                                pos.y = Mathf.Round(pos.y);
+                                pos.y = Mathf.Max(0f, Mathf.Round(pos.y));
                                 pos.z = Mathf.Round(pos.z);
                                 obj.transform.position = pos;
                             })
@@ -2072,13 +2176,14 @@ public class PlayerController : MonoBehaviour
                         );
                     }
                     if(true){
-                        sequence.Join(obj.transform.DOMoveY(y + i + 1, .5f).SetEase(Ease.OutBounce).OnStart(() => {
+                        float targetY = Mathf.Max(0f, y + i + 1);
+                        sequence.Join(obj.transform.DOMoveY(targetY, .5f).SetEase(Ease.OutBounce).OnStart(() => {
                             Debug.Log("Move Tween Started!");
                         }).OnComplete(() =>
                         {
                             Vector3 pos = obj.transform.position;
                             pos.x = Mathf.Round(pos.x);
-                            pos.y = Mathf.Round(pos.y);
+                            pos.y = Mathf.Max(0f, Mathf.Round(pos.y));
                             pos.z = Mathf.Round(pos.z);
                             obj.transform.position = pos;
                         }));
@@ -2088,12 +2193,17 @@ public class PlayerController : MonoBehaviour
             }
            
         }  
-        sequence.OnComplete(() => OnClearFallAnimationComplete());  
+        sequence.OnComplete(() =>
+        {
+            ClampBlocksAboveGround();
+            OnClearFallAnimationComplete();
+        });  
     }
 
     /// <summary>局部列下落或全局崩塌动画结束后：大消除已走震塌则继续检测；否则进入消除检测链。</summary>
     void OnClearFallAnimationComplete()
     {
+        GameUtils.RefreshPrefabStackDepth(blocks);
         if (!isBoomCombe)
         {
             FinishLanding();
@@ -2168,11 +2278,11 @@ public class PlayerController : MonoBehaviour
                 // MainManager.PlayBoom(result);
                 foreach (GameObject b in result)
                 {
-                    Transform cube1 = b.transform.Find("Cube1");
-                    if (cube1 == null) continue;
-
                     GameUtils.ShowBlockVisual(b.transform);
-                    foreach (Renderer renderer in cube1.GetComponentsInChildren<Renderer>(true))
+                    Transform visual = GameUtils.GetBlockVisualRoot(b.transform);
+                    if (visual == null) continue;
+
+                    foreach (Renderer renderer in visual.GetComponentsInChildren<Renderer>(true))
                     {
                         renderer.material.color = Color.white;
                         renderer.material.SetColor("_EmissionColor", Color.white * 3f);
@@ -2265,6 +2375,7 @@ public class PlayerController : MonoBehaviour
         AtmosphereLightCycle.CycleNext();
         if (Level1.AwaitingColLineClear)
             SnapBlocksToGrid();
+        GameUtils.RefreshPrefabStackDepth(blocks);
         checkLineBoomActor();
         PlayLandingSoundIfNeeded();
     }
@@ -2280,6 +2391,7 @@ public class PlayerController : MonoBehaviour
             AtmosphereProxy.OnClearComboEnd(endedCombo);
         if (endedCombo >= 3)
             MainManager.KillMusicFinale(endedCombo);
+
         isBoomCombe = false;
         isDownboom = false;
         isCombed = false;
@@ -2287,6 +2399,15 @@ public class PlayerController : MonoBehaviour
         shakeNum = 0;
         reosXz.Clear();
         ResetKillBars();
+
+        // 通关演出已开始：不再开新块
+        if (StatusContant.FLAG == 2 || StatusContant.UPDATEFLAG == 2)
+        {
+            ClearFastDropHoldState();
+            clones?.Clear();
+            return;
+        }
+
         StatusContant.GAMESTATUS = 1;
         if (InterceptBoomChainFinish != null && InterceptBoomChainFinish.Invoke())
             return;
@@ -2742,20 +2863,42 @@ public class PlayerController : MonoBehaviour
 
         killCount++;
         AtmosphereProxy.OnClearReact(Mathf.Max(1, lineCount), killCount);
-        if (killCount == 1)
-            GameUtils.EnablePostClearGrayFromPlayer(this);
+
+        int distinctYs = 0;
+        if (desList != null && desList.Count > 0)
+        {
+            var ys = new HashSet<int>();
+            foreach (GameObject b in desList)
+            {
+                if (b == null) continue;
+                ys.Add(Mathf.RoundToInt(b.transform.position.y));
+            }
+            distinctYs = ys.Count;
+        }
+        bool multiRow = lineCount >= 2 || distinctYs >= 2 || desList.Count >= CollapseMinClearCount;
+
+        // 第一关：不走今天的消行变色 / 主题色，保持原消除表现
+        Color clearColor = Color.white;
+        if (GameUtils.PlayColorThemeEnabled)
+        {
+            clearColor = GameUtils.NextMultiClearThemeColor();
+            GameUtils.PaintClearRowRandomColor(desList, clearColor);
+            GameUtils.EnableForcedPlayColorFromPlayer(this, clearColor);
+            if (SlowBorderPowerController.Instance != null)
+                SlowBorderPowerController.Instance.SetColor(clearColor);
+            AtmosphereProxy.SetTheme(clearColor);
+        }
 
         var fxData = new List<(Vector3 pos, Color color)>(desList.Count);
         foreach (GameObject b in desList)
         {
             if (b == null) continue;
-            fxData.Add((b.transform.position, GameUtils.GetBlockVisualColor(b.transform)));
+            Color c = GameUtils.PlayColorThemeEnabled
+                ? clearColor
+                : GameUtils.GetBlockVisualColor(b.transform);
+            fxData.Add((b.transform.position, c));
         }
 
-        foreach (GameObject c in desList)
-            GameUtils.ShowBoomVisual(c.transform);
-
-        BlockExplosion fx = EnsureExplosionController();
         foreach (GameObject b in desList)
         {
             if (b == null) continue;
@@ -2763,17 +2906,30 @@ public class PlayerController : MonoBehaviour
             if (attr != null && attr.type == 2)
                 flyToUI.Fly(b, attr);
         }
-        foreach (var item in fxData)
+
+        if (multiRow && GameUtils.PlayColorThemeEnabled)
         {
-            if (fx != null)
-                fx.ExplodeAtPosition(item.pos, item.color, 4f);
+            CubeParticleBurstFx.BurstBlocksGameplay(desList, GameUtils.ApplyMultiClearParticleBoost(clearColor));
         }
-        if (desList.Count > 0)
+        else
         {
-            Color c = fxData.Count > 0 ? fxData[0].color : Color.white;
-            if (SlowBorderPowerController.Instance != null)
-                SlowBorderPowerController.Instance.SetColor(c);
-            AtmosphereProxy.SetTheme(c);
+            foreach (GameObject c in desList)
+                GameUtils.ShowBoomVisual(c.transform);
+
+            BlockExplosion fx = EnsureExplosionController();
+            foreach (var item in fxData)
+            {
+                if (fx != null)
+                    fx.ExplodeAtPosition(item.pos, item.color, 4f);
+            }
+
+            if (!GameUtils.PlayColorThemeEnabled && desList.Count > 0)
+            {
+                Color c = fxData.Count > 0 ? fxData[0].color : Color.white;
+                if (SlowBorderPowerController.Instance != null)
+                    SlowBorderPowerController.Instance.SetColor(c);
+                AtmosphereProxy.SetTheme(c);
+            }
         }
     }
 
@@ -2896,6 +3052,58 @@ public class PlayerController : MonoBehaviour
         }
         
     }
+    /// <summary>
+    /// 整件刚体能下落的格数：四个块整体下移，直到贴地或撞到已落块。
+    /// </summary>
+    int GetLandingDropSteps()
+    {
+        if (clones == null || clones.Count == 0)
+            return 0;
+
+        int drop = 0;
+        for (int d = 1; d <= 40; d++)
+        {
+            bool canDrop = true;
+            foreach (GameObject clone in clones)
+            {
+                if (clone == null)
+                    continue;
+
+                Vector3 p = clone.transform.position;
+                float landY = Mathf.Round(p.y) - d;
+                if (landY < 0f)
+                {
+                    canDrop = false;
+                    break;
+                }
+
+                float tx = Mathf.Round(p.x);
+                float tz = Mathf.Round(p.z);
+                foreach (GameObject block in blocks)
+                {
+                    if (block == null || clones.Contains(block))
+                        continue;
+                    Vector3 bp = block.transform.position;
+                    if (Mathf.Round(bp.x) == tx
+                        && Mathf.Round(bp.y) == landY
+                        && Mathf.Round(bp.z) == tz)
+                    {
+                        canDrop = false;
+                        break;
+                    }
+                }
+                if (!canDrop)
+                    break;
+            }
+
+            if (!canDrop)
+                break;
+            drop = d;
+        }
+
+        return drop;
+    }
+
     void updateTS(){
         if (tsCubes == null || tsCubes.Count == 0)
             return;
@@ -2914,6 +3122,14 @@ public class PlayerController : MonoBehaviour
             return;
         }
 
+        // 幽灵块 = 当前下落件「整件落下后」的位置（四个半透明方块）
+        int drop = GetLandingDropSteps();
+        if (drop <= 0)
+        {
+            HideTsCube();
+            return;
+        }
+
         int index = 0;
         foreach (GameObject clone in clones)
         {
@@ -2925,35 +3141,10 @@ public class PlayerController : MonoBehaviour
             GameObject tsCube = tsCubes[index];
             tsCube.SetActive(true);
 
-            GameObject obj = null;
-            float minY = 0;
-            Vector3 currentPosition = clone.transform.position;
-            foreach (GameObject block in blocks)
-            {
-                if (clones.Contains(block))
-                    continue;
-                Vector3 blockPosition = block.transform.position;
-                if (Math.Round(blockPosition.x) == Math.Round(currentPosition.x)
-                    && Math.Round(blockPosition.z) == Math.Round(currentPosition.z))
-                {
-                    if (blockPosition.y < currentPosition.y)
-                    {
-                        if (minY <= blockPosition.y)
-                        {
-                            minY = blockPosition.y;
-                            obj = block;
-                        }
-                    }
-                }
-            }
-
-            if (obj == null)
-                tsCube.transform.position = new Vector3(currentPosition.x, 0, currentPosition.z);
-            else
-            {
-                Vector3 tempPosition = obj.transform.position;
-                tsCube.transform.position = new Vector3(tempPosition.x, tempPosition.y + 1, tempPosition.z);
-            }
+            Vector3 p = clone.transform.position;
+            float landY = Mathf.Round(p.y) - drop;
+            tsCube.transform.position = new Vector3(p.x, landY, p.z);
+            tsCube.transform.rotation = clone.transform.rotation;
 
             index++;
         }
@@ -3051,14 +3242,236 @@ public class PlayerController : MonoBehaviour
         return heilist[index];
     }
 
-    /// <summary>
-    /// 消除教学曾用瞬时硬落；现改为走主流程 soft drop（按住 fastdrop 逐格下落）。
-    /// 保留入口，便于以后切换回硬落。
-    /// </summary>
-    bool TryClearTutorialInstantDrop(bool pressedThisFrame)
+    /// <summary>通关瞬间：停加速、清下落件、掐断延迟出块。</summary>
+    public void StopGameplayForVictory()
     {
-        // 第一关下落教学：软下落（不在此瞬时落底）
-        return false;
+        ClearFastDropHoldState();
+        fastDropAwaitRelease = false;
+        DOTween.Kill("LandingFallback");
+        DOTween.Kill("BoomFallback");
+        DOTween.Kill("GamePlay");
+        DOTween.Kill("LineClearFx");
+        clearTutorialPauseAutoFall = false;
+        isBoomCombe = false;
+        isDownboom = false;
+        isCombed = false;
+        StatusContant.GAMESTATUS = 2;
+
+        if (clones != null)
+        {
+            for (int i = 0; i < clones.Count; i++)
+            {
+                GameObject c = clones[i];
+                if (c == null) continue;
+                DOTween.Kill(c.transform);
+            }
+            clones.Clear();
+        }
+
+        HideTsCube();
+    }
+
+    void ClearFastDropHoldState()
+    {
+        if (fastDropAccelActive)
+            RestoreFastDropAccelSpeed();
+        fastDropPressUnscaledTime = -1f;
+        fastDropAccelActive = false;
+        fastDropKeyHeld = false;
+        FallingBlockAccelTrail.Clear();
+        FastDropAccelSfx.Stop();
+    }
+
+    /// <summary>落地结束本次按键下落：清状态，并要求先松手再认下一次按下。</summary>
+    void EndFastDropForLanding()
+    {
+        ClearFastDropHoldState();
+        fastDropAwaitRelease = true;
+    }
+
+    void RestoreFastDropAccelSpeed()
+    {
+        if (StatusContant.down1_speedTemp > 0.0001f)
+            StatusContant.down1_speed = StatusContant.down1_speedTemp;
+    }
+
+    void BeginFastDropAccel()
+    {
+        if (fastDropAccelActive)
+            return;
+        fastDropAccelActive = true;
+        RefreshFastDropAccelSpeed();
+        FallingBlockAccelTrail.Attach(clones);
+        FastDropAccelSfx.Start();
+    }
+
+    /// <summary>长按加速倍率（定稿，不读本地存档）。</summary>
+    public const float FastDropAccelMul = 120f;
+
+    /// <summary>长按加速中：按定稿倍率重算 down1_speed。</summary>
+    public void RefreshFastDropAccelSpeed()
+    {
+        if (!fastDropAccelActive)
+            return;
+        float baseSpeed = StatusContant.down1_speedTemp > 0.0001f
+            ? StatusContant.down1_speedTemp
+            : StatusContant.down1_speed / Mathf.Max(1f, FastDropAccelMul);
+        if (baseSpeed <= 0.0001f)
+            baseSpeed = 0.02f;
+        StatusContant.down1_speed = baseSpeed * FastDropAccelMul;
+    }
+
+    /// <summary>长按加速：连续下落；大步长拆成小步进，避免穿模导致落地链卡死。</summary>
+    void ApplyFastDropAccelFall()
+    {
+        if (StatusContant.GAMESTATUS != 1 || clones == null || clones.Count == 0)
+        {
+            if (StatusContant.GAMESTATUS != 1)
+                EndFastDropForLanding();
+            else
+                ClearFastDropHoldState();
+            return;
+        }
+
+        float remaining = Mathf.Max(0f, StatusContant.down1_speed);
+        // checkBoom 只认约 1 格内接触；单帧掉太多会穿堆叠/漏落地
+        const float MaxSubStep = 0.35f;
+        while (remaining > 0.0001f && StatusContant.GAMESTATUS == 1)
+        {
+            float step = Mathf.Min(MaxSubStep, remaining);
+            remaining -= step;
+            for (int i = 0; i < clones.Count; i++)
+            {
+                if (clones[i] == null) continue;
+                Vector3 currentPosition = clones[i].transform.position;
+                currentPosition.y -= step;
+                clones[i].transform.position = currentPosition;
+            }
+
+            (bool isBoom, float distance) = checkBoom();
+            if (!isBoom)
+                continue;
+
+            StatusContant.GAMESTATUS = 2;
+            if (downCubeType == 2)
+                yCubeDownFlagFoo();
+            EndFastDropForLanding();
+            cubeDownEndType2(distance);
+            return;
+        }
+    }
+
+    /// <summary>
+    /// 按下 ↓：立刻加速下落，松手也不停，一直落到落地。
+    /// 落地后若仍按住，需先松手再认下一次按下。
+    /// </summary>
+    void UpdateFastDropTapHold()
+    {
+        KeyCode fastDropKeyCode = GameUtils.GetKeyForAction("fastdrop");
+        if (fastDropKeyCode == KeyCode.None)
+            fastDropKeyCode = KeyCode.DownArrow;
+
+        var key2 = KeyUtils.ToKey(fastDropKeyCode);
+
+        bool physicallyHeld = Input.GetKey(fastDropKeyCode);
+        if (Keyboard.current != null && key2 != UnityEngine.InputSystem.Key.None)
+            physicallyHeld = physicallyHeld || Keyboard.current[key2].isPressed;
+
+        // 落地后仍按住：必须先松手，才认下一次按下
+        if (fastDropAwaitRelease)
+        {
+            if (!physicallyHeld)
+                fastDropAwaitRelease = false;
+            else
+            {
+                fastDropKeyHeld = false;
+                return;
+            }
+        }
+
+        bool canStartDrop = InputStatus.GetKey("fastdrop")
+            && StatusContant.GAMESTATUS == 1
+            && clones != null && clones.Count > 0
+            && !fastDropAccelActive;
+
+        // 按下沿：立刻加速，直到落地（松手不取消）
+        if (canStartDrop && physicallyHeld && !fastDropKeyHeld)
+        {
+            fastDropKeyHeld = true;
+            fastDropPressUnscaledTime = Time.unscaledTime;
+            BeginFastDropAccel();
+        }
+
+        if (!physicallyHeld)
+            fastDropKeyHeld = false;
+
+        // 落地过程中清状态
+        if (fastDropAccelActive
+            && StatusContant.GAMESTATUS != 1
+            && !(Level1.IsClearTutorialRunning || Level1.IsMoveKeyGuideRunning))
+        {
+            EndFastDropForLanding();
+        }
+    }
+
+    // 旧短按硬落入口保留，当前流程不再调用
+    void TryHardDropFromTap()
+    {
+        if (!InputStatus.GetKey("fastdrop"))
+            return;
+        if (StatusContant.GAMESTATUS != 1 || clones == null || clones.Count == 0)
+            return;
+
+        HideTsCube();
+        DoShake();
+        MainManager.CallDownAction();
+        StatusContant.GAMESTATUS = 2;
+        float distance = setOneTup();
+        EndFastDropForLanding();
+        cubeDownEndType2(distance);
+    }
+
+    /// <summary>下落件丢失或落地超时：强制恢复可操作，避免整局卡死。</summary>
+    void RecoverStuckFallingState()
+    {
+        if (StatusContant.UPDATEFLAG != 1 || StatusContant.FLAG != 1)
+            return;
+        if (Level1.IsClearTutorialRunning || Level1.IsMoveKeyGuideRunning || shapeGuideActive)
+            return;
+        if (clearTutorialPauseAutoFall)
+            return;
+
+        // GAMESTATUS=1 却没有下落件
+        if (StatusContant.GAMESTATUS == 1
+            && (clones == null || clones.Count == 0)
+            && !isBoomCombe && !isDownboom)
+        {
+            Debug.LogWarning("[PlayerController] Recover: empty clones while GAMESTATUS=1");
+            ClearFastDropHoldState();
+            CreateBox();
+            return;
+        }
+
+        // 落地态过久且无消除动画：缩短等待，别干等到 3 秒 fallback
+        if (StatusContant.GAMESTATUS == 2
+            && !isBoomCombe && !isDownboom && !isCombed
+            && (clones == null || clones.Count == 0))
+        {
+            stuckLandingFrames++;
+            if (stuckLandingFrames > 90) // ~1.5s @60fps
+            {
+                Debug.LogWarning("[PlayerController] Recover: landing stuck, force next box");
+                stuckLandingFrames = 0;
+                ClearFastDropHoldState();
+                DOTween.Kill("LandingFallback");
+                StatusContant.GAMESTATUS = 1;
+                CreateBox();
+            }
+        }
+        else
+        {
+            stuckLandingFrames = 0;
+        }
     }
 
     public void FreezeColorEffect()
@@ -3111,12 +3524,18 @@ public class PlayerController : MonoBehaviour
     // bool setEvelCubes();
     void Update()
     {
+        // K 毛玻璃预览改由 VictoryScreenFx.Update 处理（避免本脚本未跑 Update 时无反应）
+
         if(StatusContant.FLAG==2){
             return;
         }
         if(StatusContant.UPDATEFLAG==2){
            return;
         }
+
+        // 落地卡死时 GAMESTATUS=2，也要能恢复（不能放进下面 GAMESTATUS==1 分支）
+        RecoverStuckFallingState();
+
         // CreateBox();
         
         if(StatusContant.GAMESTATUS==1 || Level1.IsClearTutorialRunning || Level1.IsMoveKeyGuideRunning){
@@ -3129,7 +3548,11 @@ public class PlayerController : MonoBehaviour
             //     fallTimer = 0f;
             // if(clonesType==0){
                 MainManager.CallMyAction();
-                if (!clearTutorialPauseAutoFall)
+                // 先更新短按/长按状态，再下落（避免跨过 200ms 当帧仍用普通速度）
+                UpdateFastDropTapHold();
+                if (fastDropAccelActive && StatusContant.GAMESTATUS == 1)
+                    ApplyFastDropAccelFall();
+                else if (!clearTutorialPauseAutoFall)
                     autoDownType2();
                 hideOrShow();
                 if (StatusContant.GAMESTATUS == 1
@@ -3140,10 +3563,15 @@ public class PlayerController : MonoBehaviour
             // }
             // }
 
-
+            // 短按硬落等同帧可能已清空 clones：后面移动/变形全部跳过
+            bool canControlFallingPiece = clones != null && clones.Count > 0
+                && randomArray != null && randomArray.Count > 0
+                && (StatusContant.GAMESTATUS == 1
+                    || Level1.IsClearTutorialRunning
+                    || Level1.IsMoveKeyGuideRunning);
 
             // if (Input.GetKeyDown(GameUtils.GetKeyForAction("moveforward")))
-            if (Input.GetKey(GameUtils.GetKeyForAction("moveforward")))
+            if (canControlFallingPiece && Input.GetKey(GameUtils.GetKeyForAction("moveforward")))
             {
                 if (keyDownFlag == 1)
                 {
@@ -3187,7 +3615,7 @@ public class PlayerController : MonoBehaviour
             }
 
             // if (Input.GetKeyDown(GameUtils.GetKeyForAction("movebackward")))
-            if (Input.GetKey(GameUtils.GetKeyForAction("movebackward")))
+            if (canControlFallingPiece && Input.GetKey(GameUtils.GetKeyForAction("movebackward")))
             {
                 if (keyDownFlag == 1)
                 {
@@ -3230,7 +3658,7 @@ public class PlayerController : MonoBehaviour
                 }
             }
 
-            if (Input.GetKey(GameUtils.GetKeyForAction("moveleft")))
+            if (canControlFallingPiece && Input.GetKey(GameUtils.GetKeyForAction("moveleft")))
             {
                 if (keyDownFlag == 1)
                 {
@@ -3273,7 +3701,7 @@ public class PlayerController : MonoBehaviour
                 }
             }
 
-            if (Input.GetKey(GameUtils.GetKeyForAction("moveright")))
+            if (canControlFallingPiece && Input.GetKey(GameUtils.GetKeyForAction("moveright")))
             {
                 if (keyDownFlag == 1)
                 {
@@ -3317,15 +3745,14 @@ public class PlayerController : MonoBehaviour
             }
 
            
-            if (Input.GetKeyDown(GameUtils.GetKeyForAction("shapeswitch")) && InputStatus.GetKey("shapeswitch"))
+            if (canControlFallingPiece
+                && Input.GetKeyDown(GameUtils.GetKeyForAction("shapeswitch"))
+                && InputStatus.GetKey("shapeswitch")
+                && !shapeGuideActive)
             {
-                if (!shapeGuideActive)
-                {
-                    boxIndex++;
-                    var size = randomArray.Count;
-                    boxIndex = boxIndex % size;
-                    changeCube();
-                }
+                boxIndex++;
+                boxIndex %= randomArray.Count;
+                changeCube();
             }
         }
         
@@ -3467,103 +3894,6 @@ public class PlayerController : MonoBehaviour
             // setEvelCubes();
             // elvelIndex++;
         }
-        KeyCode fastDropKeyCode = GameUtils.GetKeyForAction("fastdrop");
-        if (fastDropKeyCode == KeyCode.None)
-            fastDropKeyCode = KeyCode.DownArrow;
 
-        var key2 = KeyUtils.ToKey(fastDropKeyCode);
-
-        // 引导瞬时下落：新旧输入任一检测到按下即可
-        bool fastDropPressedThisFrame = Input.GetKeyDown(fastDropKeyCode);
-        if (!fastDropPressedThisFrame
-            && Keyboard.current != null
-            && key2 != UnityEngine.InputSystem.Key.None)
-        {
-            fastDropPressedThisFrame = Keyboard.current[key2].wasPressedThisFrame;
-        }
-
-        if (TryClearTutorialInstantDrop(fastDropPressedThisFrame))
-            return;
-
-        // 主流程 soft drop：保持原逻辑（Input System 用按下/抬起闩锁，避免 Both 模式下 GetKey 连帧误触）
-        if (Keyboard.current != null && key2 != UnityEngine.InputSystem.Key.None)
-        {
-            if (Keyboard.current[key2].wasPressedThisFrame)
-                fastDropKeyHeld = true;
-
-            if (Keyboard.current[key2].wasReleasedThisFrame)
-                fastDropKeyHeld = false;
-        }
-        else
-        {
-            fastDropKeyHeld = Input.GetKey(fastDropKeyCode);
-        }
-
-        if (fastDropKeyHeld && InputStatus.GetKey("fastdrop"))
-        {
-            if(StatusContant.FILDTYPE==1){
-                if(StatusContant.GAMESTATUS == 1){
-                    (bool isBoom, float distance) = checkBoom();
-                    if (isBoom)
-                        {
-                            // if(clonesType==0){
-                                cubeDownEndType2(distance);
-                            // }else{
-                            //     cubeDownEnd(distance);
-                            // }
-                            
-                        }else{
-                            foreach (GameObject clone in clones)
-                            {
-                                if (clone != null) 
-                                {
-                                    Vector3 currentPosition = clone.transform.position;
-                                    currentPosition.y -= 1F;
-                                    clone.transform.position = currentPosition;
-                                }
-                            }
-                        }
-                }
-            }
-            if(StatusContant.FILDTYPE==2){
-                if(StatusContant.GAMESTATUS == 1){
-                    HideTsCube();
-                    DoShake();
-                    MainManager.CallDownAction();
-                    StatusContant.GAMESTATUS = 2;
-                    float distance = setOneTup();
-                    cubeDownEndType2(distance);
-                }
-            }
-
-
-            // if(StatusContant.GAMESTATUS == 1){
-            //     // (bool isBoom, float distance) = checkBoom();
-            //     StatusContant.GAMESTATUS = 2;
-            //     float distance = setOneTup();
-            //     cubeDownEndType2(distance);
-                       
-            //     // if (isBoom)
-            //     //     {
-            //     //         // if(clonesType==0){
-            //     //             cubeDownEndType2(distance);
-            //     //         // }else{
-            //     //         //     cubeDownEnd(distance);
-            //     //         // }
-                        
-            //     //     }else{
-            //     //         foreach (GameObject clone in clones)
-            //     //         {
-            //     //             if (clone != null) 
-            //     //             {
-            //     //                 Vector3 currentPosition = clone.transform.position;
-            //     //                 currentPosition.y -= 1F;
-            //     //                 clone.transform.position = currentPosition;
-            //     //             }
-            //     //         }
-            //     //     }
-            // }
-            
-        }
     }
 }

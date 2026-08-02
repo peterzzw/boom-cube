@@ -57,14 +57,14 @@ public class LevelRemark : MonoBehaviour
             panel2.SetActive(false);
 
         // 第 1 章：保留原装饰 panel1
-        // 第 2 章：只显示关卡列表，不打开半透明遮罩 panel2
-        // 第 3 章及以后：仍用 panel2 蒙层（未开放）
+        // 第 2 / 3 章：只显示关卡列表，不打开半透明遮罩 panel2
+        // 第 4 章及以后：仍用 panel2 蒙层
         if (clickedIndex == 0)
         {
             if (panel1 != null)
                 panel1.SetActive(true);
         }
-        else if (clickedIndex >= 2)
+        else if (clickedIndex >= 3)
         {
             if (panel2 != null)
                 panel2.SetActive(true);

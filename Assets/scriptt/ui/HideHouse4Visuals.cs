@@ -4,14 +4,14 @@ using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
-/// 按关卡隐藏 / 恢复 house4 外观。仅雾林关隐藏；第 1 关等经典关完整保留。
+/// 按关卡隐藏 / 恢复环境根外观。雾林关藏 house4；第二章纯黑底时藏 house4 / house_ch2。
 /// </summary>
 public class HideHouse4Visuals : MonoBehaviour
 {
     static HideHouse4Visuals instance;
     static bool hidden;
-    static readonly List<Renderer> disabledRenderers = new List<Renderer>(64);
-    static readonly List<ParticleSystem> stoppedParticles = new List<ParticleSystem>(16);
+    static readonly List<Renderer> disabledRenderers = new List<Renderer>(128);
+    static readonly List<ParticleSystem> stoppedParticles = new List<ParticleSystem>(32);
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Bootstrap()
@@ -26,22 +26,31 @@ public class HideHouse4Visuals : MonoBehaviour
     public static void SetHidden(bool hide)
     {
         if (instance == null) Bootstrap();
+        // 先恢复再藏，避免从雾林切能量林地时跳过 house_ch2
+        instance.ApplyRestore();
         if (hide)
             instance.ApplyHide();
-        else
-            instance.ApplyRestore();
     }
 
     void ApplyHide()
     {
         if (hidden) return;
-        Transform house4 = FindNamed("house4");
-        if (house4 == null) return;
 
         disabledRenderers.Clear();
         stoppedParticles.Clear();
 
-        var renderers = house4.GetComponentsInChildren<Renderer>(true);
+        HideRoot(FindNamed("house4"));
+        HideRoot(FindNamed("house_ch2"));
+
+        hidden = true;
+        Debug.Log("[HideHouse4Visuals] environment meshes hidden");
+    }
+
+    void HideRoot(Transform root)
+    {
+        if (root == null) return;
+
+        var renderers = root.GetComponentsInChildren<Renderer>(true);
         for (int i = 0; i < renderers.Length; i++)
         {
             if (renderers[i] == null || !renderers[i].enabled) continue;
@@ -49,7 +58,7 @@ public class HideHouse4Visuals : MonoBehaviour
             disabledRenderers.Add(renderers[i]);
         }
 
-        var particles = house4.GetComponentsInChildren<ParticleSystem>(true);
+        var particles = root.GetComponentsInChildren<ParticleSystem>(true);
         for (int i = 0; i < particles.Length; i++)
         {
             if (particles[i] == null) continue;
@@ -59,20 +68,17 @@ public class HideHouse4Visuals : MonoBehaviour
             stoppedParticles.Add(particles[i]);
         }
 
-        var music = house4.GetComponentInChildren<FourStemMusicController4>(true);
+        var music = root.GetComponentInChildren<FourStemMusicController4>(true);
         if (music != null)
         {
             music.metallicPulse = null;
             music.beatLight = null;
         }
 
-        DisableAll<BeatLight>(house4);
-        DisableAll<MetallicPulse>(house4);
-        DisableAll<DrumMaterialResponder>(house4);
-        DisableAll<SceneLightTest>(house4);
-
-        hidden = true;
-        Debug.Log("[HideHouse4Visuals] house4 meshes hidden (dawn-fog level)");
+        DisableAll<BeatLight>(root);
+        DisableAll<MetallicPulse>(root);
+        DisableAll<DrumMaterialResponder>(root);
+        DisableAll<SceneLightTest>(root);
     }
 
     void ApplyRestore()

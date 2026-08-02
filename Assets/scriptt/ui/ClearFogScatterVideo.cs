@@ -2,17 +2,15 @@
 // Copyright (c) 2026 boom-cube contributors
 using System.Collections;
 using System.IO;
-using System.Text;
 using UnityEngine;
-using UnityEngine.UI;
 using UnityEngine.Video;
 
 /// <summary>
-/// 背景视频「时长额度」播放（无下落/倒退）：
+/// 背景视频按「本关得分进度」推进（无下落/倒退）：
 /// - 开局停在 1s
-/// - 每次消除 +1s 可播时长
-/// - 有剩余额度就往后播，额度用尽则暂停
-/// - 累计可播超过 14s 后：进入 14↔27 自循环，之后消除不再推进度 / 升气氛
+/// - 进度 = 当前累计分 ÷ 本关目标总分
+/// - 2-2-2-4 映射：0–20%→1–5s，20–40%→5–10s，40–60%→10–15s，≥60%→15–30s 高潮循环
+/// - 未到高潮前：有剩余可播区间就往后播，到点暂停
 /// </summary>
 public class ClearFogScatterVideo : MonoBehaviour
 {
@@ -20,11 +18,12 @@ public class ClearFogScatterVideo : MonoBehaviour
     const string CacheName = "boomcube_clear_fog_scatter.mp4";
 
     const float StartTime = 1f;
-    const float ClearBonusSec = 1f;
-    const float PeakLoopStart = 14f;
+    /// <summary>得分比例 ≥ 此值进入高潮循环（对应目标分 60%）。</summary>
+    const float PeakScoreRatio = 0.6f;
+    const float PeakLoopStart = 15f;
     const float PeakLoopEnd = 30f;
-    const float PeakLoopWrapAt = 27f;
-    const float PeakLoopPrepAt = 25f;
+    const float PeakLoopWrapAt = 29f;
+    const float PeakLoopPrepAt = 27f;
 
     static ClearFogScatterVideo instance;
 
@@ -34,12 +33,12 @@ public class ClearFogScatterVideo : MonoBehaviour
     RenderTexture rtB;
     MeshRenderer quadMr;
     Material mat;
+    Material blackMat;
     bool ready;
     string playUrl;
 
     float allowedEndTime = StartTime;
-    /// <summary>消除次数累计（每次 +1s）。</summary>
-    int clearRiseCount;
+    int syncedScore;
     bool playingWithCredit;
     bool peakLooping;
     bool standbyReady;
@@ -48,8 +47,8 @@ public class ClearFogScatterVideo : MonoBehaviour
     float peakLoopEndActual = PeakLoopWrapAt;
     bool packageActive;
 
-    Text debugText;
-    readonly StringBuilder debugSb = new StringBuilder(128);
+    /// <summary>通关结冰后临时覆盖贴图（碎片采样用）。</summary>
+    Texture overrideTex;
 
     public static float CurrentTime
     {
@@ -78,16 +77,166 @@ public class ClearFogScatterVideo : MonoBehaviour
         instance = go.AddComponent<ClearFogScatterVideo>();
     }
 
-    public static void PlayOnFirstClear() => AdvanceOnClear();
+    public static void PlayOnFirstClear() => SyncFromCurrentScore();
 
-    /// <summary>是否已进入 14↔27 峰值自循环（此后消除不再推视频额度）。</summary>
+    /// <summary>是否已进入 15↔29 峰值自循环（≥60% 目标分）。</summary>
     public static bool IsPeakLooping => instance != null && instance.packageActive && instance.peakLooping;
 
-    /// <summary>按关卡开关雾林背景视频；经典 house4 关关闭。</summary>
+    /// <summary>按关卡开关雾林背景视频。关闭时（第 1 关等）把背景片换成纯黑材质，而不是关掉 Renderer。</summary>
     public static void SetPackageActive(bool on)
     {
         if (instance == null) Bootstrap();
         instance?.ApplyPackageActive(on);
+    }
+
+    /// <summary>第 1 关 / 黑底关：背景片强制纯黑（可单独调用）。</summary>
+    public static void ApplySolidBlackBackdrop()
+    {
+        if (instance == null) Bootstrap();
+        instance?.ApplyBlackBackdropInternal();
+    }
+
+    /// <summary>关卡重开 / 清零得分时重置视频进度。</summary>
+    public static void ResetProgress()
+    {
+        if (instance == null) return;
+        instance.ResetProgressInternal();
+    }
+
+    /// <summary>按累计得分同步可播到的视频时间。</summary>
+    public static void SyncFromScore(int logicalScore)
+    {
+        if (instance == null || !instance.packageActive) return;
+        instance.ApplyScoreProgress(logicalScore);
+    }
+
+    public static void SyncFromCurrentScore()
+    {
+        int score = Score2Manager.Instance != null ? Score2Manager.Instance.LogicalScore : 0;
+        SyncFromScore(score);
+    }
+
+    /// <summary>兼容旧调用：改为按当前得分同步。</summary>
+    public static void AdvanceOnClear() => SyncFromCurrentScore();
+
+    public static void AdvanceOnCombo() => SyncFromCurrentScore();
+
+    /// <summary>主相机背景视频板（通关碎屏用）。</summary>
+    public static MeshRenderer TryGetBackdropQuad()
+    {
+        if (instance == null) Bootstrap();
+        if (instance == null) return null;
+        instance.FindQuad();
+        return instance.quadMr;
+    }
+
+    /// <summary>当前贴在背景板上的纹理（视频 RT / 帧）。</summary>
+    public static Texture TryGetBackdropTexture()
+    {
+        if (instance == null) return null;
+        if (instance.overrideTex != null) return instance.overrideTex;
+        if (instance.player != null && instance.player.texture != null)
+            return instance.player.texture;
+        if (instance.rt != null) return instance.rt;
+        if (instance.mat != null)
+        {
+            if (instance.mat.HasProperty("_BaseMap") && instance.mat.GetTexture("_BaseMap") != null)
+                return instance.mat.GetTexture("_BaseMap");
+            if (instance.mat.HasProperty("_MainTex") && instance.mat.GetTexture("_MainTex") != null)
+                return instance.mat.GetTexture("_MainTex");
+        }
+        return null;
+    }
+
+    /// <summary>通关碎屏前：暂停视频但保持 Quad 可见，便于结冰/破碎。</summary>
+    public static void PausePlaybackKeepVisible()
+    {
+        if (instance == null) return;
+        instance.playingWithCredit = false;
+        instance.peakLooping = false;
+        if (instance.player != null && instance.player.isPlaying)
+            instance.player.Pause();
+        if (instance.playerB != null && instance.playerB.isPlaying)
+            instance.playerB.Pause();
+        if (instance.quadMr != null)
+            instance.quadMr.enabled = true;
+    }
+
+    /// <summary>通关结冰：用已验证的视频材质贴静帧，并保证 Quad 可见。</summary>
+    public static void ShowFrozenStill(Texture still)
+    {
+        if (instance == null || still == null) return;
+        instance.overrideTex = still;
+        if (instance.mat == null) return;
+        instance.ApplyVideoTex(still);
+        if (instance.mat.HasProperty("_BaseColor"))
+            instance.mat.SetColor("_BaseColor", Color.white);
+        if (instance.mat.HasProperty("_Color"))
+            instance.mat.SetColor("_Color", Color.white);
+        if (instance.quadMr != null)
+        {
+            instance.quadMr.enabled = true;
+            instance.quadMr.sharedMaterial = instance.mat;
+            instance.quadMr.material = instance.mat;
+        }
+    }
+
+    /// <summary>去掉结冰材质；雾林关贴回视频材质，第 1 关等黑底关贴纯黑。</summary>
+    public static void RebindBackdropMaterial()
+    {
+        if (instance == null) return;
+        if (!LevelAtmosphereGate.UsesDawnFogAtmosphere)
+        {
+            instance.ApplyBlackBackdropInternal();
+            return;
+        }
+
+        instance.FindQuad();
+        if (instance.mat == null || instance.quadMr == null) return;
+        instance.quadMr.enabled = true;
+        instance.quadMr.material = instance.mat;
+        Texture t = instance.overrideTex;
+        if (t == null)
+            t = instance.player != null && instance.player.texture != null
+                ? (Texture)instance.player.texture
+                : instance.rt;
+        if (t != null)
+            instance.ApplyVideoTex(t);
+    }
+
+    /// <summary>通关结冰烘图：碎片阶段临时覆盖背景贴图。</summary>
+    public static void SetBackdropOverrideTexture(Texture tex)
+    {
+        if (instance == null) return;
+        instance.overrideTex = tex;
+        instance.ApplyVideoTex(tex != null ? tex : (instance.player != null && instance.player.texture != null
+            ? (Texture)instance.player.texture
+            : instance.rt));
+    }
+
+    public static void ClearBackdropOverrideTexture()
+    {
+        if (instance == null) return;
+        instance.overrideTex = null;
+        if (instance.mat != null && instance.rt != null)
+            instance.ApplyVideoTex(instance.player != null && instance.player.texture != null
+                ? (Texture)instance.player.texture
+                : instance.rt);
+    }
+
+    /// <summary>
+    /// 2-2-2-4：得分比例 → 视频时间（秒）。开局停在 1s；≥60% 返回 <see cref="PeakLoopStart"/>。
+    /// </summary>
+    public static float MapScoreRatioToVideoTime(float ratio)
+    {
+        ratio = Mathf.Clamp01(ratio);
+        if (ratio < 0.2f)
+            return Mathf.Lerp(StartTime, 5f, ratio / 0.2f);
+        if (ratio < 0.4f)
+            return Mathf.Lerp(5f, 10f, (ratio - 0.2f) / 0.2f);
+        if (ratio < PeakScoreRatio)
+            return Mathf.Lerp(10f, 15f, (ratio - 0.4f) / 0.2f);
+        return PeakLoopStart;
     }
 
     void ApplyPackageActive(bool on)
@@ -99,110 +248,147 @@ public class ClearFogScatterVideo : MonoBehaviour
             peakLooping = false;
             if (player != null && player.isPlaying) player.Pause();
             if (playerB != null && playerB.isPlaying) playerB.Pause();
-            if (quadMr != null) quadMr.enabled = false;
-            if (debugText != null && debugText.transform.parent != null)
-                debugText.transform.parent.gameObject.SetActive(false);
+            // 第 1 关：片还在，换成纯黑材质（不要 enabled=false，否则回关会露第二关残留）
+            ApplyBlackBackdropInternal();
             return;
         }
 
-        if (debugText != null && debugText.transform.parent != null)
-            debugText.transform.parent.gameObject.SetActive(true);
-        if (quadMr != null) quadMr.enabled = true;
+        FindQuad();
+        if (quadMr != null)
+        {
+            quadMr.enabled = true;
+            if (mat != null)
+            {
+                quadMr.sharedMaterial = mat;
+                quadMr.material = mat;
+            }
+        }
         if (!ready)
             SetupHoldAtStart();
+        else
+        {
+            ResetProgressInternal();
+            SyncFromCurrentScore();
+        }
     }
 
-    /// <summary>每次消除：视频额度 +1s（峰值循环中无效）。</summary>
-    public static void AdvanceOnClear()
+    void ApplyBlackBackdropInternal()
     {
-        if (instance == null || !instance.packageActive) return;
-        instance.AddClearCredit();
+        FindQuad();
+        EnsureBlackMaterial();
+        if (quadMr == null || blackMat == null)
+            return;
+
+        overrideTex = null;
+        quadMr.enabled = true;
+        quadMr.sharedMaterial = blackMat;
+        quadMr.material = blackMat;
+        Debug.Log("[ClearFogScatterVideo] backdrop → solid black");
     }
 
-    public static void AdvanceOnCombo() => AdvanceOnClear();
+    void EnsureBlackMaterial()
+    {
+        if (blackMat != null) return;
+
+        // 优先用项目里的纯黑材质；没有则运行时造一个 Unlit 黑
+        blackMat = Resources.Load<Material>("Materials/fiveblack");
+        if (blackMat == null)
+        {
+            // Assets/Materials 不在 Resources 时走运行时
+            Shader sh = Shader.Find("Universal Render Pipeline/Unlit");
+            if (sh == null) sh = Shader.Find("Unlit/Color");
+            if (sh == null) sh = Shader.Find("Sprites/Default");
+            if (sh == null) sh = Shader.Find("Standard");
+            blackMat = new Material(sh);
+            blackMat.name = "Level1SolidBlack";
+        }
+        else
+        {
+            blackMat = new Material(blackMat);
+            blackMat.name = "Level1SolidBlack";
+        }
+
+        if (blackMat.HasProperty("_BaseColor"))
+            blackMat.SetColor("_BaseColor", Color.black);
+        if (blackMat.HasProperty("_Color"))
+            blackMat.SetColor("_Color", Color.black);
+        if (blackMat.HasProperty("_EmissionColor"))
+            blackMat.SetColor("_EmissionColor", Color.black);
+    }
+
+    void ResetProgressInternal()
+    {
+        syncedScore = 0;
+        allowedEndTime = StartTime;
+        playingWithCredit = false;
+        peakLooping = false;
+        standbyReady = false;
+        standbyPreparing = false;
+        if (standbyPrepRoutine != null)
+        {
+            StopCoroutine(standbyPrepRoutine);
+            standbyPrepRoutine = null;
+        }
+
+        if (playerB != null && playerB.isPlaying)
+            playerB.Pause();
+
+        if (player == null || !ready || !packageActive)
+            return;
+
+        player.Pause();
+        player.isLooping = false;
+        player.time = StartTime;
+        ApplyVideoTex(player.texture != null ? (Texture)player.texture : rt);
+    }
+
+    void ApplyScoreProgress(int logicalScore)
+    {
+        if (!packageActive) return;
+
+        syncedScore = Mathf.Max(0, logicalScore);
+
+        if (!ready)
+        {
+            SetupHoldAtStart();
+            StartCoroutine(SyncWhenReady());
+            return;
+        }
+
+        if (peakLooping)
+            return;
+
+        int goal = LevelGoalUtil.GetTargetScore();
+        float ratio = goal > 0 ? (float)syncedScore / goal : 0f;
+
+        if (ratio >= PeakScoreRatio)
+        {
+            StartPeakLoop();
+            return;
+        }
+
+        allowedEndTime = MapScoreRatioToVideoTime(ratio);
+        Debug.Log(
+            $"[ClearFogScatterVideo] 得分 {syncedScore}/{goal} ({ratio * 100f:0.#}%) → 可播至 {allowedEndTime:0.##}s（当前 {player.time:0.##}s）");
+        ResumeIfHasCredit();
+    }
+
+    IEnumerator SyncWhenReady()
+    {
+        float t = 0f;
+        while (!ready && t < 5f)
+        {
+            t += Time.unscaledDeltaTime;
+            yield return null;
+        }
+        if (ready)
+            ApplyScoreProgress(syncedScore);
+    }
 
     void Start()
     {
         // 等进关 Apply；默认不启动，避免污染第 1 关 house4
         packageActive = false;
-    }
-
-    void EnsureDebugUi()
-    {
-        if (debugText != null) return;
-
-        LevelScorePanel.EnsureVisible();
-        if (LevelScorePanel.Instance == null) return;
-
-        Transform scoreRoot = LevelScorePanel.Instance.transform;
-
-        var panelGo = new GameObject("FogVideoDebug", typeof(RectTransform));
-        panelGo.transform.SetParent(scoreRoot, false);
-        var panelRt = panelGo.GetComponent<RectTransform>();
-        panelRt.anchorMin = new Vector2(0f, 1f);
-        panelRt.anchorMax = new Vector2(0f, 1f);
-        panelRt.pivot = new Vector2(0f, 1f);
-        panelRt.anchoredPosition = new Vector2(0f, -88f);
-        panelRt.sizeDelta = new Vector2(360f, 150f);
-        var bg = panelGo.AddComponent<Image>();
-        bg.color = new Color(0f, 0f, 0f, 0.55f);
-        bg.raycastTarget = false;
-
-        var textGo = new GameObject("Text", typeof(RectTransform));
-        textGo.transform.SetParent(panelGo.transform, false);
-        var textRt = textGo.GetComponent<RectTransform>();
-        textRt.anchorMin = Vector2.zero;
-        textRt.anchorMax = Vector2.one;
-        textRt.offsetMin = new Vector2(10f, 6f);
-        textRt.offsetMax = new Vector2(-10f, -6f);
-        debugText = textGo.AddComponent<Text>();
-        Font font = Resources.GetBuiltinResource<Font>("Arial.ttf");
-        if (font == null) font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-        debugText.font = font;
-        debugText.fontSize = 18;
-        debugText.color = new Color(0.7f, 1f, 0.85f, 1f);
-        debugText.alignment = TextAnchor.UpperLeft;
-        debugText.horizontalOverflow = HorizontalWrapMode.Wrap;
-        debugText.verticalOverflow = VerticalWrapMode.Overflow;
-        debugText.raycastTarget = false;
-    }
-
-    void RefreshDebugUi()
-    {
-        if (debugText == null)
-            EnsureDebugUi();
-        if (debugText == null) return;
-
-        if (LevelScorePanel.Instance != null &&
-            debugText.transform.parent != null &&
-            debugText.transform.parent.parent != LevelScorePanel.Instance.transform)
-        {
-            debugText = null;
-            EnsureDebugUi();
-            if (debugText == null) return;
-        }
-
-        float t = player != null ? (float)player.time : 0f;
-        float len = player != null ? (float)player.length : 0f;
-        bool isPlaying = player != null && player.isPlaying;
-
-        debugSb.Length = 0;
-        debugSb.Append("FogVideo\n");
-        debugSb.Append("t ").Append(t.ToString("0.00"));
-        debugSb.Append(" / ").Append(len.ToString("0.00")).Append('\n');
-        debugSb.Append("clear ").Append(clearRiseCount)
-            .Append(" → allow ").Append(allowedEndTime.ToString("0.00")).Append('\n');
-        debugSb.Append(playingWithCredit ? "credit " : "- ");
-        debugSb.Append(peakLooping ? "LOOP" : "pause").Append(' ');
-        debugSb.Append(isPlaying ? "PLAY" : "STOP");
-        if (peakLooping)
-        {
-            debugSb.Append('\n');
-            debugSb.Append("wrap >").Append(PeakLoopWrapAt.ToString("0.#"))
-                .Append(" → ").Append(PeakLoopStart.ToString("0.#"));
-            debugSb.Append("  stby:").Append(standbyReady ? "OK" : (standbyPreparing ? "prep" : "-"));
-        }
-        debugText.text = debugSb.ToString();
     }
 
     IEnumerator BootRoutine()
@@ -410,37 +596,6 @@ public class ClearFogScatterVideo : MonoBehaviour
         StartStandbyPrep();
     }
 
-    void AddClearCredit()
-    {
-        if (!packageActive) return;
-
-        if (!ready)
-        {
-            SetupHoldAtStart();
-            StartCoroutine(CreditWhenReady());
-            return;
-        }
-
-        if (peakLooping)
-            return; // 自循环中：消除不再推进度
-
-        clearRiseCount++;
-        allowedEndTime = StartTime + clearRiseCount * ClearBonusSec;
-        if (player.length > 0.1 && allowedEndTime > player.length)
-            allowedEndTime = (float)player.length;
-
-        Debug.Log(
-            $"[ClearFogScatterVideo] 消除×{clearRiseCount} → 可播至 {allowedEndTime:0.##}s（当前 {player.time:0.##}s）");
-
-        if (allowedEndTime > PeakLoopStart + 0.001f)
-        {
-            StartPeakLoop();
-            return;
-        }
-
-        ResumeIfHasCredit();
-    }
-
     void ResumeIfHasCredit()
     {
         if (player == null || !ready || peakLooping) return;
@@ -471,7 +626,7 @@ public class ClearFogScatterVideo : MonoBehaviour
         player.time = stop;
         playingWithCredit = false;
         ApplyVideoTex(player.texture != null ? (Texture)player.texture : rt);
-        Debug.Log($"[ClearFogScatterVideo] 额度用尽，停在 {player.time:0.##}s");
+        Debug.Log($"[ClearFogScatterVideo] 进度到位，停在 {player.time:0.##}s");
     }
 
     void StartPeakLoop()
@@ -498,19 +653,7 @@ public class ClearFogScatterVideo : MonoBehaviour
 
         StartStandbyPrep();
         MistyForestAmbientBgm.EnterPeakLoop();
-        Debug.Log($"[ClearFogScatterVideo] 双机位循环：>{PeakLoopWrapAt:0.#}s 切到预卷的 {PeakLoopStart:0.#}s");
-    }
-
-    IEnumerator CreditWhenReady()
-    {
-        float t = 0f;
-        while (!ready && t < 5f)
-        {
-            t += Time.unscaledDeltaTime;
-            yield return null;
-        }
-        if (ready)
-            AddClearCredit();
+        Debug.Log($"[ClearFogScatterVideo] 得分≥60% 高潮循环：>{PeakLoopWrapAt:0.#}s 切到预卷的 {PeakLoopStart:0.#}s");
     }
 
     void Update()
@@ -523,8 +666,6 @@ public class ClearFogScatterVideo : MonoBehaviour
             if (tex != null)
                 ApplyVideoTex(tex);
         }
-
-        RefreshDebugUi();
 
         if (player == null || !ready) return;
 
@@ -608,7 +749,7 @@ public class ClearFogScatterVideo : MonoBehaviour
         ApplyVideoTex(rt);
         ready = true;
         allowedEndTime = StartTime;
-        clearRiseCount = 0;
+        syncedScore = 0;
         playingWithCredit = false;
         peakLooping = false;
         standbyReady = false;
@@ -618,7 +759,8 @@ public class ClearFogScatterVideo : MonoBehaviour
             StopCoroutine(standbyPrepRoutine);
             standbyPrepRoutine = null;
         }
-        Debug.Log($"[ClearFogScatterVideo] 就绪，停在 {StartTime:0.#}s（仅连消加时长）");
+        Debug.Log($"[ClearFogScatterVideo] 就绪，停在 {StartTime:0.#}s（按得分比例推进）");
+        SyncFromCurrentScore();
     }
 
     void OnError(VideoPlayer vp, string msg)

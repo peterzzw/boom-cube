@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Boom Cube — 幽灵落点预览</title>
+  <style>
+    :root {
+      --bg: #050608;
+      --panel: rgba(14, 16, 22, 0.94);
+      --text: #e8eaef;
+      --muted: #9aa3b2;
+      --accent: #6ec8ff;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; height: 100%;
+      background: var(--bg); color: var(--text);
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      overflow: hidden;
+    }
+    canvas { display: block; }
+    #hud {
+      position: fixed; left: 12px; top: 12px;
+      width: min(300px, calc(100vw - 24px));
+      max-height: calc(100vh - 24px);
+      overflow-y: auto;
+      padding: 12px 14px 14px; border-radius: 12px;
+      background: var(--panel);
+      border: 1px solid rgba(255,255,255,0.08);
+      backdrop-filter: blur(10px); z-index: 2; line-height: 1.4;
+      font-size: 12px;
+    }
+    #hud.collapsed {
+      width: auto;
+      max-height: none;
+      overflow: visible;
+      padding: 8px 10px;
+    }
+    #hud.collapsed .hud-body { display: none; }
+    #hudToggle {
+      appearance: none; border: 1px solid rgba(255,255,255,0.12);
+      background: rgba(255,255,255,0.06); color: var(--text);
+      border-radius: 8px; padding: 6px 10px; font-size: 12px; cursor: pointer;
+      margin-bottom: 0;
+    }
+    #hud:not(.collapsed) #hudToggle { margin-bottom: 8px; }
+    #hud h1 { margin: 0 0 6px; font-size: 15px; font-weight: 600; }
+    #hud p { margin: 0 0 10px; font-size: 12px; color: var(--muted); }
+    #hud .sec {
+      margin: 12px 0 4px; font-size: 11px; letter-spacing: 0.04em;
+      color: #7eb6e0; text-transform: uppercase;
+    }
+    label {
+      display: flex; justify-content: space-between; align-items: center;
+      gap: 12px; font-size: 12px; margin: 8px 0 4px; color: var(--muted);
+    }
+    label span.val {
+      color: var(--accent); font-variant-numeric: tabular-nums;
+      min-width: 52px; text-align: right;
+    }
+    input[type="range"] { width: 100%; accent-color: var(--accent); }
+    input[type="color"] {
+      width: 44px; height: 28px; padding: 0; border: none;
+      background: transparent; cursor: pointer;
+    }
+    .color-row { display: flex; align-items: center; gap: 10px; margin-top: 4px; }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+    button {
+      appearance: none; border: 1px solid rgba(255,255,255,0.12);
+      background: rgba(255,255,255,0.06); color: var(--text);
+      border-radius: 8px; padding: 7px 10px; font-size: 12px; cursor: pointer;
+    }
+    button.active {
+      border-color: rgba(110, 200, 255, 0.55);
+      background: rgba(110, 200, 255, 0.16); color: #dff3ff;
+    }
+    button:hover { background: rgba(255,255,255,0.1); }
+    #hint {
+      position: fixed; left: 16px; bottom: 14px;
+      font-size: 11px; color: var(--muted); z-index: 2; pointer-events: none;
+    }
+    #export {
+      margin-top: 10px; font-size: 11px; color: #9aa3b2;
+      white-space: pre-wrap; word-break: break-all;
+      background: rgba(0,0,0,0.35); border-radius: 8px; padding: 8px;
+      border: 1px solid rgba(255,255,255,0.06);
+    }
+  </style>
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <div id="hud" class="collapsed">
+    <button type="button" id="hudToggle">展开参数</button>
+    <div class="hud-body">
+    <h1>幽灵落点方块</h1>
+    <p>对应 Unity 落地预览（yingzi）：半透明机身 + 边缘自发光。下面参数可直接对照改 <code>ApplyGhostTransparentMaterial</code>。</p>
+
+    <div class="sec">颜色</div>
+    <label>机身颜色</label>
+    <div class="color-row">
+      <input id="basePick" type="color" value="#8cccff" />
+    </div>
+    <label>发光颜色</label>
+    <div class="color-row">
+      <input id="glowPick" type="color" value="#59bfff" />
+    </div>
+
+    <div class="sec">透明 / 发光</div>
+    <label>透明度 Alpha <span class="val" id="alphaVal">0.18</span></label>
+    <input id="alpha" type="range" min="0.02" max="0.9" step="0.01" value="0.18" />
+
+    <label>发光强度 <span class="val" id="glowVal">1.40</span></label>
+    <input id="glow" type="range" min="0" max="4" step="0.05" value="1.40" />
+
+    <label>边缘 Fresnel <span class="val" id="fresnelVal">1.20</span></label>
+    <input id="fresnel" type="range" min="0" max="3" step="0.05" value="1.20" />
+
+    <label>Fresnel 幂次 <span class="val" id="powerVal">2.40</span></label>
+    <input id="power" type="range" min="1" max="6" step="0.05" value="2.40" />
+
+    <div class="sec">材质</div>
+    <label>Metallic <span class="val" id="metalVal">0.15</span></label>
+    <input id="metal" type="range" min="0" max="1" step="0.01" value="0.15" />
+
+    <label>Smoothness <span class="val" id="smoothVal">0.85</span></label>
+    <input id="smooth" type="range" min="0" max="1" step="0.01" value="0.85" />
+
+    <label>方块缩放 <span class="val" id="scaleVal">0.90</span></label>
+    <input id="scale" type="range" min="0.6" max="1" step="0.01" value="0.90" />
+
+    <div class="sec">场景</div>
+    <label>下落高度 <span class="val" id="heightVal">3</span></label>
+    <input id="height" type="range" min="2" max="10" step="1" value="3" />
+
+    <div class="row">
+      <button type="button" id="toggleRotate" class="active">自动旋转</button>
+      <button type="button" id="togglePulse" class="active">呼吸闪烁</button>
+      <button type="button" id="btnReset">恢复默认</button>
+    </div>
+    <div id="export"></div>
+    </div>
+  </div>
+  <div id="hint">拖拽旋转 · 滚轮缩放 · 青块=下落件 · 半透明=幽灵落点</div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+    import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+
+    // 对齐 Unity ApplyGhostTransparentMaterial 当前默认
+    const defaults = {
+      base: '#8cccff',       // ≈ (0.55, 0.80, 1.00)
+      glow: '#59bfff',       // ≈ (0.35, 0.75, 1.00) 再乘 intensity
+      alpha: 0.18,
+      glowIntensity: 1.40,
+      fresnel: 1.20,
+      fresnelPower: 2.40,
+      metallic: 0.15,
+      smoothness: 0.85,
+      scale: 0.90,
+      dropHeight: 3,
+      autoRotate: true,
+      pulse: true,
+    };
+
+    const params = { ...defaults };
+
+    // T 形四格（与常见方块一致）
+    const SHAPE = [
+      [0, 0], [1, 0], [-1, 0], [0, 1],
+    ];
+
+    // 场上已落堆：中间一坨，逼幽灵落在堆顶
+    const SETTLED = [
+      [0, 0, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1],
+      [0, 1, 0], [1, 1, 0],
+      [0, 2, 0],
+    ];
+
+    let renderer, scene, camera, controls, keyLight;
+    let solidRoot, fallRoot, ghostRoot;
+    let ghostMat;
+    let t0 = performance.now();
+
+    const alphaVal = document.getElementById('alphaVal');
+    const glowVal = document.getElementById('glowVal');
+    const fresnelVal = document.getElementById('fresnelVal');
+    const powerVal = document.getElementById('powerVal');
+    const metalVal = document.getElementById('metalVal');
+    const smoothVal = document.getElementById('smoothVal');
+    const scaleVal = document.getElementById('scaleVal');
+    const heightVal = document.getElementById('heightVal');
+    const basePick = document.getElementById('basePick');
+    const glowPick = document.getElementById('glowPick');
+    const alpha = document.getElementById('alpha');
+    const glow = document.getElementById('glow');
+    const fresnel = document.getElementById('fresnel');
+    const power = document.getElementById('power');
+    const metal = document.getElementById('metal');
+    const smooth = document.getElementById('smooth');
+    const scale = document.getElementById('scale');
+    const height = document.getElementById('height');
+    const toggleRotate = document.getElementById('toggleRotate');
+    const togglePulse = document.getElementById('togglePulse');
+    const btnReset = document.getElementById('btnReset');
+    const exportBox = document.getElementById('export');
+    const hud = document.getElementById('hud');
+    const hudToggle = document.getElementById('hudToggle');
+
+    hudToggle.addEventListener('click', () => {
+      const collapsed = hud.classList.toggle('collapsed');
+      hudToggle.textContent = collapsed ? '展开参数' : '收起参数';
+    });
+
+    init();
+
+    function init() {
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+      renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+      renderer.setSize(innerWidth, innerHeight);
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.15;
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      document.body.appendChild(renderer.domElement);
+
+      scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x12151c);
+      scene.fog = new THREE.Fog(0x12151c, 22, 48);
+
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+
+      camera = new THREE.PerspectiveCamera(46, innerWidth / innerHeight, 0.1, 80);
+      camera.position.set(7.5, 7.0, 9.5);
+
+      controls = new OrbitControls(camera, renderer.domElement);
+      controls.enableDamping = true;
+      controls.autoRotate = true;
+      controls.autoRotateSpeed = 0.55;
+      controls.target.set(0, 3.8, 0);
+
+      scene.add(new THREE.AmbientLight(0xffffff, 0.35));
+      scene.add(new THREE.HemisphereLight(0xc8d6ff, 0x101218, 0.55));
+
+      keyLight = new THREE.DirectionalLight(0xffffff, 1.8);
+      keyLight.position.set(5, 10, 4);
+      keyLight.castShadow = true;
+      keyLight.shadow.mapSize.set(1024, 1024);
+      keyLight.shadow.bias = -0.003;
+      scene.add(keyLight);
+
+      const ground = new THREE.Mesh(
+        new THREE.BoxGeometry(18, 0.15, 14),
+        new THREE.MeshStandardMaterial({ color: 0x1a1e28, roughness: 0.92, metalness: 0 })
+      );
+      ground.position.y = -0.075;
+      ground.receiveShadow = true;
+      scene.add(ground);
+
+      const grid = new THREE.GridHelper(12, 12, 0x3a4558, 0x222833);
+      grid.position.y = 0.01;
+      scene.add(grid);
+
+      solidRoot = new THREE.Group();
+      fallRoot = new THREE.Group();
+      ghostRoot = new THREE.Group();
+      scene.add(solidRoot, fallRoot, ghostRoot);
+
+      // 用 Physical 材质近似幽灵：半透明 + 自发光（Fresnel 用边缘 emissive 强度模拟）
+      ghostMat = new THREE.MeshPhysicalMaterial({
+        color: new THREE.Color(params.base),
+        transparent: true,
+        opacity: params.alpha,
+        metalness: params.metallic,
+        roughness: 1 - params.smoothness,
+        emissive: new THREE.Color(params.glow),
+        emissiveIntensity: params.glowIntensity * 0.45,
+        transmission: 0.15,
+        thickness: 0.4,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+
+      rebuildScene();
+      bindUi();
+      updateExport();
+
+      addEventListener('resize', () => {
+        camera.aspect = innerWidth / innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(innerWidth, innerHeight);
+      });
+
+      renderer.setAnimationLoop(() => {
+        if (params.pulse) {
+          const t = (performance.now() - t0) * 0.002;
+          const pulse = 0.82 + 0.18 * Math.sin(t);
+          ghostMat.emissiveIntensity = params.glowIntensity * (0.35 + 0.25 * params.fresnel) * pulse;
+        } else {
+          ghostMat.emissiveIntensity = params.glowIntensity * (0.35 + 0.25 * params.fresnel);
+        }
+
+        controls.autoRotate = params.autoRotate;
+        controls.update();
+        renderer.render(scene, camera);
+      });
+    }
+
+    function clearGroup(g) {
+      while (g.children.length) {
+        const c = g.children[0];
+        g.remove(c);
+        c.geometry?.dispose();
+        if (c.material && c.material !== ghostMat) {
+          if (Array.isArray(c.material)) c.material.forEach(m => m.dispose());
+          else c.material.dispose();
+        }
+      }
+    }
+
+    function makeSolidMat() {
+      return new THREE.MeshStandardMaterial({
+        color: 0xe8e8ee,
+        metalness: 0.08,
+        roughness: 0.45,
+      });
+    }
+
+    function makeFallMat() {
+      return new THREE.MeshStandardMaterial({
+        color: 0x5ad0ff,
+        metalness: 0.2,
+        roughness: 0.35,
+        emissive: 0x123040,
+        emissiveIntensity: 0.35,
+      });
+    }
+
+    function addBox(group, x, y, z, mat, boxScale = 0.98, cast = true) {
+      const geo = new RoundedBoxGeometry(boxScale, boxScale, boxScale, 2, 0.05);
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(x, y + 0.5, z);
+      mesh.castShadow = cast;
+      mesh.receiveShadow = true;
+      group.add(mesh);
+      return mesh;
+    }
+
+    function rebuildScene() {
+      clearGroup(solidRoot);
+      clearGroup(fallRoot);
+      clearGroup(ghostRoot);
+
+      const solidMat = makeSolidMat();
+      for (const [x, y, z] of SETTLED) {
+        addBox(solidRoot, x, y, z, solidMat, 0.98, true);
+      }
+
+      const landY = 3;
+      const fallY = landY + params.dropHeight;
+      const fallMat = makeFallMat();
+      for (const [x, z] of SHAPE) {
+        addBox(fallRoot, x, fallY, z, fallMat, 0.98, true);
+      }
+
+      const s = params.scale;
+      for (const [x, z] of SHAPE) {
+        const m = addBox(ghostRoot, x, landY, z, ghostMat, s, false);
+        m.castShadow = false;
+        m.receiveShadow = false;
+      }
+
+      applyGhostUniforms();
+    }
+
+    function applyGhostUniforms() {
+      ghostMat.color.set(params.base);
+      ghostMat.emissive.set(params.glow);
+      ghostMat.opacity = params.alpha;
+      ghostMat.metalness = params.metallic;
+      ghostMat.roughness = 1 - params.smoothness;
+      // Fresnel 幂次越高边缘越尖；这里用 transmission/厚度做近似
+      ghostMat.transmission = Math.min(0.55, 0.08 + params.fresnel * 0.12);
+      ghostMat.emissiveIntensity = params.glowIntensity * (0.35 + 0.25 * params.fresnel);
+      ghostMat.needsUpdate = true;
+    }
+
+    function syncLabels() {
+      alphaVal.textContent = params.alpha.toFixed(2);
+      glowVal.textContent = params.glowIntensity.toFixed(2);
+      fresnelVal.textContent = params.fresnel.toFixed(2);
+      powerVal.textContent = params.fresnelPower.toFixed(2);
+      metalVal.textContent = params.metallic.toFixed(2);
+      smoothVal.textContent = params.smoothness.toFixed(2);
+      scaleVal.textContent = params.scale.toFixed(2);
+      heightVal.textContent = String(params.dropHeight);
+    }
+
+    function updateExport() {
+      const c = new THREE.Color(params.base);
+      const g = new THREE.Color(params.glow);
+      const er = (g.r * params.glowIntensity).toFixed(3);
+      const eg = (g.g * params.glowIntensity).toFixed(3);
+      const eb = (g.b * params.glowIntensity).toFixed(3);
+      exportBox.textContent =
+`Unity 对照（ApplyGhostTransparentMaterial）
+_BaseColor  (${c.r.toFixed(2)}, ${c.g.toFixed(2)}, ${c.b.toFixed(2)}, ${params.alpha.toFixed(2)})
+_Emission   (${er}, ${eg}, ${eb})
+Metallic ${params.metallic.toFixed(2)}  Smoothness ${params.smoothness.toFixed(2)}
+Scale ${params.scale.toFixed(2)}  Fresnel×${params.fresnel.toFixed(2)} pow ${params.fresnelPower.toFixed(2)}`;
+    }
+
+    function bindUi() {
+      const bind = (id, key, parse = parseFloat, rebuild = false) => {
+        const el = document.getElementById(id);
+        el.addEventListener('input', () => {
+          params[key] = parse(el.value);
+          syncLabels();
+          if (rebuild) rebuildScene();
+          else applyGhostUniforms();
+          updateExport();
+        });
+      };
+
+      bind('alpha', 'alpha');
+      bind('glow', 'glowIntensity');
+      bind('fresnel', 'fresnel');
+      bind('power', 'fresnelPower');
+      bind('metal', 'metallic');
+      bind('smooth', 'smoothness');
+      bind('scale', 'scale', parseFloat, true);
+      bind('height', 'dropHeight', v => parseInt(v, 10), true);
+
+      basePick.addEventListener('input', () => {
+        params.base = basePick.value;
+        applyGhostUniforms();
+        updateExport();
+      });
+      glowPick.addEventListener('input', () => {
+        params.glow = glowPick.value;
+        applyGhostUniforms();
+        updateExport();
+      });
+
+      toggleRotate.addEventListener('click', () => {
+        params.autoRotate = !params.autoRotate;
+        toggleRotate.classList.toggle('active', params.autoRotate);
+      });
+      togglePulse.addEventListener('click', () => {
+        params.pulse = !params.pulse;
+        togglePulse.classList.toggle('active', params.pulse);
+      });
+      btnReset.addEventListener('click', () => {
+        Object.assign(params, defaults);
+        alpha.value = params.alpha;
+        glow.value = params.glowIntensity;
+        fresnel.value = params.fresnel;
+        power.value = params.fresnelPower;
+        metal.value = params.metallic;
+        smooth.value = params.smoothness;
+        scale.value = params.scale;
+        height.value = params.dropHeight;
+        basePick.value = params.base;
+        glowPick.value = params.glow;
+        toggleRotate.classList.toggle('active', params.autoRotate);
+        togglePulse.classList.toggle('active', params.pulse);
+        syncLabels();
+        rebuildScene();
+        updateExport();
+      });
+
+      syncLabels();
+    }
+  </script>
+</body>
+</html>

@@ -17,7 +17,27 @@ public static class MitBitSfxGen
         Wall = 4,
         ClearChord = 5,
         ClearGain = 6,
-        Ui = 7
+        Ui = 7,
+        /// <summary>成功界面下落：空气感下行 whoosh</summary>
+        VictoryWhoosh = 8,
+        /// <summary>落地后喜悦短号角</summary>
+        VictoryJoy = 9,
+        /// <summary>通关毛玻璃闪烁：水晶闪一下</summary>
+        FrostFlash = 10,
+        /// <summary>方块炸成粒子：短促爆裂</summary>
+        CubeBurst = 11,
+        /// <summary>长按加速下落：起手 whoosh</summary>
+        SoftDropWhoosh = 12,
+        /// <summary>长按加速下落：循环风噪</summary>
+        SoftDropLoop = 13,
+        /// <summary>多排消除：震地隆鸣</summary>
+        CollapseQuake = 14,
+        /// <summary>多排消除后：悬空块崩落</summary>
+        CollapseFall = 15,
+        /// <summary>开局倒计时 3/2/1：咚</summary>
+        CountdownTick = 16,
+        /// <summary>开局倒计时 GO：丁</summary>
+        CountdownGo = 17
     }
 
     const int SampleRate = 44100;
@@ -42,6 +62,16 @@ public static class MitBitSfxGen
             case Kind.ClearChord: return BuildClearChord();
             case Kind.ClearGain: return BuildClearGain();
             case Kind.Ui: return BuildUi();
+            case Kind.VictoryWhoosh: return BuildVictoryWhoosh();
+            case Kind.VictoryJoy: return BuildVictoryJoy();
+            case Kind.FrostFlash: return BuildFrostFlash();
+            case Kind.CubeBurst: return BuildCubeBurst();
+            case Kind.SoftDropWhoosh: return BuildSoftDropWhoosh();
+            case Kind.SoftDropLoop: return BuildSoftDropLoop();
+            case Kind.CollapseQuake: return BuildCollapseQuake();
+            case Kind.CollapseFall: return BuildCollapseFall();
+            case Kind.CountdownTick: return BuildCountdownTick();
+            case Kind.CountdownGo: return BuildCountdownGo();
             default: return BuildClearPulse();
         }
     }
@@ -243,6 +273,224 @@ public static class MitBitSfxGen
         WriteTone(buf, 0, (int)(SampleRate * 0.02f), 1460f, 0.15f, true, true);
         SoftClip(buf, 1.05f);
         NormalizePeak(buf, 0.7f);
+        return buf;
+    }
+
+    /// <summary>倒计时 3/2/1：短促「咚」——中低频钝击</summary>
+    static float[] BuildCountdownTick()
+    {
+        float[] buf = Alloc(0.14f);
+        // 闷击底
+        WriteTone(buf, 0, (int)(SampleRate * 0.08f), 180f, 0.55f, true, false, 28f, 0.25f);
+        WriteTone(buf, 0, (int)(SampleRate * 0.06f), 320f, 0.35f, true, false, 22f, 0.2f);
+        // 短金属壳
+        WriteTone(buf, (int)(SampleRate * 0.004f), (int)(SampleRate * 0.04f), 640f, 0.22f, true, true, 0f, 0f);
+        for (int i = 0; i < buf.Length; i++)
+        {
+            float t = i / (float)SampleRate;
+            buf[i] += Noise(i, 9) * 0.12f * Mathf.Exp(-t * 40f);
+        }
+        SoftClip(buf, 1.25f);
+        NormalizePeak(buf, 0.9f);
+        return buf;
+    }
+
+    /// <summary>倒计时 GO：清脆「丁」——偏高叮一声</summary>
+    static float[] BuildCountdownGo()
+    {
+        float[] buf = Alloc(0.22f);
+        WriteTone(buf, 0, (int)(SampleRate * 0.16f), 880f, 0.42f, true, false, 6f, 0.2f);
+        WriteTone(buf, 0, (int)(SampleRate * 0.12f), 1320f, 0.28f, true, false, 8f, 0.15f);
+        WriteTone(buf, (int)(SampleRate * 0.01f), (int)(SampleRate * 0.08f), 1760f, 0.18f, true, true);
+        WriteTone(buf, 0, (int)(SampleRate * 0.05f), 440f, 0.2f, true, false, 20f, 0.3f);
+        SoftClip(buf, 1.2f);
+        NormalizePeak(buf, 0.92f);
+        return buf;
+    }
+
+    /// <summary>界面落下：明显下行 whoosh（要能盖过场面安静段）</summary>
+    static float[] BuildVictoryWhoosh()
+    {
+        float[] buf = Alloc(0.55f);
+        WriteSweepFast(buf, 0, (int)(SampleRate * 0.5f), 1200f, 120f, 0.62f, false);
+        WriteSweepFast(buf, (int)(SampleRate * 0.03f), (int)(SampleRate * 0.42f), 1800f, 180f, 0.28f, true);
+        WriteTone(buf, 0, (int)(SampleRate * 0.2f), 220f, 0.22f, true, false, 30f, 0.4f);
+        for (int i = 0; i < buf.Length; i++)
+        {
+            float t = i / (float)SampleRate;
+            float env = Mathf.Exp(-t * 2.4f) * (1f - t / 0.55f);
+            buf[i] += Noise(i, 44) * 0.28f * env;
+            buf[i] += Noise(i, 77) * 0.14f * env * Mathf.Sin(t * 36f);
+        }
+        SoftClip(buf, 1.35f);
+        NormalizePeak(buf, 0.95f);
+        return buf;
+    }
+
+    /// <summary>落地喜悦：上行明亮大三和弦琶音（更响、更长）</summary>
+    static float[] BuildVictoryJoy()
+    {
+        float[] buf = Alloc(0.5f);
+        float[] freqs = { 392f, 494f, 587f, 784f, 988f, 1175f }; // G major lift
+        float[] amps = { 0.42f, 0.4f, 0.38f, 0.34f, 0.28f, 0.22f };
+        int step = (int)(SampleRate * 0.048f);
+        for (int i = 0; i < freqs.Length; i++)
+        {
+            int start = i * step;
+            int len = (int)(SampleRate * 0.2f);
+            WriteTone(buf, start, len, freqs[i], amps[i], true, false, 5f + i, 0.14f);
+            WriteTone(buf, start, (int)(SampleRate * 0.1f), freqs[i] * 2f, amps[i] * 0.22f, true, true);
+        }
+        WriteSweepFast(buf, (int)(SampleRate * 0.1f), (int)(SampleRate * 0.2f), 500f, 1400f, 0.28f);
+        SoftClip(buf, 1.35f);
+        NormalizePeak(buf, 0.95f);
+        return buf;
+    }
+
+    /// <summary>
+    /// 毛玻璃闪 v3：暗冷数字玻璃——低频脉冲 + 窄带下行扫，无尖“叮”。
+    /// </summary>
+    static float[] BuildFrostFlash()
+    {
+        float[] buf = Alloc(0.22f);
+
+        // 暗基座（像能量罩启动）
+        WriteTone(buf, 0, (int)(SampleRate * 0.12f), 190f, 0.35f, true, false, 12f, 0.35f);
+        WriteTone(buf, 0, (int)(SampleRate * 0.16f), 285f, 0.18f, true, false, 5f, 0.2f);
+        // 冷金属扫频：中频下行，故意避开 2k+ 卡通区
+        WriteSweepFast(buf, (int)(SampleRate * 0.01f), (int)(SampleRate * 0.14f), 980f, 220f, 0.28f, false);
+        WriteSweepFast(buf, (int)(SampleRate * 0.02f), (int)(SampleRate * 0.1f), 720f, 160f, 0.14f, false);
+        // 极短数字门：方波感用三角代替，量很小
+        WriteTone(buf, (int)(SampleRate * 0.015f), (int)(SampleRate * 0.035f), 540f, 0.1f, true, true, 0f, 0f);
+
+        for (int i = 0; i < buf.Length; i++)
+        {
+            float t = i / (float)SampleRate;
+            float env = Mathf.Exp(-t * 14f);
+            // 滤波粉噪（× 低频正弦）= 玻璃雾，不是沙沙卡通噪
+            buf[i] += Noise(i, 51) * Sine(240f * t) * 0.045f * env;
+            buf[i] *= 1f + 0.06f * Sine(t * 6.5f);
+        }
+
+        SoftClip(buf, 1.08f);
+        NormalizePeak(buf, 0.82f);
+        return buf;
+    }
+
+    /// <summary>
+    /// 方块爆粒子 v4：脆裂——短促瞬态 + 高频数字碎，少闷 thrud。
+    /// </summary>
+    static float[] BuildCubeBurst()
+    {
+        float[] buf = Alloc(0.11f);
+
+        // 极短脆击（像晶体/数据碎开的第一下）
+        WriteTone(buf, 0, (int)(SampleRate * 0.018f), 420f, 0.42f, true, false, 80f, 0.55f);
+        WriteTone(buf, 0, (int)(SampleRate * 0.014f), 880f, 0.32f, true, true, 0f, 0f);
+        // 高频脆响扫开（核心“脆”感）
+        WriteSweepFast(buf, 0, (int)(SampleRate * 0.055f), 3200f, 700f, 0.4f, false);
+        WriteSweepFast(buf, (int)(SampleRate * 0.004f), (int)(SampleRate * 0.04f), 2400f, 1100f, 0.22f, true);
+        // 很轻的低频只点一下，不拖泥
+        WriteTone(buf, 0, (int)(SampleRate * 0.025f), 110f, 0.18f, true, false, 0f, 0f);
+
+        for (int i = 0; i < buf.Length; i++)
+        {
+            float t = i / (float)SampleRate;
+            // 更快衰减 = 更脆
+            float env = Mathf.Exp(-t * 55f);
+            float crackEnv = Mathf.Exp(-t * 90f);
+            // 高频窄带碎裂颗粒
+            float band = Sine(1800f * t) * 0.5f + Sine(2600f * t) * 0.35f;
+            buf[i] += Noise(i, 29) * band * 0.16f * crackEnv;
+            // 细碎数字台阶
+            float q = Mathf.Round(Noise(i / 3, 61) * 5f) / 5f;
+            buf[i] += q * 0.055f * env;
+        }
+
+        SoftClip(buf, 1.25f);
+        NormalizePeak(buf, 0.9f);
+        return buf;
+    }
+
+    /// <summary>加速下落：短、暗、赛博下行（少尖锐高频）。</summary>
+    static float[] BuildSoftDropWhoosh()
+    {
+        // ~90ms：冷金属下行扫 + 低频脉冲，刻意避开 2k+ 尖刺
+        float[] buf = Alloc(0.09f);
+
+        // 暗基座
+        WriteTone(buf, 0, (int)(SampleRate * 0.05f), 140f, 0.28f, true, false, 18f, 0.35f);
+        WriteTone(buf, 0, (int)(SampleRate * 0.04f), 210f, 0.14f, true, false, 8f, 0.2f);
+        // 中频下行扫（赛博感，不刺耳）
+        WriteSweepFast(buf, 0, (int)(SampleRate * 0.075f), 780f, 180f, 0.32f, false);
+        WriteSweepFast(buf, (int)(SampleRate * 0.008f), (int)(SampleRate * 0.055f), 520f, 120f, 0.14f, false);
+        // 很轻的数字门
+        WriteTone(buf, (int)(SampleRate * 0.006f), (int)(SampleRate * 0.02f), 360f, 0.08f, true, true, 0f, 0f);
+
+        for (int i = 0; i < buf.Length; i++)
+        {
+            float t = i / (float)SampleRate;
+            float env = Mathf.Exp(-t * 18f);
+            // 粉噪 × 低频正弦 = 雾感，不是沙沙刺音
+            buf[i] += Noise(i, 47) * Sine(180f * t) * 0.04f * env;
+        }
+
+        SoftClip(buf, 1.08f);
+        NormalizePeak(buf, 0.72f);
+        return buf;
+    }
+
+    /// <summary>保留枚举；加速下落不再用循环，回退为 whoosh。</summary>
+    static float[] BuildSoftDropLoop() => BuildSoftDropWhoosh();
+
+    /// <summary>多排震地：低频隆鸣 + 冷金属颤，不尖。</summary>
+    static float[] BuildCollapseQuake()
+    {
+        float[] buf = Alloc(0.32f);
+        // 地脉低频
+        WriteTone(buf, 0, (int)(SampleRate * 0.22f), 58f, 0.55f, true, false, 12f, 0.5f);
+        WriteTone(buf, 0, (int)(SampleRate * 0.18f), 92f, 0.32f, true, false, 8f, 0.35f);
+        // 两次闷击
+        WriteTone(buf, 0, (int)(SampleRate * 0.06f), 130f, 0.4f, true, false, 40f, 0.45f);
+        WriteTone(buf, (int)(SampleRate * 0.09f), (int)(SampleRate * 0.07f), 110f, 0.32f, true, false, 35f, 0.4f);
+        // 冷中频颤
+        WriteSweepFast(buf, (int)(SampleRate * 0.02f), (int)(SampleRate * 0.14f), 420f, 160f, 0.16f, false);
+
+        for (int i = 0; i < buf.Length; i++)
+        {
+            float t = i / (float)SampleRate;
+            float env = Mathf.Exp(-t * 6.5f);
+            // 慢抖：像地面颤
+            buf[i] *= 1f + 0.12f * Sine(t * 18f);
+            buf[i] += Noise(i, 63) * Sine(70f * t) * 0.06f * env;
+        }
+
+        SoftClip(buf, 1.2f);
+        NormalizePeak(buf, 0.9f);
+        return buf;
+    }
+
+    /// <summary>悬空崩落：下行空气扫 + 落地闷击层。</summary>
+    static float[] BuildCollapseFall()
+    {
+        float[] buf = Alloc(0.38f);
+        WriteSweepFast(buf, 0, (int)(SampleRate * 0.28f), 720f, 90f, 0.38f, false);
+        WriteSweepFast(buf, (int)(SampleRate * 0.04f), (int)(SampleRate * 0.22f), 480f, 70f, 0.18f, false);
+        WriteTone(buf, 0, (int)(SampleRate * 0.12f), 160f, 0.22f, true, false, 20f, 0.3f);
+        // 错落落地闷响
+        WriteTone(buf, (int)(SampleRate * 0.16f), (int)(SampleRate * 0.08f), 100f, 0.38f, true, false, 30f, 0.4f);
+        WriteTone(buf, (int)(SampleRate * 0.22f), (int)(SampleRate * 0.07f), 85f, 0.3f, true, false, 25f, 0.35f);
+        WriteTone(buf, (int)(SampleRate * 0.28f), (int)(SampleRate * 0.08f), 70f, 0.34f, true, false, 20f, 0.4f);
+
+        for (int i = 0; i < buf.Length; i++)
+        {
+            float t = i / (float)SampleRate;
+            float env = Mathf.Exp(-t * 4.5f);
+            buf[i] += Noise(i, 41) * 0.08f * env;
+        }
+
+        SoftClip(buf, 1.18f);
+        NormalizePeak(buf, 0.88f);
         return buf;
     }
 }

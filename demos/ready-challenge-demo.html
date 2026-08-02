@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Boom Cube — n×m 得分 UI</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@600;700&family=Syne:wght@700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --text: #f4f6fa;
+      --muted: rgba(244, 246, 250, 0.6);
+      --cyan: #19d4e8;
+      --panel-w: 168px;
+      --panel-h: 64px;
+      --formula-scale: 1;
+      --formula-bright: 1;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      min-height: 100%;
+      color: var(--text);
+      font-family: "Noto Sans SC", Syne, sans-serif;
+      background:
+        radial-gradient(ellipse 80% 60% at 50% 30%, #141a28 0%, transparent 55%),
+        linear-gradient(165deg, #080a10 0%, #0b1018 100%);
+    }
+
+    body { min-height: 100vh; }
+
+    .brand {
+      position: fixed;
+      top: 22px;
+      left: 24px;
+      font-family: Syne, sans-serif;
+      font-weight: 700;
+      font-size: 12px;
+      letter-spacing: 0.22em;
+      text-transform: uppercase;
+      color: rgba(255, 255, 255, 0.35);
+    }
+
+    .stage {
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 40px 24px 160px;
+    }
+
+    .preview { text-align: center; }
+
+    .preview-label {
+      font-size: 12px;
+      letter-spacing: 0.1em;
+      color: var(--muted);
+      margin-bottom: 20px;
+    }
+
+    .score-panel {
+      width: var(--panel-w);
+      height: var(--panel-h);
+      margin: 0 auto 8px;
+      background: #0f1429;
+      border: 3px solid #73ebff;
+      box-shadow: 0 0 0 2px rgba(153, 242, 255, 0.35);
+      display: grid;
+      place-items: center;
+      font-size: 28px;
+      font-weight: 600;
+      opacity: 0.55;
+    }
+
+    .formula-box {
+      width: var(--panel-w);
+      height: var(--panel-h);
+      margin: 0 auto;
+      background: rgba(0, 0, 0, 0.55);
+      overflow: hidden;
+      display: grid;
+      place-items: center;
+      opacity: 0;
+    }
+
+    .formula-box.is-on {
+      animation: boxFade 2.13s ease forwards;
+    }
+
+    .formula-box.is-hold {
+      opacity: 1;
+    }
+
+    .formula {
+      font-size: 28px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      color: #fff;
+      line-height: 1;
+      white-space: nowrap;
+      filter: brightness(var(--formula-bright));
+      transform: scaleX(0.35);
+      transform-origin: center;
+    }
+
+    .formula-box.is-on .formula {
+      animation: expandX 2.13s ease forwards;
+    }
+
+    .formula-box.is-hold .formula {
+      transform: scaleX(var(--formula-scale));
+    }
+
+    @keyframes expandX {
+      0% { transform: scaleX(0.35); }
+      13% { transform: scaleX(var(--formula-scale)); }
+      85% { transform: scaleX(var(--formula-scale)); opacity: 1; }
+      100% { transform: scaleX(var(--formula-scale)); opacity: 0; }
+    }
+
+    @keyframes boxFade {
+      0%, 85% { opacity: 1; }
+      100% { opacity: 0; }
+    }
+
+    .controls {
+      position: fixed;
+      right: 20px;
+      bottom: 20px;
+      width: min(300px, calc(100vw - 40px));
+      padding: 16px 18px 14px;
+      background: rgba(12, 14, 20, 0.94);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      font-size: 12px;
+    }
+
+    .controls h2 {
+      font-family: Syne, sans-serif;
+      font-size: 11px;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: rgba(255, 255, 255, 0.45);
+      margin-bottom: 12px;
+    }
+
+    .row {
+      display: grid;
+      grid-template-columns: 52px 1fr 42px;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+
+    .row label { color: var(--muted); }
+    .row .val { text-align: right; color: var(--cyan); font-variant-numeric: tabular-nums; }
+    input[type="range"] { width: 100%; accent-color: var(--cyan); }
+
+    .actions { display: flex; gap: 8px; margin-top: 12px; }
+    .actions button {
+      flex: 1;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 12px;
+      padding: 8px 10px;
+      cursor: pointer;
+    }
+    .actions button:hover { border-color: rgba(25, 212, 232, 0.45); color: var(--cyan); }
+    .note { margin-top: 10px; font-size: 11px; color: rgba(255, 255, 255, 0.32); line-height: 1.45; }
+  </style>
+</head>
+<body>
+  <div class="brand">Boom Cube</div>
+  <div class="stage">
+    <div class="preview">
+      <div class="preview-label">每次得分 · n×m（同尺寸半透明底 · 左右展开）</div>
+      <div class="score-panel">12/20</div>
+      <div class="formula-box" id="box">
+        <div class="formula" id="formula">3×2</div>
+      </div>
+    </div>
+  </div>
+
+  <aside class="controls">
+    <h2>n×m UI</h2>
+    <div class="row">
+      <label for="size">大小</label>
+      <input id="size" type="range" min="0.5" max="1" step="0.05" value="1" />
+      <span class="val" id="sizeVal">1.00</span>
+    </div>
+    <div class="row">
+      <label for="bright">亮度</label>
+      <input id="bright" type="range" min="0.5" max="1.5" step="0.05" value="1" />
+      <span class="val" id="brightVal">1.00</span>
+    </div>
+    <div class="actions">
+      <button type="button" id="play">播放动画</button>
+      <button type="button" id="hold">常显预览</button>
+    </div>
+    <p class="note">背景与总分面板同宽高；文字白色；scaleX 展开且不超出区域（max≤1）。</p>
+  </aside>
+
+  <script>
+    const root = document.documentElement;
+    const box = document.getElementById('box');
+    const formula = document.getElementById('formula');
+    const sizeInput = document.getElementById('size');
+    const brightInput = document.getElementById('bright');
+    let hold = false;
+    let combo = 1;
+
+    function setSize(v) {
+      const clamped = Math.min(1, Number(v));
+      root.style.setProperty('--formula-scale', clamped);
+      sizeVal.textContent = clamped.toFixed(2);
+      sizeInput.value = clamped;
+    }
+    function setBright(v) {
+      root.style.setProperty('--formula-bright', v);
+      brightVal.textContent = Number(v).toFixed(2);
+    }
+
+    const sizeVal = document.getElementById('sizeVal');
+    const brightVal = document.getElementById('brightVal');
+    sizeInput.addEventListener('input', () => setSize(sizeInput.value));
+    brightInput.addEventListener('input', () => setBright(brightInput.value));
+    setSize(1);
+    setBright(1);
+
+    function playAnim() {
+      const n = Math.random() < 0.4 ? (2 + Math.floor(Math.random() * 2)) : 1;
+      const mult = 1 << Math.min(combo - 1, 6);
+      const m = (n <= 1 ? 1 : 2) * mult;
+      combo += 1;
+      formula.textContent = n + '×' + m;
+      box.classList.remove('is-on', 'is-hold');
+      void box.offsetWidth;
+      if (hold) {
+        box.classList.add('is-hold');
+        return;
+      }
+      box.classList.add('is-on');
+    }
+
+    document.getElementById('play').addEventListener('click', playAnim);
+    document.getElementById('hold').addEventListener('click', () => {
+      hold = !hold;
+      document.getElementById('hold').textContent = hold ? '取消常显' : '常显预览';
+      box.classList.remove('is-on', 'is-hold');
+      if (hold) box.classList.add('is-hold');
+    });
+
+    setTimeout(playAnim, 200);
+  </script>
+</body>
+</html>

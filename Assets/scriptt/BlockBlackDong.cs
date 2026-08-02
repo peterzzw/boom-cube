@@ -120,8 +120,8 @@ public class BlockBlackDong : MonoBehaviour
         cube.transform.rotation = Quaternion.identity;
         cube.transform.localScale = Vector3.one * blockSize;
 
-        GameObject cMainObject = GameObject.FindWithTag("cMain");
-        cube.transform.SetParent(cMainObject.transform, worldPositionStays: true);
+        // 留在世界空间，不跟相机/cMain 一起动
+        cube.transform.SetParent(null, worldPositionStays: true);
         return cube;
     }
 

@@ -9,6 +9,8 @@ using System.Threading.Tasks;
 public class Level1:MonoBehaviour,LevelInterface{
     public static bool IsClearTutorialRunning { get; private set; }
     public static bool IsMoveKeyGuideRunning { get; private set; }
+    /// <summary>第 1 关整段引导（开场蒙层→消除教学→形态→分数）进行中；此间不计分、不因能量空/堆高判失败。</summary>
+    public static bool IsTutorialFlowActive { get; private set; }
     public static bool AwaitingColLineClear { get; private set; }
     public static bool ColLineClearDone { get; private set; }
 
@@ -198,7 +200,7 @@ public class Level1:MonoBehaviour,LevelInterface{
             );
             StatusContant.moveType=1;
         }
-        else if (StatusContant.levelIndex==2 || StatusContant.levelIndex == ChapterUtil.Chapter2FirstLevelId)
+        else if (ChapterUtil.PlaysLikeChapter1Level2)
         {
             BlockColorType[] colors = new BlockColorType[]
             {
@@ -403,6 +405,8 @@ public class Level1:MonoBehaviour,LevelInterface{
             StatusContant.FILDTYPE = 1;
         }
 
+        GameUtils.RefreshPrefabStackDepth(playerController != null ? playerController.blocks : null);
+
         if (StatusContant.down1_speed <= 0.0001f)
             StatusContant.down1_speed = 0.02f;
 
@@ -413,9 +417,18 @@ public class Level1:MonoBehaviour,LevelInterface{
     public void startGame(){
         if (StatusContant.levelIndex==1)
         {
+            // 每次进第 1 关都跑引导；已完成过挑战的人引导结束后直接自由打（见 FinishTutorialOfferChallenge）
             LevelAtmosphereGate.ApplyForCurrentLevel();
             Level1BlackBackdrop.Apply();
+            IsTutorialFlowActive = true;
             ResetLevel1TutorialState();
+            GameUtils.ApplyPlayColorForCurrentLevel();
+            Score2Manager.Instance?.resetScore();
+            if (PowerUI.Instance != null)
+            {
+                PowerUI.Instance.reset();
+                PowerUI.Instance.gameObject.SetActive(false);
+            }
             if (UIManager.Instance != null)
                 UIManager.Instance.PrepareGuideUI();
             yindao.SetActive(true);
@@ -428,6 +441,21 @@ public class Level1:MonoBehaviour,LevelInterface{
             gameGo();
         }
         
+    }
+
+    /// <summary>第 1 关完整引导流程是否已走完（与星数解耦，避免有星就永远跳过引导）。</summary>
+    const string Level1TutorialFlowDonePref = "Level1_TutorialFlowDone";
+
+    /// <summary>第 1 关引导/挑战过渡是否已完成。</summary>
+    static bool HasCompletedLevel1Tutorial()
+    {
+        return PlayerPrefs.GetInt(Level1TutorialFlowDonePref, 0) == 1;
+    }
+
+    public static void MarkLevel1TutorialFlowDone()
+    {
+        PlayerPrefs.SetInt(Level1TutorialFlowDonePref, 1);
+        PlayerPrefs.Save();
     }
 
     /// <summary>重进第一关时恢复引导、方块与教学状态。</summary>
@@ -452,6 +480,7 @@ public class Level1:MonoBehaviour,LevelInterface{
         IsMoveKeyGuideRunning = false;
         AwaitingColLineClear = false;
         ColLineClearDone = false;
+        // 注意：不在这里清 IsTutorialFlowActive，整段引导结束才清
 
         if (keyGuideProgress != null)
             keyGuideProgress.End();
@@ -787,6 +816,7 @@ public class Level1:MonoBehaviour,LevelInterface{
 
     void StartClearTutorial()
     {
+        GameUtils.ApplyPlayColorForCurrentLevel();
         IsClearTutorialRunning = true;
         AwaitingColLineClear = false;
         ColLineClearDone = false;
@@ -831,8 +861,8 @@ public class Level1:MonoBehaviour,LevelInterface{
                 return true;
             clearTutorialStep = 0;
             AwaitingColLineClear = false;
-            IsClearTutorialRunning = false;
-            playerController.clearTutorialPauseAutoFall = false;
+            // 仍视为引导流程：短暂空窗内消行不加分、不判失败；形态教学会接着接管
+            playerController.clearTutorialPauseAutoFall = true;
             playerController.InterceptBoomChainFinish = null;
             SetClearTutorialUi(null, false);
             DOVirtual.DelayedCall(0.4f, StartThreeAxisShapeGuide).SetTarget(this);
@@ -892,6 +922,8 @@ public class Level1:MonoBehaviour,LevelInterface{
     /// <summary>引导最后一步：分三小步介绍 Z / Y / X 三种落向，每步按空格 3 次。</summary>
     void StartThreeAxisShapeGuide()
     {
+        GameUtils.ApplyPlayColorForCurrentLevel();
+        IsClearTutorialRunning = false;
         hideAllGround(1);
 
         if (UIManager.Instance != null)
@@ -1522,22 +1554,36 @@ public class Level1:MonoBehaviour,LevelInterface{
         SetGuideOverlayVisible(false);
 
         LevelScorePanel.Instance?.RestoreAfterGuide();
+        if (UIManager.Instance != null)
+            UIManager.Instance.CollapseSettingKeyPanel(animated: true);
         if (playerController != null)
         {
             playerController.EndShapeGuide();
             playerController.ResetViewRotation();
+            playerController.clearTutorialPauseAutoFall = false;
+            playerController.InterceptBoomChainFinish = null;
             playerController.reset();
         }
 
+        // 先锁死失败判定：停能量条，再关引导标记
         InputStatus.SetAll(false);
         StatusContant.GAMESTATUS = 0;
-
+        StatusContant.FLAG = 1;
+        StatusContant.UPDATEFLAG = 1;
+        Score2Manager.Instance?.resetScore();
         if (PowerUI.Instance != null)
-            PowerUI.Instance.transform.root.gameObject.SetActive(false);
+        {
+            PowerUI.Instance.reset();
+            PowerUI.Instance.gameObject.SetActive(false);
+            // 不要 SetActive(false) 整棵 Canvas root，否则会把主 UI 一起关掉
+        }
 
         if (LevelScorePanel.Instance != null)
             LevelScorePanel.Instance.gameObject.SetActive(false);
 
+        IsTutorialFlowActive = false;
+
+        // 引导结束一律弹「准备就绪 / 开启挑战」，不再因 Pref 直接 gameGo（会误判失败且看不到弹窗）
         Level1ChallengeOffer.Show();
     }
 
@@ -1546,6 +1592,7 @@ public class Level1:MonoBehaviour,LevelInterface{
         StopClearTutorialArrowBlink();
         IsClearTutorialRunning = false;
         IsMoveKeyGuideRunning = false;
+        IsTutorialFlowActive = false;
         shapeGuideRunning = false;
         scoreFillGuideRunning = false;
         shapeGuidePhase = ShapeGuidePhase.None;
@@ -1556,7 +1603,10 @@ public class Level1:MonoBehaviour,LevelInterface{
         LocalizationManager.OnLanguageChanged -= OnClearTutorialLanguageChanged;
         clearTutorialHintKey = null;
         if (UIManager.Instance != null)
+        {
             UIManager.Instance.ShowOnly("no");
+            UIManager.Instance.ScheduleSettingKeyExpandAfterStart(2f);
+        }
         LevelScorePanel.EnsureVisible();
         LevelScorePanel.Instance?.RestoreAfterGuide();
         hideAllGround(1);
@@ -1567,20 +1617,27 @@ public class Level1:MonoBehaviour,LevelInterface{
         playerController.ResetViewRotation();
         playerController.clearTutorialPauseAutoFall = false;
         playerController.InterceptBoomChainFinish = null;
-        // playerController.down1_speed = StatusContant.down1_speed;
-        // playerController.downType=1;
+        // 回第 1 关时清掉第 2 关留下的 downType=2
+        playerController.downType = 1;
         playerController.reset();
         InputStatus.SetAll(true);
         StatusContant.isAutogenerate = 0;
         StatusContant.UPDATEFLAG = 1;
         StatusContant.FLAG = 1;
         StatusContant.GAMESTATUS = 1;
+        StatusContant.moveType = 1;
+        GameUtils.ForceGrayBlocks = false;
+        StatusContant.cubeColor = GameUtils.Chapter1Level1BlockColor;
+        GameUtils.ApplyLevelDownSpeed(0f, playerController);
         if (StatusContant.down1_speed <= 0.0001f)
             StatusContant.down1_speed = 0.02f;
         if (PowerUI.Instance != null)
-            PowerUI.Instance.transform.root.gameObject.SetActive(true);
-        if (PowerUI.Instance != null)
         {
+            // 先 reset 再显示，避免启用瞬间 power=0 且 isFinish=false 误判失败
+            PowerUI.Instance.reset();
+            PowerUI.Instance.gameObject.SetActive(true);
+            if (PowerUI.Instance.transform.root != null)
+                PowerUI.Instance.transform.root.gameObject.SetActive(true);
             PowerUI.Instance.GenerateTicks();
             PowerUI.Instance.reset();
         }

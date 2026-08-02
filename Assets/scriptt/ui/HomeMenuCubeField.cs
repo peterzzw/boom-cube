@@ -26,11 +26,13 @@ public class HomeMenuCubeField : MonoBehaviour
     readonly List<FallingCube> falling = new List<FallingCube>();
     readonly Queue<FallingCube> fallPool = new Queue<FallingCube>();
     readonly Queue<GameObject> localFragPool = new Queue<GameObject>();
+    readonly MaterialPropertyBlock mpb = new MaterialPropertyBlock();
 
     Camera cubeCam;
     RenderTexture rt;
     Transform stage;
     Shader cubeShader;
+    Material sharedCubeMat;
     bool built;
     RawImage targetImage;
     float spawnAcc;
@@ -42,13 +44,27 @@ public class HomeMenuCubeField : MonoBehaviour
     const float ExplodeScreenBottomPx = 200f;
     const float FallPlaneLocalZ = 1.2f;
     const int MaxFalling = 6;
+    const int FragPoolWarm = 8;
     const float FragmentEmissionIntensity = 20f;
 
     public static HomeMenuCubeField Ensure(RectTransform mainRt)
     {
+        // 复用已有实例，避免反复 Destroy 整棵舞台（RT/灯光/池）
+        if (Instance != null)
+        {
+            Instance.AttachToMenu(mainRt);
+            Instance.SetActive(true);
+            return Instance;
+        }
+
         var existing = Object.FindObjectOfType<HomeMenuCubeField>();
         if (existing != null)
-            Object.Destroy(existing.gameObject);
+        {
+            Instance = existing;
+            existing.AttachToMenu(mainRt);
+            existing.SetActive(true);
+            return existing;
+        }
 
         var go = new GameObject("HomeMenuCubeField");
         DontDestroyOnLoad(go);
@@ -189,8 +205,12 @@ public class HomeMenuCubeField : MonoBehaviour
         if (cubeShader == null) cubeShader = Shader.Find("Standard");
         if (cubeShader == null) cubeShader = Shader.Find("Universal Render Pipeline/Unlit");
 
+        sharedCubeMat = MakeSharedMat();
+
         for (int i = 0; i < MaxFalling; i++)
             fallPool.Enqueue(CreateFalling());
+        for (int i = 0; i < FragPoolWarm; i++)
+            localFragPool.Enqueue(CreateLocalFrag());
 
         RecalcExplodeHeight();
 
@@ -231,14 +251,16 @@ public class HomeMenuCubeField : MonoBehaviour
         Object.Destroy(go.GetComponent<Collider>());
         go.SetActive(false);
         var rend = go.GetComponent<Renderer>();
-        if (cubeShader != null)
-            rend.material = MakeMat(Palette[0]);
+        if (sharedCubeMat != null)
+            rend.sharedMaterial = sharedCubeMat;
         return new FallingCube { t = go.transform, rend = rend, alive = false };
     }
 
-    Material MakeMat(Color col)
+    Material MakeSharedMat()
     {
-        var mat = new Material(cubeShader);
+        if (cubeShader == null) return null;
+        var mat = new Material(cubeShader) { name = "HomeMenuCubeShared" };
+        Color col = Palette[0];
         if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", col);
         if (mat.HasProperty("_Color")) mat.SetColor("_Color", col);
         if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", 0.42f);
@@ -254,19 +276,15 @@ public class HomeMenuCubeField : MonoBehaviour
     void ApplyColor(Renderer rend, Color col)
     {
         if (rend == null) return;
-        if (rend.material.HasProperty("_BaseColor"))
-            rend.material.SetColor("_BaseColor", col);
-        if (rend.material.HasProperty("_Color"))
-            rend.material.SetColor("_Color", col);
-        if (rend.material.HasProperty("_EmissionColor"))
-        {
-            rend.material.EnableKeyword("_EMISSION");
-            rend.material.SetColor("_EmissionColor", col * GameUtils.BlockRimEmissionScale);
-        }
-        if (rend.material.HasProperty("_Metallic"))
-            rend.material.SetFloat("_Metallic", 0.02f);
-        if (rend.material.HasProperty("_Smoothness"))
-            rend.material.SetFloat("_Smoothness", 0.42f);
+        // 用 MPB，避免 .material 每次实例化泄漏
+        rend.GetPropertyBlock(mpb);
+        if (rend.sharedMaterial != null && rend.sharedMaterial.HasProperty("_BaseColor"))
+            mpb.SetColor("_BaseColor", col);
+        if (rend.sharedMaterial != null && rend.sharedMaterial.HasProperty("_Color"))
+            mpb.SetColor("_Color", col);
+        if (rend.sharedMaterial != null && rend.sharedMaterial.HasProperty("_EmissionColor"))
+            mpb.SetColor("_EmissionColor", col * GameUtils.BlockRimEmissionScale);
+        rend.SetPropertyBlock(mpb);
     }
 
     void SpawnFalling()
@@ -364,18 +382,28 @@ public class HomeMenuCubeField : MonoBehaviour
         }
     }
 
-    static void ApplyFragmentMaterial(Renderer renderer, Color color)
+    void ApplyFragmentMaterial(Renderer renderer, Color color)
     {
-        Material mat = renderer.material;
-        Color emission = color * FragmentEmissionIntensity;
-        if (mat.HasProperty("_BaseColor"))
-            mat.SetColor("_BaseColor", color);
-        mat.color = color;
-        if (mat.HasProperty("_EmissionColor"))
-        {
-            mat.SetColor("_EmissionColor", emission);
-            mat.EnableKeyword("_EMISSION");
-        }
+        if (renderer == null) return;
+        renderer.GetPropertyBlock(mpb);
+        if (renderer.sharedMaterial != null && renderer.sharedMaterial.HasProperty("_BaseColor"))
+            mpb.SetColor("_BaseColor", color);
+        if (renderer.sharedMaterial != null && renderer.sharedMaterial.HasProperty("_Color"))
+            mpb.SetColor("_Color", color);
+        if (renderer.sharedMaterial != null && renderer.sharedMaterial.HasProperty("_EmissionColor"))
+            mpb.SetColor("_EmissionColor", color * FragmentEmissionIntensity);
+        renderer.SetPropertyBlock(mpb);
+    }
+
+    GameObject CreateLocalFrag()
+    {
+        var created = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        created.name = "MenuBoomFrag";
+        Object.Destroy(created.GetComponent<Collider>());
+        if (sharedCubeMat != null)
+            created.GetComponent<Renderer>().sharedMaterial = sharedCubeMat;
+        created.SetActive(false);
+        return created;
     }
 
     GameObject GetLocalFrag()
@@ -387,12 +415,7 @@ public class HomeMenuCubeField : MonoBehaviour
             return go;
         }
 
-        var created = GameObject.CreatePrimitive(PrimitiveType.Cube);
-        created.name = "MenuBoomFrag";
-        Object.Destroy(created.GetComponent<Collider>());
-        if (cubeShader != null)
-            created.GetComponent<Renderer>().material = MakeMat(Color.white);
-        return created;
+        return CreateLocalFrag();
     }
 
     void ReturnLocalFrag(GameObject cube)
@@ -400,6 +423,8 @@ public class HomeMenuCubeField : MonoBehaviour
         if (cube == null) return;
         DOTween.Kill(cube.transform);
         cube.SetActive(false);
+        if (stage != null)
+            cube.transform.SetParent(stage, false);
         localFragPool.Enqueue(cube);
     }
 
@@ -464,6 +489,11 @@ public class HomeMenuCubeField : MonoBehaviour
             rt.Release();
             Destroy(rt);
             rt = null;
+        }
+        if (sharedCubeMat != null)
+        {
+            Destroy(sharedCubeMat);
+            sharedCubeMat = null;
         }
     }
 }

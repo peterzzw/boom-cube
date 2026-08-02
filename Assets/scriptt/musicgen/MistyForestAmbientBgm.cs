@@ -11,8 +11,8 @@ using UnityEngine.Networking;
 /// - 进关卡开始游戏后才播清晨雾床
 /// - 视频进度 0~4s：随机 10~20 秒计时，到点播指定音效并触发拖尾
 /// - 视频进度 5~8s：另一首音效间隔循环播放
-/// - 视频进度 8~14s：只播「雾林素影」
-/// - 视频进度 >14s：只播「雾林灰影」
+/// - 视频进度 8~15s：只播「雾林素影」
+/// - 视频进度 >15s：只播「雾林灰影」（≥60% 目标分高潮）
 /// - 升档加重：短过渡音效 + 拖尾特效
 /// </summary>
 public class MistyForestAmbientBgm : MonoBehaviour
@@ -74,13 +74,13 @@ public class MistyForestAmbientBgm : MonoBehaviour
     const float Zone58Vol = 0.58f;
     float nextZone58At = -1f;
 
-    // 视频进度 8~14s：只播「雾林素影」
+    // 视频进度 8~15s：只播「雾林素影」
     const float Zone815Min = 8f;
-    const float Zone815Max = 14f;
+    const float Zone815Max = 15f;
     const float Zone815Vol = 0.62f;
     bool zone815Active;
 
-    // 视频进度 >14s：只播「雾林灰影」
+    // 视频进度 >15s：只播「雾林灰影」
     const string Zone15PlusStreamingName = "dawn_fog_zone_15_plus.mp3";
     const string Zone15PlusAbsolutePath = @"d:\360Downloads\雾林灰影 (1).mp3";
     const float Zone15PlusVol = 0.64f;
@@ -239,7 +239,7 @@ public class MistyForestAmbientBgm : MonoBehaviour
             ResolvePath(Zone815StreamingName, Zone815AbsolutePath),
             "DawnFog_Zone8_15",
             clip => zone815Clip = clip,
-            "8~14s");
+            "8~15s");
     }
 
     IEnumerator LoadZone15PlusClip()
@@ -248,7 +248,7 @@ public class MistyForestAmbientBgm : MonoBehaviour
             ResolvePath(Zone15PlusStreamingName, Zone15PlusAbsolutePath),
             "DawnFog_Zone15Plus",
             clip => peakLoopClip = clip,
-            ">14s 雾林灰影");
+            ">15s 雾林灰影");
     }
 
     IEnumerator LoadMp3Clip(string path, string clipName, System.Action<AudioClip> assign, string label)
@@ -394,7 +394,7 @@ public class MistyForestAmbientBgm : MonoBehaviour
             .SetUpdate(true)
             .SetId(Zone815TweenId);
 
-        Debug.Log("[MistyForestAmbientBgm] 进入 8~14s → 只播雾林素影");
+        Debug.Log("[MistyForestAmbientBgm] 进入 8~15s → 只播雾林素影");
     }
 
     void ExitZone815(bool restoreBed)
@@ -426,7 +426,7 @@ public class MistyForestAmbientBgm : MonoBehaviour
             FadeBed(BedVol, BedFadeSec);
         }
 
-        Debug.Log("[MistyForestAmbientBgm] 离开 8~14s");
+        Debug.Log("[MistyForestAmbientBgm] 离开 8~15s");
     }
 
     void PlayZone04Clip()
@@ -626,7 +626,7 @@ public class MistyForestAmbientBgm : MonoBehaviour
         if (peakLoopClip == null)
             peakLoopClip = MistyForestAmbientGen.Generate(4, PeakLoopDur);
 
-        // 雾床 / 0~8 音效 / 8~14 素影 全部让路 → 只播雾林灰影
+        // 雾床 / 0~8 音效 / 8~15 素影 全部让路 → 只播雾林灰影
         if (zone815Active)
             ExitZone815(restoreBed: false);
         FadeBed(0f, 1.0f);
@@ -659,7 +659,7 @@ public class MistyForestAmbientBgm : MonoBehaviour
         PeakLoopPlaying = true;
         CurrentStage = 4;
         SyncAtmosphereMusicLevel(4);
-        Debug.Log("[MistyForestAmbientBgm] >14s → 只播雾林灰影");
+        Debug.Log("[MistyForestAmbientBgm] >15s → 只播雾林灰影");
     }
 
     void StopPeakLoopMusic()

@@ -1,0 +1,8 @@
+{
+  "baseColor": "#EBEBF0",
+  "metallic": 0.12,
+  "smoothness": 0.55,
+  "ao": 0.9,
+  "centerBoost": 0.7,
+  "note": "URP Lit only — custom shader disabled"
+}

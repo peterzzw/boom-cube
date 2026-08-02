@@ -1,0 +1,42 @@
+---
+description: 新建 HTML demo 后必须更新 Demo 导航页
+alwaysApply: true
+---
+
+# Demo 导航维护
+
+导航页（唯一入口）：`D:\project\demo\nav.html`  
+本地服务：`python D:\project\demo\serve_hub.py` → **http://127.0.0.1:8765/**（根目录 `D:\project`）
+
+## 何时更新
+
+每次**新建或落地** HTML / Web demo（含 `D:\project\demo\`、本仓库 `demos/`、其它给用户看的预览页）时，**同一回合内**把该 demo 挂到导航页对应分组。
+
+## 怎么挂
+
+在 `nav.html` 对应 `<div class="sec">…</div>` 下的 `.list` 里追加一张卡片，链接用**站点绝对路径**（配合 serve_hub）：
+
+```html
+<a class="card" href="/demo/你的文件.html">
+  <span class="tag …">短标签</span>
+  <div class="meta">
+    <h2>标题</h2>
+    <p>一句话说明</p>
+  </div>
+  <span class="go">OPEN →</span>
+</a>
+```
+
+- `D:\project\demo\...` → `/demo/...`
+- Unity 仓库 demos → `/game/My%20project%20(8)/My%20project%20(8)/demos/...`
+- 需要本地服务时提醒用户跑 `serve_hub.py`（不要再单独起旧的 `preview_server.py`，API 已并入 hub）
+- 不要收录第三方示例库整包（如 `fffthre/examples`）
+- 不要改用户已有 demo 的视觉，除非用户要求
+
+## 分组
+
+- **Boom Cube · UI**：首页、关卡等界面稿
+- **Boom Cube · 材质 / 预览**：方块材质、幽灵落点
+- **其它效果 Demo**：雾、水波、飞行等实验
+
+新类别必要时可加 `sec`，保持风格一致。

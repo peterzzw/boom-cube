@@ -31,29 +31,61 @@ public class Score2Manager : MonoBehaviour
         displayScore = 0;
         targetScore = 0;
         UpdateScoreUI();
+        ClearFogScatterVideo.ResetProgress();
+        GameUtils.ApplyLandingBounceFromScore(PlayerController.Instance);
     }
 
+    /// <summary>UI 显示分（不超过过关分）。</summary>
     public int getScore()
     {
         return displayScore;
     }
 
+    /// <summary>已结算累计分（钳制在过关分内）。</summary>
+    public int LogicalScore => targetScore;
+
     public void AddScore(int value)
     {
+        if (value == 0) return;
+        if (StatusContant.FLAG == 2 || StatusContant.UPDATEFLAG == 2)
+            return;
+        if (Level1.IsTutorialFlowActive || Level1.IsClearTutorialRunning)
+            return;
+
+        int goal = LevelGoalUtil.GetTargetScore();
         targetScore += value;
+
+        bool reachedGoal = goal > 0 && targetScore >= goal;
+        if (reachedGoal)
+            targetScore = goal;
+
+        ClearFogScatterVideo.SyncFromScore(targetScore);
 
         if (scoreTween != null && scoreTween.IsActive())
             scoreTween.Kill();
 
-        int startScore = displayScore;
-        int endScore = targetScore;
-
-        scoreTween = DOTween.To(() => startScore, x =>
+        if (reachedGoal)
         {
-            displayScore = x;
+            // 立刻显示为过关分
+            displayScore = goal;
             UpdateScoreUI();
-        }, endScore, animDuration)
-        .SetEase(ease);
+        }
+        else
+        {
+            int startScore = displayScore;
+            int endScore = targetScore;
+            scoreTween = DOTween.To(() => startScore, x =>
+            {
+                displayScore = x;
+                UpdateScoreUI();
+            }, endScore, animDuration)
+            .SetEase(ease)
+            .OnComplete(() =>
+            {
+                displayScore = endScore;
+                UpdateScoreUI();
+            });
+        }
 
         if (HasScoreText())
         {
@@ -65,6 +97,37 @@ public class Score2Manager : MonoBehaviour
                         scoreText.transform.DOScale(1f, 0.1f);
                 });
         }
+
+        GameUtils.ApplyLandingBounceFromScore(PlayerController.Instance);
+
+        if (reachedGoal)
+            TriggerGoalVictory(goal);
+    }
+
+    void TriggerGoalVictory(int goal)
+    {
+        Debug.Log($"[Score2Manager] 得分达线 {goal}/{goal}，启动通关");
+        LevelScorePanel.EnsureVisible();
+        UpdateScoreUI();
+
+        if (PowerUI.Instance != null)
+        {
+            PowerUI.Instance.TryVictoryByTargetScore();
+            return;
+        }
+
+        // 无 PowerUI 时仍走毛玻璃→炸块→成功界面
+        VictoryScreenFx.PlayFullVictoryFallback();
+    }
+
+    /// <summary>调试：强制完整通关演出。</summary>
+    public void DebugForceClear()
+    {
+        Debug.Log("[Score2Manager] 调试 → 完整通关");
+        if (PowerUI.Instance != null)
+            PowerUI.Instance.DebugForceVictory();
+        else
+            VictoryScreenFx.PlayFullVictoryFallback();
     }
 
     bool HasScoreText()
@@ -74,9 +137,15 @@ public class Score2Manager : MonoBehaviour
 
     void UpdateScoreUI()
     {
-        if (HasScoreText())
-            scoreText.text = displayScore.ToString();
+        int goal = LevelGoalUtil.GetTargetScore();
+        int shown = displayScore;
+        if (goal > 0 && shown > goal)
+            shown = goal;
 
+        if (HasScoreText())
+            scoreText.text = shown.ToString();
+
+        LevelScorePanel.EnsureVisible();
         LevelScorePanel.Instance?.Refresh();
     }
 }

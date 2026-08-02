@@ -1,0 +1,11 @@
+# glossy-shapes-preview single cube material
+# baseColor=#EBEBF0 metallic=0.58 smoothness=0.48
+# depth/ao/edge/grad are shader-only; see block_style.json
+newmtl GlossyRoundedCube
+Ka 0.921569 0.921569 0.941176
+Kd 0.921569 0.921569 0.941176
+Ks 0.551310 0.551310 0.562682
+Ns 106.000
+Ni 1.450000
+d 1.000000
+illum 2

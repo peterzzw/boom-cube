@@ -62,13 +62,13 @@ public class AtmosphereOverlayFx : MonoBehaviour
                 return;
         }
 
-        if (Input.GetKeyDown(PreviewKey))
+        if (Input.GetKeyDown(PreviewKey) && !stopped)
             TriggerStage1Preview();
     }
 
     void LateUpdate()
     {
-        if (!built || meteorPs == null)
+        if (stopped || !built || meteorPs == null)
             return;
         DriveSineFlights();
     }
@@ -353,13 +353,38 @@ public class AtmosphereOverlayFx : MonoBehaviour
     /// <summary>气氛加重时调用：叠加拖尾流星（与按 P 相同）。</summary>
     public static void PlayBurst()
     {
+        if (stopped) return;
         EnsureInstance().PlayBurstInternal(colorful: false);
     }
 
     /// <summary>峰值循环：彩色拖尾。</summary>
     public static void PlayColorfulBurst()
     {
+        if (stopped) return;
         EnsureInstance().PlayBurstInternal(colorful: true);
+    }
+
+    /// <summary>通关 / 结束：立刻清掉全部拖尾并禁止再生成。</summary>
+    public static void StopAll()
+    {
+        stopped = true;
+        if (instance == null) return;
+        instance.StopAllInternal();
+    }
+
+    /// <summary>新开局可再开拖尾。</summary>
+    public static void ResumeForGameplay()
+    {
+        stopped = false;
+    }
+
+    static bool stopped;
+
+    void StopAllInternal()
+    {
+        flights.Clear();
+        if (meteorPs != null)
+            meteorPs.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
     }
 
     static AtmosphereOverlayFx EnsureInstance()
@@ -375,6 +400,7 @@ public class AtmosphereOverlayFx : MonoBehaviour
 
     void PlayBurstInternal(bool colorful)
     {
+        if (stopped) return;
         if (!built && !TryBuild())
         {
             Debug.LogWarning("[AtmosphereOverlayFx] 尚未找到主相机，稍后再试");

@@ -16,25 +16,78 @@ public static class MitBitSfxRuntime
     public static AudioClip ClearGain { get; private set; }
     public static AudioClip Wall { get; private set; }
     public static AudioClip Ui { get; private set; }
+    public static AudioClip CountdownTick { get; private set; }
+    public static AudioClip CountdownGo { get; private set; }
+    public static AudioClip VictoryWhoosh { get; private set; }
+    public static AudioClip VictoryJoy { get; private set; }
+    public static AudioClip FrostFlash { get; private set; }
+    public static AudioClip CubeBurst { get; private set; }
+
+    public static AudioClip SoftDropWhoosh { get; private set; }
+    public static AudioClip CollapseQuake { get; private set; }
+    public static AudioClip CollapseFall { get; private set; }
 
     public static void EnsureLoaded()
     {
-        if (ready) return;
-        Land = Gen(MitBitSfxGen.Kind.Land, "land");
-        Transform = Gen(MitBitSfxGen.Kind.Transform, "transform");
-        Move = Gen(MitBitSfxGen.Kind.Move, "move");
-        Clear = Gen(MitBitSfxGen.Kind.Clear, "clear");
-        ClearChord = Gen(MitBitSfxGen.Kind.ClearChord, "clear_chord");
-        ClearGain = Gen(MitBitSfxGen.Kind.ClearGain, "clear_gain");
-        Wall = Gen(MitBitSfxGen.Kind.Wall, "wall");
-        Ui = Gen(MitBitSfxGen.Kind.Ui, "ui");
+        if (ready && VictoryWhoosh != null && VictoryJoy != null
+            && FrostFlash != null && CubeBurst != null
+            && CollapseQuake != null && CollapseFall != null
+            && CountdownTick != null && CountdownGo != null)
+            return;
+
+        if (!ready)
+        {
+            Land = Gen(MitBitSfxGen.Kind.Land, "land");
+            Transform = Gen(MitBitSfxGen.Kind.Transform, "transform");
+            Move = Gen(MitBitSfxGen.Kind.Move, "move");
+            Clear = Gen(MitBitSfxGen.Kind.Clear, "clear");
+            ClearChord = Gen(MitBitSfxGen.Kind.ClearChord, "clear_chord");
+            ClearGain = Gen(MitBitSfxGen.Kind.ClearGain, "clear_gain");
+            Wall = Gen(MitBitSfxGen.Kind.Wall, "wall");
+            Ui = Gen(MitBitSfxGen.Kind.Ui, "ui");
+        }
+
+        if (CountdownTick == null)
+            CountdownTick = Gen(MitBitSfxGen.Kind.CountdownTick, "countdown_tick");
+        if (CountdownGo == null)
+            CountdownGo = Gen(MitBitSfxGen.Kind.CountdownGo, "countdown_go");
+        if (VictoryWhoosh == null)
+            VictoryWhoosh = Gen(MitBitSfxGen.Kind.VictoryWhoosh, "victory_whoosh");
+        if (VictoryJoy == null)
+            VictoryJoy = Gen(MitBitSfxGen.Kind.VictoryJoy, "victory_joy");
+        if (FrostFlash == null)
+            FrostFlash = Gen(MitBitSfxGen.Kind.FrostFlash, "frost_flash");
+        if (CubeBurst == null)
+            CubeBurst = Gen(MitBitSfxGen.Kind.CubeBurst, "cube_burst");
+        if (SoftDropWhoosh == null)
+            SoftDropWhoosh = Gen(MitBitSfxGen.Kind.SoftDropWhoosh, "soft_drop_whoosh");
+        if (CollapseQuake == null)
+            CollapseQuake = Gen(MitBitSfxGen.Kind.CollapseQuake, "collapse_quake");
+        if (CollapseFall == null)
+            CollapseFall = Gen(MitBitSfxGen.Kind.CollapseFall, "collapse_fall");
         ready = true;
     }
 
     public static void Reload()
     {
         ready = false;
+        VictoryWhoosh = null;
+        VictoryJoy = null;
+        FrostFlash = null;
+        CubeBurst = null;
+        SoftDropWhoosh = null;
+        CollapseQuake = null;
+        CollapseFall = null;
+        CountdownTick = null;
+        CountdownGo = null;
         EnsureLoaded();
+    }
+
+    /// <summary>仅刷新通关演出相关音色（改生成器后立刻生效）。</summary>
+    public static void ReloadVictoryFx()
+    {
+        FrostFlash = Gen(MitBitSfxGen.Kind.FrostFlash, "frost_flash");
+        CubeBurst = Gen(MitBitSfxGen.Kind.CubeBurst, "cube_burst");
     }
 
     static AudioClip Gen(MitBitSfxGen.Kind kind, string fileName)

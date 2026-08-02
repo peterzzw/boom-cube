@@ -29,15 +29,43 @@ public static class MainManager
     public static void ChengeLeve(){
     }
     public static void PlayBoom(List<GameObject> list, int combo = 1, int lineCount = 1){
-        if (!Level1.IsClearTutorialRunning)
+        bool inLevel1Tutorial = Level1.IsClearTutorialRunning || Level1.IsTutorialFlowActive;
+        if (!inLevel1Tutorial)
         {
-            GameUtils.ShowBlockClearScore(list.Count, 1, combo, lineCount);
-            if (list.Count > 0 && Score2Manager.Instance != null)
-                Score2Manager.Instance.AddScore(list.Count);
+            int gained = CalcClearScore(combo, lineCount);
+            GetClearScoreParts(combo, lineCount, out int n, out int m, out _);
+            GameUtils.ShowBlockClearScore(gained, 1, combo, lineCount);
+            LevelScorePanel.ShowClearFormula(n, m, gained);
+            if (gained > 0)
+            {
+                if (Score2Manager.Instance != null)
+                    Score2Manager.Instance.AddScore(gained);
+                else
+                    Debug.LogWarning("[MainManager] Score2Manager.Instance 为空，无法加分/通关");
+            }
         }
-        PowerUI.Instance?.OnBlocksEliminated(list.Count);
+        PowerUI.Instance?.OnBlocksEliminated(list != null ? list.Count : 0);
         ile.PlayBoom(list);
-        AchievementManager.Instance.AddProgress(AchievementType.ClearCount,list.Count/10);
+        AchievementManager.Instance.AddProgress(AchievementType.ClearCount, (list != null ? list.Count : 0) / 10);
+    }
+
+    /// <summary>
+    /// 消分行计分：得分 = n×m；n=排数，m=单排基数（含连消翻倍；多排时每排基数为 2×连消倍数）。
+    /// </summary>
+    public static int CalcClearScore(int combo, int lineCount)
+    {
+        GetClearScoreParts(combo, lineCount, out _, out _, out int score);
+        return score;
+    }
+
+    /// <summary>n=消除排数，m=当前单排得分基数，score=n×m。</summary>
+    public static void GetClearScoreParts(int combo, int lineCount, out int n, out int m, out int score)
+    {
+        combo = Mathf.Max(1, combo);
+        n = Mathf.Max(1, lineCount);
+        int mult = 1 << Mathf.Min(combo - 1, 20);
+        m = (n <= 1 ? 1 : 2) * mult;
+        score = n * m;
     }
     public static void PlayDownMusic1(){
         if (PlayerController.Instance != null && PlayerController.Instance.IsInClearFallChain)
@@ -46,7 +74,12 @@ public static class MainManager
         // MusicManager.Instance.PlayDownMusic1();
     }
     public static void ShakeMusic(){
-        MusicManager.Instance.ShakeMusic();
+        if (MusicManager.Instance != null)
+            MusicManager.Instance.ShakeMusic();
+    }
+    public static void CollapseFallMusic(){
+        if (MusicManager.Instance != null)
+            MusicManager.Instance.CollapseFallMusic();
     }
     public static void VctoryMusic(){
         MusicManager.Instance.VctoryMusic();

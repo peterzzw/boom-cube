@@ -13,6 +13,11 @@ public class Level1ChallengeOffer : MonoBehaviour
     GameObject root;
     bool busy;
     bool visible;
+    float ignoreInputUntil;
+
+    /// <summary>「准备就绪」弹窗是否正在显示。</summary>
+    public static bool IsVisible =>
+        instance != null && instance.visible && instance.root != null && instance.root.activeInHierarchy;
 
     public static void Show()
     {
@@ -22,12 +27,16 @@ public class Level1ChallengeOffer : MonoBehaviour
             DontDestroyOnLoad(go);
             instance = go.AddComponent<Level1ChallengeOffer>();
         }
+        instance.busy = false;
         instance.BuildAndShow();
     }
 
     void Update()
     {
         if (!visible || busy || root == null || !root.activeInHierarchy)
+            return;
+        // 引导最后一步也是 Enter：同帧会误触「开启挑战」
+        if (Time.unscaledTime < ignoreInputUntil)
             return;
         if (!Input.GetKeyDown(KeyCode.Return) && !Input.GetKeyDown(KeyCode.KeypadEnter))
             return;
@@ -38,6 +47,7 @@ public class Level1ChallengeOffer : MonoBehaviour
     void BuildAndShow()
     {
         if (busy) return;
+        ignoreInputUntil = Time.unscaledTime + 0.35f;
         if (root != null)
         {
             root.SetActive(true);
@@ -183,7 +193,8 @@ public class Level1ChallengeOffer : MonoBehaviour
 
     void BeginLevel2Load()
     {
-        // 记第 1 关完成，解锁进度
+        // 记第 1 关引导流程完成（与星数分开，重进仍可按此跳过）
+        Level1.MarkLevel1TutorialFlowDone();
         SaveManager.UpdateLevelData(1, 10f, 3, 20f);
 
         StatusContant.levelIndex = 2;
