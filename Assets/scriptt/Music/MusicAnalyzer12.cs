@@ -83,27 +83,28 @@ public class MusicAnalyzer12 : MonoBehaviour,MusicInterface
     int mstime = -10;
     public AudioSource[] audioSources;
     private bool isMusicStopped = false;
-    void Start(){
-        id = 12;  // 在运行时设置
+    void Start()
+    {
+        id = 12;
         audioSources = GetComponentsInChildren<AudioSource>();
-        GameObject playerObj = GameObject.FindWithTag("heightLight");
-        GameObject playerObj2 = GameObject.FindWithTag("Player");
-        
-        // if (playerObj2 != null)
-        // {
-        //     playerController = playerObj2.GetComponent<PlayerController>();
-        // }
-        // else
-        // {
-        //     Debug.LogError("找不到名为 'Player2' 的物体！");
-        // }
-        if (playerObj != null)
+        TryResolveGameplayRefs();
+    }
+
+    /// <summary>主页启动时 Player/heightLight 可能尚未激活，按需延迟解析。</summary>
+    void TryResolveGameplayRefs()
+    {
+        if (gameManager == null)
         {
-            gameManager = playerObj.GetComponent<DrawHighlightLines>();
+            GameObject highlight = GameObject.FindWithTag("heightLight");
+            if (highlight != null)
+                gameManager = highlight.GetComponent<DrawHighlightLines>();
         }
-        else
+
+        if (playerController == null)
         {
-            Debug.LogError("找不到名为 'Player' 的物体！");
+            GameObject player = GameObject.FindWithTag("Player");
+            if (player != null)
+                playerController = player.GetComponent<PlayerController>();
         }
     }
      public void stopAllAudio()
@@ -160,41 +161,36 @@ public class MusicAnalyzer12 : MonoBehaviour,MusicInterface
         //     isMusicStopped = true;
         //     OnMusicStopped();
         // }
-        if (audioSources[1].isPlaying)
+        if (audioSources == null || audioSources.Length < 2 || audioSources[1] == null)
+            return;
+
+        if (!audioSources[1].isPlaying)
+            return;
+
+        TryResolveGameplayRefs();
+
+        audioSources[1].GetSpectrumData(spectrum, 0, FFTWindow.BlackmanHarris);
+
+        float lowFrequencyEnergy = GetLowFrequencyEnergy();
+        if (lowFrequencyEnergy > 0.2f && Time.time - lastBeatTime > 0.2f)
         {
-            // 获取频谱数据
-            audioSources[1].GetSpectrumData(spectrum, 0, FFTWindow.BlackmanHarris);
+            float timeBetweenBeats = Time.time - lastBeatTime;
+            bpm = 60f / timeBetweenBeats;
+            lastBeatTime = Time.time;
+            if (playerController != null)
+                playerController.MusicDong();
+        }
 
-            // 检测低频部分的变化
-            float lowFrequencyEnergy = GetLowFrequencyEnergy();
+        if (gameManager == null || audioSources[0] == null)
+            return;
 
-            // 如果频谱值的变化超过阈值，表示检测到一个节奏点
-            if (lowFrequencyEnergy > 0.2f && Time.time - lastBeatTime > 0.2f)
+        int currentSecond = Mathf.FloorToInt(audioSources[0].time);
+        foreach (var (time, eventId) in timeEventMap)
+        {
+            if (currentSecond == time && currentSecond != mstime)
             {
-                // 更新节奏点的时间
-                float timeBetweenBeats = Time.time - lastBeatTime;
-
-                // 计算 BPM（60秒 / 每拍时间）
-                bpm = 60f / timeBetweenBeats;
-
-                // 更新上一个节奏点的时间
-                lastBeatTime = Time.time;
-                // 或者：
-                // playerController = GameObject.Find("Player").GetComponent<PlayerController>();
-                playerController.MusicDong(); // 调用主类方法
-                                              // 输出检测到的节奏和当前 BPM
-
-            }
-            int currentSecond = Mathf.FloorToInt(audioSources[0].time);
-            foreach (var (time, eventId) in timeEventMap)
-            {
-                if (currentSecond == time && currentSecond != mstime)
-                {
-                    // gameManager.index = eventId;
-                    mstime = time;
-                    Debug.Log(eventId);
-                    gameManager.changeMusColor(eventId);
-                }
+                mstime = time;
+                gameManager.changeMusColor(eventId);
             }
         }
         // Debug.Log(currentSecond);

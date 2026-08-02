@@ -6,8 +6,8 @@ using UnityEngine;
 using UnityEngine.UI;
 
 /// <summary>
-/// 进关假加载：ready 页逻辑不变；四个 3D 方块放大缩小。
-/// 舞台 / 相机 / RT / 方块走对象池，重复进关不反复 Create/Destroy。
+/// 进关假加载：三个 3D 方块依次放大旋转再缩小。
+/// 相机只渲到 RT；材质对齐局内方块（Lit + 低 rim），靠光照分面出层次。
 /// </summary>
 public class FakeLoadingBarManager : MonoBehaviour
 {
@@ -18,96 +18,265 @@ public class FakeLoadingBarManager : MonoBehaviour
     public float loadDuration = 2f;
     public GameObject redme;
 
+    // 放大 + 缩小，三块依次接上，总时长约 2 秒
     const float PulseUp = 0.38f;
     const float PulseDown = 0.32f;
-    const float Stagger = 0.3f;
-    const float Gap = 1.15f;
+    const float Stagger = 0.5f;
+    const float Gap = 1.2f;
     const int LoadingLayer = 31;
-    const int CubeCount = 4;
+    const int CubeCount = 3;
+    // 固定尺寸（参考分辨率 1920x1080 下）
+    const float UiWidth = 560f;
+    const float UiHeight = 252f;
 
     static readonly Color[] CubePalette =
     {
         new Color(0.05f, 0.92f, 1f),
         new Color(0.15f, 0.9f, 0.25f),
-        new Color(1f, 0.88f, 0.12f),
-        new Color(1f, 0.32f, 0.28f)
+        new Color(1f, 0.88f, 0.12f)
     };
 
-    static readonly float[] DepthZ = { 0.55f, -0.15f, -0.35f, 0.4f };
-    static readonly float[] HeightY = { 0.12f, -0.08f, 0.18f, -0.05f };
-    static readonly float[] PeakScale = { 0.78f, 0.92f, 0.7f, 0.85f };
+    static readonly float[] DepthZ = { 0.45f, -0.2f, 0.35f };
+    static readonly float[] HeightY = { 0.1f, -0.06f, 0.14f };
+    static readonly float[] PeakScale = { 0.82f, 0.92f, 0.78f };
+
     static readonly Vector3[] SpinUp =
     {
         new Vector3(0f, 220f, 45f),
         new Vector3(90f, -180f, 0f),
-        new Vector3(-60f, 200f, 90f),
-        new Vector3(45f, -240f, -30f)
+        new Vector3(-60f, 200f, 90f)
     };
     static readonly Vector3[] SpinDown =
     {
         new Vector3(40f, 90f, -20f),
         new Vector3(-50f, -70f, 40f),
-        new Vector3(30f, 110f, -60f),
-        new Vector3(-20f, -100f, 50f)
+        new Vector3(30f, 110f, -60f)
     };
 
     float elapsed;
     bool isLoading;
+    bool splashMode;
+    System.Action splashComplete;
     bool fillWasEnabled = true;
 
-    // 持久池
+    bool tipAdvanceStarted;
+
     Transform stageRoot;
     Camera cubeCam;
     RenderTexture cubeRt;
     RawImage cubeLayer;
+    Canvas overlayCanvas;
     Transform[] cubes;
     Material[] cubeMats;
     Sequence pulseSeq;
     Shader cubeShader;
     bool poolBuilt;
 
+    /// <summary>开场 / 进关共用；场景里还没有可用实例时自动建一个 DDOL。</summary>
+    public static FakeLoadingBarManager EnsureInstance()
+    {
+        if (Instance != null) return Instance;
+
+        var found = Object.FindObjectOfType<FakeLoadingBarManager>(true);
+        // 挂在未激活 ready 上时不要 SetActive(true)，否则会闪加载页
+        if (found != null && found.isActiveAndEnabled)
+        {
+            Instance = found;
+            return found;
+        }
+
+        var go = new GameObject("FakeLoadingBarManager");
+        Object.DontDestroyOnLoad(go);
+        return go.AddComponent<FakeLoadingBarManager>();
+    }
+
     void Awake()
     {
         loadDuration = 2f;
 
+        if (Instance != null && Instance != this)
+        {
+            // 把场景上挂的 fill / redme 交给运行中实例
+            if (fillImage != null) Instance.fillImage = fillImage;
+            if (redme != null) Instance.redme = redme;
+            // 不要 Destroy(this)：tip「下一步」OnClick 绑的是场景组件
+            PrepareTipPanel();
+            return;
+        }
+
+        Instance = this;
         if (redme != null)
         {
             redme.SetActive(true);
             redme.SetActive(false);
         }
-
-        if (Instance != null && Instance != this)
-        {
-            Destroy(gameObject);
-            return;
-        }
-        Instance = this;
         DontDestroyOnLoad(gameObject);
         EnsurePoolBuilt();
+        PrepareTipPanel();
     }
 
     void OnDestroy()
     {
         KillPulse();
-        ReleasePool();
         if (Instance == this)
+        {
+            ReleasePool();
             Instance = null;
+        }
+    }
+
+    void LateUpdate()
+    {
+        // 仅真正持有池的实例负责关相机 / overlay
+        if (Instance != this) return;
+        if (isLoading) return;
+        if (cubeCam != null && cubeCam.enabled)
+            cubeCam.enabled = false;
+        if (overlayCanvas != null && overlayCanvas.gameObject.activeSelf)
+            overlayCanvas.gameObject.SetActive(false);
+    }
+
+    /// <summary>
+    /// tip 面板：关掉 TMP 射线阻挡、按钮置顶，并绑到 Instance.goon。
+    /// </summary>
+    void PrepareTipPanel()
+    {
+        GameObject tip = redme != null ? redme : (Instance != null ? Instance.redme : null);
+        if (tip == null) return;
+
+        var graphics = tip.GetComponentsInChildren<UnityEngine.UI.Graphic>(true);
+        for (int i = 0; i < graphics.Length; i++)
+        {
+            var g = graphics[i];
+            if (g == null) continue;
+            // 按钮自身及其子 Graphic 保留射线；其它文字/图不挡点击
+            bool underButton = g.GetComponentInParent<Button>() != null;
+            if (!underButton)
+                g.raycastTarget = false;
+        }
+
+        var buttons = tip.GetComponentsInChildren<Button>(true);
+        for (int i = 0; i < buttons.Length; i++)
+        {
+            Button btn = buttons[i];
+            if (btn == null) continue;
+            btn.transform.SetAsLastSibling();
+            btn.interactable = true;
+            btn.onClick.RemoveAllListeners();
+            btn.onClick.AddListener(OnTipNextClicked);
+        }
+    }
+
+    void OnTipNextClicked()
+    {
+        Debug.Log("[FakeLoadingBarManager] tip 下一步 clicked");
+        if (Instance != null)
+            Instance.goon();
+        else
+            goon();
+    }
+
+    /// <summary>游戏刚打开：只播方块动画，结束后回调（进主菜单）。</summary>
+    public void PlaySplash(System.Action onComplete)
+    {
+        if (Instance != null && Instance != this)
+        {
+            Instance.PlaySplash(onComplete);
+            return;
+        }
+
+        StopAllCoroutines();
+        KillPulse();
+        splashMode = true;
+        splashComplete = onComplete;
+        StartCoroutine(SplashRoutine());
+    }
+
+    IEnumerator SplashRoutine()
+    {
+        EnsurePoolBuilt();
+        elapsed = 0f;
+        isLoading = true;
+
+        ShowLoadingCubes();
+        // 开场必须盖过 init 画布
+        if (overlayCanvas != null)
+        {
+            overlayCanvas.sortingOrder = 32760;
+            EnsureOverlayDoesNotBlockClicks();
+        }
+        PlayCubePulse();
+
+        float wait = Mathf.Max(0.8f, loadDuration);
+        yield return new WaitForSecondsRealtime(wait);
+
+        isLoading = false;
+        HideLoadingCubes();
+        if (overlayCanvas != null)
+            overlayCanvas.sortingOrder = 4500;
+
+        splashMode = false;
+        var cb = splashComplete;
+        splashComplete = null;
+        cb?.Invoke();
     }
 
     public void StartLoading()
     {
+        if (Instance != null && Instance != this)
+        {
+            Instance.StartLoading();
+            return;
+        }
+
+        tipAdvanceStarted = false;
+
         if (StatusContant.levelIndex == 1)
         {
             if (redme != null)
                 redme.SetActive(true);
+            PrepareTipPanel();
             return;
         }
-
+        splashMode = false;
+        splashComplete = null;
         goon();
     }
 
     public void goon()
     {
+        if (Instance != null && Instance != this)
+        {
+            Instance.goon();
+            return;
+        }
+
+        // 第一关 tip「下一步」：立刻进关，不要再播 2 秒假加载（否则像没反应）
+        if (StatusContant.levelIndex == 1)
+        {
+            if (tipAdvanceStarted) return;
+            tipAdvanceStarted = true;
+
+            StopAllCoroutines();
+            KillPulse();
+            isLoading = false;
+            splashMode = false;
+            if (redme != null)
+                redme.SetActive(false);
+            HideLoadingCubes();
+
+            LevelAtmosphereGate.ApplyForCurrentLevel();
+            if (StatusContant.levelConfig != null)
+                AtmosphereProxy.LoadLevelTracks(StatusContant.levelConfig.music);
+
+            if (UIManager.Instance != null)
+                UIManager.Instance.GoButtonClicked();
+            return;
+        }
+
+        StopAllCoroutines();
+        splashMode = false;
+        splashComplete = null;
         StartCoroutine(goonRoutine());
     }
 
@@ -129,6 +298,8 @@ public class FakeLoadingBarManager : MonoBehaviour
         }
 
         ShowLoadingCubes();
+        if (overlayCanvas != null)
+            overlayCanvas.sortingOrder = 4500;
         PlayCubePulse();
 
         LevelAtmosphereGate.ApplyForCurrentLevel();
@@ -142,20 +313,17 @@ public class FakeLoadingBarManager : MonoBehaviour
 
     void Update()
     {
-        if (!isLoading) return;
+        // 开场 splash 由 SplashRoutine 计时，这里只跑进关 loading
+        if (!isLoading || splashMode) return;
 
-        elapsed += Time.deltaTime;
+        elapsed += Time.unscaledDeltaTime;
         float t = Mathf.Clamp01(elapsed / loadDuration);
-
         if (t < 0.99f) return;
         if (!isLoading) return;
 
         isLoading = false;
         HideLoadingCubes();
         RestoreFillImage();
-        // 立刻收起 ready 加载遮罩，避免倒计时/开局后还挡着
-        if (UIManager.Instance != null)
-            UIManager.Instance.Hide("ready");
         if (UIManager.Instance != null)
             UIManager.Instance.GoButtonClicked();
     }
@@ -167,21 +335,40 @@ public class FakeLoadingBarManager : MonoBehaviour
         fillImage.enabled = fillWasEnabled;
     }
 
-    Canvas overlayCanvas;
-
     void EnsureOverlayCanvas()
     {
-        if (overlayCanvas != null) return;
+        if (overlayCanvas != null)
+        {
+            EnsureOverlayDoesNotBlockClicks();
+            return;
+        }
 
-        var go = new GameObject("LoadingCubeOverlayCanvas", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
-        go.transform.SetParent(transform, false);
+        var go = new GameObject("LoadingCubeOverlayCanvas", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler));
+        Object.DontDestroyOnLoad(go);
         overlayCanvas = go.GetComponent<Canvas>();
         overlayCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
-        overlayCanvas.sortingOrder = 4500; // 低于倒计时 5000，高于普通 UI
+        overlayCanvas.sortingOrder = 4500;
+
         var scaler = go.GetComponent<CanvasScaler>();
         scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
         scaler.referenceResolution = new Vector2(1920, 1080);
+        scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
+        scaler.matchWidthOrHeight = 0.5f;
+        EnsureOverlayDoesNotBlockClicks();
         go.SetActive(false);
+    }
+
+    void EnsureOverlayDoesNotBlockClicks()
+    {
+        if (overlayCanvas == null) return;
+        var cg = overlayCanvas.GetComponent<CanvasGroup>();
+        if (cg == null)
+            cg = overlayCanvas.gameObject.AddComponent<CanvasGroup>();
+        cg.blocksRaycasts = false;
+        cg.interactable = false;
+        var raycaster = overlayCanvas.GetComponent<GraphicRaycaster>();
+        if (raycaster != null)
+            Destroy(raycaster);
     }
 
     void EnsurePoolBuilt()
@@ -189,13 +376,15 @@ public class FakeLoadingBarManager : MonoBehaviour
         if (poolBuilt) return;
 
         cubeShader = Shader.Find("Universal Render Pipeline/Lit")
-            ?? Shader.Find("Universal Render Pipeline/Unlit")
+            ?? Shader.Find("Universal Render Pipeline/Simple Lit")
             ?? Shader.Find("Standard");
 
         var stageGo = new GameObject("LoadingCubeStage");
         stageGo.transform.SetParent(transform, false);
         stageRoot = stageGo.transform;
-        stageRoot.position = new Vector3(0f, 8000f, 0f);
+        stageRoot.localPosition = new Vector3(0f, 9000f, 0f);
+        stageRoot.localRotation = Quaternion.identity;
+        stageRoot.localScale = Vector3.one;
 
         var camGo = new GameObject("LoadingCubeCam");
         camGo.transform.SetParent(stageRoot, false);
@@ -204,12 +393,13 @@ public class FakeLoadingBarManager : MonoBehaviour
         cubeCam = camGo.AddComponent<Camera>();
         cubeCam.clearFlags = CameraClearFlags.SolidColor;
         cubeCam.backgroundColor = new Color(0f, 0f, 0f, 0f);
+        // 透视：前后错落才有远近层次
         cubeCam.orthographic = false;
         cubeCam.fieldOfView = 36f;
         cubeCam.nearClipPlane = 0.1f;
         cubeCam.farClipPlane = 30f;
         cubeCam.cullingMask = 1 << LoadingLayer;
-        cubeCam.depth = 80f;
+        cubeCam.depth = -80f;
         cubeCam.allowHDR = false;
         cubeCam.allowMSAA = true;
         cubeCam.enabled = false;
@@ -233,17 +423,18 @@ public class FakeLoadingBarManager : MonoBehaviour
         fill.cullingMask = 1 << LoadingLayer;
 
         EnsureRenderTexture();
+        cubeCam.targetTexture = cubeRt;
 
         cubes = new Transform[CubeCount];
         cubeMats = new Material[CubeCount];
-        float startX = -1.5f * Gap;
+        float startX = -0.5f * (CubeCount - 1) * Gap;
         for (int i = 0; i < CubeCount; i++)
         {
             var cube = GameObject.CreatePrimitive(PrimitiveType.Cube);
             cube.name = "LoadCube_" + i;
             cube.transform.SetParent(stageRoot, false);
             cube.transform.localPosition = new Vector3(startX + i * Gap, HeightY[i], DepthZ[i]);
-            cube.transform.localRotation = Quaternion.Euler(-12f + i * 7f, 28f - i * 18f, -8f + i * 5f);
+            cube.transform.localRotation = CubeBaseEuler(i);
             cube.transform.localScale = Vector3.zero;
             SetLayerRecursive(cube, LoadingLayer);
             cube.SetActive(false);
@@ -256,7 +447,7 @@ public class FakeLoadingBarManager : MonoBehaviour
             if (rend != null && cubeShader != null)
             {
                 var mat = new Material(cubeShader);
-                ApplyCubeMaterial(mat, CubePalette[i % CubePalette.Length], 0.55f + i * 0.18f);
+                ApplyCubeMaterial(mat, CubePalette[i]);
                 rend.sharedMaterial = mat;
                 rend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 rend.receiveShadows = false;
@@ -270,16 +461,25 @@ public class FakeLoadingBarManager : MonoBehaviour
         poolBuilt = true;
     }
 
+    static Quaternion CubeBaseEuler(int i)
+    {
+        return Quaternion.Euler(-12f + i * 7f, 28f - i * 18f, -8f + i * 5f);
+    }
+
     void EnsureRenderTexture()
     {
-        int w = Mathf.Max(512, Screen.width / 2);
-        int h = Mathf.Max(256, Screen.height / 3);
-        if (cubeRt != null && cubeRt.width == w && cubeRt.height == h)
+        const int w = 1024;
+        const int h = 512;
+        if (cubeRt != null && cubeRt.IsCreated() && cubeRt.width == w && cubeRt.height == h)
         {
             if (cubeCam != null)
                 cubeCam.targetTexture = cubeRt;
             return;
         }
+
+        bool wasEnabled = cubeCam != null && cubeCam.enabled;
+        if (cubeCam != null)
+            cubeCam.enabled = false;
 
         if (cubeRt != null)
         {
@@ -297,12 +497,14 @@ public class FakeLoadingBarManager : MonoBehaviour
         };
         cubeRt.Create();
         if (cubeCam != null)
+        {
             cubeCam.targetTexture = cubeRt;
+            cubeCam.enabled = wasEnabled;
+        }
     }
 
     void CleanupOrphanLayers()
     {
-        // 旧版曾把方块层挂在 ready 下，进关后可能残留一块黑遮罩
         if (UIManager.Instance == null) return;
         GameObject ready = UIManager.Instance.GetPanel("ready");
         if (ready == null) return;
@@ -315,27 +517,27 @@ public class FakeLoadingBarManager : MonoBehaviour
     {
         EnsureOverlayCanvas();
 
-        if (cubeLayer != null)
+        if (cubeLayer == null)
         {
-            cubeLayer.texture = cubeRt;
-            cubeLayer.enabled = true;
-            cubeLayer.gameObject.SetActive(true);
-            overlayCanvas.gameObject.SetActive(true);
-            return;
+            var layerGo = new GameObject("LoadingCubeLayer", typeof(RectTransform), typeof(CanvasRenderer), typeof(RawImage));
+            layerGo.transform.SetParent(overlayCanvas.transform, false);
+            cubeLayer = layerGo.GetComponent<RawImage>();
+            cubeLayer.raycastTarget = false;
+            cubeLayer.color = Color.white;
         }
 
-        var layerGo = new GameObject("LoadingCubeLayer", typeof(RectTransform), typeof(CanvasRenderer), typeof(RawImage));
-        layerGo.transform.SetParent(overlayCanvas.transform, false);
-        cubeLayer = layerGo.GetComponent<RawImage>();
-        cubeLayer.raycastTarget = false;
-        cubeLayer.color = Color.white;
         cubeLayer.texture = cubeRt;
-        var layerRt = layerGo.GetComponent<RectTransform>();
+        cubeLayer.enabled = true;
+        cubeLayer.gameObject.SetActive(true);
+
+        var layerRt = cubeLayer.rectTransform;
         layerRt.anchorMin = new Vector2(0.5f, 0.5f);
         layerRt.anchorMax = new Vector2(0.5f, 0.5f);
         layerRt.pivot = new Vector2(0.5f, 0.5f);
-        layerRt.sizeDelta = new Vector2(720f, 320f);
         layerRt.anchoredPosition = Vector2.zero;
+        layerRt.localScale = Vector3.one;
+        layerRt.sizeDelta = new Vector2(UiWidth, UiHeight);
+
         overlayCanvas.gameObject.SetActive(true);
     }
 
@@ -346,21 +548,24 @@ public class FakeLoadingBarManager : MonoBehaviour
         EnsureRenderTexture();
         EnsureCubeLayer();
 
+        stageRoot.localPosition = new Vector3(0f, 9000f, 0f);
         stageRoot.gameObject.SetActive(true);
+
         if (cubeCam != null)
         {
             cubeCam.targetTexture = cubeRt;
             cubeCam.enabled = true;
         }
 
-        float startX = -1.5f * Gap;
+        float startX = -0.5f * (CubeCount - 1) * Gap;
         for (int i = 0; i < cubes.Length; i++)
         {
             Transform t = cubes[i];
             if (t == null) continue;
+            DOTween.Kill(t);
             t.gameObject.SetActive(true);
             t.localPosition = new Vector3(startX + i * Gap, HeightY[i], DepthZ[i]);
-            t.localRotation = Quaternion.Euler(-12f + i * 7f, 28f - i * 18f, -8f + i * 5f);
+            t.localRotation = CubeBaseEuler(i);
             t.localScale = Vector3.zero;
         }
     }
@@ -374,6 +579,7 @@ public class FakeLoadingBarManager : MonoBehaviour
             for (int i = 0; i < cubes.Length; i++)
             {
                 if (cubes[i] == null) continue;
+                DOTween.Kill(cubes[i]);
                 cubes[i].localScale = Vector3.zero;
                 cubes[i].gameObject.SetActive(false);
             }
@@ -382,7 +588,8 @@ public class FakeLoadingBarManager : MonoBehaviour
         if (cubeCam != null)
         {
             cubeCam.enabled = false;
-            cubeCam.targetTexture = null;
+            if (cubeRt != null)
+                cubeCam.targetTexture = cubeRt;
         }
 
         if (stageRoot != null)
@@ -390,7 +597,6 @@ public class FakeLoadingBarManager : MonoBehaviour
 
         if (cubeLayer != null)
         {
-            cubeLayer.texture = null;
             cubeLayer.enabled = false;
             cubeLayer.gameObject.SetActive(false);
         }
@@ -409,11 +615,12 @@ public class FakeLoadingBarManager : MonoBehaviour
         {
             Transform t = cubes[i];
             if (t == null) continue;
+            t.localRotation = CubeBaseEuler(i);
             t.localScale = Vector3.zero;
             float at = i * Stagger;
-            float peak = PeakScale[i % PeakScale.Length];
+            float peak = PeakScale[i];
 
-            pulseSeq.Insert(at, t.DOScale(Vector3.one * peak, PulseUp).SetEase(Ease.OutBack));
+            pulseSeq.Insert(at, t.DOScale(Vector3.one * peak, PulseUp).SetEase(Ease.OutCubic));
             pulseSeq.Insert(at, t.DOLocalRotate(SpinUp[i], PulseUp, RotateMode.LocalAxisAdd).SetEase(Ease.OutCubic));
             pulseSeq.Insert(at + PulseUp, t.DOScale(Vector3.zero, PulseDown).SetEase(Ease.InCubic));
             pulseSeq.Insert(at + PulseUp, t.DOLocalRotate(SpinDown[i], PulseDown, RotateMode.LocalAxisAdd).SetEase(Ease.InCubic));
@@ -432,7 +639,10 @@ public class FakeLoadingBarManager : MonoBehaviour
         KillPulse();
 
         if (cubeCam != null)
+        {
+            cubeCam.enabled = false;
             cubeCam.targetTexture = null;
+        }
 
         if (cubeRt != null)
         {
@@ -463,28 +673,40 @@ public class FakeLoadingBarManager : MonoBehaviour
             overlayCanvas = null;
         }
 
-        // stageRoot 是本物体子节点，随本物体销毁即可
         stageRoot = null;
         cubeCam = null;
         cubes = null;
         poolBuilt = false;
     }
 
-    static void ApplyCubeMaterial(Material mat, Color face, float emission)
+    /// <summary>对齐局内方块：低 rim 自发光 + DepthLook，靠方向光分面，不要高亮糊成一片。</summary>
+    static void ApplyCubeMaterial(Material mat, Color face)
     {
+        if (mat == null) return;
+
         if (mat.HasProperty("_BaseColor"))
             mat.SetColor("_BaseColor", face);
         if (mat.HasProperty("_Color"))
             mat.SetColor("_Color", face);
+        mat.color = face;
+
         if (mat.HasProperty("_Metallic"))
-            mat.SetFloat("_Metallic", 0.15f);
+            mat.SetFloat("_Metallic", 0.08f);
         if (mat.HasProperty("_Smoothness"))
-            mat.SetFloat("_Smoothness", 0.72f);
+            mat.SetFloat("_Smoothness", 0.42f);
+
+        // 与 GameUtils.BlockRimEmissionScale 同级，让明暗面露出来
+        Color rim = face * GameUtils.BlockRimEmissionScale;
         if (mat.HasProperty("_EmissionColor"))
         {
-            mat.EnableKeyword("_EMISSION");
-            mat.SetColor("_EmissionColor", face * emission);
+            mat.SetColor("_EmissionColor", rim);
+            if (rim.maxColorComponent > 0.001f)
+                mat.EnableKeyword("_EMISSION");
+            else
+                mat.DisableKeyword("_EMISSION");
         }
+
+        GameUtils.ApplyBlockDepthLook(mat);
     }
 
     static void SetLayerRecursive(GameObject go, int layer)

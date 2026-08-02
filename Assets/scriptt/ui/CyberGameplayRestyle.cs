@@ -177,11 +177,12 @@ public class CyberGameplayRestyle : MonoBehaviour
         var cycle = AtmosphereLightCycle.Instance != null
             ? AtmosphereLightCycle.Instance
             : Object.FindObjectOfType<AtmosphereLightCycle>(true);
-        if (!coldLightCaptured && cycle != null && cycle.targetLight != null)
+        if (!coldLightCaptured && cycle != null && cycle.targetLight != null
+            && !AtmosphereLightCycle.CycleEnabled)
         {
             Light lit = cycle.targetLight;
             coldLightColor = lit.color;
-            coldLightIntensity = lit.intensity;
+            coldLightIntensity = AtmosphereLightCycle.Chapter1Intensity;
             coldLightEnabled = lit.enabled;
             coldLightShadows = lit.shadows;
             coldLightShadowStrength = lit.shadowStrength;
@@ -392,19 +393,19 @@ public class CyberGameplayRestyle : MonoBehaviour
             }
         }
 
-        if (coldLightCaptured)
+        if (coldLightCaptured || ChapterUtil.IsChapter1)
         {
-            var cycle = AtmosphereLightCycle.Instance != null
-                ? AtmosphereLightCycle.Instance
-                : Object.FindObjectOfType<AtmosphereLightCycle>(true);
-            if (cycle != null && cycle.targetLight != null)
+            Light lit = AtmosphereLightCycle.FindDirectionalLight3();
+            if (lit != null)
             {
-                Light lit = cycle.targetLight;
-                lit.color = coldLightColor;
-                lit.intensity = coldLightIntensity;
-                lit.enabled = coldLightEnabled;
-                lit.shadows = coldLightShadows;
-                lit.shadowStrength = coldLightShadowStrength;
+                lit.color = AtmosphereLightCycle.Chapter1Color;
+                lit.intensity = AtmosphereLightCycle.Chapter1Intensity;
+                lit.enabled = true;
+                if (coldLightCaptured)
+                {
+                    lit.shadows = coldLightShadows;
+                    lit.shadowStrength = coldLightShadowStrength;
+                }
             }
         }
 
@@ -539,25 +540,28 @@ public class CyberGameplayRestyle : MonoBehaviour
 
     static void ApplyLightCycle()
     {
+        Light lit = AtmosphereLightCycle.FindDirectionalLight3();
         var cycle = AtmosphereLightCycle.Instance != null
             ? AtmosphereLightCycle.Instance
             : Object.FindObjectOfType<AtmosphereLightCycle>(true);
-        if (cycle == null) return;
-
-        cycle.presets = BuildCyberPresets();
-        if (cycle.presets == null || cycle.presets.Length == 0) return;
-
-        cycle.ApplyPreset(cycle.presets[0], false);
-        if (cycle.targetLight != null)
+        if (cycle != null)
         {
-            cycle.targetLight.enabled = true;
-            cycle.targetLight.color = Color.white;
-            cycle.targetLight.shadows = LightShadows.Soft;
-            cycle.targetLight.shadowStrength = 1f;
-            cycle.targetLight.shadowBias = 0.05f;
-            cycle.targetLight.shadowNormalBias = 0.2f;
-            if (cycle.targetLight.intensity < 2f)
-                cycle.targetLight.intensity = 2.5f;
+            cycle.presets = BuildCyberPresets();
+            if (cycle.presets != null && cycle.presets.Length > 0)
+                cycle.ApplyPreset(cycle.presets[0], false);
+        }
+
+        // 雾林可以临时提亮；若当前是第一章锁定模式，由 AtmosphereLightCycle.LateUpdate 再压回 1
+        if (lit != null)
+        {
+            lit.enabled = true;
+            lit.color = Color.white;
+            lit.shadows = LightShadows.Soft;
+            lit.shadowStrength = 1f;
+            lit.shadowBias = 0.05f;
+            lit.shadowNormalBias = 0.2f;
+            if (!AtmosphereLightCycle.LockToChapter1Preset && lit.intensity < 2f)
+                lit.intensity = 2.5f;
         }
     }
 

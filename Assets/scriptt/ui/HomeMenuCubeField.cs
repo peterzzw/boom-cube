@@ -1,14 +1,21 @@
 using System.Collections.Generic;
-using DG.Tweening;
 using UnityEngine;
 using UnityEngine.UI;
 
 /// <summary>
-/// 首页氛围：两侧 3D 方块下落；爆炸复用局内 BlockExplosion 同款碎块。
+/// 首页氛围：两侧 3D 方块下落并在近底边爆炸（独立相机 RT，叠在主菜单上）。
 /// </summary>
 public class HomeMenuCubeField : MonoBehaviour
 {
-    static readonly Color[] Palette = { GameUtils.UnifiedBlockColor };
+    static readonly Color[] Palette =
+    {
+        new Color(0f, 0.94f, 1f),
+        new Color(0f, 0.87f, 0.09f),
+        new Color(1f, 0.92f, 0.02f),
+        new Color(1f, 0.35f, 0.24f),
+        new Color(0.48f, 0.42f, 1f),
+        Color.white
+    };
 
     class FallingCube
     {
@@ -17,16 +24,28 @@ public class HomeMenuCubeField : MonoBehaviour
         public Vector3 velocity;
         public Vector3 angular;
         public float size;
-        public Color color;
+        public bool alive;
+    }
+
+    class BoomBit
+    {
+        public Transform t;
+        public Renderer rend;
+        public Vector3 velocity;
+        public Vector3 angular;
+        public float life;
+        public float lifeMax;
+        public float startSize;
         public bool alive;
     }
 
     public static HomeMenuCubeField Instance { get; private set; }
 
     readonly List<FallingCube> falling = new List<FallingCube>();
+    readonly List<BoomBit> bits = new List<BoomBit>();
     readonly Queue<FallingCube> fallPool = new Queue<FallingCube>();
-    readonly Queue<GameObject> localFragPool = new Queue<GameObject>();
-    readonly MaterialPropertyBlock mpb = new MaterialPropertyBlock();
+    readonly Queue<BoomBit> bitPool = new Queue<BoomBit>();
+    MaterialPropertyBlock mpb;
 
     Camera cubeCam;
     RenderTexture rt;
@@ -36,20 +55,21 @@ public class HomeMenuCubeField : MonoBehaviour
     bool built;
     RawImage targetImage;
     float spawnAcc;
-    BlockExplosion cachedFx;
+    float boomAcc;
     float explodeLocalY = -2.2f;
+    bool wasShowing;
 
     const float StageHalfW = 4.2f;
     const float SpawnY = 3.4f;
     const float ExplodeScreenBottomPx = 200f;
     const float FallPlaneLocalZ = 1.2f;
-    const int MaxFalling = 6;
-    const int FragPoolWarm = 8;
-    const float FragmentEmissionIntensity = 20f;
+    const int MaxFalling = 14;
+    const int MaxBits = 80;
+    /// <summary>与 LoadingLayer(31) 错开，避免互相进对方相机。</summary>
+    const int HomeCubeLayer = 30;
 
     public static HomeMenuCubeField Ensure(RectTransform mainRt)
     {
-        // 复用已有实例，避免反复 Destroy 整棵舞台（RT/灯光/池）
         if (Instance != null)
         {
             Instance.AttachToMenu(mainRt);
@@ -57,7 +77,7 @@ public class HomeMenuCubeField : MonoBehaviour
             return Instance;
         }
 
-        var existing = Object.FindObjectOfType<HomeMenuCubeField>();
+        var existing = Object.FindObjectOfType<HomeMenuCubeField>(true);
         if (existing != null)
         {
             Instance = existing;
@@ -89,14 +109,15 @@ public class HomeMenuCubeField : MonoBehaviour
         if (!built || stage == null) return;
         float nx = (screenPos.x / Mathf.Max(1f, Screen.width)) * 2f - 1f;
         float ny = (screenPos.y / Mathf.Max(1f, Screen.height)) * 2f - 1f;
-        Vector3 local = new Vector3(nx * StageHalfW * 0.85f, ny * 2.2f, 1.2f);
-        PlayGameExplosion(stage.TransformPoint(local), Palette[Random.Range(0, Palette.Length)], 0.14f, 3);
+        Vector3 local = new Vector3(nx * StageHalfW * 0.85f, ny * 2.2f, FallPlaneLocalZ);
+        BoomAt(stage.TransformPoint(local), count);
     }
 
     public void AttachToMenu(RectTransform mainRt)
     {
         if (mainRt == null) return;
         BuildIfNeeded();
+        BindRenderTarget();
 
         Transform layer = mainRt.Find("HtmlCubeLayer");
         RawImage raw;
@@ -120,9 +141,11 @@ public class HomeMenuCubeField : MonoBehaviour
             raw = layer.GetComponent<RawImage>();
             if (raw == null)
                 raw = layer.gameObject.AddComponent<RawImage>();
+            raw.raycastTarget = false;
+            raw.color = Color.white;
         }
 
-        // 黑底 → world 网格 → 方块 RT
+        // 黑底 → world 网格 → 方块 RT（方块必须在 world 之上）
         int insertAt = 1;
         var world = mainRt.Find("HtmlWorldLayer");
         if (world != null)
@@ -134,15 +157,45 @@ public class HomeMenuCubeField : MonoBehaviour
                 insertAt = backdrop.GetSiblingIndex() + 1;
         }
         layer.SetSiblingIndex(insertAt);
+        layer.gameObject.SetActive(true);
 
         targetImage = raw;
         if (rt != null)
             targetImage.texture = rt;
+        targetImage.enabled = true;
+
+        RecalcExplodeHeight();
     }
 
     void Awake()
     {
         Instance = this;
+        EnsureMpb();
+    }
+
+    void BindRenderTarget()
+    {
+        if (cubeCam == null) return;
+        if (rt == null || !rt.IsCreated())
+        {
+            int w = Mathf.Clamp(Screen.width, 640, 1920);
+            int h = Mathf.Clamp(Screen.height, 360, 1080);
+            if (rt != null)
+            {
+                cubeCam.targetTexture = null;
+                rt.Release();
+                Destroy(rt);
+            }
+            rt = new RenderTexture(w, h, 16, RenderTextureFormat.ARGB32)
+            {
+                name = "HomeMenuCubeRT",
+                antiAliasing = 2
+            };
+            rt.Create();
+        }
+        cubeCam.targetTexture = rt;
+        if (targetImage != null)
+            targetImage.texture = rt;
     }
 
     void BuildIfNeeded()
@@ -154,6 +207,7 @@ public class HomeMenuCubeField : MonoBehaviour
         stage = new GameObject("CubeStage").transform;
         stage.SetParent(transform, false);
         stage.localPosition = Vector3.zero;
+        SetLayerRecursive(stage.gameObject, HomeCubeLayer);
 
         var camGo = new GameObject("CubeCam");
         camGo.transform.SetParent(transform, false);
@@ -165,20 +219,14 @@ public class HomeMenuCubeField : MonoBehaviour
         cubeCam.fieldOfView = 42f;
         cubeCam.nearClipPlane = 0.1f;
         cubeCam.farClipPlane = 40f;
-        cubeCam.depth = 50f;
+        // 负 depth：万一 RT 丢了也不会盖黑 Game 视图
+        cubeCam.depth = -90f;
         cubeCam.allowHDR = false;
         cubeCam.allowMSAA = true;
-        cubeCam.cullingMask = ~0;
+        cubeCam.cullingMask = 1 << HomeCubeLayer;
+        cubeCam.enabled = false;
 
-        int w = Mathf.Clamp(Screen.width, 640, 1920);
-        int h = Mathf.Clamp(Screen.height, 360, 1080);
-        rt = new RenderTexture(w, h, 16, RenderTextureFormat.ARGB32)
-        {
-            name = "HomeMenuCubeRT",
-            antiAliasing = 2
-        };
-        rt.Create();
-        cubeCam.targetTexture = rt;
+        BindRenderTarget();
 
         var keyGo = new GameObject("KeyLight");
         keyGo.transform.SetParent(transform, false);
@@ -189,6 +237,7 @@ public class HomeMenuCubeField : MonoBehaviour
         key.intensity = 2.6f;
         key.color = Color.white;
         key.shadows = LightShadows.None;
+        key.cullingMask = 1 << HomeCubeLayer;
 
         var fillGo = new GameObject("FillLight");
         fillGo.transform.SetParent(transform, false);
@@ -199,48 +248,36 @@ public class HomeMenuCubeField : MonoBehaviour
         fill.intensity = 0.9f;
         fill.color = new Color(0.6f, 0.8f, 1f);
         fill.shadows = LightShadows.None;
+        fill.cullingMask = 1 << HomeCubeLayer;
 
-        cubeShader = Shader.Find("Universal Render Pipeline/Lit");
-        if (cubeShader == null) cubeShader = Shader.Find("Universal Render Pipeline/Simple Lit");
+        // Unlit 更稳：不依赖额外相机光照是否进 URP
+        cubeShader = Shader.Find("Universal Render Pipeline/Unlit");
+        if (cubeShader == null) cubeShader = Shader.Find("Unlit/Color");
+        if (cubeShader == null) cubeShader = Shader.Find("Universal Render Pipeline/Lit");
         if (cubeShader == null) cubeShader = Shader.Find("Standard");
-        if (cubeShader == null) cubeShader = Shader.Find("Universal Render Pipeline/Unlit");
 
         sharedCubeMat = MakeSharedMat();
 
         for (int i = 0; i < MaxFalling; i++)
             fallPool.Enqueue(CreateFalling());
-        for (int i = 0; i < FragPoolWarm; i++)
-            localFragPool.Enqueue(CreateLocalFrag());
+        for (int i = 0; i < MaxBits; i++)
+            bitPool.Enqueue(CreateBit());
 
         RecalcExplodeHeight();
-
         built = true;
-        if (targetImage != null)
-            targetImage.texture = rt;
-
-        TryBindExplosionFx();
     }
 
-    /// <summary>把「距屏幕底边 200px」换成舞台局部 Y，避免 viewport 抖动导致半空就炸。</summary>
     void RecalcExplodeHeight()
     {
         if (cubeCam == null || stage == null) return;
         float vpY = ExplodeScreenBottomPx / Mathf.Max(1f, Screen.height);
         float dist = Mathf.Abs(cubeCam.transform.localPosition.z - FallPlaneLocalZ);
         Vector3 world = cubeCam.ViewportToWorldPoint(new Vector3(0.5f, vpY, dist));
-        explodeLocalY = stage.InverseTransformPoint(world).y;
-    }
-
-    void TryBindExplosionFx()
-    {
-        if (cachedFx != null) return;
-        cachedFx = Object.FindObjectOfType<BlockExplosion>(true);
-        if (cachedFx != null)
-        {
-            if (!cachedFx.gameObject.activeSelf)
-                cachedFx.gameObject.SetActive(true);
-            cachedFx.WarmUp(BlockExplosion.DefaultPoolSize);
-        }
+        float y = stage.InverseTransformPoint(world).y;
+        if (float.IsNaN(y) || float.IsInfinity(y))
+            y = -2.2f;
+        // 必须明显低于出生点，否则一生成就炸，看起来像「没有下落」
+        explodeLocalY = Mathf.Clamp(y, -3.6f, SpawnY - 1.2f);
     }
 
     FallingCube CreateFalling()
@@ -249,11 +286,30 @@ public class HomeMenuCubeField : MonoBehaviour
         go.name = "FallCube";
         go.transform.SetParent(stage, false);
         Object.Destroy(go.GetComponent<Collider>());
+        SetLayerRecursive(go, HomeCubeLayer);
         go.SetActive(false);
         var rend = go.GetComponent<Renderer>();
         if (sharedCubeMat != null)
             rend.sharedMaterial = sharedCubeMat;
+        rend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        rend.receiveShadows = false;
         return new FallingCube { t = go.transform, rend = rend, alive = false };
+    }
+
+    BoomBit CreateBit()
+    {
+        var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        go.name = "BoomBit";
+        go.transform.SetParent(stage, false);
+        Object.Destroy(go.GetComponent<Collider>());
+        SetLayerRecursive(go, HomeCubeLayer);
+        go.SetActive(false);
+        var rend = go.GetComponent<Renderer>();
+        if (sharedCubeMat != null)
+            rend.sharedMaterial = sharedCubeMat;
+        rend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        rend.receiveShadows = false;
+        return new BoomBit { t = go.transform, rend = rend, alive = false };
     }
 
     Material MakeSharedMat()
@@ -263,27 +319,40 @@ public class HomeMenuCubeField : MonoBehaviour
         Color col = Palette[0];
         if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", col);
         if (mat.HasProperty("_Color")) mat.SetColor("_Color", col);
-        if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", 0.42f);
-        if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", 0.02f);
+        if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", 0.4f);
+        if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", 0.05f);
         if (mat.HasProperty("_EmissionColor"))
         {
             mat.EnableKeyword("_EMISSION");
-            mat.SetColor("_EmissionColor", col * GameUtils.BlockRimEmissionScale);
+            mat.SetColor("_EmissionColor", col * 0.35f);
         }
         return mat;
+    }
+
+    void EnsureMpb()
+    {
+        if (mpb == null)
+            mpb = new MaterialPropertyBlock();
     }
 
     void ApplyColor(Renderer rend, Color col)
     {
         if (rend == null) return;
-        // 用 MPB，避免 .material 每次实例化泄漏
+        EnsureMpb();
         rend.GetPropertyBlock(mpb);
-        if (rend.sharedMaterial != null && rend.sharedMaterial.HasProperty("_BaseColor"))
+        var mat = rend.sharedMaterial;
+        if (mat != null && mat.HasProperty("_BaseColor"))
             mpb.SetColor("_BaseColor", col);
-        if (rend.sharedMaterial != null && rend.sharedMaterial.HasProperty("_Color"))
+        if (mat != null && mat.HasProperty("_Color"))
             mpb.SetColor("_Color", col);
-        if (rend.sharedMaterial != null && rend.sharedMaterial.HasProperty("_EmissionColor"))
-            mpb.SetColor("_EmissionColor", col * GameUtils.BlockRimEmissionScale);
+        if (mat != null && mat.HasProperty("_EmissionColor"))
+            mpb.SetColor("_EmissionColor", col * 0.35f);
+        // Unlit 无材质属性时至少写 Base/Color，避免 dest 空引用后再 Set
+        if (mat == null)
+        {
+            mpb.SetColor("_BaseColor", col);
+            mpb.SetColor("_Color", col);
+        }
         rend.SetPropertyBlock(mpb);
     }
 
@@ -299,7 +368,7 @@ public class HomeMenuCubeField : MonoBehaviour
         float x = left
             ? Random.Range(-StageHalfW, -StageHalfW * 0.45f)
             : Random.Range(StageHalfW * 0.45f, StageHalfW);
-        float z = FallPlaneLocalZ + Random.Range(-0.3f, 0.5f);
+        float z = Random.Range(0.6f, 2.2f);
         float size = Random.Range(0.16f, 0.32f);
         Color col = Palette[Random.Range(0, Palette.Length)];
 
@@ -308,124 +377,36 @@ public class HomeMenuCubeField : MonoBehaviour
         cube.t.localRotation = Random.rotation;
         cube.t.localScale = Vector3.one * size;
         cube.size = size;
-        cube.color = col;
-        cube.velocity = new Vector3(Random.Range(-0.01875f, 0.01875f), -Random.Range(0.1375f, 0.275f), 0f);
+        cube.velocity = new Vector3(Random.Range(-0.15f, 0.15f), -Random.Range(1.1f, 2.2f), 0f);
         cube.angular = Random.insideUnitSphere * 180f;
         cube.alive = true;
         ApplyColor(cube.rend, col);
         falling.Add(cube);
     }
 
-    void PlayGameExplosion(Vector3 worldPos, Color color, float fragSize, int blockCount = 2)
+    void BoomAt(Vector3 worldPos, int count)
     {
-        TryBindExplosionFx();
-        if (cachedFx != null && cachedFx.cubePrefab != null)
+        for (int i = 0; i < count; i++)
         {
-            cachedFx.ExplodeAtPosition(
-                worldPos,
-                color,
-                4f,
-                blockCount,
-                fragSize,
-                applyLegacyOffset: false,
-                useAtmosphereTint: true,
-                unscaledTime: true);
-            return;
+            BoomBit bit = bitPool.Count > 0 ? bitPool.Dequeue() : CreateBit();
+            float size = Random.Range(0.04f, 0.11f);
+            Vector3 dir = Random.onUnitSphere;
+            dir.y = Mathf.Abs(dir.y) * 0.65f + 0.35f;
+
+            bit.t.gameObject.SetActive(true);
+            bit.t.SetParent(stage, true);
+            bit.t.position = worldPos;
+            bit.t.localRotation = Random.rotation;
+            bit.t.localScale = Vector3.one * size;
+            bit.velocity = dir * Random.Range(1.8f, 5.5f) + Vector3.up * Random.Range(0.5f, 2.2f);
+            bit.angular = Random.insideUnitSphere * 360f;
+            bit.lifeMax = Random.Range(0.55f, 1.0f);
+            bit.life = bit.lifeMax;
+            bit.startSize = size;
+            bit.alive = true;
+            ApplyColor(bit.rend, Palette[Random.Range(0, Palette.Length)]);
+            bits.Add(bit);
         }
-
-        // 局内控制器未就绪时：同款 2^n 碎块 + DOTween，挂在舞台里给 RT 相机看
-        PlayLocalGameStyleExplosion(worldPos, color, fragSize, blockCount);
-    }
-
-    void PlayLocalGameStyleExplosion(Vector3 worldPos, Color color, float blockSize, int blockCount)
-    {
-        Color fragmentColor = AtmosphereLightCycle.GetCurrentLightColor(color);
-        Vector3 offset = new Vector3(blockCount - 1, blockCount - 1, blockCount - 1) * 0.5f * blockSize;
-        float crackMin = Mathf.Max(0.08f, blockSize * 0.4f);
-        float crackMax = Mathf.Max(crackMin + 0.05f, blockSize * 0.8f);
-
-        for (int x = 0; x < blockCount; x++)
-        {
-            for (int y = 0; y < blockCount; y++)
-            {
-                for (int z = 0; z < blockCount; z++)
-                {
-                    Vector3 spawnPos = worldPos + new Vector3(x, y, z) * blockSize - offset;
-                    GameObject cube = GetLocalFrag();
-                    cube.transform.SetParent(stage, true);
-                    cube.transform.position = spawnPos;
-                    cube.transform.rotation = Quaternion.identity;
-                    cube.transform.localScale = Vector3.one * blockSize;
-                    cube.SetActive(true);
-
-                    var rend = cube.GetComponent<Renderer>();
-                    if (rend != null)
-                        ApplyFragmentMaterial(rend, fragmentColor);
-
-                    Vector3 direction = (cube.transform.position - worldPos);
-                    if (direction.sqrMagnitude < 0.0001f)
-                        direction = Random.onUnitSphere;
-                    direction.Normalize();
-                    Vector3 crackTarget = cube.transform.position + direction * Random.Range(crackMin, crackMax);
-
-                    Sequence sequence = DOTween.Sequence().SetUpdate(true);
-                    sequence.Append(cube.transform.DOMove(crackTarget, 1f).SetEase(Ease.OutSine).SetUpdate(true));
-                    sequence.Join(cube.transform.DOScale(Vector3.zero, 1f).SetEase(Ease.InSine).SetUpdate(true));
-                    sequence.Join(cube.transform.DORotate(new Vector3(
-                        Random.Range(10, 45),
-                        Random.Range(10, 45),
-                        Random.Range(10, 45)
-                    ), 1f, RotateMode.LocalAxisAdd).SetUpdate(true));
-                    sequence.OnComplete(() => ReturnLocalFrag(cube));
-                }
-            }
-        }
-    }
-
-    void ApplyFragmentMaterial(Renderer renderer, Color color)
-    {
-        if (renderer == null) return;
-        renderer.GetPropertyBlock(mpb);
-        if (renderer.sharedMaterial != null && renderer.sharedMaterial.HasProperty("_BaseColor"))
-            mpb.SetColor("_BaseColor", color);
-        if (renderer.sharedMaterial != null && renderer.sharedMaterial.HasProperty("_Color"))
-            mpb.SetColor("_Color", color);
-        if (renderer.sharedMaterial != null && renderer.sharedMaterial.HasProperty("_EmissionColor"))
-            mpb.SetColor("_EmissionColor", color * FragmentEmissionIntensity);
-        renderer.SetPropertyBlock(mpb);
-    }
-
-    GameObject CreateLocalFrag()
-    {
-        var created = GameObject.CreatePrimitive(PrimitiveType.Cube);
-        created.name = "MenuBoomFrag";
-        Object.Destroy(created.GetComponent<Collider>());
-        if (sharedCubeMat != null)
-            created.GetComponent<Renderer>().sharedMaterial = sharedCubeMat;
-        created.SetActive(false);
-        return created;
-    }
-
-    GameObject GetLocalFrag()
-    {
-        if (localFragPool.Count > 0)
-        {
-            var go = localFragPool.Dequeue();
-            DOTween.Kill(go.transform);
-            return go;
-        }
-
-        return CreateLocalFrag();
-    }
-
-    void ReturnLocalFrag(GameObject cube)
-    {
-        if (cube == null) return;
-        DOTween.Kill(cube.transform);
-        cube.SetActive(false);
-        if (stage != null)
-            cube.transform.SetParent(stage, false);
-        localFragPool.Enqueue(cube);
     }
 
     void LateUpdate()
@@ -439,17 +420,55 @@ public class HomeMenuCubeField : MonoBehaviour
             show = main != null && main.activeInHierarchy;
         }
 
-        if (cubeCam != null) cubeCam.enabled = show;
-        if (targetImage != null) targetImage.enabled = show;
+        if (show && !wasShowing)
+        {
+            BindRenderTarget();
+            RecalcExplodeHeight();
+            spawnAcc = 0.35f; // 回主页后很快出第一颗
+            if (targetImage != null)
+            {
+                targetImage.texture = rt;
+                targetImage.enabled = true;
+            }
+        }
+        wasShowing = show;
+
+        if (cubeCam != null)
+        {
+            if (show)
+            {
+                if (cubeCam.targetTexture != rt)
+                    BindRenderTarget();
+                cubeCam.enabled = true;
+            }
+            else
+                cubeCam.enabled = false;
+        }
+
+        if (targetImage != null)
+            targetImage.enabled = show;
+
         if (!show) return;
 
         float dt = Time.unscaledDeltaTime;
 
         spawnAcc += dt;
-        if (spawnAcc > 0.9f)
+        if (spawnAcc > 0.42f)
         {
             spawnAcc = 0f;
             SpawnFalling();
+        }
+
+        boomAcc += dt;
+        if (boomAcc > 2.6f)
+        {
+            boomAcc = 0f;
+            bool left = Random.value < 0.5f;
+            float x = left
+                ? Random.Range(-StageHalfW * 0.95f, -StageHalfW * 0.55f)
+                : Random.Range(StageHalfW * 0.55f, StageHalfW * 0.95f);
+            float y = Random.Range(-0.8f, 1.6f);
+            BoomAt(stage.TransformPoint(new Vector3(x, y, FallPlaneLocalZ)), 14);
         }
 
         for (int i = falling.Count - 1; i >= 0; i--)
@@ -457,18 +476,36 @@ public class HomeMenuCubeField : MonoBehaviour
             var c = falling[i];
             if (!c.alive) { falling.RemoveAt(i); continue; }
 
-            c.velocity.y -= 0.35f * dt;
+            c.velocity.y -= 2.8f * dt;
             c.t.localPosition += c.velocity * dt;
             c.t.Rotate(c.angular * dt, Space.Self);
 
-            // 统一落到距底边约 200px 的高度再炸（不再有定时半空爆炸）
             if (c.t.localPosition.y <= explodeLocalY)
             {
-                Vector3 boomPos = c.t.position;
-                boomPos.y = stage.TransformPoint(new Vector3(0f, explodeLocalY, FallPlaneLocalZ)).y;
-                PlayGameExplosion(boomPos, c.color, Mathf.Clamp(c.size * 0.45f, 0.08f, 0.16f), 2);
+                if (Random.value < 0.65f)
+                    BoomAt(c.t.position, 10);
                 RecycleFalling(c);
                 falling.RemoveAt(i);
+            }
+        }
+
+        for (int i = bits.Count - 1; i >= 0; i--)
+        {
+            var b = bits[i];
+            if (!b.alive) { bits.RemoveAt(i); continue; }
+
+            b.velocity.y -= 6.5f * dt;
+            b.t.position += b.velocity * dt;
+            b.t.Rotate(b.angular * dt, Space.Self);
+            b.life -= dt;
+
+            float a = Mathf.Clamp01(b.life / b.lifeMax);
+            b.t.localScale = Vector3.one * (b.startSize * a);
+
+            if (b.life <= 0f)
+            {
+                RecycleBit(b);
+                bits.RemoveAt(i);
             }
         }
     }
@@ -478,6 +515,15 @@ public class HomeMenuCubeField : MonoBehaviour
         c.alive = false;
         c.t.gameObject.SetActive(false);
         fallPool.Enqueue(c);
+    }
+
+    void RecycleBit(BoomBit b)
+    {
+        b.alive = false;
+        b.t.gameObject.SetActive(false);
+        if (stage != null)
+            b.t.SetParent(stage, false);
+        bitPool.Enqueue(b);
     }
 
     void OnDestroy()
@@ -495,5 +541,12 @@ public class HomeMenuCubeField : MonoBehaviour
             Destroy(sharedCubeMat);
             sharedCubeMat = null;
         }
+    }
+
+    static void SetLayerRecursive(GameObject go, int layer)
+    {
+        go.layer = layer;
+        for (int i = 0; i < go.transform.childCount; i++)
+            SetLayerRecursive(go.transform.GetChild(i).gameObject, layer);
     }
 }

@@ -35,7 +35,7 @@ public class UIManager : MonoBehaviour
 
     void Start()
     {
-        LocalizationManager.LoadLanguage(Language.English);
+        LocalizationManager.LoadSavedLanguage();
         Debug.Log(LocalizationManager.GetText("ClearBlocks", 5, 60));
         // startButton.onClick.AddListener(OnStartButtonClicked);
         // retryButton.onClick.AddListener(OnRetryButtonClicked);
@@ -429,16 +429,13 @@ public class UIManager : MonoBehaviour
     }
     
     public void GoButtonClicked(){
-        // 进关前确保加载页已收起
-        Hide("ready");
-
         // 第一关进引导：不要 3-2-1 倒计时
         if (StatusContant.levelIndex == 1)
         {
             BeginGameplayAfterCountdown();
             return;
         }
-        // 其它关：加载完后先 3-2-1，再真正进关
+        // 其它关：加载完后先 3-2-1（ready 遮罩仍在），倒计时完再进关收遮罩
         LevelStartCountdown.PlayThen(BeginGameplayAfterCountdown);
     }
 

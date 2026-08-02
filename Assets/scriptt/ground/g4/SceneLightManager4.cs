@@ -259,4 +259,50 @@ public class SceneLightManager4 : MonoBehaviour
         panelMaterial.DOColor(color, 0.2f);
         ApplyWall();
     }
+
+    /// <summary>方块撞墙：墙面 / 面板短暂闪红后恢复。</summary>
+    public void FlashWallHitRed(float duration = 0.28f)
+    {
+        duration = Mathf.Max(0.12f, duration);
+        FlashMatRed(wallMaterial, duration, restoreWall: true);
+        FlashMatRed(panelMaterial, duration, restoreWall: false);
+    }
+
+    void FlashMatRed(Material mat, float duration, bool restoreWall)
+    {
+        if (mat == null) return;
+
+        string prop = null;
+        if (mat.HasProperty("_BaseColor")) prop = "_BaseColor";
+        else if (mat.HasProperty("_Color")) prop = "_Color";
+        if (prop == null) return;
+
+        DOTween.Kill(mat, "WallHitRed");
+        Color rest = mat.GetColor(prop);
+        Color flash = new Color(1f, 0.05f, 0.05f, Mathf.Max(rest.a, 0.9f));
+        mat.SetColor(prop, flash);
+
+        if (mat.HasProperty("_EmissionColor"))
+        {
+            mat.EnableKeyword("_EMISSION");
+            Color e0 = mat.GetColor("_EmissionColor");
+            mat.SetColor("_EmissionColor", new Color(1.4f, 0.08f, 0.08f, 1f));
+            mat.DOColor(e0, "_EmissionColor", duration)
+                .SetEase(Ease.OutQuad)
+                .SetId("WallHitRed")
+                .SetTarget(mat)
+                .SetUpdate(true);
+        }
+
+        mat.DOColor(rest, prop, duration)
+            .SetEase(Ease.OutQuad)
+            .SetId("WallHitRed")
+            .SetTarget(mat)
+            .SetUpdate(true)
+            .OnComplete(() =>
+            {
+                if (restoreWall)
+                    ApplyWallImmediate();
+            });
+    }
 }

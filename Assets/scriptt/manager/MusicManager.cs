@@ -43,7 +43,8 @@ public class MusicManager : MonoBehaviour
         musicMain.PlayDownMusic1();
     }
     public void donotMusic(){
-        musicMain.donotMusic();
+        if (musicMain != null)
+            musicMain.donotMusic();
     }
     public void PlayDownBoom(){
         musicMain.PlayDownBoom();

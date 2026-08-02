@@ -27,34 +27,13 @@ public class LocalizedButtonText : MonoBehaviour
             // 切换文本内容
             textComponent.text = LocalizationManager.GetText(localizationKey);
 
-            // 切换对应字体
-            switch (LocalizationManager.CurrentLanguage)
+            // 切换对应字体（同步材质，避免 TMP fallback NRE）
+            TMP_FontAsset font = LocalizationManager.GetCurrentFont();
+            if (font != null)
             {
-                case Language.ChineseSimplified:
-                    if (LocalizationManager.fontChineseSimplified != null)
-                        textComponent.font = LocalizationManager.fontChineseSimplified;
-                    break;
-
-                case Language.Japanese:
-                    if (LocalizationManager.fontJapanese != null)
-                        textComponent.font = LocalizationManager.fontJapanese;
-                    break;
-
-                case Language.Korean:
-                    if (LocalizationManager.fontKorean != null)
-                        textComponent.font = LocalizationManager.fontKorean;
-                    break;
-
-                case Language.Russian:
-                    if (LocalizationManager.fontRussian != null)
-                        textComponent.font = LocalizationManager.fontRussian;
-                    break;
-
-                case Language.English:
-                default:
-                    if (LocalizationManager.fontEnglish != null)
-                        textComponent.font = LocalizationManager.fontEnglish;
-                    break;
+                textComponent.font = font;
+                if (font.material != null)
+                    textComponent.fontSharedMaterial = font.material;
             }
         }
     }

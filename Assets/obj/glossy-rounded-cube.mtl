@@ -1,0 +1,11 @@
+# glossy-shapes-preview single cube
+# baseColor=#F6F6F8 metallic=0.58 smoothness=0.48
+# depth=1.25 ao=0.78 edge=0.72 grad=0.7 round=0.12
+newmtl GlossyRoundedCube
+Ka 0.920000 0.920000 0.940000
+Kd 0.920000 0.920000 0.940000
+Ks 0.550400 0.550400 0.562000
+Ns 106.000
+Ni 1.450000
+d 1.000000
+illum 2

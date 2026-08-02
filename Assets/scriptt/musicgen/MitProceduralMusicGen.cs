@@ -13,7 +13,11 @@ public static class MitProceduralMusicGen
         BoomCubeEnergy = 0,
         ChillPuzzle = 1,
         DarkArcade = 2,
-        Cyberpunk = 3
+        Cyberpunk = 3,
+        /// <summary>得分中段：清透竖琴感，几乎无鼓。</summary>
+        FogClearing = 4,
+        /// <summary>得分高潮：冷色脉动，鼓点克制。</summary>
+        FogCrest = 5
     }
 
     public struct Settings
@@ -183,6 +187,24 @@ public static class MitProceduralMusicGen
         PresetParams p;
         switch (preset)
         {
+            case Preset.FogClearing:
+                // 约 10~15s：D 大调倾向、慢、垫厚、鼓几乎没有
+                p = new PresetParams
+                {
+                    bpm = 84f, rootHz = 146.83f, // D3
+                    bassGain = 0.42f, leadGain = 0.38f, padGain = 0.72f, drumGain = 0.06f,
+                    swing = 0.18f, minor = false, cyber = false
+                };
+                break;
+            case Preset.FogCrest:
+                // 约 15~30s：小调冷脉冲，鼓轻、贝斯更沉
+                p = new PresetParams
+                {
+                    bpm = 112f, rootHz = 123.47f, // B2
+                    bassGain = 0.72f, leadGain = 0.52f, padGain = 0.48f, drumGain = 0.28f,
+                    swing = 0.08f, minor = true, cyber = false
+                };
+                break;
             case Preset.ChillPuzzle:
                 p = new PresetParams
                 {

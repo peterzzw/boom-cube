@@ -65,26 +65,25 @@ public class MusicAnalyzer11 : MonoBehaviour,MusicInterface
 
         //     bars[i] = bar;
         // }
-            id = 11;
-            audioSources = GetComponentsInChildren<AudioSource>();
-            GameObject playerObj = GameObject.FindWithTag("heightLight");
-            GameObject playerObj2 = GameObject.FindWithTag("Player");
-        
-        if (playerObj2 != null)
+        id = 11;
+        audioSources = GetComponentsInChildren<AudioSource>();
+        TryResolveGameplayRefs();
+    }
+
+    void TryResolveGameplayRefs()
+    {
+        if (gameManager == null)
         {
-            playerController = playerObj2.GetComponent<PlayerController>();
+            GameObject highlight = GameObject.FindWithTag("heightLight");
+            if (highlight != null)
+                gameManager = highlight.GetComponent<DrawHighlightLines>();
         }
-        else
+
+        if (playerController == null)
         {
-            Debug.LogError("找不到名为 'Player2' 的物体！");
-        }
-        if (playerObj != null)
-        {
-            gameManager = playerObj.GetComponent<DrawHighlightLines>();
-        }
-        else
-        {
-            Debug.LogError("找不到名为 'Player' 的物体！");
+            GameObject player = GameObject.FindWithTag("Player");
+            if (player != null)
+                playerController = player.GetComponent<PlayerController>();
         }
     }
      public void stopAllAudio()
@@ -144,79 +143,64 @@ public class MusicAnalyzer11 : MonoBehaviour,MusicInterface
     }
     void Update()
     {
-        if (audioSources[1].isPlaying){
+        if (audioSources == null || audioSources.Length < 2 || audioSources[1] == null)
+            return;
+
+        if (audioSources[1].isPlaying && bars != null)
+        {
             float[] spectrum = new float[barCount];
             audioSources[1].GetSpectrumData(spectrum, 0, FFTWindow.BlackmanHarris);
 
             for (int i = 0; i < barCount; i++)
             {
+                if (bars[i] == null)
+                    continue;
+
                 float height = Mathf.Clamp(spectrum[i] * scaleMultiplier, 0.1f, 20f);
 
-                // 设置柱子高度（只改 y）
                 Vector3 scale = bars[i].transform.localScale;
                 scale.y = height;
                 bars[i].transform.localScale = scale;
 
-                // 向上移动，使柱子的底部贴在父物体 y = 0 的位置
                 Vector3 pos = bars[i].transform.localPosition;
                 pos.y = height / 2f;
                 bars[i].transform.localPosition = pos;
             }
         }
+
         if (!audioSources[1].isPlaying && !isMusicStopped)
         {
             isMusicStopped = true;
             OnMusicStopped();
         }
-        if (audioSources[1].isPlaying)
+
+        if (!audioSources[1].isPlaying)
+            return;
+
+        TryResolveGameplayRefs();
+
+        audioSources[1].GetSpectrumData(spectrum, 0, FFTWindow.BlackmanHarris);
+
+        float lowFrequencyEnergy = GetLowFrequencyEnergy();
+        if (lowFrequencyEnergy > 0.2f && Time.time - lastBeatTime > 0.2f)
         {
-            // 获取频谱数据
-            audioSources[1].GetSpectrumData(spectrum, 0, FFTWindow.BlackmanHarris);
-
-            // 检测低频部分的变化
-            float lowFrequencyEnergy = GetLowFrequencyEnergy();
-
-            // 如果频谱值的变化超过阈值，表示检测到一个节奏点
-            if (lowFrequencyEnergy > 0.2f && Time.time - lastBeatTime > 0.2f)
-            {
-                // 更新节奏点的时间
-                float timeBetweenBeats = Time.time - lastBeatTime;
-
-                // 计算 BPM（60秒 / 每拍时间）
-                bpm = 60f / timeBetweenBeats;
-
-                // 更新上一个节奏点的时间
-                lastBeatTime = Time.time;
-                // 或者：
-                // playerController = GameObject.Find("Player").GetComponent<PlayerController>();
-                playerController.MusicDong(); // 调用主类方法
-                                              // 输出检测到的节奏和当前 BPM
-
-            }
-            int currentSecond = Mathf.FloorToInt(audioSources[0].time);
-            foreach (var (time, eventId) in timeEventMap)
-            {
-                if (currentSecond == time && currentSecond != mstime)
-                {
-                    // gameManager.index = eventId;
-                    mstime = time;
-                    Debug.Log(eventId);
-                    gameManager.changeMusColor(eventId);
-                }
-            }
+            float timeBetweenBeats = Time.time - lastBeatTime;
+            bpm = 60f / timeBetweenBeats;
+            lastBeatTime = Time.time;
+            if (playerController != null)
+                playerController.MusicDong();
         }
-         if (audioSources[0].isPlaying)
+
+        if (gameManager == null || audioSources[0] == null)
+            return;
+
+        int currentSecond = Mathf.FloorToInt(audioSources[0].time);
+        foreach (var (time, eventId) in timeEventMap)
         {
-            int currentSecond = Mathf.FloorToInt(audioSources[0].time);
-            foreach (var (time, eventId) in timeEventMap)
+            if (currentSecond == time && currentSecond != mstime)
             {
-                if (currentSecond == time && currentSecond != mstime)
-                {
-                    // gameManager.index = eventId;
-                    mstime = time;
-                    Debug.Log(eventId);
-                    gameManager.changeMusColor(eventId);
-                }
+                mstime = time;
+                gameManager.changeMusColor(eventId);
             }
         }
         // Debug.Log(currentSecond);

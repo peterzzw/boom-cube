@@ -248,8 +248,9 @@ public class ClearFogScatterVideo : MonoBehaviour
             peakLooping = false;
             if (player != null && player.isPlaying) player.Pause();
             if (playerB != null && playerB.isPlaying) playerB.Pause();
-            // 第 1 关：片还在，换成纯黑材质（不要 enabled=false，否则回关会露第二关残留）
-            ApplyBlackBackdropInternal();
+            // 第 3 关雨滴玻璃会接管 Quad，这里不要刷成黑底盖掉
+            if (!LevelAtmosphereGate.UsesRainGlassAtmosphere)
+                ApplyBlackBackdropInternal();
             return;
         }
 

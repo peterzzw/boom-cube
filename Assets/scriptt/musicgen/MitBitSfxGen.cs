@@ -198,19 +198,18 @@ public static class MitBitSfxGen
     /// <summary>撞墙：闷击 thrud，避免尖锐扫频/高频刺耳</summary>
     static float[] BuildWall()
     {
-        float[] buf = Alloc(0.11f);
-        // 低频主体撞击
-        WriteTone(buf, 0, (int)(SampleRate * 0.055f), 95f, 0.55f, true, false, 48f, 0.55f);
-        // 很轻的中频木头感，不加三角波刺音
-        WriteTone(buf, (int)(SampleRate * 0.008f), (int)(SampleRate * 0.04f), 180f, 0.22f, true, false, 40f, 0.35f);
-        // 极轻噪声尾，短促衰减
+        float[] buf = Alloc(0.13f);
+        // 低频主体撞击（略加重，保证能听见）
+        WriteTone(buf, 0, (int)(SampleRate * 0.06f), 88f, 0.72f, true, false, 48f, 0.55f);
+        WriteTone(buf, (int)(SampleRate * 0.006f), (int)(SampleRate * 0.045f), 160f, 0.32f, true, false, 40f, 0.35f);
+        // 短促噪声尾
         for (int i = 0; i < buf.Length; i++)
         {
             float t = i / (float)SampleRate;
-            buf[i] += Noise(i, 91) * 0.045f * Mathf.Exp(-t * 38f);
+            buf[i] += Noise(i, 91) * 0.07f * Mathf.Exp(-t * 36f);
         }
-        SoftClip(buf, 1.1f);
-        NormalizePeak(buf, 0.72f);
+        SoftClip(buf, 1.15f);
+        NormalizePeak(buf, 0.9f);
         return buf;
     }
 

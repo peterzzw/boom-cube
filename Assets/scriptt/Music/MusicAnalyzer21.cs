@@ -58,24 +58,26 @@ public class MusicAnalyzer21 : MonoBehaviour,MusicInterface
     {
         // 音乐停止时调用的方法
         Debug.Log("音乐已停止，调用其他方法！");
-        playerController.main();
+        TryResolvePlayer();
+        if (playerController != null)
+            playerController.main();
         // 在这里可以执行其他操作
     }
     // Start is called before the first frame update
     void Start()
     {
         audioSources = GetComponentsInChildren<AudioSource>();
-        GameObject playerObj2 = GameObject.FindWithTag("Player");
-        
-        if (playerObj2 != null)
-        {
-            playerController = playerObj2.GetComponent<PlayerController>();
-        }
-        else
-        {
-            Debug.LogError("找不到名为 'Player2' 的物体！");
-        }
-       
+        TryResolvePlayer();
+    }
+
+    void TryResolvePlayer()
+    {
+        if (playerController != null)
+            return;
+
+        GameObject player = GameObject.FindWithTag("Player");
+        if (player != null)
+            playerController = player.GetComponent<PlayerController>();
     }
 
     // Update is called once per frame

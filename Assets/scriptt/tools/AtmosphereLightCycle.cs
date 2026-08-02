@@ -1,13 +1,20 @@
 using UnityEngine;
 using DG.Tweening;
+using System.Collections;
+using System.Text;
 
 /// <summary>
-/// 方块落地时驱动 Directional Light (3)：随机旋转 + 亮度过渡。
-/// 第二章由 LevelAtmosphereGate 打开 CycleEnabled。
+/// 方块落地时驱动 cMain/c1/Directional Light (3)：随机旋转 + 亮度过渡。
+/// 第二章由 LevelAtmosphereGate 打开 CycleEnabled；回第一章强制还原 intensity=1。
 /// </summary>
 public class AtmosphereLightCycle : MonoBehaviour
 {
     public static AtmosphereLightCycle Instance { get; private set; }
+
+    public const string LightObjectName = "Directional Light (3)";
+    public const float Chapter1Intensity = 1f;
+    public static readonly Vector3 Chapter1Euler = new Vector3(68.162f, 0.662f, 0.25f);
+    public static readonly Color Chapter1Color = new Color(0.3301887f, 0.3301887f, 0.3301887f, 1f);
 
     [System.Serializable]
     public struct LightPreset
@@ -18,7 +25,7 @@ public class AtmosphereLightCycle : MonoBehaviour
         [Min(0f)] public float intensity;
     }
 
-    [Header("目标灯光")]
+    [Header("目标灯光（运行时自动绑 cMain/c1/Directional Light (3)）")]
     public Light targetLight;
     public Transform lightTransform;
 
@@ -40,91 +47,181 @@ public class AtmosphereLightCycle : MonoBehaviour
     {
         new LightPreset
         {
-            name = "默认",
-            localEulerAngles = new Vector3(68f, 0.7f, 0.25f),
-            color = new Color(0.33f, 0.33f, 0.33f, 1f),
-            intensity = 1f
+            name = "第一章默认",
+            localEulerAngles = Chapter1Euler,
+            color = Chapter1Color,
+            intensity = Chapter1Intensity
         },
         new LightPreset
         {
             name = "默认2",
-            localEulerAngles = new Vector3(68f, 0.7f, 0.25f),
-            color = new Color(0.33f, 0.33f, 0.33f, 1f),
+            localEulerAngles = Chapter1Euler,
+            color = Chapter1Color,
             intensity = 1.5f
         },
         new LightPreset
         {
             name = "默认3",
-            localEulerAngles = new Vector3(68f, 0.7f, 0.25f),
-            color = new Color(0.33f, 0.33f, 0.33f, 1f),
+            localEulerAngles = Chapter1Euler,
+            color = Chapter1Color,
             intensity = 2f
         },
         new LightPreset
         {
             name = "默认4",
-            localEulerAngles = new Vector3(68f, 0.7f, 0.25f),
-            color = new Color(0.33f, 0.33f, 0.33f, 1f),
+            localEulerAngles = Chapter1Euler,
+            color = Chapter1Color,
             intensity = 2.5f
         }
     };
 
     int currentIndex = -1;
     Sequence transitionSequence;
-    Vector3 baseEuler = new Vector3(68.162f, 0.662f, 0.25f);
-    Color baseColor = new Color(0.33f, 0.33f, 0.33f, 1f);
+    Vector3 baseEuler = Chapter1Euler;
+    Color baseColor = Chapter1Color;
     bool capturedBase;
     int lastColorIndex = -1;
+    Coroutine restoreRoutine;
 
-    /// <summary>落地切色板：冷暖交替，避免总是灰白。</summary>
+    /// <summary>非第二章时 LateUpdate 持续把 Directional Light (3) 锁回预设。</summary>
+    public static bool LockToChapter1Preset;
+
     static readonly Color[] LandLightColors =
     {
-        new Color(1.00f, 0.92f, 0.82f), // 暖白
-        new Color(0.78f, 0.90f, 1.00f), // 冰蓝
-        new Color(1.00f, 0.72f, 0.55f), // 琥珀
-        new Color(0.70f, 1.00f, 0.88f), // 薄荷
-        new Color(0.92f, 0.70f, 1.00f), // 淡紫
-        new Color(1.00f, 0.55f, 0.62f), // 玫瑰
-        new Color(0.55f, 0.95f, 1.00f), // 青蓝
-        new Color(1.00f, 0.95f, 0.45f), // 电黄
-        new Color(0.85f, 0.85f, 1.00f), // 月光蓝白
-        new Color(1.00f, 0.82f, 0.70f), // 肤暖橙
+        new Color(1.00f, 0.92f, 0.82f),
+        new Color(0.78f, 0.90f, 1.00f),
+        new Color(1.00f, 0.72f, 0.55f),
+        new Color(0.70f, 1.00f, 0.88f),
+        new Color(0.92f, 0.70f, 1.00f),
+        new Color(1.00f, 0.55f, 0.62f),
+        new Color(0.55f, 0.95f, 1.00f),
+        new Color(1.00f, 0.95f, 0.45f),
+        new Color(0.85f, 0.85f, 1.00f),
+        new Color(1.00f, 0.82f, 0.70f),
     };
 
-    /// <summary>落地切灯光。第二章开启。</summary>
     public static bool CycleEnabled = false;
 
     void Awake()
     {
         Instance = this;
-        ResolveLightReference();
+        ResolveLightReference(true);
+    }
+
+    void LateUpdate()
+    {
+        if (!LockToChapter1Preset || CycleEnabled || ChapterUtil.IsChapter2)
+            return;
+
+        ApplyChapter1PresetNow(silent: true);
     }
 
     void OnDestroy()
     {
-        transitionSequence?.Kill();
+        transitionSequence?.Kill(false);
         if (Instance == this)
             Instance = null;
     }
 
-    /// <summary>进第二章时点亮主光，避免黑底上看不见方块。</summary>
-    public static void EnsureReadyForChapter2()
+    public static LightPreset GetChapter1Preset()
     {
-        if (Instance == null)
+        return new LightPreset
         {
-            GameObject host = new GameObject("AtmosphereLightCycle");
-            DontDestroyOnLoad(host);
-            Instance = host.AddComponent<AtmosphereLightCycle>();
+            name = "第一章默认",
+            localEulerAngles = Chapter1Euler,
+            color = Chapter1Color,
+            intensity = Chapter1Intensity
+        };
+    }
+
+    /// <summary>回第一章：锁死 cMain/c1/Directional Light (3)，intensity=1。</summary>
+    public static void RestoreChapter1Light()
+    {
+        CycleEnabled = false;
+        LockToChapter1Preset = true;
+        EnsureInstance();
+        Instance.ApplyChapter1PresetNow(silent: false);
+        if (Instance.restoreRoutine != null)
+            Instance.StopCoroutine(Instance.restoreRoutine);
+        Instance.restoreRoutine = Instance.StartCoroutine(Instance.RestoreChapter1NextFrames());
+    }
+
+    IEnumerator RestoreChapter1NextFrames()
+    {
+        for (int i = 0; i < 8; i++)
+        {
+            ApplyChapter1PresetNow(silent: i > 0);
+            yield return null;
+        }
+        restoreRoutine = null;
+    }
+
+    void ApplyChapter1PresetNow(bool silent)
+    {
+        Light lit = FindDirectionalLight3();
+        if (lit == null)
+        {
+            if (!silent)
+                Debug.LogWarning("[AtmosphereLightCycle] 找不到节点 cMain/c1/Directional Light (3)");
+            return;
         }
 
-        if (!Instance.ResolveLightReference())
+        targetLight = lit;
+        lightTransform = lit.transform;
+
+        // Kill(false)：不要 complete 到二章动画终点（高 intensity）
+        transitionSequence?.Kill(false);
+        transitionSequence = null;
+        lightTransform.DOKill(false);
+        DOTween.Kill(lit, false);
+        DOTween.Kill(lightTransform, false);
+
+        lightTransform.localEulerAngles = Chapter1Euler;
+        lit.enabled = true;
+        lit.color = Chapter1Color;
+        lit.intensity = Chapter1Intensity;
+
+        baseEuler = Chapter1Euler;
+        baseColor = Chapter1Color;
+        capturedBase = true;
+        currentIndex = 0;
+        lastColorIndex = -1;
+
+        if (!silent)
+        {
+            Debug.Log(
+                $"[AtmosphereLightCycle] 已还原 {GetTransformPath(lightTransform)} " +
+                $"intensity={lit.intensity} (目标={Chapter1Intensity}) id={lit.GetInstanceID()}");
+        }
+    }
+
+    static void EnsureInstance()
+    {
+        if (Instance != null)
             return;
 
-        EnsureLightCastsShadows(Instance.targetLight);
-        Instance.targetLight.enabled = true;
-        if (Instance.targetLight.intensity < 1.2f)
-            Instance.targetLight.intensity = 2.2f;
-        if (Instance.targetLight.color.maxColorComponent < 0.2f)
-            Instance.targetLight.color = new Color(0.92f, 0.92f, 0.94f, 1f);
+        GameObject host = new GameObject("AtmosphereLightCycle");
+        DontDestroyOnLoad(host);
+        Instance = host.AddComponent<AtmosphereLightCycle>();
+    }
+
+    public static void EnsureReadyForChapter2()
+    {
+        LockToChapter1Preset = false;
+        EnsureInstance();
+
+        Light lit = FindDirectionalLight3();
+        if (lit == null)
+            return;
+
+        Instance.targetLight = lit;
+        Instance.lightTransform = lit.transform;
+        EnsureLightCastsShadows(lit);
+        lit.enabled = true;
+        if (lit.intensity < 1.2f)
+            lit.intensity = 2.2f;
+        if (lit.color.maxColorComponent < 0.2f)
+            lit.color = new Color(0.92f, 0.92f, 0.94f, 1f);
     }
 
     public static void CycleNext()
@@ -132,24 +229,15 @@ public class AtmosphereLightCycle : MonoBehaviour
         if (!CycleEnabled)
             return;
 
-        if (Instance == null)
-        {
-            GameObject host = new GameObject("AtmosphereLightCycle");
-            DontDestroyOnLoad(host);
-            Instance = host.AddComponent<AtmosphereLightCycle>();
-        }
-
+        EnsureInstance();
         Instance.DoCycleNext();
     }
 
     public static Color GetCurrentLightColor(Color fallback = default)
     {
-        if (Instance != null)
-        {
-            Instance.ResolveLightReference();
-            if (Instance.targetLight != null)
-                return Instance.targetLight.color;
-        }
+        Light lit = FindDirectionalLight3();
+        if (lit != null)
+            return lit.color;
 
         if (SceneLightManager4.Instance != null)
         {
@@ -164,29 +252,111 @@ public class AtmosphereLightCycle : MonoBehaviour
             }
             if (mgr.mainLight1 != null && mgr.mainLight1.enabled)
                 return mgr.mainLight1.color;
-            if (mgr.emissiveMaterial != null && mgr.emissiveMaterial.HasProperty("_EmissionColor"))
-            {
-                Color emission = mgr.emissiveMaterial.GetColor("_EmissionColor");
-                if (emission.maxColorComponent > 0.01f)
-                    return emission;
-            }
         }
 
         return fallback.a > 0f ? fallback : Color.white;
     }
 
+    /// <summary>专门找 Hierarchy 里用户指的那个节点：cMain → c1 → Directional Light (3)。</summary>
+    public static Light FindDirectionalLight3()
+    {
+        // 1) 标签 cMain / 子节点 c1 / Directional Light (3)
+        GameObject cMain = null;
+        try { cMain = GameObject.FindWithTag("cMain"); } catch { /* tag 未定义 */ }
+        if (cMain == null)
+            cMain = GameObject.Find("cMain");
+
+        if (cMain != null)
+        {
+            Transform c1 = cMain.transform.Find("c1");
+            if (c1 != null)
+            {
+                Transform lightTr = c1.Find(LightObjectName);
+                if (lightTr != null)
+                {
+                    Light lit = lightTr.GetComponent<Light>();
+                    if (lit != null)
+                        return lit;
+                }
+
+                // 容错：c1 下深度搜索同名
+                lightTr = FindChildRecursive(c1, LightObjectName);
+                if (lightTr != null)
+                {
+                    Light lit = lightTr.GetComponent<Light>();
+                    if (lit != null)
+                        return lit;
+                }
+            }
+        }
+
+        // 2) 全场景含未激活：只要名字完全匹配的 Directional
+        var lights = Object.FindObjectsOfType<Light>(true);
+        for (int i = 0; i < lights.Length; i++)
+        {
+            Light lit = lights[i];
+            if (lit == null || lit.type != LightType.Directional)
+                continue;
+            if (lit.gameObject.name != LightObjectName)
+                continue;
+            // 优先挂在 c1 下的那盏
+            if (lit.transform.parent != null && lit.transform.parent.name == "c1")
+                return lit;
+        }
+
+        for (int i = 0; i < lights.Length; i++)
+        {
+            Light lit = lights[i];
+            if (lit != null && lit.type == LightType.Directional && lit.gameObject.name == LightObjectName)
+                return lit;
+        }
+
+        return null;
+    }
+
+    static Transform FindChildRecursive(Transform root, string name)
+    {
+        if (root == null)
+            return null;
+        for (int i = 0; i < root.childCount; i++)
+        {
+            Transform child = root.GetChild(i);
+            if (child.name == name)
+                return child;
+            Transform nested = FindChildRecursive(child, name);
+            if (nested != null)
+                return nested;
+        }
+        return null;
+    }
+
+    static string GetTransformPath(Transform t)
+    {
+        if (t == null)
+            return "(null)";
+        var sb = new StringBuilder(t.name);
+        Transform p = t.parent;
+        while (p != null)
+        {
+            sb.Insert(0, p.name + "/");
+            p = p.parent;
+        }
+        return sb.ToString();
+    }
+
     void DoCycleNext()
     {
-        if (!ResolveLightReference())
+        Light lit = FindDirectionalLight3();
+        if (lit == null)
             return;
 
+        targetLight = lit;
+        lightTransform = lit.transform;
         CaptureBaseOnce();
 
-        // 第二章：每次落地随机朝向 + 随机亮度 + 色板换色
         Vector3 angles = RandomizeLightAngles(baseEuler);
         float intensity = Random.Range(intensityMin, intensityMax);
         Color color = PickLandLightColor();
-        // 亮度高时略提饱和感，低时略压暗
         float colorMul = Mathf.Lerp(0.85f, 1.2f, Mathf.InverseLerp(intensityMin, intensityMax, intensity));
         color *= colorMul;
         color.a = 1f;
@@ -217,10 +387,8 @@ public class AtmosphereLightCycle : MonoBehaviour
         if (capturedBase || lightTransform == null || targetLight == null)
             return;
 
-        baseEuler = lightTransform.localEulerAngles;
-        baseColor = targetLight.color;
-        if (baseColor.maxColorComponent < 0.05f)
-            baseColor = new Color(0.33f, 0.33f, 0.33f, 1f);
+        baseEuler = Chapter1Euler;
+        baseColor = Chapter1Color;
         capturedBase = true;
     }
 
@@ -234,10 +402,14 @@ public class AtmosphereLightCycle : MonoBehaviour
 
     public void ApplyPreset(LightPreset preset, bool animate)
     {
-        if (!ResolveLightReference())
+        Light lit = FindDirectionalLight3();
+        if (lit == null)
             return;
 
-        transitionSequence?.Kill();
+        targetLight = lit;
+        lightTransform = lit.transform;
+
+        transitionSequence?.Kill(false);
         EnsureLightCastsShadows(targetLight);
 
         if (!animate || transitionDuration <= 0f)
@@ -251,23 +423,26 @@ public class AtmosphereLightCycle : MonoBehaviour
         Vector3 startEuler = lightTransform.localEulerAngles;
         Color startColor = targetLight.color;
         float startIntensity = targetLight.intensity;
+        Transform tf = lightTransform;
+        Light light = targetLight;
 
         transitionSequence = DOTween.Sequence();
         transitionSequence.Join(
             DOVirtual.Float(0f, 1f, transitionDuration, t =>
             {
-                lightTransform.localEulerAngles = new Vector3(
+                if (tf == null) return;
+                tf.localEulerAngles = new Vector3(
                     Mathf.LerpAngle(startEuler.x, preset.localEulerAngles.x, t),
                     Mathf.LerpAngle(startEuler.y, preset.localEulerAngles.y, t),
                     Mathf.LerpAngle(startEuler.z, preset.localEulerAngles.z, t));
             }).SetEase(transitionEase));
 
         transitionSequence.Join(
-            DOTween.To(() => startColor, c => targetLight.color = c, preset.color, transitionDuration)
+            DOTween.To(() => startColor, c => { if (light != null) light.color = c; }, preset.color, transitionDuration)
                 .SetEase(transitionEase));
 
         transitionSequence.Join(
-            DOTween.To(() => startIntensity, v => targetLight.intensity = v, preset.intensity, transitionDuration)
+            DOTween.To(() => startIntensity, v => { if (light != null) light.intensity = v; }, preset.intensity, transitionDuration)
                 .SetEase(transitionEase));
     }
 
@@ -284,40 +459,21 @@ public class AtmosphereLightCycle : MonoBehaviour
             light.shadowNormalBias = 0.2f;
     }
 
-    bool ResolveLightReference()
+    bool ResolveLightReference(bool forceRefresh = false)
     {
-        if (targetLight != null && lightTransform != null)
+        if (!forceRefresh && targetLight != null && lightTransform != null)
             return true;
 
-        Transform lightTr = null;
-
-        GameObject cMain = GameObject.FindWithTag("cMain");
-        if (cMain != null)
+        Light lit = FindDirectionalLight3();
+        if (lit == null)
         {
-            Transform c1 = cMain.transform.Find("c1");
-            if (c1 != null)
-                lightTr = c1.Find("Directional Light (3)");
-        }
-
-        if (lightTr == null)
-        {
-            var lights = Object.FindObjectsOfType<Light>(true);
-            for (int i = 0; i < lights.Length; i++)
-            {
-                if (lights[i] != null && lights[i].type == LightType.Directional
-                    && lights[i].name == "Directional Light (3)")
-                {
-                    lightTr = lights[i].transform;
-                    break;
-                }
-            }
-        }
-
-        if (lightTr == null)
+            targetLight = null;
+            lightTransform = null;
             return false;
+        }
 
-        lightTransform = lightTr;
-        targetLight = lightTr.GetComponent<Light>();
-        return targetLight != null;
+        targetLight = lit;
+        lightTransform = lit.transform;
+        return true;
     }
 }

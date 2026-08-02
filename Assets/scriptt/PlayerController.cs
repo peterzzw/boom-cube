@@ -13,6 +13,8 @@ public class PlayerController : MonoBehaviour
     public int lastGroupsIndex = 0;
     public int GroupsIndex = 0;
     private int keyDownFlag = 1;
+    float lastWallHitFeedbackTime = -999f;
+
     public Material newMaterial; // 新材质
     public Material heightPanelmat;
     public List<GroupedDataSaver.DataGroup> allGroups;
@@ -1450,7 +1452,7 @@ public class PlayerController : MonoBehaviour
                 currentPosition.z > 5
             )
             {
-                FlashRed();
+                FlashRed(trs);
                 return false;
             }
         }
@@ -1458,12 +1460,105 @@ public class PlayerController : MonoBehaviour
     }
     public void FlashRed(float duration = 0.3f)
     {
-        MainManager.donotMusic();
+        FlashRed(Vector3.zero, duration);
+    }
+
+    public void FlashRed(Vector3 moveDelta, float duration = 0.3f)
+    {
+        // 碰壁反馈：音效节流 + 闪红/发光；火花只在贴墙那一侧。
+        float now = Time.unscaledTime;
+        bool pulse = now - lastWallHitFeedbackTime >= 0.12f;
+        if (pulse)
+        {
+            lastWallHitFeedbackTime = now;
+            try { MainManager.donotMusic(); } catch { /* MusicManager 未就绪时仍走视觉 */ }
+            if (moveDelta.sqrMagnitude > 0.01f)
+                SpawnWallHitSparks(moveDelta);
+        }
+
+        if (clones == null) return;
         foreach (GameObject clone in clones)
         {
             if (clone == null) continue;
             GameUtils.PlayFlashRed(clone.transform, duration);
         }
+    }
+
+    /// <summary>
+    /// 只在会撞墙的小方块上，于「朝墙那一面的中心」喷火花。
+    /// 面中心用外观网格包围盒算（轴心常不在几何中心，不能用 position±0.5）。
+    /// </summary>
+    void SpawnWallHitSparks(Vector3 moveDelta)
+    {
+        if (clones == null || clones.Count == 0) return;
+
+        for (int i = 0; i < clones.Count; i++)
+        {
+            GameObject clone = clones[i];
+            if (clone == null) continue;
+
+            Vector3 p = clone.transform.position;
+            Vector3 next = p + moveDelta;
+            bool hitLeft = next.x < -4f;
+            bool hitRight = next.x > 5f;
+            bool hitBack = next.z < -4f;
+            bool hitFront = next.z > 5f;
+            if (!hitLeft && !hitRight && !hitBack && !hitFront) continue;
+
+            if (!TryGetBlockVisualBounds(clone.transform, out Bounds wb))
+                wb = new Bounds(p, Vector3.one);
+
+            bool preferX = Mathf.Abs(moveDelta.x) >= Mathf.Abs(moveDelta.z);
+            Vector3 faceCenter = wb.center;
+            Vector3 outward = Vector3.zero;
+
+            if (preferX && (hitLeft || hitRight))
+            {
+                if (hitLeft) { faceCenter.x = wb.min.x; outward = Vector3.left; }
+                else { faceCenter.x = wb.max.x; outward = Vector3.right; }
+                // 该面中心：左右取边界，上下/前后用包围盒中心
+                faceCenter.y = wb.center.y;
+                faceCenter.z = wb.center.z;
+            }
+            else if (hitBack || hitFront)
+            {
+                if (hitBack) { faceCenter.z = wb.min.z; outward = Vector3.back; }
+                else { faceCenter.z = wb.max.z; outward = Vector3.forward; }
+                faceCenter.x = wb.center.x;
+                faceCenter.y = wb.center.y;
+            }
+            else if (hitLeft || hitRight)
+            {
+                if (hitLeft) { faceCenter.x = wb.min.x; outward = Vector3.left; }
+                else { faceCenter.x = wb.max.x; outward = Vector3.right; }
+                faceCenter.y = wb.center.y;
+                faceCenter.z = wb.center.z;
+            }
+
+            if (outward.sqrMagnitude < 0.01f) continue;
+            Color col = GameUtils.GetBlockVisualColor(clone.transform);
+            WallHitSparkFx.BurstAt(faceCenter, outward, col);
+        }
+    }
+
+    static bool TryGetBlockVisualBounds(Transform blockRoot, out Bounds bounds)
+    {
+        bounds = default;
+        Renderer[] renderers = GameUtils.GetBlockVisualRenderers(blockRoot);
+        bool any = false;
+        for (int i = 0; i < renderers.Length; i++)
+        {
+            Renderer r = renderers[i];
+            if (r == null || !r.enabled || !r.gameObject.activeInHierarchy) continue;
+            if (!any)
+            {
+                bounds = r.bounds;
+                any = true;
+            }
+            else
+                bounds.Encapsulate(r.bounds);
+        }
+        return any;
     }
     public void HideTsCube(){
         if (tsCubes == null) return;
@@ -3570,7 +3665,6 @@ public class PlayerController : MonoBehaviour
                     || Level1.IsClearTutorialRunning
                     || Level1.IsMoveKeyGuideRunning);
 
-            // if (Input.GetKeyDown(GameUtils.GetKeyForAction("moveforward")))
             if (canControlFallingPiece && Input.GetKey(GameUtils.GetKeyForAction("moveforward")))
             {
                 if (keyDownFlag == 1)
@@ -3585,36 +3679,27 @@ public class PlayerController : MonoBehaviour
                         if (eulerAnglesY == 0)
                         {
                             if (checkMove(new Vector3(0, 0, 1)))
-                            {
                                 moveCube(2, false);
-                            }
                         }
                         if (eulerAnglesY == 90)
                         {
                             if (checkMove(new Vector3(1, 0, 0)))
-                            {
                                 moveCube(1, true);
-                            }
                         }
                         if (eulerAnglesY == 180)
                         {
                             if (checkMove(new Vector3(0, 0, -1)))
-                            {
                                 moveCube(2, true);
-                            }
                         }
                         if (eulerAnglesY == 270)
                         {
                             if (checkMove(new Vector3(-1, 0, 0)))
-                            {
                                 moveCube(1, false);
-                            }
                         }
                     }
                 }
             }
 
-            // if (Input.GetKeyDown(GameUtils.GetKeyForAction("movebackward")))
             if (canControlFallingPiece && Input.GetKey(GameUtils.GetKeyForAction("movebackward")))
             {
                 if (keyDownFlag == 1)
@@ -3629,30 +3714,22 @@ public class PlayerController : MonoBehaviour
                         if (eulerAnglesY == 0)
                         {
                             if (checkMove(new Vector3(0, 0, -1)))
-                            {
                                 moveCube(2, true);
-                            }
                         }
                         if (eulerAnglesY == 90)
                         {
                             if (checkMove(new Vector3(-1, 0, 0)))
-                            {
                                 moveCube(1, false);
-                            }
                         }
                         if (eulerAnglesY == 270)
                         {
                             if (checkMove(new Vector3(1, 0, 0)))
-                            {
                                 moveCube(1, true);
-                            }
                         }
                         if (eulerAnglesY == 180)
                         {
                             if (checkMove(new Vector3(0, 0, 1)))
-                            {
                                 moveCube(2, false);
-                            }
                         }
                     }
                 }
@@ -3672,30 +3749,22 @@ public class PlayerController : MonoBehaviour
                         if (eulerAnglesY == 0)
                         {
                             if (checkMove(new Vector3(-1, 0, 0)))
-                            {
                                 moveCube(1, false);
-                            }
                         }
                         if (eulerAnglesY == 90)
                         {
                             if (checkMove(new Vector3(0, 0, 1)))
-                            {
                                 moveCube(2, false);
-                            }
                         }
                         if (eulerAnglesY == 180)
                         {
                             if (checkMove(new Vector3(1, 0, 0)))
-                            {
                                 moveCube(1, true);
-                            }
                         }
                         if (eulerAnglesY == 270)
                         {
                             if (checkMove(new Vector3(0, 0, -1)))
-                            {
                                 moveCube(2, true);
-                            }
                         }
                     }
                 }
@@ -3715,30 +3784,22 @@ public class PlayerController : MonoBehaviour
                         if (eulerAnglesY == 0)
                         {
                             if (checkMove(new Vector3(1, 0, 0)))
-                            {
                                 moveCube(1, true);
-                            }
                         }
                         if (eulerAnglesY == 90)
                         {
                             if (checkMove(new Vector3(0, 0, -1)))
-                            {
                                 moveCube(2, true);
-                            }
                         }
                         if (eulerAnglesY == 180)
                         {
                             if (checkMove(new Vector3(-1, 0, 0)))
-                            {
                                 moveCube(1, false);
-                            }
                         }
                         if (eulerAnglesY == 270)
                         {
                             if (checkMove(new Vector3(0, 0, 1)))
-                            {
                                 moveCube(2, false);
-                            }
                         }
                     }
                 }

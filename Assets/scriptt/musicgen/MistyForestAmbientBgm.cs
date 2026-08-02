@@ -11,8 +11,8 @@ using UnityEngine.Networking;
 /// - 进关卡开始游戏后才播清晨雾床
 /// - 视频进度 0~4s：随机 10~20 秒计时，到点播指定音效并触发拖尾
 /// - 视频进度 5~8s：另一首音效间隔循环播放
-/// - 视频进度 8~15s：只播「雾林素影」
-/// - 视频进度 >15s：只播「雾林灰影」（≥60% 目标分高潮）
+/// - 视频进度 10~15s：得分中段循环（程序生成 FogClearing）
+/// - 视频进度 15~30s：夜晚虫鸣氛围（安静夜气 + 时不时虫叫，取代 FogCrest）
 /// - 升档加重：短过渡音效 + 拖尾特效
 /// </summary>
 public class MistyForestAmbientBgm : MonoBehaviour
@@ -27,13 +27,12 @@ public class MistyForestAmbientBgm : MonoBehaviour
     const float TransitionDur = 3.2f;
     const float PeakLoopDur = 32f;
     const float BedLoopDur = 32f;
+    const float MidLoopDur = 28f;
 
     const string Zone04StreamingName = "dawn_fog_zone_0_4.mp3";
     const string Zone04AbsolutePath = @"C:\Users\98511\Videos\Captures\7月24日 (2)\7月24日 (2).mp3";
     const string Zone58StreamingName = "dawn_fog_zone_5_8.mp3";
     const string Zone58AbsolutePath = @"C:\Users\98511\Videos\Captures\7月24日 (2)(1).mp3";
-    const string Zone815StreamingName = "dawn_fog_zone_8_15.mp3";
-    const string Zone815AbsolutePath = @"d:\360Downloads\雾林素影 (1).mp3";
     const string Zone815TweenId = "MistyForestZone815";
 
     static readonly string[] TransitionNames = { "", "过渡·微启", "过渡·苏醒", "过渡·脉动" };
@@ -74,16 +73,14 @@ public class MistyForestAmbientBgm : MonoBehaviour
     const float Zone58Vol = 0.58f;
     float nextZone58At = -1f;
 
-    // 视频进度 8~15s：只播「雾林素影」
-    const float Zone815Min = 8f;
+    // 视频进度 10~15s：得分中段新曲
+    const float Zone815Min = 10f;
     const float Zone815Max = 15f;
-    const float Zone815Vol = 0.62f;
+    const float Zone815Vol = 0.60f;
     bool zone815Active;
 
-    // 视频进度 >15s：只播「雾林灰影」
-    const string Zone15PlusStreamingName = "dawn_fog_zone_15_plus.mp3";
-    const string Zone15PlusAbsolutePath = @"d:\360Downloads\雾林灰影 (1).mp3";
-    const float Zone15PlusVol = 0.64f;
+    // 视频进度 15~30s：夜晚虫鸣氛围
+    const float Zone15PlusVol = 0.72f;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Bootstrap()
@@ -196,13 +193,20 @@ public class MistyForestAmbientBgm : MonoBehaviour
 
         yield return LoadZone04Clip();
         yield return LoadZone58Clip();
-        yield return LoadZone815Clip();
-        yield return LoadZone15PlusClip();
+
+        // 10~15 / 15~30：弃用旧 StreamingAssets MP3，改用新预设程序生成
+        yield return null;
+        zone815Clip = BuildScoreMidClip();
+        Debug.Log("[MistyForestAmbientBgm] 10~15s 中段循环已重配: FogClearing");
+
+        yield return null;
+        peakLoopClip = BuildScorePeakClip();
+        Debug.Log("[MistyForestAmbientBgm] 15~30s 已重配: 夜晚虫鸣 NightInsectBed");
 
         if (peakLoopClip == null)
         {
-            peakLoopClip = MistyForestAmbientGen.Generate(4, PeakLoopDur);
-            Debug.Log("[MistyForestAmbientBgm] 雾林灰影未加载，回退生成最高档循环");
+            peakLoopClip = MistyForestAmbientGen.GenerateNightInsectBed(PeakLoopDur);
+            Debug.Log("[MistyForestAmbientBgm] 高潮循环回退 NightInsectBed");
         }
 
         allReady = true;
@@ -213,6 +217,21 @@ public class MistyForestAmbientBgm : MonoBehaviour
             pendingGameplayStart = false;
             StartBedLoop();
         }
+    }
+
+    static AudioClip BuildScoreMidClip()
+    {
+        var settings = MitProceduralMusicGen.Settings.Default(MitProceduralMusicGen.Preset.FogClearing);
+        settings.durationSec = MidLoopDur;
+        settings.seed = 20260802;
+        settings.prompt = "clear soft puzzle pad calm";
+        return MitProceduralMusicGen.GenerateClip(settings, "ScoreMid_FogClearing_v1");
+    }
+
+    static AudioClip BuildScorePeakClip()
+    {
+        // 15~30：夜晚虫鸣（安静底噪 + 稀疏蟋蟀/虫叫），不再用 FogCrest 旋律曲
+        return MistyForestAmbientGen.GenerateNightInsectBed(PeakLoopDur);
     }
 
     IEnumerator LoadZone04Clip()
@@ -233,22 +252,17 @@ public class MistyForestAmbientBgm : MonoBehaviour
             "5~8s");
     }
 
+    // 旧 8~15 / >15 MP3 加载已废弃（保留空壳避免外部引用编译断）
     IEnumerator LoadZone815Clip()
     {
-        yield return LoadMp3Clip(
-            ResolvePath(Zone815StreamingName, Zone815AbsolutePath),
-            "DawnFog_Zone8_15",
-            clip => zone815Clip = clip,
-            "8~15s");
+        zone815Clip = BuildScoreMidClip();
+        yield break;
     }
 
     IEnumerator LoadZone15PlusClip()
     {
-        yield return LoadMp3Clip(
-            ResolvePath(Zone15PlusStreamingName, Zone15PlusAbsolutePath),
-            "DawnFog_Zone15Plus",
-            clip => peakLoopClip = clip,
-            ">15s 雾林灰影");
+        peakLoopClip = BuildScorePeakClip();
+        yield break;
     }
 
     IEnumerator LoadMp3Clip(string path, string clipName, System.Action<AudioClip> assign, string label)
@@ -377,7 +391,7 @@ public class MistyForestAmbientBgm : MonoBehaviour
         nextZone04At = -1f;
         nextZone58At = -1f;
 
-        // 只播雾林素影：关掉床与区间点播
+        // 只播中段新曲：关掉床与区间点播
         FadeBed(0f, 0.7f);
         if (zone04Source != null && zone04Source.isPlaying) zone04Source.Stop();
         if (zone58Source != null && zone58Source.isPlaying) zone58Source.Stop();
@@ -394,7 +408,7 @@ public class MistyForestAmbientBgm : MonoBehaviour
             .SetUpdate(true)
             .SetId(Zone815TweenId);
 
-        Debug.Log("[MistyForestAmbientBgm] 进入 8~15s → 只播雾林素影");
+        Debug.Log("[MistyForestAmbientBgm] 进入 10~15s → 得分中段 FogClearing");
     }
 
     void ExitZone815(bool restoreBed)
@@ -426,7 +440,7 @@ public class MistyForestAmbientBgm : MonoBehaviour
             FadeBed(BedVol, BedFadeSec);
         }
 
-        Debug.Log("[MistyForestAmbientBgm] 离开 8~15s");
+        Debug.Log("[MistyForestAmbientBgm] 离开 10~15s");
     }
 
     void PlayZone04Clip()
@@ -624,9 +638,9 @@ public class MistyForestAmbientBgm : MonoBehaviour
     {
         EnsureSources();
         if (peakLoopClip == null)
-            peakLoopClip = MistyForestAmbientGen.Generate(4, PeakLoopDur);
+            peakLoopClip = MistyForestAmbientGen.GenerateNightInsectBed(PeakLoopDur);
 
-        // 雾床 / 0~8 音效 / 8~15 素影 全部让路 → 只播雾林灰影
+        // 雾床 / 0~8 点播 / 10~15 中段 全部让路 → 只播夜晚虫鸣
         if (zone815Active)
             ExitZone815(restoreBed: false);
         FadeBed(0f, 1.0f);
@@ -659,7 +673,7 @@ public class MistyForestAmbientBgm : MonoBehaviour
         PeakLoopPlaying = true;
         CurrentStage = 4;
         SyncAtmosphereMusicLevel(4);
-        Debug.Log("[MistyForestAmbientBgm] >15s → 只播雾林灰影");
+        Debug.Log("[MistyForestAmbientBgm] 15~30s → 夜晚虫鸣 NightInsectBed");
     }
 
     void StopPeakLoopMusic()

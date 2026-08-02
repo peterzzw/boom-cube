@@ -4,7 +4,7 @@ using UnityEngine;
 
 /// <summary>
 /// 长按加速下落时，给当前下落件挂 TrailRenderer 拖尾；松手/落地清除。
-/// 拖尾挂在方块视觉中心（Renderer.bounds），避免偏到根节点角落。
+/// 拖尾颜色跟方块一致，半透明；挂在方块视觉中心。
 /// </summary>
 public static class FallingBlockAccelTrail
 {
@@ -13,6 +13,7 @@ public static class FallingBlockAccelTrail
     const float StartWidth = 0.55f;
     const float EndWidth = 0.05f;
     const float MinVertexDistance = 0.08f;
+    const float TrailAlpha = 0.8f;
 
     static Material sharedMat;
     static readonly List<TrailRenderer> active = new List<TrailRenderer>(8);
@@ -24,46 +25,25 @@ public static class FallingBlockAccelTrail
             return;
 
         EnsureMaterial();
-        // 每次按下加速换一套赛博色（整组同色，便于辨认）
-        Color trailColor = NextTrailColor();
         for (int i = 0; i < clones.Count; i++)
         {
             GameObject clone = clones[i];
             if (clone == null) continue;
 
             TrailRenderer tr = EnsureTrail(clone);
-            Color c = trailColor;
-            c.a = 1f;
+            Color c = GameUtils.GetBlockVisualColor(clone.transform);
+            // 过暗时退回玩法色，避免拖尾几乎看不见
+            float maxRgb = Mathf.Max(c.r, Mathf.Max(c.g, c.b));
+            if (maxRgb < 0.08f)
+                c = GameUtils.GetActivePlayColor();
+
+            c.a = TrailAlpha;
             tr.startColor = c;
             tr.endColor = new Color(c.r, c.g, c.b, 0f);
             tr.Clear();
             tr.emitting = true;
             active.Add(tr);
         }
-    }
-
-    static int trailColorIndex;
-
-    static readonly Color[] TrailPalette =
-    {
-        new Color(0.15f, 0.95f, 1f),     // 青
-        new Color(0.35f, 1f, 0.45f),     // 绿
-        new Color(1f, 0.35f, 0.85f),     // 品红
-        new Color(1f, 0.85f, 0.2f),      // 黄
-        new Color(0.55f, 0.45f, 1f),     // 紫
-        new Color(1f, 0.45f, 0.25f),     // 橙
-        new Color(0.4f, 0.85f, 1f),      // 冰蓝
-        new Color(0.72f, 0.73f, 0.75f),  // 灰（不用白）
-    };
-
-    static Color NextTrailColor()
-    {
-        // 随机，并避免与上一次完全相同
-        int next = Random.Range(0, TrailPalette.Length);
-        if (next == trailColorIndex && TrailPalette.Length > 1)
-            next = (next + 1 + Random.Range(0, TrailPalette.Length - 1)) % TrailPalette.Length;
-        trailColorIndex = next;
-        return TrailPalette[trailColorIndex];
     }
 
     public static void Clear()
@@ -159,6 +139,14 @@ public static class FallingBlockAccelTrail
             sharedMat.SetColor("_Color", Color.white);
         if (sharedMat.HasProperty("_Surface"))
             sharedMat.SetFloat("_Surface", 1f); // Transparent
+        if (sharedMat.HasProperty("_Blend"))
+            sharedMat.SetFloat("_Blend", 0f); // Alpha
+        if (sharedMat.HasProperty("_SrcBlend"))
+            sharedMat.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+        if (sharedMat.HasProperty("_DstBlend"))
+            sharedMat.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+        if (sharedMat.HasProperty("_ZWrite"))
+            sharedMat.SetFloat("_ZWrite", 0f);
         sharedMat.renderQueue = 3000;
     }
 }

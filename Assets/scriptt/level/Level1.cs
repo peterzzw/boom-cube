@@ -777,7 +777,7 @@ public class Level1:MonoBehaviour,LevelInterface{
             ApplyKeyGuideTipLayout(texts[0]);
             texts[0].text = LocalizationManager.GetText(hintKey);
             texts[0].gameObject.SetActive(true);
-            texts[0].ForceMeshUpdate(true);
+            SafeForceMeshUpdate(texts[0]);
             if (keyGuideProgress != null)
                 keyGuideProgress.Relayout(texts[0]);
         }
@@ -1049,7 +1049,7 @@ public class Level1:MonoBehaviour,LevelInterface{
                 else
                     ApplyClearTutorialTipLayout(texts[0], nextBtn as RectTransform);
                 texts[0].text = LocalizationManager.GetText(hintKey);
-                texts[0].ForceMeshUpdate(true);
+                SafeForceMeshUpdate(texts[0]);
             }
         }
 
@@ -1160,7 +1160,7 @@ public class Level1:MonoBehaviour,LevelInterface{
             ApplyClearTutorialTipLayout(texts[0], nextBtn as RectTransform);
             UpdateClearTutorialTipText();
             texts[0].gameObject.SetActive(true);
-            texts[0].ForceMeshUpdate(true);
+            SafeForceMeshUpdate(texts[0]);
             LayoutClearTutorialArrowTip(texts[0]);
         }
 
@@ -1187,7 +1187,7 @@ public class Level1:MonoBehaviour,LevelInterface{
 
         string body = LocalizationManager.GetText(clearTutorialHintKey);
         texts[0].text = body;
-        texts[0].ForceMeshUpdate(true);
+        SafeForceMeshUpdate(texts[0]);
         EnsureClearTutorialArrowTip(texts[0]);
         LayoutClearTutorialArrowTip(texts[0]);
         StopClearTutorialArrowBlink();
@@ -1217,6 +1217,7 @@ public class Level1:MonoBehaviour,LevelInterface{
         }
 
         ApplyFastDropKeyStyle(clearTutorialArrowTip);
+        EnsureSymbolFallback(clearTutorialArrowTip.font);
         clearTutorialArrowTip.fontSize = 52;
         clearTutorialArrowTip.color = Color.white;
         clearTutorialArrowTip.alignment = TextAlignmentOptions.Center;
@@ -1226,7 +1227,7 @@ public class Level1:MonoBehaviour,LevelInterface{
         clearTutorialArrowTip.raycastTarget = false;
         clearTutorialArrowTip.gameObject.SetActive(true);
         clearTutorialArrowTip.alpha = 1f;
-        clearTutorialArrowTip.ForceMeshUpdate(true);
+        SafeForceMeshUpdate(clearTutorialArrowTip);
     }
 
     void LayoutClearTutorialArrowTip(TextMeshProUGUI bodyTip)
@@ -1305,57 +1306,134 @@ public class Level1:MonoBehaviour,LevelInterface{
 
     static void ApplyFastDropKeyStyle(TextMeshProUGUI tip)
     {
-        TextMeshProUGUI source = GetFastDropKeyText();
-        if (source != null)
-        {
-            tip.font = source.font;
-            tip.fontSharedMaterial = source.fontSharedMaterial;
-            tip.fontStyle = source.fontStyle;
-        }
-        else
-        {
-            TMP_FontAsset liberationFont = Resources.Load<TMP_FontAsset>("Fonts & Materials/LiberationSans SDF");
-            if (liberationFont != null)
-            {
-                tip.font = liberationFont;
-                tip.fontSharedMaterial = liberationFont.material;
-            }
+        if (tip == null)
+            return;
 
-            tip.fontStyle = FontStyles.Bold | FontStyles.Italic;
-        }
-
-        // 只复用字体样式；文字用 fastdrop 绑定符号（↓），不用场景里占位符 "A"
+        // 固定阿里巴巴普惠体；↓ 等符号若不在字形表里，用 LiberationSans 作 fallback
+        TMP_FontAsset alibaba = GetClearTutorialTipFont();
+        ApplyTipFont(tip, alibaba);
+        EnsureSymbolFallback(alibaba);
+        tip.fontStyle = FontStyles.Bold;
         tip.text = GetFastDropKeySymbol();
+    }
+
+    /// <summary>给主字体补一个带箭头符号的 fallback，避免 ↓ 缺字乱码。</summary>
+    static void EnsureSymbolFallback(TMP_FontAsset primary)
+    {
+        if (primary == null)
+            return;
+
+        TMP_FontAsset symbolFont = Resources.Load<TMP_FontAsset>("Fonts & Materials/LiberationSans SDF");
+        if (!IsUsableTmpFont(symbolFont) || symbolFont == primary)
+            return;
+
+        if (primary.fallbackFontAssetTable == null)
+            primary.fallbackFontAssetTable = new List<TMP_FontAsset>();
+
+        if (!primary.fallbackFontAssetTable.Contains(symbolFont))
+            primary.fallbackFontAssetTable.Add(symbolFont);
     }
 
     static TMP_FontAsset GetClearTutorialTipFont()
     {
-        if (clearTutorialTipFont != null)
+        // 固定用项目内阿里巴巴普惠体 SDF（Resources/Fonts）
+        if (IsUsableTmpFont(clearTutorialTipFont)
+            && clearTutorialTipFont.name.Contains("AlibabaPuHuiTi"))
             return clearTutorialTipFont;
 
-        if (Score2Manager.Instance != null && Score2Manager.Instance.scoreText != null)
-        {
-            clearTutorialTipFont = Score2Manager.Instance.scoreText.font;
-            if (clearTutorialTipFont != null)
-                return clearTutorialTipFont;
-        }
-
         clearTutorialTipFont = Resources.Load<TMP_FontAsset>(AlibabaFontResourcePath);
-        if (clearTutorialTipFont != null)
+        if (IsUsableTmpFont(clearTutorialTipFont))
             return clearTutorialTipFont;
 
         TMP_FontAsset[] fonts = Resources.FindObjectsOfTypeAll<TMP_FontAsset>();
         foreach (TMP_FontAsset font in fonts)
         {
-            if (font != null && font.name.Contains("AlibabaPuHuiTi"))
+            if (font != null && font.name.Contains("AlibabaPuHuiTi") && IsUsableTmpFont(font))
             {
                 clearTutorialTipFont = font;
                 return clearTutorialTipFont;
             }
         }
 
-        clearTutorialTipFont = TMP_Settings.defaultFontAsset;
-        return clearTutorialTipFont;
+        // 兜底：语言字体 / 默认
+        TMP_FontAsset langFont = LocalizationManager.GetCurrentFont();
+        if (IsUsableTmpFont(langFont))
+            return langFont;
+
+        return TMP_Settings.defaultFontAsset;
+    }
+
+    static bool IsUsableTmpFont(TMP_FontAsset font)
+    {
+        return font != null && HasValidTmpAtlas(font.material);
+    }
+
+    static bool HasValidTmpAtlas(Material mat)
+    {
+        if (mat == null)
+            return false;
+
+        Texture tex = mat.HasProperty(ShaderUtilities.ID_MainTex)
+            ? mat.GetTexture(ShaderUtilities.ID_MainTex)
+            : mat.mainTexture;
+        return tex != null;
+    }
+
+    /// <summary>赋值字体时必须同步材质，否则 ForceMeshUpdate / fallback 会 NRE。</summary>
+    static void ApplyTipFont(TextMeshProUGUI tip, TMP_FontAsset font)
+    {
+        if (tip == null || font == null)
+            return;
+
+        SanitizeFontFallbacks(font);
+        tip.font = font;
+        if (font.material != null)
+            tip.fontSharedMaterial = font.material;
+    }
+
+    /// <summary>去掉 atlas 为空的 fallback，避免 TMP GetFallbackMaterial NRE。</summary>
+    static void SanitizeFontFallbacks(TMP_FontAsset font)
+    {
+        if (font == null)
+            return;
+
+        if (font.fallbackFontAssetTable != null)
+        {
+            for (int i = font.fallbackFontAssetTable.Count - 1; i >= 0; i--)
+            {
+                if (!IsUsableTmpFont(font.fallbackFontAssetTable[i]))
+                    font.fallbackFontAssetTable.RemoveAt(i);
+            }
+        }
+
+        if (TMP_Settings.fallbackFontAssets == null)
+            return;
+
+        for (int i = TMP_Settings.fallbackFontAssets.Count - 1; i >= 0; i--)
+        {
+            if (!IsUsableTmpFont(TMP_Settings.fallbackFontAssets[i]))
+                TMP_Settings.fallbackFontAssets.RemoveAt(i);
+        }
+    }
+
+    static void SafeForceMeshUpdate(TextMeshProUGUI tip)
+    {
+        if (tip == null)
+            return;
+
+        ApplyTipFont(tip, GetClearTutorialTipFont());
+        EnsureSymbolFallback(tip.font);
+        if (tip.font == null || !HasValidTmpAtlas(tip.fontSharedMaterial))
+            return;
+
+        try
+        {
+            tip.ForceMeshUpdate(true);
+        }
+        catch (System.Exception)
+        {
+            // TMP 3.0.6：缺字形走 fallback 时 target atlas 可能为 null
+        }
     }
 
     static void ApplyClearTutorialTipLayout(TextMeshProUGUI tip, RectTransform nextButton)
@@ -1392,9 +1470,7 @@ public class Level1:MonoBehaviour,LevelInterface{
         tip.color = Color.white;
         tip.richText = true;
         tip.margin = Vector4.zero;
-        TMP_FontAsset font = GetClearTutorialTipFont();
-        if (font != null)
-            tip.font = font;
+        ApplyTipFont(tip, GetClearTutorialTipFont());
         tip.alignment = TextAlignmentOptions.Center;
         tip.horizontalAlignment = HorizontalAlignmentOptions.Center;
         tip.verticalAlignment = VerticalAlignmentOptions.Middle;
@@ -1418,9 +1494,7 @@ public class Level1:MonoBehaviour,LevelInterface{
         tip.color = Color.white;
         tip.richText = true;
         tip.margin = Vector4.zero;
-        TMP_FontAsset font = GetClearTutorialTipFont();
-        if (font != null)
-            tip.font = font;
+        ApplyTipFont(tip, GetClearTutorialTipFont());
         tip.alignment = TextAlignmentOptions.Center;
         tip.horizontalAlignment = HorizontalAlignmentOptions.Center;
         tip.verticalAlignment = VerticalAlignmentOptions.Middle;
@@ -1458,9 +1532,7 @@ public class Level1:MonoBehaviour,LevelInterface{
         tip.color = Color.white;
         tip.richText = true;
         tip.margin = Vector4.zero;
-        TMP_FontAsset font = GetClearTutorialTipFont();
-        if (font != null)
-            tip.font = font;
+        ApplyTipFont(tip, GetClearTutorialTipFont());
         tip.alignment = TextAlignmentOptions.Left;
         tip.horizontalAlignment = HorizontalAlignmentOptions.Left;
         tip.verticalAlignment = VerticalAlignmentOptions.Middle;

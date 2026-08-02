@@ -268,6 +268,127 @@ public static class MistyForestAmbientGen
         return clip;
     }
 
+    /// <summary>
+    /// 夜晚虫鸣氛围：安静夜气 + 时不时几声蟋蟀/虫叫（适合得分 15~30s 区循环）。
+    /// </summary>
+    public static AudioClip GenerateNightInsectBed(float durationSec = 32f, int sampleRate = 44100)
+    {
+        sampleRate = Mathf.Clamp(sampleRate, 22050, 48000);
+        durationSec = Mathf.Clamp(durationSec, 8f, 48f);
+        int total = Mathf.RoundToInt(sampleRate * durationSec);
+        var mono = new float[total];
+        var rng = new System.Random(20260803);
+
+        // 预先排好稀疏虫鸣时间点（约每 1.8~4.5 秒一声，留出静默）
+        var events = new System.Collections.Generic.List<(float t, int kind, float hz, float gain)>();
+        float cursor = 0.8f + (float)rng.NextDouble() * 1.2f;
+        while (cursor < durationSec - 1.2f)
+        {
+            int kind = rng.Next(0, 100) < 72 ? 0 : rng.Next(0, 100) < 55 ? 1 : 2;
+            float hz = kind == 0
+                ? 4200f + (float)rng.NextDouble() * 900f
+                : kind == 1
+                    ? 3100f + (float)rng.NextDouble() * 700f
+                    : 1800f + (float)rng.NextDouble() * 500f;
+            float gain = kind == 2 ? 0.11f : 0.16f + (float)rng.NextDouble() * 0.06f;
+            events.Add((cursor, kind, hz, gain));
+            cursor += 1.8f + (float)rng.NextDouble() * 2.7f;
+        }
+
+        int eventIdx = 0;
+        float nextEventT = events.Count > 0 ? events[0].t : 9999f;
+        int activeKind = -1;
+        float activeStart = 0f;
+        float activeHz = 4500f;
+        float activeGain = 0.15f;
+        float activeLen = 0.35f;
+
+        for (int n = 0; n < total; n++)
+        {
+            float t = n / (float)sampleRate;
+
+            // 夜气：极轻粉噪 + 低频呼吸
+            float air = SoftNoise(n, 77) * 0.018f;
+            air += SoftNoise(n / 3, 91) * 0.012f;
+            float breath = Mathf.Sin(t * 0.11f) * 0.5f + 0.5f;
+            float bed = SoftTri(62f + SoftNoise(n / 200, 5) * 1.5f, t) * 0.012f * breath;
+            bed += SoftTri(94f, t) * 0.006f * (1f - breath * 0.4f);
+
+            // 启动下一声虫鸣
+            if (eventIdx < events.Count && t >= nextEventT && activeKind < 0)
+            {
+                var e = events[eventIdx++];
+                activeKind = e.kind;
+                activeStart = e.t;
+                activeHz = e.hz;
+                activeGain = e.gain;
+                activeLen = activeKind == 0 ? 0.42f : activeKind == 1 ? 0.28f : 0.55f;
+                nextEventT = eventIdx < events.Count ? events[eventIdx].t : 9999f;
+            }
+
+            float insect = 0f;
+            if (activeKind >= 0)
+            {
+                float local = t - activeStart;
+                if (local < 0f || local > activeLen)
+                {
+                    activeKind = -1;
+                }
+                else if (activeKind == 0)
+                {
+                    // 蟋蟀：短脉冲串
+                    float pulsePeriod = 0.030f;
+                    int pulse = Mathf.FloorToInt(local / pulsePeriod);
+                    float inPulse = local - pulse * pulsePeriod;
+                    if (pulse < 4 && inPulse < 0.013f)
+                    {
+                        float env = Mathf.Sin(Mathf.PI * (inPulse / 0.013f));
+                        float buzz = Mathf.Sin(2f * Mathf.PI * activeHz * t);
+                        buzz += SoftTri(activeHz * 0.5f, t) * 0.25f;
+                        insect = buzz * env * activeGain;
+                    }
+                }
+                else if (activeKind == 1)
+                {
+                    // 单声短促虫叫
+                    float env = local < 0.04f
+                        ? local / 0.04f
+                        : Mathf.Exp(-(local - 0.04f) * 9f);
+                    insect = Mathf.Sin(2f * Mathf.PI * activeHz * t) * env * activeGain * 0.9f;
+                    insect += SoftNoise(n, 120 + (int)(activeHz)) * env * activeGain * 0.15f;
+                }
+                else
+                {
+                    // 远处低鸣几声（更疏、更闷）
+                    float pulsePeriod = 0.085f;
+                    int pulse = Mathf.FloorToInt(local / pulsePeriod);
+                    float inPulse = local - pulse * pulsePeriod;
+                    if (pulse < 3 && inPulse < 0.05f)
+                    {
+                        float env = Mathf.Sin(Mathf.PI * (inPulse / 0.05f));
+                        insect = SoftTri(activeHz, t) * env * activeGain * 0.85f;
+                    }
+                }
+            }
+
+            // 轻微空间感：短延迟尾巴
+            float wet = air + bed + insect;
+            if (n > sampleRate / 12)
+                wet += mono[n - sampleRate / 12] * 0.18f;
+            if (n > sampleRate / 5)
+                wet += mono[n - sampleRate / 5] * 0.10f;
+
+            mono[n] = Mathf.Clamp(wet, -1f, 1f);
+        }
+
+        SoftLimit(mono);
+        FadeEdges(mono, sampleRate, 1.6f);
+
+        var clip = AudioClip.Create("Night_InsectBed", total, 1, sampleRate, false);
+        clip.SetData(mono, 0);
+        return clip;
+    }
+
     static double TwoPi(float hz) => 2.0 * System.Math.PI * hz;
 
     static float SoftTriPhase(double phase)

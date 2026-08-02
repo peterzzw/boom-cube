@@ -330,7 +330,7 @@ public class MusicMain : MonoBehaviour,MusicInterface
         MitBitSfxRuntime.EnsureLoaded();
         if (MitBitSfxRuntime.Wall != null)
         {
-            PlaySfx(MitBitSfxRuntime.Wall, 0.75f);
+            PlaySfx(MitBitSfxRuntime.Wall, 1f);
             return;
         }
         if (audioSources != null && audioSources.Length > 10 && audioSources[10] != null)
@@ -363,11 +363,13 @@ public class MusicMain : MonoBehaviour,MusicInterface
         MitBitSfxRuntime.EnsureLoaded();
         if (MitBitSfxRuntime.Wall != null)
         {
-            PlaySfx(MitBitSfxRuntime.Wall, 0.75f);
+            PlaySfx(MitBitSfxRuntime.Wall, 1f);
             return;
         }
         if (audioSources != null && audioSources.Length > 13 && audioSources[13] != null)
             audioSources[13].Play();
+        else if (donot != null)
+            PlaySfx(donot, 1f);
     }
     public void speedDownMusic(){
         MitBitSfxRuntime.EnsureLoaded();

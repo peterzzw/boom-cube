@@ -42,14 +42,18 @@ public class FourStemMusicController : MonoBehaviour,IAtmosphereController
 
     private void Awake()
     {
-        
         Instance = this;
         AtmosphereProxy.Register(this);
-        if(tracks == null || tracks.Length != 4)
-        {
-            tracks = new AudioSource[4]; // 确保四条音轨数组
-        }
+        if (tracks == null || tracks.Length != 4)
+            tracks = new AudioSource[4];
     }
+
+    void OnEnable()
+    {
+        Instance = this;
+        AtmosphereProxy.Register(this);
+    }
+
     public void SetTracksPitch(float pitch)
     {
         if (tracks == null) return;

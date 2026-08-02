@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "baseColor": "#F6F6F8",
+  "metallic": 0.58,
+  "smoothness": 0.48,
+  "depth": 1.25,
+  "ao": 0.78,
+  "edge": 0.72,
+  "grad": 0.7,
+  "rounded": true,
+  "round": 0.12,
+  "source": "glossy-shapes-preview.html export"
+}

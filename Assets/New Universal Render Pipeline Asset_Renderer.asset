@@ -37,6 +37,20 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   m_Active: 1
   shader: {fileID: 4800000, guid: 91f120e8e9586174a9f30f25d95d922e, type: 3}
+--- !u!114 &-4411223344556677889
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d4e5f6a7b8c90d1e2f3a4b5c6d7e8f90, type: 3}
+  m_Name: ScreenRainGlass
+  m_EditorClassIdentifier: 
+  m_Active: 1
+  shader: {fileID: 4800000, guid: f6a7b8c90d1e2f3a4b5c6d7e8f901234, type: 3}
 --- !u!114 &11400000
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -54,6 +68,7 @@ MonoBehaviour:
   m_RendererFeatures:
   - {fileID: -8148280539766124181}
   - {fileID: -5522334455667788990}
+  - {fileID: -4411223344556677889}
   m_RendererFeatureMap: 6b110341057eeb8e
   m_UseNativeRenderPass: 0
   postProcessData: {fileID: 11400000, guid: 41439944d30ece34e96484bdb6645b55, type: 2}

@@ -76,21 +76,10 @@ public class HtmlStyleHomeMenu : MonoBehaviour
         foreach (var tmp in tmps)
         {
             string t = (tmp.text ?? "").Trim();
-            if (t.StartsWith("BOOM"))
+            if (t.StartsWith("BOOM") || t.StartsWith("CUBE"))
             {
-                tmp.color = BoomCyan;
-                tmp.fontSize = Mathf.Max(tmp.fontSize, 110f);
-                tmp.fontStyle = FontStyles.Bold;
-                tmp.characterSpacing = 8f;
-                tmp.enableWordWrapping = false;
-            }
-            else if (t.StartsWith("CUBE"))
-            {
-                tmp.color = CubeGreen;
-                tmp.fontSize = Mathf.Max(tmp.fontSize, 110f);
-                tmp.fontStyle = FontStyles.Bold;
-                tmp.characterSpacing = 8f;
-                tmp.enableWordWrapping = false;
+                // 开场改播 loading 方块，标题字不再显示
+                tmp.gameObject.SetActive(false);
             }
         }
 

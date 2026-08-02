@@ -107,7 +107,8 @@ public static class MainManager
         MusicManager.Instance.GetScoreMusic();
     }
     public static void donotMusic(){
-        MusicManager.Instance.donotMusic();
+        if (MusicManager.Instance != null)
+            MusicManager.Instance.donotMusic();
     }
     public static void xiyinEndMusic(){
         // 消除/下落链不再播放吸引音效（clipXiyin）

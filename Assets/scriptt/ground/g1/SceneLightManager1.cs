@@ -241,4 +241,40 @@ public class SceneLightManager1 : MonoBehaviour
     {
         
     }
+
+    /// <summary>方块撞墙：墙面短暂闪红后恢复。</summary>
+    public void FlashWallHitRed(float duration = 0.28f)
+    {
+        if (wallMaterial == null) return;
+        duration = Mathf.Max(0.12f, duration);
+
+        string prop = null;
+        if (wallMaterial.HasProperty("_BaseColor")) prop = "_BaseColor";
+        else if (wallMaterial.HasProperty("_Color")) prop = "_Color";
+        if (prop == null) return;
+
+        DOTween.Kill(wallMaterial, "WallHitRed");
+        Color rest = wallMaterial.GetColor(prop);
+        Color flash = new Color(1f, 0.05f, 0.05f, Mathf.Max(rest.a, 0.9f));
+        wallMaterial.SetColor(prop, flash);
+
+        if (wallMaterial.HasProperty("_EmissionColor"))
+        {
+            wallMaterial.EnableKeyword("_EMISSION");
+            Color e0 = wallMaterial.GetColor("_EmissionColor");
+            wallMaterial.SetColor("_EmissionColor", new Color(1.4f, 0.08f, 0.08f, 1f));
+            wallMaterial.DOColor(e0, "_EmissionColor", duration)
+                .SetEase(Ease.OutQuad)
+                .SetId("WallHitRed")
+                .SetTarget(wallMaterial)
+                .SetUpdate(true);
+        }
+
+        wallMaterial.DOColor(rest, prop, duration)
+            .SetEase(Ease.OutQuad)
+            .SetId("WallHitRed")
+            .SetTarget(wallMaterial)
+            .SetUpdate(true)
+            .OnComplete(ApplyWallImmediate);
+    }
 }

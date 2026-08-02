@@ -1225,8 +1225,13 @@ public static class GameUtils
     {
         if (blockRoot == null)
             return;
+
+        // 第 3 关 Cube0 / 第二三章：不改底色，改走发光脉冲
         if (Cube0GlossyStyle.KeepPrefabMaterial || ChapterUtil.KeepsPrefabBlockMaterial)
+        {
+            PulseBlockEmissionForWallHit(blockRoot, duration);
             return;
+        }
 
         CaptureBlockRestColor(blockRoot);
         Color restColor = GetBlockRestColor(blockRoot);
@@ -1254,6 +1259,58 @@ public static class GameUtils
                     ApplyBlockDepthLook(mat);
                 });
         }
+    }
+
+    static void PulseBlockEmissionForWallHit(Transform blockRoot, float duration)
+    {
+        DOTween.Kill(blockRoot, "FlashRed");
+        Color flash = new Color(1f, 0.15f, 0.12f, 1f);
+        foreach (Renderer renderer in GetBlockVisualRenderers(blockRoot))
+        {
+            if (renderer == null) continue;
+            Material mat = renderer.material;
+            if (mat == null) continue;
+
+            if (mat.HasProperty("_EmissionColor"))
+            {
+                Color e0 = mat.GetColor("_EmissionColor");
+                mat.EnableKeyword("_EMISSION");
+                mat.SetColor("_EmissionColor", flash * 2.2f);
+                mat.DOColor(e0, "_EmissionColor", duration)
+                    .SetEase(Ease.OutQuad)
+                    .SetId("FlashRed")
+                    .SetTarget(blockRoot);
+            }
+
+            string baseProp = GetBaseColorProperty(mat);
+            if (!string.IsNullOrEmpty(baseProp) && mat.HasProperty(baseProp))
+            {
+                Color b0 = mat.GetColor(baseProp);
+                Color mix = Color.Lerp(b0, flash, 0.65f);
+                mat.SetColor(baseProp, mix);
+                mat.DOColor(b0, baseProp, duration)
+                    .SetEase(Ease.OutQuad)
+                    .SetId("FlashRed")
+                    .SetTarget(blockRoot);
+            }
+        }
+    }
+
+    /// <summary>撞墙短震动（弱于落地）。</summary>
+    public static void PlayWallHitScreenShake()
+    {
+        Camera cam = Camera.main;
+        if (cam == null)
+            return;
+
+        Transform rig = cam.transform.parent != null ? cam.transform.parent : cam.transform;
+        DOTween.Kill(rig, "WallHitShake");
+        rig.DOShakePosition(0.12f, 0.045f, 14, 90f, false, true)
+            .SetUpdate(true)
+            .SetId("WallHitShake")
+            .SetTarget(rig);
+        cam.transform.DOShakeRotation(0.12f, new Vector3(0.2f, 0.2f, 0f), 10, 90f, true)
+            .SetUpdate(true);
     }
 
     public static void RestoreBlockVisualAppearance(Transform blockRoot)

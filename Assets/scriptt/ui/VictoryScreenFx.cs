@@ -178,6 +178,7 @@ public class VictoryScreenFx : MonoBehaviour
         try { MistyForestAmbientBgm.NotifyGameplayEnded(); } catch { /* ignore */ }
         try { AtmosphereOverlayFx.StopAll(); } catch { /* ignore */ }
         try { ScreenWaterRippleFx.StopAll(); } catch { /* ignore */ }
+        try { ScreenRainGlassFx.StopAll(); } catch { /* ignore */ }
 
         ClearFogScatterVideo.PausePlaybackKeepVisible();
         ClearFogScatterVideo.RebindBackdropMaterial();
