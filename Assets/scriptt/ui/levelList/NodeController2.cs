@@ -55,7 +55,15 @@ public class NodeController2 : MonoBehaviour
     }
     public void startGame()
     {
-        StatusContant.levelIndex = SaveManager.GetMaxUnlockedLevel()+1;
+        if (HtmlStyleLevelSelect.TryConsumeLevelLock())
+        {
+            Debug.Log($"[NodeController2] startGame ignored overwrite → keep level {StatusContant.levelIndex}");
+            UIManager.Instance.ShowOnly("ready");
+            loadingGame();
+            return;
+        }
+
+        StatusContant.levelIndex = SaveManager.GetMaxUnlockedLevel() + 1;
         UIManager.Instance.ShowOnly("ready");
         loadingGame();
     }
@@ -67,10 +75,11 @@ public class NodeController2 : MonoBehaviour
     }
      public void loadingGame()
     {
+        HtmlStyleLevelSelect.TryConsumeLevelLock();
+
         if (panelMaterial != null)
             panelMaterial.color = new Color(1f, 1f, 1f, .2f);
         AchievementManager.Instance.ResetPerGameAchievements();
-        // 进关先收起；真正开始后由 GoButtonClicked 延迟 2 秒 MoveRight
         if (panelMove != null)
             panelMove.SnapCollapsed();
         StatusContant.isToFuck = 1;
@@ -85,17 +94,11 @@ public class NodeController2 : MonoBehaviour
         StatusContant.levelConfig = config;
         if (config.difficultyObject?.paramsData?.colorTypes != null)
             StatusContant.colorTypes = GameUtils.ConvertTypes(config.difficultyObject.paramsData.colorTypes);
-        GenerateLevel(StatusContant.levelIndex);
-        if (StatusContant.levelIndex == 1)
-            StatusContant.cubeColor = GameUtils.Chapter1Level1BlockColor;
-        else
-            StatusContant.cubeColor = GameUtils.GetRandomBrightColor();
+
+        // 只记关卡配置；重活交给加载协程，避免点击当帧卡死
+        Debug.Log($"[NodeController2] loadingGame level={StatusContant.levelIndex}");
         Score2Manager.Instance?.resetScore();
         FakeLoadingBarManager.Instance.StartLoading();
-        ChapterSceneRouter.SwitchForCurrentLevel(StatusContant.levelConfig.scene);
-        LevelAtmosphereGate.ApplyForCurrentLevel();
-        GameUtils.ApplyLevelDownSpeed(0f, LevelManager.Instance != null ? LevelManager.Instance.playerController : null);
-        PowerUI.Instance?.setDownSpeed();
     }
     public void GenerateLevel(int levelIndex)
     {   

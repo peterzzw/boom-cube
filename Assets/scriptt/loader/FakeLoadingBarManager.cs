@@ -15,13 +15,15 @@ public class FakeLoadingBarManager : MonoBehaviour
 
     [Header("UI设置")]
     public Image fillImage;
+    // Update 兜底须 ≥ 方块脉冲总时长，否则会提前掐掉动画直接倒计时
     public float loadDuration = 2f;
     public GameObject redme;
 
-    // 放大 + 缩小，三块依次接上，总时长约 2 秒
+    // 放大 + 缩小，三块依次接上，总时长约 1.7 秒
     const float PulseUp = 0.38f;
     const float PulseDown = 0.32f;
     const float Stagger = 0.5f;
+    static float LoadingAnimSeconds => (CubeCount - 1) * Stagger + PulseUp + PulseDown;
     const float Gap = 1.2f;
     const int LoadingLayer = 31;
     const int CubeCount = 3;
@@ -92,7 +94,9 @@ public class FakeLoadingBarManager : MonoBehaviour
 
     void Awake()
     {
-        loadDuration = 2f;
+        // 场景序列化若还是旧的短时长，拉回能播完一轮脉冲
+        if (loadDuration < LoadingAnimSeconds)
+            loadDuration = LoadingAnimSeconds;
 
         if (Instance != null && Instance != this)
         {
@@ -230,6 +234,7 @@ public class FakeLoadingBarManager : MonoBehaviour
         }
 
         tipAdvanceStarted = false;
+        // 贴图预读挪进 goonRoutine（方块动画出现之后），避免点按钮当帧卡
 
         if (StatusContant.levelIndex == 1)
         {
@@ -251,7 +256,7 @@ public class FakeLoadingBarManager : MonoBehaviour
             return;
         }
 
-        // 第一关 tip「下一步」：立刻进关，不要再播 2 秒假加载（否则像没反应）
+        // 第一关 tip「下一步」：立刻进关，不要再播假加载
         if (StatusContant.levelIndex == 1)
         {
             if (tipAdvanceStarted) return;
@@ -265,6 +270,7 @@ public class FakeLoadingBarManager : MonoBehaviour
                 redme.SetActive(false);
             HideLoadingCubes();
 
+            PrepareLevelDataForStart();
             LevelAtmosphereGate.ApplyForCurrentLevel();
             if (StatusContant.levelConfig != null)
                 AtmosphereProxy.LoadLevelTracks(StatusContant.levelConfig.music);
@@ -278,6 +284,26 @@ public class FakeLoadingBarManager : MonoBehaviour
         splashMode = false;
         splashComplete = null;
         StartCoroutine(goonRoutine());
+    }
+
+    /// <summary>生成关卡数据 + 开局颜色；在加载动画出现后再做。</summary>
+    static void PrepareLevelDataForStart()
+    {
+        int levelIndex = StatusContant.levelIndex;
+        if (levelIndex <= 50)
+        {
+            int slot = GameConfig.GetLevelScriptSlot(levelIndex);
+            if (slot >= 0 && slot < LevelDataGenerator.LevelGenerators.Length)
+                LevelDataGenerator.LevelGenerators[slot]();
+            else
+                Debug.LogError($"[FakeLoading] 关卡脚本槽位越界 level={levelIndex} slot={slot}");
+        }
+
+        GameUtils.ResetPlayColorsForNewGame(
+            LevelManager.Instance != null ? LevelManager.Instance.playerController : null);
+        GameUtils.ApplyLevelDownSpeed(0f,
+            LevelManager.Instance != null ? LevelManager.Instance.playerController : null);
+        PowerUI.Instance?.setDownSpeed();
     }
 
     IEnumerator goonRoutine()
@@ -302,30 +328,48 @@ public class FakeLoadingBarManager : MonoBehaviour
             overlayCanvas.sortingOrder = 4500;
         PlayCubePulse();
 
-        LevelAtmosphereGate.ApplyForCurrentLevel();
-        if (StatusContant.levelConfig != null)
-            AtmosphereProxy.LoadLevelTracks(StatusContant.levelConfig.music);
+        float animStart = Time.unscaledTime;
+        bool photoLevel = LevelAtmosphereGate.UsesLevel5PhotoAtmosphere;
+
+        // 动画播放期间做轻量准备（分帧），绝不在此调用 Apply 气氛
+        Level5PhotoBackdrop.PreloadForGameplay();
+        QuadRainGlassBackdrop.PreloadForGameplay();
+        yield return null;
+
+        PrepareLevelDataForStart();
+        yield return null;
+
+        if (photoLevel)
+            yield return Level5PhotoBackdrop.CoWarmDuringLoading();
+
+        // 至少播完一整轮方块脉冲，再进 3-2-1
+        float remain = LoadingAnimSeconds - (Time.unscaledTime - animStart);
+        if (remain > 0f)
+            yield return new WaitForSecondsRealtime(remain);
+
+        FinishLoadingNow();
     }
 
-    public void OnLoadingComplete()
+    void FinishLoadingNow()
     {
-    }
-
-    void Update()
-    {
-        // 开场 splash 由 SplashRoutine 计时，这里只跑进关 loading
         if (!isLoading || splashMode) return;
-
-        elapsed += Time.unscaledDeltaTime;
-        float t = Mathf.Clamp01(elapsed / loadDuration);
-        if (t < 0.99f) return;
-        if (!isLoading) return;
-
         isLoading = false;
+        elapsed = loadDuration;
         HideLoadingCubes();
         RestoreFillImage();
         if (UIManager.Instance != null)
             UIManager.Instance.GoButtonClicked();
+    }
+
+    void Update()
+    {
+        // 开场 splash 由 SplashRoutine 计时；进关 loading 已由 goonRoutine 主动结束
+        if (!isLoading || splashMode) return;
+
+        elapsed += Time.unscaledDeltaTime;
+        // 兜底：万一 goonRoutine 没走到 Finish，仍按原时长结束
+        if (elapsed < loadDuration) return;
+        FinishLoadingNow();
     }
 
     void RestoreFillImage()

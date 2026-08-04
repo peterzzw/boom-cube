@@ -5,7 +5,7 @@ using UnityEngine;
 using UnityEngine.Rendering;
 
 /// <summary>
-/// 第一章第 3 关背景：与雾林视频同一套路——URP/Unlit 贴在主相机 Quad 上。
+/// 第一章第 3 / 5 关背景：与雾林视频同一套路——URP/Unlit 贴在主相机 Quad 上。
 /// 窗外图经 CG Blit 叠雨滴进 RT；Blit 失败时直接贴静图，避免再出纯黑。
 /// </summary>
 public class QuadRainGlassBackdrop : MonoBehaviour
@@ -39,6 +39,13 @@ public class QuadRainGlassBackdrop : MonoBehaviour
         wantActive = true;
         instance.loggedOk = false;
         instance.KickBind();
+    }
+
+    /// <summary>进关加载时把窗外静图读进内存。</summary>
+    public static void PreloadForGameplay()
+    {
+        Bootstrap();
+        instance.EnsureAssets();
     }
 
     public static void Clear()

@@ -77,6 +77,10 @@ public static class AtmosphereProxy
             current.OnClearReact(lineCount, comboStep);
         ClearBackgroundFx.React(lineCount, comboStep);
 
+        // 第 11 关（原第 5 关静图轮换）：每次消除切一张背景图
+        if (LevelAtmosphereGate.UsesLevel5PhotoAtmosphere)
+            Level5PhotoBackdrop.AdvanceOnClear();
+
         // 雾林套件仅在对应关卡生效；第 1 关等经典关只用 house4 分轨反应
         if (!LevelAtmosphereGate.UsesDawnFogAtmosphere)
             return;

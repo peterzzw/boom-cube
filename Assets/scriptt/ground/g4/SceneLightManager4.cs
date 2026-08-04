@@ -141,6 +141,7 @@ public class SceneLightManager4 : MonoBehaviour
 
     private void ApplyWall()
     {
+        if (HousePanelClearPressure.OwnsFailCondition) return;
         if (wallMaterial == null) return;
         if (wallBaseColors == null || wallBaseColors.Length == 0) return;
     
@@ -171,6 +172,7 @@ public class SceneLightManager4 : MonoBehaviour
 
     private void ApplyWallImmediate()
     {
+        if (HousePanelClearPressure.OwnsFailCondition) return;
         if (wallMaterial == null) return;
         if (wallBaseColors == null || wallBaseColors.Length == 0) return;
 
@@ -256,7 +258,8 @@ public class SceneLightManager4 : MonoBehaviour
         wallBaseColors[1] = color;
         wallBaseColors[2] = color;
         wallBaseColors[3] = color;
-        panelMaterial.DOColor(color, 0.2f);
+        if (panelMaterial != null)
+            panelMaterial.DOColor(color, 0.2f);
         ApplyWall();
     }
 

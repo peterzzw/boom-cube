@@ -28,20 +28,14 @@ public class LevelButtonEvent : MonoBehaviour, IPointerEnterHandler, IPointerCli
     {
         LevelConfig config = LevelConfigLoader.Instance.GetLevel(StatusContant.levelIndex);
         StatusContant.levelConfig = config;
-        GenerateLevel(StatusContant.levelIndex);
         if (StatusContant.levelIndex == 1)
             StatusContant.cubeColor = GameUtils.Chapter1Level1BlockColor;
         else
-            StatusContant.cubeColor = GameUtils.GetRandomBrightColor();
-        // 进关收起右侧修改按键
+            StatusContant.cubeColor = GameUtils.UnifiedBlockColor;
         if (UIManager.Instance != null)
             UIManager.Instance.CollapseSettingKeyPanel(animated: false);
+        // 重活交给 FakeLoadingBar 协程
         FakeLoadingBarManager.Instance.StartLoading();
-        ChapterSceneRouter.SwitchForCurrentLevel(StatusContant.levelConfig.scene);
-        LevelAtmosphereGate.ApplyForCurrentLevel();
-        
-        // FourStemMusicController.Instance.ExitIntense();
-        AtmosphereProxy.LoadLevelTracks(StatusContant.levelConfig.music);  
     }
     public void GenerateLevel(int levelIndex)
     {   

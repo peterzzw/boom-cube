@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 using DG.Tweening;
 using UnityEngine.UIElements;
@@ -197,8 +198,20 @@ public class UIManager : MonoBehaviour
             if (canvas == null) continue;
             if (mainCanvas != null && canvas.transform == mainCanvas)
                 continue;
+            // 调试/调参 Canvas：开局不要关掉
+            if (ShouldKeepCanvasAlive(canvas))
+                continue;
             canvas.gameObject.SetActive(false);
         }
+    }
+
+    static bool ShouldKeepCanvasAlive(Canvas canvas)
+    {
+        if (canvas == null) return false;
+        string n = canvas.gameObject.name;
+        if (n.Contains("KeepAlive"))
+            return true;
+        return canvas.GetComponent("KeepAliveDuringGameplay") != null;
     }
 
     /// <summary>游戏进行中：只保留设置面板，移除其余 2D UI。</summary>
@@ -246,6 +259,8 @@ public class UIManager : MonoBehaviour
             if (canvas == null) continue;
             if (settingCanvas != null && canvas.transform == settingCanvas)
                 continue;
+            if (ShouldKeepCanvasAlive(canvas))
+                continue;
 
             canvas.gameObject.SetActive(false);
         }
@@ -278,6 +293,14 @@ public class UIManager : MonoBehaviour
 
         if (key == "no")
         {
+            // 进游戏后关掉菜单键盘导航，避免方向键仍播选中音
+            if (ButtonTabNavigator.Instance != null)
+                ButtonTabNavigator.Instance.OnPanelOpened(new List<UnityEngine.UI.Button>());
+            if (EventSystem.current != null)
+            {
+                EventSystem.current.SetSelectedGameObject(null);
+                EventSystem.current.sendNavigationEvents = false;
+            }
             StripGameplayUiExceptSettings();
             LevelScorePanel.EnsureVisible();
             LevelScorePanel.Instance?.RestoreAfterGuide();
@@ -289,8 +312,8 @@ public class UIManager : MonoBehaviour
         {
             List<UnityEngine.UI.Button> buttonsInPanel = GetAllActiveButtons(panelDict[key].transform);
 
-            // 主菜单仅鼠标操作，不注册键盘 Tab 导航
-            if (key == "main")
+            // 主菜单 / 关卡页 / 加载页各自处理；ready 不挂键盘导航（否则进游戏后方向键仍会切按钮播音）
+            if (key == "main" || key == "level" || key == "ready")
             {
                 if (ButtonTabNavigator.Instance != null)
                     ButtonTabNavigator.Instance.OnPanelOpened(new List<UnityEngine.UI.Button>());
@@ -302,6 +325,8 @@ public class UIManager : MonoBehaviour
             AnimatePanelEntrance(key); // 改为执行动画
             if (key == "main")
                 HtmlStyleHomeMenu.Instance?.OnMainPanelShown();
+            if (key == "level")
+                HtmlStyleLevelSelect.Instance?.OnLevelPanelShown();
         }    
     }
     public void clearCahce(){
@@ -381,11 +406,16 @@ public class UIManager : MonoBehaviour
     }
     public void OnStartButtonClicked()
     {
-        // ++StatusContant.levelIndex;
+        if (HtmlStyleLevelSelect.TryConsumeLevelLock())
+        {
+            Debug.Log($"[UIManager] OnStartButtonClicked keep level {StatusContant.levelIndex}");
+            UIManager.Instance.ShowOnly("ready");
+            return;
+        }
+
         StatusContant.levelIndex = Mathf.Max(1, SaveManager.GetMaxUnlockedLevel());
         UIManager.Instance.ShowOnly("ready");
         Debug.Log("Start Game");
-        // 开始游戏逻辑
     }
     
     public void OnChangeLanguageClicked()
@@ -421,11 +451,10 @@ public class UIManager : MonoBehaviour
     
     public void LevelIndexButtonClicked()
     {
-        // ++StatusContant.levelIndex;
+        // 进入关卡选择页（不是开局）
+        Debug.Log("[UIManager] LevelIndexButtonClicked → ShowOnly(level)");
         UIManager.Instance.ShowOnly("level");
         UnityEngine.Cursor.visible = true;
-        Debug.Log("Start Game");
-        // 开始游戏逻辑
     }
     
     public void GoButtonClicked(){
@@ -443,16 +472,15 @@ public class UIManager : MonoBehaviour
     {
         // 先收起；非第 1 关：开始后第 2 秒 MoveRight。第 1 关等引导结束再调度。
         CollapseSettingKeyPanel(animated: false);
+        // 气氛 / 音轨已在 3-2-1 期间预热；这里只开玩法，避免 GO 后再卡一顿
+        GameUtils.ResetPlayColorsForNewGame(
+            LevelManager.Instance != null ? LevelManager.Instance.playerController : PlayerController.Instance);
         LevelManager.Instance.LoadLevel(StatusContant.levelIndex);
-            LevelAtmosphereGate.ApplyForCurrentLevel();
-            if (LevelAtmosphereGate.UsesDawnFogAtmosphere)
-                MistyForestAmbientBgm.NotifyGameplayStarted();
-            // 第一关需先完成 GuideRoot 引导，再剥离 UI
-            if (StatusContant.levelIndex != 1)
-            {
-                UIManager.Instance.ShowOnly("no");
-                ScheduleSettingKeyExpandAfterStart(2f);
-            }
+        if (StatusContant.levelIndex != 1)
+        {
+            UIManager.Instance.ShowOnly("no");
+            ScheduleSettingKeyExpandAfterStart(2f);
+        }
             // return;
         // }        
         // int unlockedLevel = SaveManager.GetMaxUnlockedLevel();

@@ -1,49 +1,30 @@
 // SPDX-License-Identifier: MIT
-
 // Copyright (c) 2026 boom-cube contributors
-
 using UnityEngine;
 
-
-
 /// <summary>
-
 /// 按章节解析环境场景索引。
-
-/// 第一章用 LevelConfig.scene（house4）；第二章不切 house_ch2，气氛走纯黑底并藏环境。
-
+/// 第一章用 LevelConfig.scene；第二章第 1 关（11）与原第 5 关相同用 scenes[1]=house；
+/// 其余第二章关仍走配置（随后气氛可藏 house4）。
 /// </summary>
-
 public static class ChapterSceneRouter
-
 {
+    /// <summary>原第 5 关 / 现第 11 关环境根：SceneSwitcher.scenes[1] → house。</summary>
+    public const int PhotoCycleSceneIndex = 1;
 
     public static int ResolveSceneIndex(int levelIndex, int configScene)
-
     {
-
-        // 第二章不再克隆/切换 house_ch2，沿用配置索引（随后由 LevelAtmosphereGate 藏掉外观）
-
+        // 静图轮换关：强制与原第 5 关同一套 house 节点
+        if (levelIndex == ChapterUtil.Chapter2FirstLevelId)
+            return PhotoCycleSceneIndex;
         return configScene;
-
     }
-
-
 
     public static void SwitchForCurrentLevel(int configScene)
-
     {
-
         if (SceneSwitcher.Instance == null)
-
             return;
-
         int idx = ResolveSceneIndex(StatusContant.levelIndex, configScene);
-
         SceneSwitcher.Instance.SwitchScene(idx);
-
     }
-
 }
-
-

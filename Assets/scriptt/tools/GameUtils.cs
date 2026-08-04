@@ -97,17 +97,28 @@ public static class GameUtils
     /// <summary>进关时按关卡复位玩法色（第 1 关银白，并关掉主题灰锁）。</summary>
     public static void ApplyPlayColorForCurrentLevel()
     {
+        // 每局开局必须清掉上一局的主题锁，否则颜色不会重置
+        ForceGrayBlocks = false;
+        ForcedPlayColor = PostClearGrayColor;
+
         if (IsLevel1)
         {
-            ForceGrayBlocks = false;
-            ForcedPlayColor = PostClearGrayColor;
             StatusContant.cubeColor = Chapter1Level1BlockColor;
             return;
         }
 
-        // 非第 1 关：若尚未进主题灰，至少给统一玩法底色，避免沿用第 1 关银白
-        if (!ForceGrayBlocks)
-            StatusContant.cubeColor = UnifiedBlockColor;
+        // 非第 1 关：开局统一灰（连消/多消后再切鲜艳主题色）
+        StatusContant.cubeColor = UnifiedBlockColor;
+    }
+
+    /// <summary>新开一局：清主题锁、银白/统一灰、刷场上块、停 housePanel 压力。</summary>
+    public static void ResetPlayColorsForNewGame(PlayerController pc = null)
+    {
+        ApplyPlayColorForCurrentLevel();
+        HousePanelClearPressure.StopAndRestore();
+        if (pc == null)
+            pc = PlayerController.Instance;
+        UnifyAllPlayBlocksFromPlayer(pc);
     }
 
     /// <summary>多排消除可选主题色（赛博亮色，不含白）。</summary>
@@ -171,7 +182,76 @@ public static class GameUtils
     {
         if (IsLevel1)
             return Chapter1Level1BlockColor;
-        return ForceGrayBlocks ? ForcedPlayColor : UnifiedBlockColor;
+        if (ForceGrayBlocks)
+            return ForcedPlayColor;
+        // 非强制主题时：用本局进关色（随机鲜艳），避免一律刷成统一灰
+        Color c = StatusContant.cubeColor;
+        c.a = 1f;
+        return c;
+    }
+
+    /// <summary>
+    /// 场上已落地方块的外观色（排除当前下落件）；没有则回退 GetActivePlayColor。
+    /// 用于保证新下落件与场上色一致。
+    /// </summary>
+    public static Color ResolveFieldMatchedPlayColor(PlayerController pc)
+    {
+        Color fallback = GetActivePlayColor();
+        if (pc == null || pc.blocks == null || pc.blocks.Count == 0)
+            return fallback;
+
+        HashSet<GameObject> falling = null;
+        if (pc.clones != null && pc.clones.Count > 0)
+            falling = new HashSet<GameObject>(pc.clones);
+
+        for (int i = 0; i < pc.blocks.Count; i++)
+        {
+            GameObject b = pc.blocks[i];
+            if (b == null || !b.activeInHierarchy) continue;
+            if (falling != null && falling.Contains(b)) continue;
+
+            Color c = GetBlockVisualColor(b.transform);
+            if (c.maxColorComponent < 0.06f) continue;
+            // 近白通常是未刷色/闪白残留，跳过
+            if (c.r > 0.92f && c.g > 0.92f && c.b > 0.92f) continue;
+            c.a = 1f;
+            return c;
+        }
+        return fallback;
+    }
+
+    /// <summary>把单块刷成当前玩法色（与场上主题/进关色一致，含自发光档）。</summary>
+    public static void SyncBlockToActivePlayColor(Transform blockRoot, PlayerController pc = null)
+    {
+        if (blockRoot == null) return;
+        KillBlockColorTweens(blockRoot);
+        try { ShowBlockVisual(blockRoot); } catch { /* ignore */ }
+
+        if (IsLevel1)
+        {
+            ForceSetBlockVisualColor(blockRoot, Chapter1Level1BlockColor, 0f);
+            return;
+        }
+
+        Color play = pc != null ? ResolveFieldMatchedPlayColor(pc) : GetActivePlayColor();
+        // 把采样到的场上色写回，避免下一组预览仍用旧 cubeColor
+        if (!ForceGrayBlocks && !IsLevel1)
+            StatusContant.cubeColor = play;
+        else if (ForceGrayBlocks)
+            ForcedPlayColor = play;
+        // 与场上主题刷色用同一档自发光，避免「同色不同亮」
+        float emis = ForceGrayBlocks ? ThemeEmissionScale : 0f;
+        ForceSetBlockVisualColor(blockRoot, play, emis);
+    }
+
+    public static void SyncBlocksToActivePlayColor(IEnumerable<GameObject> blocks, PlayerController pc = null)
+    {
+        if (blocks == null) return;
+        foreach (GameObject b in blocks)
+        {
+            if (b == null) continue;
+            SyncBlockToActivePlayColor(b.transform, pc);
+        }
     }
 
     public static Color GetColor(BlockColorType type)
@@ -1050,8 +1130,8 @@ public static class GameUtils
             && (material == PlayerController.Instance.staticMaterial
                 || material == PlayerController.Instance.dynamicMaterial))
         {
-            // 换材质后必须重刷统一灰，否则下落件会残留材质默认白/池内旧色
-            ForceSetBlockVisualColor(blockRoot, UnifiedBlockColor, 0f);
+            // 换材质后刷本局玩法色（进关鲜艳色 / 主题色），避免池内旧色残留
+            ForceSetBlockVisualColor(blockRoot, GetActivePlayColor(), 0f);
         }
         else if (IsLevel1
             && PlayerController.Instance != null
@@ -1223,42 +1303,7 @@ public static class GameUtils
 
     public static void PlayFlashRed(Transform blockRoot, float duration = 0.3f)
     {
-        if (blockRoot == null)
-            return;
-
-        // 第 3 关 Cube0 / 第二三章：不改底色，改走发光脉冲
-        if (Cube0GlossyStyle.KeepPrefabMaterial || ChapterUtil.KeepsPrefabBlockMaterial)
-        {
-            PulseBlockEmissionForWallHit(blockRoot, duration);
-            return;
-        }
-
-        CaptureBlockRestColor(blockRoot);
-        Color restColor = GetBlockRestColor(blockRoot);
-        DOTween.Kill(blockRoot, "FlashRed");
-
-        foreach (Renderer renderer in GetBlockVisualRenderers(blockRoot))
-        {
-            if (renderer == null)
-                continue;
-
-            Material mat = renderer.material;
-            string baseProp = GetBaseColorProperty(mat);
-            mat.SetColor(baseProp, Color.red);
-            mat.color = Color.red;
-
-            mat.DOColor(restColor, baseProp, duration)
-                .SetEase(Ease.OutQuad)
-                .SetId("FlashRed")
-                .SetTarget(blockRoot)
-                .OnComplete(() =>
-                {
-                    Color finalBase = GetActivePlayColor();
-                    float emis = ForceGrayBlocks ? ThemeEmissionScale : BlockRimEmissionScale;
-                    ApplyMaterialColors(mat, finalBase, finalBase * emis);
-                    ApplyBlockDepthLook(mat);
-                });
-        }
+        // 碰壁不再改方块底色 / 发光（只保留音效与火花）
     }
 
     static void PulseBlockEmissionForWallHit(Transform blockRoot, float duration)
@@ -1431,18 +1476,25 @@ public static class GameUtils
 
         ShowBlockVisual(block.transform);
 
+        Color playColor = PlayerController.Instance != null
+            ? ResolveFieldMatchedPlayColor(PlayerController.Instance)
+            : GetActivePlayColor();
+        if (!IsLevel1 && !ForceGrayBlocks)
+            StatusContant.cubeColor = playColor;
+        float playEmis = ForceGrayBlocks ? -1f : 0f;
+
         // 第一章第 3 关：Cube0 用预制体默认材质，仍刷统一玩法色
         if (Cube0GlossyStyle.KeepPrefabMaterial)
         {
             Cube0GlossyStyle.ApplyDefaultVisualOnly(block, colorType, castShadows);
-            ForceSetBlockVisualColor(block.transform, GetActivePlayColor(), ForceGrayBlocks ? -1f : 0f);
+            ForceSetBlockVisualColor(block.transform, playColor, playEmis);
             return;
         }
 
         // 第二章：glossy Lit 样式
         if (Chapter2BlockStyle.TryApplyToBlock(block, colorType, castShadows))
         {
-            ForceSetBlockVisualColor(block.transform, GetActivePlayColor(), ForceGrayBlocks ? -1f : 0f);
+            ForceSetBlockVisualColor(block.transform, playColor, playEmis);
             return;
         }
 
@@ -1457,7 +1509,7 @@ public static class GameUtils
                 renderer.shadowCastingMode = castShadows ? ShadowCastingMode.On : ShadowCastingMode.Off;
                 renderer.receiveShadows = true;
             }
-            ForceSetBlockVisualColor(block.transform, GetActivePlayColor(), ForceGrayBlocks ? -1f : 0f);
+            ForceSetBlockVisualColor(block.transform, playColor, playEmis);
             return;
         }
 
@@ -1513,14 +1565,9 @@ public static class GameUtils
             return;
         }
 
-        Color cyberColor = GetActivePlayColor();
-
         // 始终强刷统一玩法色，避免 sharedMaterial / 对象池残留导致初始色不齐
-        ForceSetBlockVisualColor(
-            block.transform,
-            cyberColor,
-            ForceGrayBlocks ? -1f : 0f);
-        attr.setBlockColorType(cyberColor);
+        ForceSetBlockVisualColor(block.transform, playColor, playEmis);
+        attr.setBlockColorType(playColor);
 
         // 灰色玩法：下落块也接阴影，方便看出光照
         bool recv = ForceGrayBlocks || castShadows;

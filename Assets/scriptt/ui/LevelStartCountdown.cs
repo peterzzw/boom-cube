@@ -69,6 +69,9 @@ public class LevelStartCountdown : MonoBehaviour
         dim.color = new Color(0f, 0f, 0f, 0.55f);
         numberText.gameObject.SetActive(true);
 
+        // 倒计时遮罩下预热气氛/音轨，避免 GO 后同帧卡死
+        StartCoroutine(WarmAtmosphereDuringCountdown());
+
         string[] steps = { "3", "2", "1" };
         float[] tickPitches = { 0.92f, 1f, 1.08f };
         for (int i = 0; i < steps.Length; i++)
@@ -86,6 +89,28 @@ public class LevelStartCountdown : MonoBehaviour
         busy = false;
         running = null;
         onDone?.Invoke();
+    }
+
+    /// <summary>
+    /// 分帧：切场景 → Apply 气氛 → 异步载音轨（关卡 JSON 在点进入时已读好，不是这里卡）。
+    /// </summary>
+    static IEnumerator WarmAtmosphereDuringCountdown()
+    {
+        yield return null;
+        if (StatusContant.levelConfig != null)
+            ChapterSceneRouter.SwitchForCurrentLevel(StatusContant.levelConfig.scene);
+        yield return null;
+
+        // 含静图关：内部会 Apply Quad2 + LoadTracksIfReady
+        LevelAtmosphereGate.ApplyForCurrentLevel();
+        yield return null;
+
+        if (StatusContant.levelConfig != null
+            && !LevelAtmosphereGate.UsesLevel5PhotoAtmosphere)
+            AtmosphereProxy.LoadLevelTracks(StatusContant.levelConfig.music);
+
+        if (LevelAtmosphereGate.UsesDawnFogAtmosphere)
+            MistyForestAmbientBgm.NotifyGameplayStarted();
     }
 
     void ShowStep(string label, Color color)

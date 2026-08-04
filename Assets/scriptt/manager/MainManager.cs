@@ -45,6 +45,7 @@ public static class MainManager
             }
         }
         PowerUI.Instance?.OnBlocksEliminated(list != null ? list.Count : 0);
+        HousePanelClearPressure.NotifyClear();
         ile.PlayBoom(list);
         AchievementManager.Instance.AddProgress(AchievementType.ClearCount, (list != null ? list.Count : 0) / 10);
     }

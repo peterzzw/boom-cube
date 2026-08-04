@@ -4,7 +4,9 @@ using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
-/// 按关卡隐藏 / 恢复环境根外观。雾林关藏 house4；第二章纯黑底时藏 house4 / house_ch2。
+/// 按关卡隐藏 / 恢复环境根外观。
+/// 雾林 / 雨滴 / 静图关：藏 house4（及 house_ch2）；静图关同时由 SceneSwitcher 激活 house。
+/// 第二章纯黑底关：藏 house4 / house_ch2。
 /// </summary>
 public class HideHouse4Visuals : MonoBehaviour
 {
@@ -20,16 +22,38 @@ public class HideHouse4Visuals : MonoBehaviour
         var go = new GameObject("HideHouse4Visuals");
         Object.DontDestroyOnLoad(go);
         instance = go.AddComponent<HideHouse4Visuals>();
-        // 默认不藏：等进关再 ApplyForCurrentLevel
     }
 
     public static void SetHidden(bool hide)
     {
         if (instance == null) Bootstrap();
-        // 先恢复再藏，避免从雾林切能量林地时跳过 house_ch2
         instance.ApplyRestore();
         if (hide)
             instance.ApplyHide();
+    }
+
+    /// <summary>确保 SceneSwitcher 当前激活根下的 Renderer 全开（静图关用 house）。</summary>
+    public static void EnsureActiveSceneRenderersEnabled()
+    {
+        if (SceneSwitcher.Instance == null || SceneSwitcher.Instance.scenes == null)
+            return;
+
+        Transform house = FindNamed("house");
+        if (house != null)
+        {
+            if (!house.gameObject.activeSelf)
+                house.gameObject.SetActive(true);
+            EnableAllRenderers(house);
+        }
+
+        var scenes = SceneSwitcher.Instance.scenes;
+        for (int i = 0; i < scenes.Length; i++)
+        {
+            GameObject go = scenes[i];
+            if (go == null || !go.activeInHierarchy) continue;
+            if (go.name == "house4" || go.name == "house_ch2") continue;
+            EnableAllRenderers(go.transform);
+        }
     }
 
     void ApplyHide()
@@ -43,7 +67,7 @@ public class HideHouse4Visuals : MonoBehaviour
         HideRoot(FindNamed("house_ch2"));
 
         hidden = true;
-        Debug.Log("[HideHouse4Visuals] environment meshes hidden");
+        Debug.Log("[HideHouse4Visuals] environment meshes hidden (house4/house_ch2)");
     }
 
     void HideRoot(Transform root)
@@ -99,23 +123,26 @@ public class HideHouse4Visuals : MonoBehaviour
         }
         stoppedParticles.Clear();
 
-        // 若从未藏过（冷启动进第 1 关），确保 house4 网格是开的
         if (!hidden)
         {
             Transform house4 = FindNamed("house4");
             if (house4 != null)
-            {
-                var renderers = house4.GetComponentsInChildren<Renderer>(true);
-                for (int i = 0; i < renderers.Length; i++)
-                {
-                    if (renderers[i] != null)
-                        renderers[i].enabled = true;
-                }
-            }
+                EnableAllRenderers(house4);
         }
 
         hidden = false;
         Debug.Log("[HideHouse4Visuals] house4 restored (classic level)");
+    }
+
+    static void EnableAllRenderers(Transform root)
+    {
+        if (root == null) return;
+        var renderers = root.GetComponentsInChildren<Renderer>(true);
+        for (int i = 0; i < renderers.Length; i++)
+        {
+            if (renderers[i] != null)
+                renderers[i].enabled = true;
+        }
     }
 
     static void DisableAll<T>(Transform root) where T : Behaviour
@@ -130,6 +157,22 @@ public class HideHouse4Visuals : MonoBehaviour
 
     static Transform FindNamed(string name)
     {
+        // 优先走 SceneSwitcher 登记的环境根，避免 FindObjectsOfType 全场景扫描
+        if (SceneSwitcher.Instance != null && SceneSwitcher.Instance.scenes != null)
+        {
+            var scenes = SceneSwitcher.Instance.scenes;
+            for (int i = 0; i < scenes.Length; i++)
+            {
+                GameObject go = scenes[i];
+                if (go != null && go.name == name)
+                    return go.transform;
+            }
+        }
+
+        GameObject found = GameObject.Find(name);
+        if (found != null)
+            return found.transform;
+
         var all = Object.FindObjectsOfType<Transform>(true);
         for (int i = 0; i < all.Length; i++)
         {

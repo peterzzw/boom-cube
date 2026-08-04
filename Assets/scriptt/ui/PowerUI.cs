@@ -72,8 +72,14 @@ public class PowerUI : MonoBehaviour
 
         if (animBar != null)
             normalHeight = animBar.rectTransform.sizeDelta.y;
-        Canvas.ForceUpdateCanvases();
-        cachedHeight = barRect.rect.height;
+
+        // 不要 ForceUpdateCanvases：场景里若有缺 atlas 的 TMP fallback 会 NRE
+        if (barRect != null)
+        {
+            cachedHeight = barRect.rect.height;
+            if (cachedHeight < 1f)
+                cachedHeight = Mathf.Abs(barRect.sizeDelta.y);
+        }
         HidePowerBar();
     }
     public void ResetBar()
@@ -181,8 +187,7 @@ public class PowerUI : MonoBehaviour
         eliminatedBlockCount += blockCount;
         int stepsToAdd = eliminatedBlockCount / 10 - previousSteps;
 
-        if (firstClear)
-            GameUtils.EnablePostClearGrayFromPlayer(PlayerController.Instance);
+        // 普通首次消除不变色；连消/多消变色由 PlayLineClearPresentation 负责
 
         // 每次消除气氛 +1；音频侧只播过渡音效，循环 BGM 等视频最高档
         RaiseAtmosphereLevel(1);
@@ -305,6 +310,7 @@ public class PowerUI : MonoBehaviour
 
         ClearCountUI.Instance?.SetCount(ticks.Count);
         SlowBorderPowerController.Instance?.ForceEndSlowTime();
+        HousePanelClearPressure.StopAndRestore();
         isFinish = true;
         StatusContant.UPDATEFLAG = 2;
         StatusContant.FLAG = 2;
@@ -747,6 +753,16 @@ public class PowerUI : MonoBehaviour
             1f
         ).SetEase(isLevelUp ? Ease.OutCubic : Ease.OutQuad);
     }
+    /// <summary>供 housePanel 压力渐黑同步音阶档位（与 SetMusicLevel 一致）。</summary>
+    public int GetAtmosphereLevel() => atmosphereLevel;
+
+    public void SyncAtmosphereLevel(int level)
+    {
+        atmosphereLevel = Mathf.Clamp(level, 0, 4);
+        currentMusicLevel = atmosphereLevel;
+        lastPowerTier = atmosphereLevel;
+    }
+
     public void reset()
     {
         atmosphereLevel = 0;
@@ -759,15 +775,7 @@ public class PowerUI : MonoBehaviour
         power=0;
         currentStep = -1;
         eliminatedBlockCount = 0;
-        GameUtils.ForceGrayBlocks = false;
-        GameUtils.ForcedPlayColor = GameUtils.PostClearGrayColor;
-        if (GameUtils.IsLevel1)
-            StatusContant.cubeColor = GameUtils.Chapter1Level1BlockColor;
-        else
-        {
-            StatusContant.cubeColor = GameUtils.UnifiedBlockColor;
-            GameUtils.UnifyAllPlayBlocksFromPlayer(playerController != null ? playerController : PlayerController.Instance);
-        }
+        GameUtils.ResetPlayColorsForNewGame(playerController != null ? playerController : PlayerController.Instance);
         if (animBar != null)
             animBar.fillAmount = 0f;
         if (frontBar != null)

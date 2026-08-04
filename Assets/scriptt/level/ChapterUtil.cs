@@ -47,9 +47,10 @@ public static class ChapterUtil
     /// <summary>第二章已改为纯黑背景，不再启用能量林地。</summary>
     public static bool UsesEnergyGroveAtmosphere => false;
 
-    /// <summary>纯黑相机背景：第 1 关 + 整章第二章。</summary>
+    /// <summary>纯黑相机背景：第 1 关 + 第二章（第 11 关静图轮换除外）。</summary>
     public static bool UsesBlackVoidBackdrop =>
-        StatusContant.levelIndex == 1 || IsChapter2;
+        StatusContant.levelIndex == 1
+        || (IsChapter2 && StatusContant.levelIndex != Chapter2FirstLevelId);
 
     /// <summary>
     /// 第二/三章不换「普通」、不刷玩法色。

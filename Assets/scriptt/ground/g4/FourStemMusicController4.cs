@@ -196,8 +196,8 @@ public class FourStemMusicController4 : MonoBehaviour,IAtmosphereController
         if (BeatAnalyzer.Instance != null)
             BeatAnalyzer.Instance.SetMusicSource(tracks[0]);
 
-        // 单曲模式先给一点底声，消除后气氛再拉满更明显
-        musicLevel = 1;
+        // 单曲模式：进关静音待命，等消除升气氛再出声
+        musicLevel = 0;
         ApplyLevel();
     }
 

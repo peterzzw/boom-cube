@@ -105,39 +105,62 @@ public class FourStemMusicController : MonoBehaviour,IAtmosphereController
     }
     //========================= 动态加载关卡音轨 =========================//
     /// <summary>
-    /// 根据关卡ID加载四条音轨，缺少的音频用空音频占位
+    /// 根据关卡ID异步加载音轨（避免 GO 后同步 Resources.Load 卡主线程）。
     /// </summary>
     public void LoadLevelTracks(int levelID)
     {
+        if (loadTracksRoutine != null)
+            StopCoroutine(loadTracksRoutine);
+        loadTracksRoutine = StartCoroutine(LoadLevelTracksAsync(levelID));
+    }
+
+    Coroutine loadTracksRoutine;
+
+    IEnumerator LoadLevelTracksAsync(int levelID)
+    {
         useSingleTrack = false;
-        AudioClip mainClip = LoadResourceClip($"music/Level_{levelID}/Main_Audio")
-            ?? LoadResourceClip($"Music/Level_{levelID}/Main_Audio");
+        ResourceRequest mainReq = Resources.LoadAsync<AudioClip>($"music/Level_{levelID}/Main_Audio");
+        yield return mainReq;
+        AudioClip mainClip = mainReq.asset as AudioClip;
+        if (mainClip == null)
+        {
+            mainReq = Resources.LoadAsync<AudioClip>($"Music/Level_{levelID}/Main_Audio");
+            yield return mainReq;
+            mainClip = mainReq.asset as AudioClip;
+        }
         if (mainClip != null)
         {
             Debug.Log($"[FourStem] 单曲模式 Main_Audio → Level_{levelID} ({mainClip.name})");
             LoadSingleTrack(mainClip);
-            return;
+            loadTracksRoutine = null;
+            yield break;
         }
 
         Debug.LogWarning($"[FourStem] 未找到 Main_Audio，回退四分轨 Level_{levelID}");
         string[] paths = new string[4] {
-            $"music/Level_{levelID}/Voice_Audio", // track0 人声
-            $"music/Level_{levelID}/Bass_Audio",  // track1 贝斯
-            $"music/Level_{levelID}/Drums_Audio", // track2 鼓
-            $"music/Level_{levelID}/Other_Audio"  // track3 其他
+            $"music/Level_{levelID}/Voice_Audio",
+            $"music/Level_{levelID}/Bass_Audio",
+            $"music/Level_{levelID}/Drums_Audio",
+            $"music/Level_{levelID}/Other_Audio"
         };
 
-        for(int i=0;i<4;i++)
+        for (int i = 0; i < 4; i++)
         {
-            AudioClip clip = LoadResourceClip(paths[i])
-                ?? LoadResourceClip(paths[i].Replace("music/", "Music/"));
-            if(clip == null)
+            ResourceRequest request = Resources.LoadAsync<AudioClip>(paths[i]);
+            yield return request;
+            AudioClip clip = request.asset as AudioClip;
+            if (clip == null)
             {
-                // 如果没有音频，创建空音频占位
+                request = Resources.LoadAsync<AudioClip>(paths[i].Replace("music/", "Music/"));
+                yield return request;
+                clip = request.asset as AudioClip;
+            }
+            if (clip == null)
+            {
                 clip = AudioClip.Create($"Empty{i}", 1, 1, 44100, false);
                 Debug.LogWarning($"音轨{i}未找到，使用空音频占位: {paths[i]}");
             }
-            if(tracks[i] == null)
+            if (tracks[i] == null)
                 tracks[i] = gameObject.AddComponent<AudioSource>();
 
             tracks[i].clip = clip;
@@ -145,16 +168,16 @@ public class FourStemMusicController : MonoBehaviour,IAtmosphereController
             tracks[i].playOnAwake = false;
             tracks[i].volume = 0f;
 
-            if(!tracks[i].isPlaying)
+            if (!tracks[i].isPlaying)
                 tracks[i].Play();
         }
         if (ParticleBreath.Instance != null)
             ParticleBreath.Instance.SetParticles(0);
         if (BeatAnalyzer.Instance != null)
             BeatAnalyzer.Instance.SetMusicSource(tracks[2]);
-        // 设置初始档位
         musicLevel = 0;
         ApplyLevel();
+        loadTracksRoutine = null;
     }
 
     static AudioClip LoadResourceClip(string path)
@@ -185,8 +208,8 @@ public class FourStemMusicController : MonoBehaviour,IAtmosphereController
         if (BeatAnalyzer.Instance != null)
             BeatAnalyzer.Instance.SetMusicSource(tracks[0]);
 
-        // 单曲模式先给一点底声，消除后气氛再拉满更明显
-        musicLevel = 1;
+        // 单曲模式：进关静音待命，等消除升气氛再出声（避免加载期底噪/杂音）
+        musicLevel = 0;
         ApplyLevel();
     }
 
@@ -202,14 +225,16 @@ public class FourStemMusicController : MonoBehaviour,IAtmosphereController
     {
         musicLevel = Mathf.Clamp(musicLevel + 1, 0, 4);
         ApplyLevel();
-        SceneLightManager1.Instance.EnterIntense();
+        if (SceneLightManager1.Instance != null)
+            SceneLightManager1.Instance.EnterIntense();
     }
 
     public void ExitIntense()
     {
         musicLevel = Mathf.Clamp(musicLevel - 1, 0, 4);
         ApplyLevel();
-        SceneLightManager1.Instance.ExitIntense();
+        if (SceneLightManager1.Instance != null)
+            SceneLightManager1.Instance.ExitIntense();
     }
 
     public void SetMusicLevel(int targetLevel)
@@ -222,7 +247,8 @@ public class FourStemMusicController : MonoBehaviour,IAtmosphereController
         {
             musicLevel++;
             ApplyLevel();
-            SceneLightManager1.Instance.EnterIntense();
+            if (SceneLightManager1.Instance != null)
+                SceneLightManager1.Instance.EnterIntense();
         }
 
         // 降档
@@ -230,7 +256,8 @@ public class FourStemMusicController : MonoBehaviour,IAtmosphereController
         {
             musicLevel--;
             ApplyLevel();
-            SceneLightManager1.Instance.ExitIntense();
+            if (SceneLightManager1.Instance != null)
+                SceneLightManager1.Instance.ExitIntense();
         }
     }
 
@@ -264,9 +291,8 @@ public class FourStemMusicController : MonoBehaviour,IAtmosphereController
     }
     public void OnDrum()
     {
-        drumMaterialResponder.OnBeat();
-        //  if (ParticleBreath.Instance != null)
-        // ParticleBreath.Instance.FlashParticles();
+        if (drumMaterialResponder != null)
+            drumMaterialResponder.OnBeat();
     }
     public void FadeOutToSilence(float stepDelay = 0.25f)
     {

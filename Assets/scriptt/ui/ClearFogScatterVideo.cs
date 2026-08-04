@@ -92,8 +92,40 @@ public class ClearFogScatterVideo : MonoBehaviour
     /// <summary>第 1 关 / 黑底关：背景片强制纯黑（可单独调用）。</summary>
     public static void ApplySolidBlackBackdrop()
     {
+        if (LevelAtmosphereGate.UsesRainGlassAtmosphere
+            || LevelAtmosphereGate.UsesLevel5PhotoAtmosphere)
+            return;
         if (instance == null) Bootstrap();
         instance?.ApplyBlackBackdropInternal();
+    }
+
+    /// <summary>给相机背景 Quad 贴静图（第 5 关等）。确保材质存在并盖住黑底。</summary>
+    public static void ApplyStaticTextureBackdrop(Texture tex)
+    {
+        if (tex == null) return;
+        if (instance == null) Bootstrap();
+        if (instance == null) return;
+        instance.ApplyStaticTextureInternal(tex);
+    }
+
+    /// <summary>第 5 关快速换图：只改 override + 贴图，不找 Quad / 不重算缩放。</summary>
+    public static void ApplyStaticTextureBackdropFast(Texture tex, Material sharedDisplayMat = null)
+    {
+        if (tex == null) return;
+        if (instance == null) Bootstrap();
+        if (instance == null) return;
+        instance.overrideTex = tex;
+        if (sharedDisplayMat != null)
+        {
+            if (instance.mat == null)
+                instance.mat = sharedDisplayMat;
+            instance.ApplyVideoTex(tex);
+            if (instance.quadMr != null && instance.quadMr.sharedMaterial != sharedDisplayMat)
+                instance.quadMr.sharedMaterial = sharedDisplayMat;
+            return;
+        }
+        instance.EnsureUnlitDisplayMaterial();
+        instance.ApplyVideoTex(tex);
     }
 
     /// <summary>关卡重开 / 清零得分时重置视频进度。</summary>
@@ -185,6 +217,16 @@ public class ClearFogScatterVideo : MonoBehaviour
     public static void RebindBackdropMaterial()
     {
         if (instance == null) return;
+        if (LevelAtmosphereGate.UsesRainGlassAtmosphere)
+        {
+            QuadRainGlassBackdrop.Apply();
+            return;
+        }
+        if (LevelAtmosphereGate.UsesLevel5PhotoAtmosphere)
+        {
+            Level5PhotoBackdrop.Apply();
+            return;
+        }
         if (!LevelAtmosphereGate.UsesDawnFogAtmosphere)
         {
             instance.ApplyBlackBackdropInternal();
@@ -248,8 +290,9 @@ public class ClearFogScatterVideo : MonoBehaviour
             peakLooping = false;
             if (player != null && player.isPlaying) player.Pause();
             if (playerB != null && playerB.isPlaying) playerB.Pause();
-            // 第 3 关雨滴玻璃会接管 Quad，这里不要刷成黑底盖掉
-            if (!LevelAtmosphereGate.UsesRainGlassAtmosphere)
+            // 第 3 / 5 关自管背景会接管 Quad，这里不要刷成黑底盖掉
+            if (!LevelAtmosphereGate.UsesRainGlassAtmosphere
+                && !LevelAtmosphereGate.UsesLevel5PhotoAtmosphere)
                 ApplyBlackBackdropInternal();
             return;
         }
@@ -275,6 +318,11 @@ public class ClearFogScatterVideo : MonoBehaviour
 
     void ApplyBlackBackdropInternal()
     {
+        // 第 3 / 5 关自管背景时禁止刷黑
+        if (LevelAtmosphereGate.UsesRainGlassAtmosphere
+            || LevelAtmosphereGate.UsesLevel5PhotoAtmosphere)
+            return;
+
         FindQuad();
         EnsureBlackMaterial();
         if (quadMr == null || blackMat == null)
@@ -285,6 +333,75 @@ public class ClearFogScatterVideo : MonoBehaviour
         quadMr.sharedMaterial = blackMat;
         quadMr.material = blackMat;
         Debug.Log("[ClearFogScatterVideo] backdrop → solid black");
+    }
+
+    void ApplyStaticTextureInternal(Texture tex)
+    {
+        FindQuad();
+        EnsureUnlitDisplayMaterial();
+        if (quadMr == null || mat == null || tex == null)
+        {
+            Debug.LogWarning("[ClearFogScatterVideo] ApplyStaticTexture 失败 quad=" +
+                (quadMr != null) + " mat=" + (mat != null) + " tex=" + (tex != null));
+            return;
+        }
+
+        overrideTex = tex;
+        ApplyVideoTex(tex);
+        if (mat.HasProperty("_BaseColor"))
+            mat.SetColor("_BaseColor", Color.white);
+        if (mat.HasProperty("_Color"))
+            mat.SetColor("_Color", Color.white);
+
+        // 激活父链，避免 inactive 导致看不见
+        Transform t = quadMr.transform;
+        while (t != null)
+        {
+            if (!t.gameObject.activeSelf)
+                t.gameObject.SetActive(true);
+            t = t.parent;
+        }
+
+        quadMr.enabled = true;
+        quadMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        quadMr.receiveShadows = false;
+        quadMr.lightProbeUsage = UnityEngine.Rendering.LightProbeUsage.Off;
+        quadMr.reflectionProbeUsage = UnityEngine.Rendering.ReflectionProbeUsage.Off;
+        quadMr.sharedMaterial = mat;
+        quadMr.material = mat;
+
+        Camera cam = quadMr.GetComponentInParent<Camera>();
+        if (cam == null) cam = Camera.main;
+        if (cam != null)
+        {
+            cam.clearFlags = CameraClearFlags.SolidColor;
+            cam.backgroundColor = new Color(0.04f, 0.05f, 0.08f, 1f);
+            var fitter = quadMr.GetComponent<FitQuadToCamera>();
+            // 优先用真实 local Z，避免 FitQuad.distance=10 但片在 z=80 时缩成一小块
+            float d = Mathf.Abs(quadMr.transform.localPosition.z);
+            if (d < 1f && fitter != null && fitter.distance > 1f)
+                d = fitter.distance;
+            if (d < 1f) d = 80f;
+            float h = 2f * d * Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad);
+            quadMr.transform.localScale = new Vector3(h * cam.aspect, h, 1f);
+            Vector3 lp = quadMr.transform.localPosition;
+            // 保持原有 Z 符号；仅在几乎为 0 时推到相机前方
+            if (Mathf.Abs(lp.z) < 1f)
+                quadMr.transform.localPosition = new Vector3(lp.x, lp.y, d);
+        }
+
+        Debug.Log("[ClearFogScatterVideo] static backdrop → " + tex.name);
+    }
+
+    void EnsureUnlitDisplayMaterial()
+    {
+        if (mat != null) return;
+        Shader sh = Shader.Find("Universal Render Pipeline/Unlit");
+        if (sh == null) sh = Shader.Find("Custom/UnlitTextureNoFog");
+        if (sh == null) sh = Shader.Find("Unlit/Texture");
+        if (sh == null) sh = Shader.Find("Sprites/Default");
+        if (sh == null) return;
+        mat = new Material(sh) { name = "StaticBackdrop_Unlit" };
     }
 
     void EnsureBlackMaterial()

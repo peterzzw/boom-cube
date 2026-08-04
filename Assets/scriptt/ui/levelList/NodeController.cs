@@ -58,10 +58,19 @@ public class NodeController : MonoBehaviour
     }
     public void startGame()
     {
-        StatusContant.levelIndex = SaveManager.GetMaxUnlockedLevel()+1;
-        if (StatusContant.levelIndex>4)
+        // 关卡选择页已指定关卡时，禁止主菜单「开始游戏」覆盖 levelIndex
+        if (HtmlStyleLevelSelect.TryConsumeLevelLock())
         {
-            StatusContant.levelIndex=1;
+            Debug.Log($"[NodeController] startGame ignored overwrite → keep level {StatusContant.levelIndex}");
+            UIManager.Instance.ShowOnly("ready");
+            loadingGame();
+            return;
+        }
+
+        StatusContant.levelIndex = SaveManager.GetMaxUnlockedLevel() + 1;
+        if (StatusContant.levelIndex > 4)
+        {
+            StatusContant.levelIndex = 1;
         }
         UIManager.Instance.ShowOnly("ready");
         loadingGame();
@@ -84,30 +93,23 @@ public class NodeController : MonoBehaviour
     }
      public void loadingGame()
     {
-        // panelMaterial.color = new Color(1f,1f,1f, .2f);
-        AchievementManager.Instance.ResetPerGameAchievements();//单局成就计数重置
-        // 进关先收起；真正开始后由 GoButtonClicked 延迟 2 秒 MoveRight
+        // 关卡页若已指定关卡，优先保留，防止被 startGame 覆盖后再加载错关
+        HtmlStyleLevelSelect.TryConsumeLevelLock();
+
+        AchievementManager.Instance.ResetPerGameAchievements();
         if (panelMove != null)
             panelMove.SnapCollapsed();
-        StatusContant.isToFuck=1;
+        StatusContant.isToFuck = 1;
         LevelConfig config = LevelConfigLoader.Instance.GetLevel(StatusContant.levelIndex);
         StatusContant.levelConfig = config;
-        StatusContant.colorTypes = GameUtils.ConvertTypes(StatusContant.levelConfig.difficultyObject.paramsData.colorTypes); 
-        GenerateLevel(StatusContant.levelIndex);
-        if (StatusContant.levelIndex == 1)
-            StatusContant.cubeColor = GameUtils.Chapter1Level1BlockColor;
-        else
-            StatusContant.cubeColor = GameUtils.GetRandomBrightColor();
+        StatusContant.colorTypes = GameUtils.ConvertTypes(StatusContant.levelConfig.difficultyObject.paramsData.colorTypes);
+
+        // 只记关卡配置；GenerateLevel / 刷色 / 气氛全部交给加载协程，避免点「进入」当帧卡死
+        Debug.Log($"[NodeController] loadingGame level={StatusContant.levelIndex}");
         Score2Manager.Instance?.resetScore();
         FakeLoadingBarManager.Instance.StartLoading();
-        ChapterSceneRouter.SwitchForCurrentLevel(StatusContant.levelConfig.scene);
-        LevelAtmosphereGate.ApplyForCurrentLevel();
-        GameUtils.ApplyLevelDownSpeed(0f, LevelManager.Instance != null ? LevelManager.Instance.playerController : null);
-        PowerUI.Instance?.setDownSpeed();
         if (TotalText != null)
             TotalText.text = "" + StatusContant.score;
-        // FourStemMusicController.Instance.ExitIntense();
-        
     }
     public void GenerateLevel(int levelIndex)
     {   
