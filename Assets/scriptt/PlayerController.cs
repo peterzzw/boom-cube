@@ -2963,7 +2963,6 @@ public class PlayerController : MonoBehaviour
 
         killCount++;
         AtmosphereProxy.OnClearReact(Mathf.Max(1, lineCount), killCount);
-        EndlessMode.OnLineClear(lineCount);
 
         int distinctYs = 0;
         if (desList != null && desList.Count > 0)
@@ -2976,6 +2975,9 @@ public class PlayerController : MonoBehaviour
             }
             distinctYs = ys.Count;
         }
+        // 无限模式：单次消 ≥2 排切独立场景
+        EndlessMode.OnLineClear(lineCount, distinctYs);
+
         bool multiRow = lineCount >= 2 || distinctYs >= 2 || desList.Count >= CollapseMinClearCount;
         // 连消（同一次落地链第 2 次起）或多消才整场变色；普通单消不变色
         bool isCombo = killCount >= 2;

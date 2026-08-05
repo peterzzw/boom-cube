@@ -113,8 +113,9 @@ public static class EndlessMode
         CancelPendingSwap();
         EndlessSceneBootstrap.EnsureClones();
         Active = true;
+        // 开局固定第一章经典场景拷贝（scenes[0]），不是引导黑底
         SkinIndex = 0;
-        Debug.Log("[EndlessMode] Begin");
+        Debug.Log("[EndlessMode] Begin skin=0 (ch1 classic clone)");
     }
 
     public static void End()
@@ -127,14 +128,18 @@ public static class EndlessMode
         Debug.Log("[EndlessMode] End");
     }
 
-    public static void OnLineClear(int lineCount)
+    /// <summary>单次消除 ≥2 排时切换世界皮肤。</summary>
+    public static void OnLineClear(int lineCount, int distinctRows = 0)
     {
-        if (!Active || lineCount <= 2) return;
+        if (!Active) return;
+        int rows = Mathf.Max(lineCount, distinctRows);
+        if (rows < 2) return;
         if (pendingSkinSwap) return;
 
         pendingSkinSwap = true;
         SkinIndex = 1 - SkinIndex;
-        pendingSwapTween = DOVirtual.DelayedCall(0.4f, () =>
+        Debug.Log($"[EndlessMode] clear rows={rows} → skin={SkinIndex}");
+        pendingSwapTween = DOVirtual.DelayedCall(0.35f, () =>
         {
             pendingSkinSwap = false;
             pendingSwapTween = null;
@@ -153,6 +158,10 @@ public static class EndlessMode
             return;
         }
 
+        // 强制从第一章经典壳开局（skin0=scenes[0] 拷贝），绝不用引导黑底
+        if (SkinIndex != 0 && SkinIndex != 1)
+            SkinIndex = 0;
+
         // 章节环境全部关掉，只开无限模式拷贝
         DeactivateChapterRoots();
 
@@ -162,6 +171,10 @@ public static class EndlessMode
         if (SceneSwitcher.Instance != null)
             SceneSwitcher.Instance.SwitchScene(idx);
 
+        // 开齐当前拷贝的网格（避免模板曾被藏过导致黑屏）
+        EnsureActiveSkinRenderersEnabled(idx);
+
+        // 清掉引导关黑底 / 雾林 / 静图，保证看到的是第一章实体场景
         CyberGameplayRestyle.ForceClassicLook();
         Level1BlackBackdrop.Clear();
         ClearFogScatterVideo.SetPackageActive(false);
@@ -173,7 +186,7 @@ public static class EndlessMode
         ScreenRainGlassFx.SetEnabled(false);
         ScreenWaterRippleFx.SetAutoEnabled(false);
         MistyForestAmbientBgm.MuteOriginalBgm = false;
-        // 不碰 HideHouse4Visuals：拷贝名不是 house4，章节根保持原状供选关使用
+        MistyForestAmbientBgm.NotifyGameplayEnded();
 
         RegisterMusicOnActiveSkin();
 
@@ -181,6 +194,25 @@ public static class EndlessMode
         {
             AtmosphereProxy.LoadLevelTracks(StatusContant.levelConfig.music);
             AtmosphereProxy.RestoreMasterVolume(0.35f);
+        }
+    }
+
+    static void EnsureActiveSkinRenderersEnabled(int sceneIndex)
+    {
+        if (SceneSwitcher.Instance == null || SceneSwitcher.Instance.scenes == null)
+            return;
+        if (sceneIndex < 0 || sceneIndex >= SceneSwitcher.Instance.scenes.Length)
+            return;
+        GameObject root = SceneSwitcher.Instance.scenes[sceneIndex];
+        if (root == null) return;
+        if (!root.activeSelf)
+            root.SetActive(true);
+
+        var renderers = root.GetComponentsInChildren<Renderer>(true);
+        for (int i = 0; i < renderers.Length; i++)
+        {
+            if (renderers[i] != null)
+                renderers[i].enabled = true;
         }
     }
 
