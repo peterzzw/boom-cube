@@ -81,6 +81,11 @@ public class HousePanelClearPressure : MonoBehaviour
     public static void NotifyClear()
     {
         if (Instance == null) Bootstrap();
+        if (ChapterUtil.IsChapter1)
+        {
+            Instance.StopInternal(restore: true);
+            return;
+        }
         // 消除后重新拉满圆进度，圈内回到 30，再走 5 秒宽限 → 30 秒倒计时
         Instance.ArmCycle(resetPanelColor: true);
     }
@@ -89,6 +94,11 @@ public class HousePanelClearPressure : MonoBehaviour
     public static void NotifyGameplayStarted()
     {
         if (Instance == null) Bootstrap();
+        if (ChapterUtil.IsChapter1)
+        {
+            Instance.StopInternal(restore: true);
+            return;
+        }
         Instance.ArmCycle(resetPanelColor: true);
     }
 
@@ -282,6 +292,9 @@ public class HousePanelClearPressure : MonoBehaviour
 
     static bool CanArmPressure()
     {
+        // 第一章没有倒计时玩法 / 倒计时 UI
+        if (ChapterUtil.IsChapter1)
+            return false;
         if (Level1.IsTutorialFlowActive || Level1.IsClearTutorialRunning)
             return false;
         if (Level1ChallengeOffer.IsVisible)
@@ -293,6 +306,8 @@ public class HousePanelClearPressure : MonoBehaviour
 
     static bool CanKeepPressure()
     {
+        if (ChapterUtil.IsChapter1)
+            return false;
         if (Level1.IsTutorialFlowActive || Level1.IsClearTutorialRunning)
             return false;
         if (StatusContant.FLAG == 2 || StatusContant.UPDATEFLAG == 2)
