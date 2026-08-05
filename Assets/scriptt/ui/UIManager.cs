@@ -458,13 +458,13 @@ public class UIManager : MonoBehaviour
     }
     
     public void GoButtonClicked(){
-        // 第一关进引导：不要 3-2-1 倒计时
-        if (StatusContant.levelIndex == 1)
+        // 第一章进关：不要 3-2-1 倒计时（第 1 关有引导；其余章内关直接开打）
+        if (ChapterUtil.IsChapter1)
         {
             BeginGameplayAfterCountdown();
             return;
         }
-        // 其它关：加载完后先 3-2-1（ready 遮罩仍在），倒计时完再进关收遮罩
+        // 第二/三章：加载完后先 3-2-1（ready 遮罩仍在），倒计时完再进关收遮罩
         LevelStartCountdown.PlayThen(BeginGameplayAfterCountdown);
     }
 
