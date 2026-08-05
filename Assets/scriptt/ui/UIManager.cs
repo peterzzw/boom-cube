@@ -413,7 +413,7 @@ public class UIManager : MonoBehaviour
         StartEndlessMode();
     }
 
-    /// <summary>进入无限模式：独立场景拷贝 + 第 1 关玩法配置，无引导。</summary>
+    /// <summary>进入无限模式：独立场景拷贝 + 第一章第 2 关玩法（无引导）。</summary>
     public void StartEndlessMode()
     {
         EndlessMode.Begin();

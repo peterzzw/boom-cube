@@ -98,7 +98,8 @@ public class EndlessSceneBootstrap : MonoBehaviour
 /// </summary>
 public static class EndlessMode
 {
-    public const int ProxyLevelId = 1;
+    /// <summary>玩法代理关：第一章第 2 关（无引导，自由下落那套）。</summary>
+    public const int ProxyLevelId = 2;
 
     public static bool Active { get; private set; }
     /// <summary>0 = 拷贝自 scenes[0]；1 = 拷贝自 scenes[1]。</summary>

@@ -417,16 +417,6 @@ public class Level1:MonoBehaviour,LevelInterface{
     public void startGame(){
         if (StatusContant.levelIndex==1)
         {
-            // 无限模式：复用第 1 关配置，跳过引导，用独立场景拷贝
-            if (EndlessMode.Active)
-            {
-                LevelAtmosphereGate.ApplyForCurrentLevel();
-                GameUtils.ApplyPlayColorForCurrentLevel();
-                Score2Manager.Instance?.resetScore();
-                gameGo();
-                return;
-            }
-
             // 每次进第 1 关都跑引导；已完成过挑战的人引导结束后直接自由打（见 FinishTutorialOfferChallenge）
             LevelAtmosphereGate.ApplyForCurrentLevel();
             Level1BlackBackdrop.Apply();
@@ -448,6 +438,7 @@ public class Level1:MonoBehaviour,LevelInterface{
         }
         else
         {
+            // 含无限模式（代理第 2 关）：直接开打，不进引导
             LevelAtmosphereGate.ApplyForCurrentLevel();
             gameGo();
         }
