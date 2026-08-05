@@ -92,6 +92,8 @@ public class ClearFogScatterVideo : MonoBehaviour
     /// <summary>第 1 关 / 黑底关：背景片强制纯黑（可单独调用）。</summary>
     public static void ApplySolidBlackBackdrop()
     {
+        if (EndlessMode.Active)
+            return;
         if (LevelAtmosphereGate.UsesRainGlassAtmosphere
             || LevelAtmosphereGate.UsesLevel5PhotoAtmosphere)
             return;
@@ -290,6 +292,14 @@ public class ClearFogScatterVideo : MonoBehaviour
             peakLooping = false;
             if (player != null && player.isPlaying) player.Pause();
             if (playerB != null && playerB.isPlaying) playerB.Pause();
+            // 无限模式要看实体场景壳，不能刷成引导同款纯黑底
+            if (EndlessMode.Active)
+            {
+                FindQuad();
+                if (quadMr != null)
+                    quadMr.enabled = false;
+                return;
+            }
             // 第 3 / 5 关自管背景会接管 Quad，这里不要刷成黑底盖掉
             if (!LevelAtmosphereGate.UsesRainGlassAtmosphere
                 && !LevelAtmosphereGate.UsesLevel5PhotoAtmosphere)
