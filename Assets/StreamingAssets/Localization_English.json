@@ -1,37 +1,30 @@
 {
     "Select_Info_Level_Title": "Level Select",
     "Select_Info_Level_Dis": "Choose a chapter, then select a level to challenge. Complete previous levels to unlock new challenges!",
-
     "Info_LevelRemark_0": "Chapter 1: Cold Start",
     "Info_LevelRemark_1": "Chapter 2: Energy Flow",
     "Info_LevelRemark_2": "Chapter 3: Acceleration Zone",
     "Info_LevelRemark_3": "Chapter 4: Signal Noise",
     "Info_LevelRemark_4": "Chapter 5: Energy Overload",
-
     "Info_LevelDis_0": "Learn the basics during the cold start phase.",
     "Info_LevelDis_1": "Energy begins to flow. Start creating chain reactions.",
     "Info_LevelDis_2": "The pace increases. Test your reflexes.",
     "Info_LevelDis_3": "More interference. Test your strategy.",
     "Info_LevelDis_4": "Energy overload. Face the final challenge.",
-
     "Info_Togame_1": "Locked",
     "Info_Togame_2": "Available",
     "Info_Togame_3": "Completed",
-
     "Info_Newbie_1": "How to Play",
     "Info_Newbie_2": "Connect 5 blocks of the same color to clear them.",
     "Info_Newbie_3": "Trigger chain reactions with groups of 3 or 4 matching blocks.",
     "Info_Newbie_4": "Fill the progress bar and reach peak momentum to clear the level.",
     "Info_Newbie_5": "Tip: You can view and customize key bindings in Settings.",
-
     "Info_MengCeng_1": "More skills and features will be unlocked in the full version. Visit the <link=steam><u><color=#66CCFF>Store Page ↗</color></u></link> and add the game to your wishlist.",
-
     "Info_ClearCount": "Blocks Cleared",
     "Info_ComboCount": "Combo",
     "Info_FastDropCount": "Blocks Cleared in One Move",
     "Info_PlayGameCount": "Games Played",
     "Info_PassLevel": "Levels Completed",
-
     "Info_yindi_Move": "Move Blocks",
     "Info_yindi_MovePractice": "Press W/A/S/D to fill each ring",
     "Info_yindi_RotatePractice": "Press rotate keys to fill each ring",
@@ -45,7 +38,6 @@
     "Info_yindi_ShapePerpX": "These blocks fall perpendicular to the X axis (side wall). Press Space to switch shape and fill the ring.",
     "Info_yindi_ScoreFill": "The top-left panel shows your current score and the clears needed to finish the level.",
     "Info_keyinfo": "Controls:",
-
     "Info_achievement_text": "Achievements Earned:",
     "Info_achievement_text_no": "No achievements earned this run...",
     "Info_achievement_title_1": "Progress:",
@@ -56,7 +48,6 @@
     "Info_achievement_list_4": "Play {0} Games",
     "Info_achievement_list_5": "Complete Level {0}",
     "Info_achievement_list_6": "Clear {0} Blocks Total",
-
     "Info_LevelGetStart": "Not enough stars! Replay completed levels to earn more. (The first {0} levels are free.)",
     "Info_LevelComplete": "Level Complete!",
     "Info_ClearsLeft": "Clears Remaining: {0}",
@@ -88,7 +79,6 @@
     "Button_rapidFall": "Quick Drop",
     "Button_GuidedMode": "Level Guide (Community Videos)",
     "Button_PracticeMode": "Practice Mode",
-
     "Button_Tutorial": "Achievements",
     "Button_Back": "Back",
     "Button_NextLevel": "Next Level",
@@ -96,7 +86,33 @@
     "Button_Retry": "Retry",
     "Button_StartGame": "Start Game",
     "Button_LevelSelect": "Level Select",
-    "Button_Settings": "Settings",
+    "Button_Settings": "Language",
     "Button_ExitGame": "Exit Game",
-    "Button_Continue": "Continue"
+    "Button_Continue": "Continue",
+    "Select_Eyebrow": "BOOM CUBE · MISSION SELECT",
+    "Select_LevelInfo": "LEVEL INFO",
+    "Select_Play": "Start Challenge",
+    "Select_Replay": "Play Again",
+    "Select_FootHint": "← → ↑ ↓ Select · Enter Start · ESC Back",
+    "Select_FootEsc": "ESC Back to Home",
+    "Select_Chapter_0": "Chapter 1: Cold Start",
+    "Select_Chapter_1": "Chapter 2: Energy Flow",
+    "Select_Chapter_2": "Chapter 3: Acceleration Zone",
+    "Select_Chapter_3": "Chapter 4: Signal Noise",
+    "Select_Chapter_4": "Chapter 5: Energy Overload",
+    "Select_ChapterShort_0": "Cold Start",
+    "Select_ChapterShort_1": "Energy Flow",
+    "Select_ChapterShort_2": "Acceleration",
+    "Select_ChapterShort_3": "Signal Noise",
+    "Select_ChapterShort_4": "Overload",
+    "Select_ChapterDis_0": "Learn the basics during the cold start phase.",
+    "Select_ChapterDis_1": "Energy begins to flow. Start creating chain reactions.",
+    "Select_ChapterDis_2": "The pace increases. Test your reflexes.",
+    "Select_ChapterDis_3": "More interference. Test your strategy.",
+    "Select_ChapterDis_4": "Energy overload. Face the final challenge.",
+    "Select_ChapterTip_0": "Learn move, rotate, and fill-to-clear.",
+    "Select_ChapterTip_1": "Use combos to fill the energy bar.",
+    "Select_ChapterTip_2": "Faster drops — catch short clear windows.",
+    "Select_ChapterTip_3": "More noise colors — plan shapes first.",
+    "Select_ChapterTip_4": "Hold on under high pressure to the peak."
 }

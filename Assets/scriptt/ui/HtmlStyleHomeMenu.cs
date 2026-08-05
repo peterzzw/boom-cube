@@ -43,16 +43,99 @@ public class HtmlStyleHomeMenu : MonoBehaviour
     {
         ApplyInitStyle();
         ApplyMainStyle();
+        var main = UIManager.Instance != null ? UIManager.Instance.GetPanel("main") : null;
+        if (main != null && main.activeInHierarchy)
+            OnMainPanelShown();
     }
 
     public void OnMainPanelShown()
     {
         ApplyMainStyle();
-        // 主菜单仅鼠标操作，清掉键盘 Tab 导航与当前选中
-        if (ButtonTabNavigator.Instance != null)
-            ButtonTabNavigator.Instance.OnPanelOpened(new List<Button>());
+        // 关闭 Unity 自动导航/Submit，只走 ButtonTabNavigator，避免 Enter 点到「开始游戏」
         if (EventSystem.current != null)
-            EventSystem.current.SetSelectedGameObject(null);
+            EventSystem.current.sendNavigationEvents = false;
+        SetMainMenuButtonsInteractableSafe(true);
+        RegisterKeyboardNav();
+    }
+
+    static void SetMainMenuButtonsInteractableSafe(bool on)
+    {
+        var main = UIManager.Instance != null ? UIManager.Instance.GetPanel("main") : null;
+        if (main == null) return;
+        foreach (var btn in main.GetComponentsInChildren<Button>(true))
+        {
+            if (btn != null) btn.interactable = on;
+        }
+    }
+
+    void RegisterKeyboardNav()
+    {
+        var main = UIManager.Instance != null ? UIManager.Instance.GetPanel("main") : null;
+        if (main == null) return;
+
+        var buttons = CollectMainMenuButtons(main.transform);
+        var nav = ButtonTabNavigator.EnsureExists();
+        if (nav != null)
+            nav.OnPanelOpened(buttons);
+    }
+
+    // 固定菜单顺序，不依赖世界坐标（避免选「选择关卡」却触发「开始游戏」）
+    static readonly string[] MainMenuKeyOrder =
+    {
+        "Button_StartGame",
+        "Button_LevelSelect",
+        "Button_Tutorial",
+        "Button_Settings",
+        "Button_PracticeMode",
+        "Button_GuidedMode",
+        "Button_ExitGame",
+    };
+
+    static List<Button> CollectMainMenuButtons(Transform main)
+    {
+        var list = new List<Button>();
+        if (main == null) return list;
+
+        // includeInactive：面板刚激活时个别子节点可能尚未 activeInHierarchy
+        foreach (var btn in main.GetComponentsInChildren<Button>(true))
+        {
+            if (btn == null) continue;
+            string n = btn.gameObject.name;
+            if (n.Contains("HtmlSolid") || n.Contains("HtmlWorld") || n.Contains("HtmlCube"))
+                continue;
+
+            var loc = btn.GetComponentInChildren<LocalizedButtonText>(true);
+            if (loc == null || string.IsNullOrEmpty(loc.localizationKey))
+                continue;
+            if (!loc.localizationKey.StartsWith("Button_"))
+                continue;
+
+            if (!btn.interactable)
+                btn.interactable = true;
+
+            list.Add(btn);
+        }
+
+        list.Sort((a, b) =>
+        {
+            int ia = MenuKeyRank(a);
+            int ib = MenuKeyRank(b);
+            if (ia != ib) return ia.CompareTo(ib);
+            // 同 key 少见：按 Y
+            return b.transform.position.y.CompareTo(a.transform.position.y);
+        });
+        return list;
+    }
+
+    static int MenuKeyRank(Button btn)
+    {
+        var loc = btn.GetComponentInChildren<LocalizedButtonText>(true);
+        string key = loc != null ? loc.localizationKey : "";
+        for (int i = 0; i < MainMenuKeyOrder.Length; i++)
+        {
+            if (MainMenuKeyOrder[i] == key) return i;
+        }
+        return 1000;
     }
 
     public void OnInitStarted()
@@ -262,7 +345,7 @@ public class HtmlStyleHomeMenu : MonoBehaviour
             img.color = c;
         }
 
-        // 禁用方向键/Tab 在按钮间跳转，只保留鼠标
+        // 键盘导航由 ButtonTabNavigator 处理，这里关掉 Automatic 避免重复响应
         var nav = btn.navigation;
         nav.mode = Navigation.Mode.None;
         btn.navigation = nav;
@@ -275,12 +358,13 @@ public class HtmlStyleHomeMenu : MonoBehaviour
         colors.fadeDuration = 0.08f;
         btn.colors = colors;
 
+        // 中文用 Noto Medium，不再强行 Bold（会显得又粗又挤）
         var tmp = btn.GetComponentInChildren<TextMeshProUGUI>(true);
         if (tmp != null)
         {
-            tmp.fontStyle = FontStyles.Bold;
+            tmp.fontStyle = LocalizationManager.IsChineseLanguage() ? FontStyles.Normal : FontStyles.Bold;
             tmp.fontSize = Mathf.Max(tmp.fontSize, 42f);
-            tmp.characterSpacing = 12f;
+            tmp.characterSpacing = LocalizationManager.IsChineseLanguage() ? 4f : 12f;
             tmp.alignment = TextAlignmentOptions.Center;
             if (tmp.color.a < 0.5f || tmp.color == Color.black)
                 tmp.color = Color.white;
@@ -346,7 +430,7 @@ public class HtmlMenuButtonVisual : MonoBehaviour,
     public void OnPointerEnter(PointerEventData eventData)
     {
         if (!hovering && MusicManager.Instance != null)
-            MusicManager.Instance.changeCubeMusic();
+            MusicManager.Instance.ButtonChioseMusic();
         hovering = true;
         Apply(true);
     }

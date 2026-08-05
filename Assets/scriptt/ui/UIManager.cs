@@ -476,6 +476,9 @@ public class UIManager : MonoBehaviour
         GameUtils.ResetPlayColorsForNewGame(
             LevelManager.Instance != null ? LevelManager.Instance.playerController : PlayerController.Instance);
         LevelManager.Instance.LoadLevel(StatusContant.levelIndex);
+        LevelScorePanel.EnsureVisible();
+        // 开局即启动气氛圆进度（消除后会重置回 30 秒）
+        HousePanelClearPressure.NotifyGameplayStarted();
         if (StatusContant.levelIndex != 1)
         {
             UIManager.Instance.ShowOnly("no");

@@ -37,7 +37,9 @@ public static class MitBitSfxGen
         /// <summary>开局倒计时 3/2/1：咚</summary>
         CountdownTick = 16,
         /// <summary>开局倒计时 GO：丁</summary>
-        CountdownGo = 17
+        CountdownGo = 17,
+        /// <summary>水波伴随：可调音高的柔和鼓点（音阶用）</summary>
+        WaterScaleDrum = 18
     }
 
     const int SampleRate = 44100;
@@ -72,6 +74,7 @@ public static class MitBitSfxGen
             case Kind.CollapseFall: return BuildCollapseFall();
             case Kind.CountdownTick: return BuildCountdownTick();
             case Kind.CountdownGo: return BuildCountdownGo();
+            case Kind.WaterScaleDrum: return BuildWaterScaleDrum();
             default: return BuildClearPulse();
         }
     }
@@ -264,14 +267,25 @@ public static class MitBitSfxGen
         return buf;
     }
 
-    /// <summary>UI 点击 / 按钮</summary>
+    /// <summary>菜单焦点：水晶叮 + 泛音，偏高级短反馈</summary>
     static float[] BuildUi()
     {
-        float[] buf = Alloc(0.05f);
-        WriteTone(buf, 0, buf.Length, 980f, 0.4f, true, false, 40f, 0.15f);
-        WriteTone(buf, 0, (int)(SampleRate * 0.02f), 1460f, 0.15f, true, true);
+        float[] buf = Alloc(0.12f);
+        // 主音上行扫（玻璃感）
+        WriteSweepFast(buf, 0, (int)(SampleRate * 0.04f), 920f, 1380f, 0.36f, false);
+        // 五度 / 八度泛音
+        WriteTone(buf, (int)(SampleRate * 0.003f), (int)(SampleRate * 0.06f), 1840f, 0.16f, true, false, 0f, 0f);
+        WriteTone(buf, (int)(SampleRate * 0.006f), (int)(SampleRate * 0.075f), 2760f, 0.07f, true, false, 0f, 0f);
+        // 柔和底垫，增加厚实感
+        WriteTone(buf, 0, (int)(SampleRate * 0.07f), 460f, 0.11f, true, false, 10f, 0.12f);
+        // 极轻空气尾
+        for (int i = 0; i < buf.Length; i++)
+        {
+            float t = i / (float)SampleRate;
+            buf[i] += Noise(i, 41) * 0.028f * Mathf.Exp(-t * 48f);
+        }
         SoftClip(buf, 1.05f);
-        NormalizePeak(buf, 0.7f);
+        NormalizePeak(buf, 0.68f);
         return buf;
     }
 
@@ -304,6 +318,27 @@ public static class MitBitSfxGen
         WriteTone(buf, 0, (int)(SampleRate * 0.05f), 440f, 0.2f, true, false, 20f, 0.3f);
         SoftClip(buf, 1.2f);
         NormalizePeak(buf, 0.92f);
+        return buf;
+    }
+
+    /// <summary>水波音阶鼓：柔和定音调鼓（基准约 C3=130Hz，靠 pitch 走音阶）</summary>
+    static float[] BuildWaterScaleDrum()
+    {
+        float[] buf = Alloc(0.28f);
+        // 皮鼓膜：中低频体鸣
+        WriteTone(buf, 0, (int)(SampleRate * 0.12f), 130.81f, 0.55f, true, false, 18f, 0.45f);
+        WriteTone(buf, 0, (int)(SampleRate * 0.09f), 196.0f, 0.28f, true, false, 12f, 0.3f);
+        // 泛音壳
+        WriteTone(buf, (int)(SampleRate * 0.004f), (int)(SampleRate * 0.05f), 261.63f, 0.16f, true, true, 0f, 0f);
+        // 敲击瞬态噪
+        for (int i = 0; i < buf.Length; i++)
+        {
+            float t = i / (float)SampleRate;
+            buf[i] += Noise(i, 23) * 0.14f * Mathf.Exp(-t * 55f);
+            buf[i] += Noise(i, 61) * 0.06f * Mathf.Exp(-t * 28f);
+        }
+        SoftClip(buf, 1.15f);
+        NormalizePeak(buf, 0.86f);
         return buf;
     }
 

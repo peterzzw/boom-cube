@@ -10,7 +10,6 @@ public class LevelScorePanel : MonoBehaviour
 {
     public static LevelScorePanel Instance { get; private set; }
 
-    const string AlibabaFontResourcePath = "Fonts/AlibabaPuHuiTi-3-55-Regular SDF";
     const float PanelWidth = 168f;
     const float PanelHeight = 64f;
     const float BorderWidth = 3f;
@@ -241,41 +240,24 @@ public class LevelScorePanel : MonoBehaviour
 
     static void ApplyFont(TextMeshProUGUI label)
     {
-        if (label == null) return;
-
-        TMP_FontAsset font = ResolveFont();
-        if (font == null) return;
-
-        label.font = font;
-        if (font.material != null)
-            label.fontSharedMaterial = font.material;
+        LocalizationManager.ApplyFont(label, ResolveFont());
     }
 
     static TMP_FontAsset ResolveFont()
     {
-        if (cachedFont != null)
+        if (LocalizationManager.IsUsableTmpFont(cachedFont))
             return cachedFont;
 
         if (Score2Manager.Instance != null && Score2Manager.Instance.scoreText != null)
         {
             cachedFont = Score2Manager.Instance.scoreText.font;
-            if (cachedFont != null)
+            if (LocalizationManager.IsUsableTmpFont(cachedFont))
                 return cachedFont;
         }
 
-        cachedFont = Resources.Load<TMP_FontAsset>(AlibabaFontResourcePath);
-        if (cachedFont != null)
+        cachedFont = LocalizationManager.GetChineseUiFont();
+        if (LocalizationManager.IsUsableTmpFont(cachedFont))
             return cachedFont;
-
-        TMP_FontAsset[] fonts = Resources.FindObjectsOfTypeAll<TMP_FontAsset>();
-        foreach (TMP_FontAsset font in fonts)
-        {
-            if (font != null && font.name.Contains("AlibabaPuHuiTi"))
-            {
-                cachedFont = font;
-                return cachedFont;
-            }
-        }
 
         cachedFont = TMP_Settings.defaultFontAsset;
         return cachedFont;

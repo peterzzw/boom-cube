@@ -30,9 +30,44 @@ public class MusicMain : MonoBehaviour,MusicInterface
 
     void Start(){
         audioSources = GetComponentsInChildren<AudioSource>(includeInactive: true);
-        // AudioSource[] audioSources = GetComponentsInChildren<AudioSource>(includeInactive: true);
-        PlayAllAudio();
+        // 禁止 Play/Stop 预热：会短暂出声，听起来像按键/杂音
+        if (audioSources != null)
+        {
+            for (int i = 0; i < audioSources.Length; i++)
+            {
+                AudioSource a = audioSources[i];
+                if (a == null) continue;
+                a.playOnAwake = false;
+                if (a.isPlaying)
+                    a.Stop();
+            }
+        }
+        // SFX 生成很重，分帧做，避免启动卡死
+        StartCoroutine(WarmSfxDeferred());
+    }
+
+    System.Collections.IEnumerator WarmSfxDeferred()
+    {
+        yield return null;
+        yield return null;
         MitBitSfxRuntime.EnsureLoaded();
+        MitBitSfxInstaller.TryPatchMusicMain(this);
+    }
+
+    public void PlayAllAudio()
+    {
+        // 静默登记音源，不再 Play→Stop（会爆音）
+        if (audioSources == null || audioSources.Length == 0)
+            audioSources = GetComponentsInChildren<AudioSource>(includeInactive: true);
+        if (audioSources == null) return;
+        for (int i = 0; i < audioSources.Length; i++)
+        {
+            AudioSource a = audioSources[i];
+            if (a == null) continue;
+            a.playOnAwake = false;
+            if (a.isPlaying)
+                a.Stop();
+        }
     }
 
     AudioSource SfxSource()
@@ -338,7 +373,8 @@ public class MusicMain : MonoBehaviour,MusicInterface
     }
     public void ButtonChioseMusic(){
         MitBitSfxRuntime.EnsureLoaded();
-        PlaySfx(MitBitSfxRuntime.Ui != null ? MitBitSfxRuntime.Ui : MitBitSfxRuntime.Move, 1f);
+        // 菜单焦点专用：略轻、略亮，避免吵
+        PlaySfx(MitBitSfxRuntime.Ui != null ? MitBitSfxRuntime.Ui : MitBitSfxRuntime.Move, 0.85f);
     }
     public void ShakeMusic(){
         MitBitSfxRuntime.EnsureLoaded();
@@ -357,7 +393,8 @@ public class MusicMain : MonoBehaviour,MusicInterface
         AudioClip fall = MitBitSfxRuntime.CollapseFall != null
             ? MitBitSfxRuntime.CollapseFall
             : MitBitSfxRuntime.VictoryWhoosh;
-        PlaySfx(fall, 0.9f);
+        // 只做轻量点缀，避免盖过 KillMusic 连消变调
+        PlaySfx(fall, 0.28f);
     }
     public void donotMusic(){
         MitBitSfxRuntime.EnsureLoaded();
@@ -419,32 +456,33 @@ public class MusicMain : MonoBehaviour,MusicInterface
         AudioClip pulse = MitBitSfxRuntime.Clear != null ? MitBitSfxRuntime.Clear : clipCut;
         AudioClip chord = MitBitSfxRuntime.ClearChord;
 
-        // 1~2 层：单脉冲；3 层以上：脉冲底 + 叠加和弦
+        // 1~2 层：单脉冲升调；音量略收，给连消阶梯留空间
         if (combo < 3)
         {
-            float pitch = combo <= 1 ? 1f : 1.08f;
+            float pitch = combo <= 1 ? 1f : 1.14f;
+            float vol = 0.92f;
             if (sourceBoom != null)
             {
                 sourceBoom.pitch = pitch;
                 if (pulse != null)
-                    sourceBoom.PlayOneShot(pulse, 1f);
+                    sourceBoom.PlayOneShot(pulse, vol);
             }
             else
-                PlaySfxPitched(pulse, pitch, 1f);
+                PlaySfxPitched(pulse, pitch, vol);
             return;
         }
 
-        // 3+：叠加和弦，层数越高多叠几层音程
-        PlaySfx(pulse, 0.55f);
+        // 3+：脉冲底轻一点；首层和弦走无 pitch 源，更高层再叠升调（避免同音源改 pitch 拧掉前一层）
+        PlaySfx(pulse, 0.42f);
         if (chord != null)
         {
-            PlaySfx(chord, 0.95f);
+            PlaySfx(chord, 0.88f);
             if (combo >= 4)
-                PlaySfxPitched(chord, 1.12f, 0.72f);
+                PlaySfxPitched(chord, 1.14f, 0.78f);
             if (combo >= 5)
-                PlaySfxPitched(chord, 1.26f, 0.62f);
+                PlaySfxPitched(chord, 1.28f, 0.68f);
             if (combo >= 6)
-                PlaySfxPitched(chord, 1.4f, 0.5f);
+                PlaySfxPitched(chord, 1.42f, 0.58f);
         }
         else if (pulse != null)
         {
@@ -513,18 +551,6 @@ public class MusicMain : MonoBehaviour,MusicInterface
             audio.UnPause();
         }
         
-    }
-    public void PlayAllAudio()
-    {
-        // AudioSource[] audioSources = GetComponentsInChildren<AudioSource>(includeInactive: true);
-        foreach (AudioSource audioSource in audioSources)
-        {
-            audioSource.volume = 0f;
-            audioSource.Play();
-            audioSource.Stop();
-            audioSource.volume = 1f;
-        }
-       
     }
     void OnMusicStopped()
     {

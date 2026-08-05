@@ -146,7 +146,8 @@ public class BlockExplosion : MonoBehaviour
 
     public void ExplodeAtPosition(Vector3 position, Color fircolor, float length = 4f, int blockCount = 2, float blockSize = .5f)
     {
-        ExplodeAtPosition(position, fircolor, length, blockCount, blockSize, applyLegacyOffset: true, useAtmosphereTint: true, unscaledTime: false);
+        // 消行爆炸默认保留传入的方块色，不用灯光色盖掉（灯光常是白的）
+        ExplodeAtPosition(position, fircolor, length, blockCount, blockSize, applyLegacyOffset: true, useAtmosphereTint: false, unscaledTime: false);
     }
 
     /// <param name="applyLegacyOffset">消行路径需要的格子居中偏移；菜单等自由坐标传 false。</param>
@@ -228,22 +229,26 @@ public class BlockExplosion : MonoBehaviour
         }
     }
 
-    const float FragmentEmissionIntensity = 10f;
+    const float FragmentEmissionIntensity = 20f;
 
     static void ApplyFragmentMaterial(Renderer renderer, Color color)
     {
         Material mat = renderer.material;
         Color baseColor = color;
+        baseColor.a = 1f;
         Color emission = baseColor * FragmentEmissionIntensity;
 
         if (mat.HasProperty("_BaseColor"))
             mat.SetColor("_BaseColor", baseColor);
+        if (mat.HasProperty("_Color"))
+            mat.SetColor("_Color", baseColor);
         mat.color = baseColor;
 
         if (mat.HasProperty("_EmissionColor"))
         {
-            mat.SetColor("_EmissionColor", emission);
             mat.EnableKeyword("_EMISSION");
+            mat.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
+            mat.SetColor("_EmissionColor", emission);
         }
     }
 

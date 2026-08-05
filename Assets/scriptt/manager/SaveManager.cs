@@ -39,6 +39,7 @@ public static class SaveManager
             CurrentData = new SaveData();
             Save();   // 自动保存一个新的文件
             Debug.Log("No save found. Created new save data.");
+            EnsurePlayable(ChapterUtil.Chapter2FirstLevelId);
             return;
         }
 
@@ -57,6 +58,7 @@ public static class SaveManager
 
             CurrentData = new SaveData();
             Save();
+            EnsurePlayable(ChapterUtil.Chapter2FirstLevelId);
             return;
         }
 
@@ -72,10 +74,31 @@ public static class SaveManager
 
             CurrentData = new SaveData();
             Save();
+            EnsurePlayable(ChapterUtil.Chapter2FirstLevelId);
             return;
         }
 
         Debug.Log("Loaded save data.");
+        // 测试：确保第二章第 1 关（11）可选
+        EnsurePlayable(ChapterUtil.Chapter2FirstLevelId);
+    }
+
+    /// <summary>
+    /// 保证 levelId 可进入：把 1..levelId-1 标成至少 1 星（已解锁更高则不动）。
+    /// </summary>
+    public static void EnsurePlayable(int levelId)
+    {
+        if (levelId <= 1) return;
+        int needCleared = levelId - 1;
+        if (GetMaxUnlockedLevel() >= needCleared) return;
+
+        for (int i = 1; i <= needCleared; i++)
+        {
+            LevelData level = GetLevelData(i);
+            if (level == null || level.stars <= 0)
+                UpdateLevelData(i, 60f, 1, 120f);
+        }
+        Debug.Log($"[SaveManager] 已解锁至可玩第 {levelId} 关（cleared≥{needCleared}）");
     }
 
 

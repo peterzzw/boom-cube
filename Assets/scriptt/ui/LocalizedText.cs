@@ -32,39 +32,11 @@ public class LocalizedText : MonoBehaviour
         if(localizationKey!=""){
             textComponent.text = LocalizationManager.GetText(localizationKey);
         }
-        
 
-        // 根据语言设置字体（必须同步材质，否则 TMP fallback 会 NRE）
-        TMP_FontAsset font = null;
-        switch (LocalizationManager.CurrentLanguage)
-        {
-            case Language.ChineseSimplified:
-                font = LocalizationManager.fontChineseSimplified;
-                break;
-
-            case Language.Japanese:
-                font = LocalizationManager.fontJapanese;
-                break;
-
-            case Language.Korean:
-                font = LocalizationManager.fontKorean;
-                break;
-
-            case Language.Russian:
-                font = LocalizationManager.fontRussian;
-                break;
-
-            case Language.English:
-            default:
-                font = LocalizationManager.fontEnglish;
-                break;
-        }
-
-        if (font != null)
-        {
-            textComponent.font = font;
-            if (font.material != null)
-                textComponent.fontSharedMaterial = font.material;
-        }
+        // 中文：普惠体 Light；其它语言用对应字体
+        TMP_FontAsset font = LocalizationManager.GetCurrentFont();
+        if (font == null)
+            font = LocalizationManager.GetChineseUiFont();
+        LocalizationManager.ApplyFont(textComponent, font);
     }
 }

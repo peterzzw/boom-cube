@@ -3,7 +3,7 @@
 using UnityEngine;
 
 /// <summary>
-/// 原创全屏雨滴玻璃：仅第一章第 3 关开启（见 LevelAtmosphereGate.UsesRainGlassAtmosphere）。
+/// 原创全屏雨滴玻璃：第一章第 3 关（见 LevelAtmosphereGate.UsesRainGlassAtmosphere）。
 /// 绘制由 <see cref="ScreenRainGlassFeature"/>；shader 为 BoomCube/ScreenRainGlass（非 Heartfelt 移植）。
 /// </summary>
 public class ScreenRainGlassFx : MonoBehaviour

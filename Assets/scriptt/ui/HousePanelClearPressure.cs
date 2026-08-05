@@ -4,8 +4,8 @@ using UnityEngine;
 using UnityEngine.UI;
 
 /// <summary>
-/// 消除压力：消一行 → housePanel 变随机鲜艳色 → 等 5 秒 → 30 秒渐变到黑；
-/// 渐黑期间音阶气氛按原 PowerUI 能量档位（≥75%→4 … →0）同步下降；到黑则失败。
+/// 消除压力：开局/消除 → 分数旁圆进度满→5 秒空（圈内显示 30）→ 圈内 30 秒倒计时渐黑；
+/// 末 5 秒全屏大数字 + 音效；音阶按 PowerUI 能量档同步下降。
 /// </summary>
 public class HousePanelClearPressure : MonoBehaviour
 {
@@ -14,7 +14,10 @@ public class HousePanelClearPressure : MonoBehaviour
     public const float GraceSeconds = 5f;
     public const float FadeSeconds = 30f;
     const string TweenId = "HousePanelClearPressure";
+    const string UrgentTweenId = "HousePanelPressureUrgent";
     const string FontResourcePath = "Fonts/AlibabaPuHuiTi-3-55-Regular SDF";
+    const float RingSize = 72f;
+    const float RingGapFromScore = 14f;
 
     enum Phase
     {
@@ -32,13 +35,18 @@ public class HousePanelClearPressure : MonoBehaviour
     bool restCaptured;
     bool failing;
 
-    /// <summary>进入渐黑时的音阶档位上限（与 PowerUI 能量档一致 0~4）。</summary>
     int fadeStartMusicLevel;
     int lastSyncedMusicTier = -1;
 
     Canvas canvas;
-    TextMeshProUGUI countdownText;
+    RectTransform ringRoot;
+    Image ringTrack;
+    Image ringFill;
+    TextMeshProUGUI ringNumber;
+    TextMeshProUGUI urgentNumber;
     int lastShownSec = -1;
+    static Sprite softCircleSprite;
+    static Sprite ringSprite;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Bootstrap()
@@ -67,14 +75,21 @@ public class HousePanelClearPressure : MonoBehaviour
             Instance = null;
     }
 
-    /// <summary>压力周期进行中（宽限或渐黑）。</summary>
     public static bool OwnsFailCondition =>
         Instance != null && Instance.phase != Phase.Idle;
 
     public static void NotifyClear()
     {
         if (Instance == null) Bootstrap();
-        Instance.OnClearInternal();
+        // 消除后重新拉满圆进度，圈内回到 30，再走 5 秒宽限 → 30 秒倒计时
+        Instance.ArmCycle(resetPanelColor: true);
+    }
+
+    /// <summary>开局：分数旁圆进度立刻开始（满→5 秒空，圈内显示 30）。</summary>
+    public static void NotifyGameplayStarted()
+    {
+        if (Instance == null) Bootstrap();
+        Instance.ArmCycle(resetPanelColor: true);
     }
 
     public static void StopAndRestore()
@@ -83,7 +98,7 @@ public class HousePanelClearPressure : MonoBehaviour
         Instance.StopInternal(restore: true);
     }
 
-    void OnClearInternal()
+    void ArmCycle(bool resetPanelColor)
     {
         if (!CanArmPressure())
             return;
@@ -103,14 +118,20 @@ public class HousePanelClearPressure : MonoBehaviour
         KillTweens();
         lastSyncedMusicTier = -1;
 
-        vividColor = RandomHueSameBrightness(restCaptured ? restBase : panelMats[0].GetColor(colorProp));
-        ApplyBaseColorOnly(vividColor);
+        if (resetPanelColor)
+        {
+            vividColor = RandomHueSameBrightness(restCaptured ? restBase : panelMats[0].GetColor(colorProp));
+            ApplyBaseColorOnly(vividColor);
+        }
 
         phase = Phase.Grace;
         phaseElapsed = 0f;
         lastShownSec = -1;
         EnsureUi();
-        ShowCountdownUi(Mathf.CeilToInt(GraceSeconds), grace: true);
+        DockBesideScore();
+        // 满进度 + 圈内预告 30
+        ShowRingUi(fill: 1f, numberVisible: true, number: Mathf.CeilToInt(FadeSeconds));
+        SetUrgentVisible(false);
     }
 
     void StopInternal(bool restore)
@@ -123,7 +144,6 @@ public class HousePanelClearPressure : MonoBehaviour
         KillTweens();
         if (restore && restCaptured && panelMats.Count > 0)
             ApplyBaseColorOnly(restBase);
-        // 保留缓存的材质引用，下一消不用再解析
         restCaptured = false;
         HideCountdownUi();
         lastShownSec = -1;
@@ -151,10 +171,11 @@ public class HousePanelClearPressure : MonoBehaviour
 
         if (phase == Phase.Grace)
         {
-            // 宽限期只计时 + UI，颜色已在 OnClear 设好，勿每帧 SetColor
             phaseElapsed += dt;
-            float left = Mathf.Max(0f, GraceSeconds - phaseElapsed);
-            ShowCountdownUi(Mathf.CeilToInt(left), grace: true);
+            float fill = 1f - Mathf.Clamp01(phaseElapsed / GraceSeconds);
+            // 宽限期：圆进度往 0 走，圈内一直显示即将开始的 30
+            ShowRingUi(fill, numberVisible: true, number: Mathf.CeilToInt(FadeSeconds));
+            DockBesideScore();
 
             if (phaseElapsed >= GraceSeconds)
             {
@@ -163,25 +184,30 @@ public class HousePanelClearPressure : MonoBehaviour
                 lastShownSec = -1;
                 BeginAtmosphereFadeSync();
                 StartFadeTween();
-                ShowCountdownUi(Mathf.CeilToInt(FadeSeconds), grace: false);
+                ShowRingUi(fill: 0f, numberVisible: true, number: Mathf.CeilToInt(FadeSeconds));
+                SetUrgentVisible(false);
             }
             return;
         }
 
-        // 渐黑：颜色交给 DOTween；UI + 音阶档位与剩余「能量」同步下降
         phaseElapsed += dt;
         float fadeLeft = Mathf.Max(0f, FadeSeconds - phaseElapsed);
-        ShowCountdownUi(Mathf.CeilToInt(fadeLeft), grace: false);
+        int sec = Mathf.CeilToInt(fadeLeft);
+        bool urgent = sec <= 5 && sec > 0;
+
+        DockBesideScore();
+        ShowRingUi(fill: 0f, numberVisible: !urgent, number: sec);
+        if (urgent)
+            ShowUrgentSecond(sec);
+        else
+            SetUrgentVisible(false);
+
         SyncAtmosphereWithFadeProgress();
 
         if (phaseElapsed >= FadeSeconds)
             TriggerFail();
     }
 
-    /// <summary>
-    /// 与 PowerUI.GetMusicLevelByPower 同一套阈值：
-    /// 剩余亮度/时间 ≥0.75→4 … &gt;0→1 →0，再经 ExitIntense 降灯光。
-    /// </summary>
     void BeginAtmosphereFadeSync()
     {
         fadeStartMusicLevel = Mathf.Clamp(ResolveCurrentMusicLevel(), 1, 4);
@@ -193,7 +219,6 @@ public class HousePanelClearPressure : MonoBehaviour
     {
         float remain = 1f - Mathf.Clamp01(phaseElapsed / FadeSeconds);
         int tier = MusicLevelFromRemain(remain);
-        // 不超过进入渐黑时的档位（消除只升到 2 时，不会无故跳到 4）
         tier = Mathf.Min(tier, fadeStartMusicLevel);
         if (tier == lastSyncedMusicTier) return;
 
@@ -202,7 +227,6 @@ public class HousePanelClearPressure : MonoBehaviour
         PowerUI.Instance?.SyncAtmosphereLevel(tier);
     }
 
-    /// <summary>与 PowerUI.GetMusicLevelByPower 一致。</summary>
     static int MusicLevelFromRemain(float remain01)
     {
         if (remain01 >= 0.75f) return 4;
@@ -230,7 +254,6 @@ public class HousePanelClearPressure : MonoBehaviour
         {
             Material mat = panelMats[i];
             if (mat == null) continue;
-            // 只渐变底色，不动自发光亮度
             mat.DOColor(Color.black, colorProp, FadeSeconds)
                 .SetEase(Ease.Linear)
                 .SetId(TweenId)
@@ -257,7 +280,6 @@ public class HousePanelClearPressure : MonoBehaviour
             LevelManager.Instance.Defeat();
     }
 
-    /// <summary>允许在消除链（GAMESTATUS=2）中武装压力。</summary>
     static bool CanArmPressure()
     {
         if (Level1.IsTutorialFlowActive || Level1.IsClearTutorialRunning)
@@ -269,7 +291,6 @@ public class HousePanelClearPressure : MonoBehaviour
         return true;
     }
 
-    /// <summary>宽限/渐黑期间：只在真正结算时停。</summary>
     static bool CanKeepPressure()
     {
         if (Level1.IsTutorialFlowActive || Level1.IsClearTutorialRunning)
@@ -279,10 +300,6 @@ public class HousePanelClearPressure : MonoBehaviour
         return true;
     }
 
-    /// <summary>
-    /// 只取灯光管理器上的墙/面板材质（每次消除 O(1)）。
-    /// 禁止 FindObjectsOfType / renderer.material（全场景实例化会卡死）。
-    /// </summary>
     void EnsureMaterialsCached()
     {
         panelMats.Clear();
@@ -311,7 +328,6 @@ public class HousePanelClearPressure : MonoBehaviour
         colorProp = probe.HasProperty("_BaseColor") ? "_BaseColor" : "_Color";
     }
 
-    /// <summary>只改底色；不碰自发光、不改 Surface/亮度参数。</summary>
     void ApplyBaseColorOnly(Color baseColor)
     {
         for (int i = 0; i < panelMats.Count; i++)
@@ -323,7 +339,6 @@ public class HousePanelClearPressure : MonoBehaviour
         }
     }
 
-    /// <summary>随机色相/饱和，明度与透明度与原色一致。</summary>
     static Color RandomHueSameBrightness(Color rest)
     {
         Color.RGBToHSV(rest, out _, out _, out float v);
@@ -337,6 +352,7 @@ public class HousePanelClearPressure : MonoBehaviour
     void KillTweens()
     {
         DOTween.Kill(TweenId);
+        DOTween.Kill(UrgentTweenId);
         for (int i = 0; i < panelMats.Count; i++)
         {
             if (panelMats[i] != null)
@@ -344,11 +360,13 @@ public class HousePanelClearPressure : MonoBehaviour
         }
     }
 
-    // ─── Countdown UI ───
+    // ─── Circular UI ───
 
     void EnsureUi()
     {
         if (canvas != null) return;
+
+        EnsureSprites();
 
         var root = new GameObject("HousePanelPressureCanvas");
         root.transform.SetParent(transform, false);
@@ -360,25 +378,159 @@ public class HousePanelClearPressure : MonoBehaviour
         scaler.referenceResolution = new Vector2(1920, 1080);
         root.AddComponent<GraphicRaycaster>();
 
-        var textGo = new GameObject("Countdown");
-        textGo.transform.SetParent(root.transform, false);
-        countdownText = textGo.AddComponent<TextMeshProUGUI>();
-        countdownText.font = ResolveFont();
-        countdownText.fontSize = 96;
-        countdownText.alignment = TextAlignmentOptions.Center;
-        countdownText.fontStyle = FontStyles.Bold;
-        countdownText.raycastTarget = false;
-        countdownText.enableWordWrapping = false;
-        countdownText.outlineWidth = 0.22f;
-        countdownText.outlineColor = new Color(0f, 0f, 0f, 0.85f);
-        var rt = countdownText.rectTransform;
-        rt.anchorMin = new Vector2(0.5f, 0.78f);
-        rt.anchorMax = new Vector2(0.5f, 0.78f);
-        rt.pivot = new Vector2(0.5f, 0.5f);
-        rt.sizeDelta = new Vector2(480f, 140f);
-        rt.anchoredPosition = Vector2.zero;
+        // 顶部圆进度（运行时会 Dock 到分数旁）
+        var ringGo = new GameObject("Ring");
+        ringGo.transform.SetParent(root.transform, false);
+        ringRoot = ringGo.AddComponent<RectTransform>();
+        ringRoot.anchorMin = new Vector2(0f, 1f);
+        ringRoot.anchorMax = new Vector2(0f, 1f);
+        ringRoot.pivot = new Vector2(0f, 1f);
+        ringRoot.sizeDelta = new Vector2(RingSize, RingSize);
+        ringRoot.anchoredPosition = new Vector2(210f, -24f);
+
+        ringTrack = MakeImage(ringGo.transform, "Track", ringSprite,
+            new Color(0.08f, 0.1f, 0.14f, 0.72f), stretch: true);
+        ringFill = MakeImage(ringGo.transform, "Fill", softCircleSprite,
+            new Color(0.2f, 0.95f, 1f, 0.95f), stretch: true);
+        ringFill.type = Image.Type.Filled;
+        ringFill.fillMethod = Image.FillMethod.Radial360;
+        ringFill.fillOrigin = (int)Image.Origin360.Top;
+        ringFill.fillClockwise = true;
+        ringFill.fillAmount = 1f;
+
+        // 用遮罩挖空成环：中心实心盖住
+        var hole = MakeImage(ringGo.transform, "Hole", softCircleSprite,
+            new Color(0.04f, 0.05f, 0.07f, 0.82f), stretch: false);
+        var holeRt = hole.rectTransform;
+        holeRt.anchorMin = holeRt.anchorMax = new Vector2(0.5f, 0.5f);
+        holeRt.pivot = new Vector2(0.5f, 0.5f);
+        holeRt.sizeDelta = new Vector2(RingSize * 0.62f, RingSize * 0.62f);
+
+        var numGo = new GameObject("RingNumber");
+        numGo.transform.SetParent(ringGo.transform, false);
+        ringNumber = numGo.AddComponent<TextMeshProUGUI>();
+        ringNumber.font = ResolveFont();
+        ringNumber.fontSize = 28f;
+        ringNumber.alignment = TextAlignmentOptions.Center;
+        ringNumber.fontStyle = FontStyles.Bold;
+        ringNumber.raycastTarget = false;
+        ringNumber.enableWordWrapping = false;
+        ringNumber.outlineWidth = 0.18f;
+        ringNumber.outlineColor = new Color(0f, 0f, 0f, 0.8f);
+        ringNumber.color = new Color(1f, 0.95f, 0.35f, 1f);
+        var nRt = ringNumber.rectTransform;
+        nRt.anchorMin = Vector2.zero;
+        nRt.anchorMax = Vector2.one;
+        nRt.offsetMin = Vector2.zero;
+        nRt.offsetMax = Vector2.zero;
+
+        // 末 5 秒全屏大数字
+        var urgentGo = new GameObject("UrgentNumber");
+        urgentGo.transform.SetParent(root.transform, false);
+        urgentNumber = urgentGo.AddComponent<TextMeshProUGUI>();
+        urgentNumber.font = ResolveFont();
+        urgentNumber.fontSize = 220f;
+        urgentNumber.alignment = TextAlignmentOptions.Center;
+        urgentNumber.fontStyle = FontStyles.Bold;
+        urgentNumber.raycastTarget = false;
+        urgentNumber.enableWordWrapping = false;
+        urgentNumber.outlineWidth = 0.28f;
+        urgentNumber.outlineColor = new Color(0.12f, 0f, 0f, 0.95f);
+        var uRt = urgentNumber.rectTransform;
+        uRt.anchorMin = new Vector2(0.5f, 0.52f);
+        uRt.anchorMax = new Vector2(0.5f, 0.52f);
+        uRt.pivot = new Vector2(0.5f, 0.5f);
+        uRt.sizeDelta = new Vector2(900f, 320f);
+        uRt.anchoredPosition = Vector2.zero;
+        urgentGo.SetActive(false);
 
         root.SetActive(false);
+    }
+
+    void DockBesideScore()
+    {
+        EnsureUi();
+        if (ringRoot == null) return;
+
+        LevelScorePanel.EnsureVisible();
+        if (LevelScorePanel.Instance == null) return;
+
+        var scoreRt = LevelScorePanel.Instance.transform as RectTransform;
+        if (scoreRt == null) return;
+
+        // 与分数同级，贴在右侧
+        Transform wantParent = scoreRt.parent;
+        if (wantParent != null && ringRoot.parent != wantParent)
+            ringRoot.SetParent(wantParent, false);
+
+        // 提到分数前面一点，避免被盖住；公式条在分数下，圆圈在右侧
+        ringRoot.SetAsLastSibling();
+        ringRoot.anchorMin = new Vector2(0f, 1f);
+        ringRoot.anchorMax = new Vector2(0f, 1f);
+        ringRoot.pivot = new Vector2(0f, 1f);
+        ringRoot.sizeDelta = new Vector2(RingSize, RingSize);
+
+        float scoreH = scoreRt.sizeDelta.y;
+        float x = scoreRt.anchoredPosition.x + scoreRt.sizeDelta.x + RingGapFromScore;
+        float y = scoreRt.anchoredPosition.y - (scoreH - RingSize) * 0.5f;
+        ringRoot.anchoredPosition = new Vector2(x, y);
+    }
+
+    static Image MakeImage(Transform parent, string name, Sprite sprite, Color color, bool stretch)
+    {
+        var go = new GameObject(name);
+        go.transform.SetParent(parent, false);
+        var img = go.AddComponent<Image>();
+        img.sprite = sprite;
+        img.color = color;
+        img.raycastTarget = false;
+        var rt = img.rectTransform;
+        if (stretch)
+        {
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.offsetMin = Vector2.zero;
+            rt.offsetMax = Vector2.zero;
+        }
+        return img;
+    }
+
+    static void EnsureSprites()
+    {
+        if (softCircleSprite == null)
+            softCircleSprite = BuildCircleSprite(128, 0f, "PressureSoftCircle");
+        if (ringSprite == null)
+            ringSprite = BuildCircleSprite(128, 0.28f, "PressureRingTrack");
+    }
+
+    /// <summary>innerRatio&gt;0 时画成空心环（仅轨道用）。</summary>
+    static Sprite BuildCircleSprite(int size, float innerRatio, string name)
+    {
+        var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+        tex.name = name;
+        tex.wrapMode = TextureWrapMode.Clamp;
+        tex.filterMode = FilterMode.Bilinear;
+        float r = (size - 1) * 0.5f;
+        float inner = r * Mathf.Clamp01(innerRatio);
+        float soft = 1.2f;
+        for (int y = 0; y < size; y++)
+        {
+            for (int x = 0; x < size; x++)
+            {
+                float dx = x - r;
+                float dy = y - r;
+                float d = Mathf.Sqrt(dx * dx + dy * dy);
+                float a = Mathf.Clamp01(r - d + soft);
+                if (inner > 0.5f)
+                {
+                    float hole = Mathf.Clamp01(d - inner + soft);
+                    a = Mathf.Min(a, hole);
+                }
+                tex.SetPixel(x, y, new Color(1f, 1f, 1f, a));
+            }
+        }
+        tex.Apply(false, true);
+        return Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f);
     }
 
     static TMP_FontAsset ResolveFont()
@@ -388,34 +540,109 @@ public class HousePanelClearPressure : MonoBehaviour
         return TMP_Settings.defaultFontAsset;
     }
 
-    void ShowCountdownUi(int seconds, bool grace)
+    void ShowRingUi(float fill, bool numberVisible, int number)
     {
         EnsureUi();
-        if (canvas == null || countdownText == null) return;
+        if (ringRoot == null) return;
+        if (!ringRoot.gameObject.activeSelf)
+            ringRoot.gameObject.SetActive(true);
 
-        seconds = Mathf.Max(0, seconds);
-        if (!canvas.gameObject.activeSelf)
+        // 末 5 秒大数字仍挂在独立 canvas 上
+        if (canvas != null && !canvas.gameObject.activeSelf)
             canvas.gameObject.SetActive(true);
 
+        if (ringFill != null)
+        {
+            ringFill.fillAmount = Mathf.Clamp01(fill);
+            // 满：青；将近空：橙红
+            ringFill.color = Color.Lerp(
+                new Color(1f, 0.35f, 0.2f, 0.95f),
+                new Color(0.2f, 0.95f, 1f, 0.95f),
+                fill);
+        }
+
+        if (ringNumber != null)
+        {
+            ringNumber.gameObject.SetActive(numberVisible);
+            if (numberVisible)
+            {
+                ringNumber.text = Mathf.Max(0, number).ToString();
+                if (number <= 5)
+                    ringNumber.color = new Color(1f, 0.35f, 0.3f, 1f);
+                else
+                    ringNumber.color = new Color(1f, 0.95f, 0.35f, 1f);
+            }
+        }
+    }
+
+    void ShowUrgentSecond(int seconds)
+    {
+        EnsureUi();
+        if (urgentNumber == null) return;
+
+        seconds = Mathf.Max(0, seconds);
         if (seconds == lastShownSec)
             return;
 
         lastShownSec = seconds;
-        countdownText.text = seconds.ToString();
+        SetUrgentVisible(true);
+        urgentNumber.text = seconds.ToString();
 
-        if (grace)
-            countdownText.color = new Color(0.75f, 0.92f, 1f, 1f);
-        else if (seconds <= 5)
-            countdownText.color = new Color(1f, 0.28f, 0.32f, 1f);
-        else
-            countdownText.color = new Color(1f, 0.92f, 0.2f, 1f);
+        float t = 1f - seconds / 5f;
+        urgentNumber.color = Color.Lerp(
+            new Color(1f, 0.5f, 0.15f, 1f),
+            new Color(1f, 0.1f, 0.16f, 1f),
+            t);
+
+        urgentNumber.transform.DOKill();
+        DOTween.Kill(UrgentTweenId);
+        urgentNumber.rectTransform.localScale = Vector3.one * 1.6f;
+        urgentNumber.rectTransform
+            .DOScale(1f, 0.34f)
+            .SetEase(Ease.OutBack)
+            .SetId(UrgentTweenId)
+            .SetUpdate(true);
+
+        PlayUrgentTickSfx(seconds);
+    }
+
+    void SetUrgentVisible(bool on)
+    {
+        if (urgentNumber == null) return;
+        if (urgentNumber.gameObject.activeSelf == on) return;
+        urgentNumber.gameObject.SetActive(on);
+        if (!on)
+        {
+            urgentNumber.transform.DOKill();
+            DOTween.Kill(UrgentTweenId);
+        }
+    }
+
+    void PlayUrgentTickSfx(int secondsLeft)
+    {
+        float pitch = 0.92f + 0.06f * Mathf.Clamp(5 - secondsLeft, 0, 5);
+        try
+        {
+            if (MusicManager.Instance != null)
+                MusicManager.Instance.CountdownTickMusic(pitch);
+            else
+                MainManager.CountdownMusic();
+        }
+        catch
+        {
+            // ignore
+        }
     }
 
     void HideCountdownUi()
     {
+        SetUrgentVisible(false);
+        if (ringRoot != null)
+            ringRoot.gameObject.SetActive(false);
         if (canvas != null)
             canvas.gameObject.SetActive(false);
-        if (countdownText != null)
-            countdownText.transform.DOKill();
+        if (urgentNumber != null)
+            urgentNumber.transform.DOKill();
+        DOTween.Kill(UrgentTweenId);
     }
 }

@@ -407,8 +407,10 @@ public class VictoryScreenFx : MonoBehaviour
             EnsureTimeRunning();
 
         ClearFogScatterVideo.RebindBackdropMaterial();
-        // 非雾林关：Rebind 会把视频材质贴回，再盖回纯黑
-        if (!LevelAtmosphereGate.UsesDawnFogAtmosphere)
+        // 非雾林关：Rebind 会把视频材质贴回，再盖回纯黑（第 3 / 5 关自管背景除外）
+        if (!LevelAtmosphereGate.UsesDawnFogAtmosphere
+            && !LevelAtmosphereGate.UsesRainGlassAtmosphere
+            && !LevelAtmosphereGate.UsesLevel5PhotoAtmosphere)
             ClearFogScatterVideo.ApplySolidBlackBackdrop();
     }
 

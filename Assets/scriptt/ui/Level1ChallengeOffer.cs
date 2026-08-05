@@ -215,7 +215,7 @@ public class Level1ChallengeOffer : MonoBehaviour
                 LevelDataGenerator.LevelGenerators[index]();
         }
 
-        StatusContant.cubeColor = GameUtils.GetRandomBrightColor();
+        StatusContant.cubeColor = GameUtils.UnifiedBlockColor;
         StatusContant.isToFuck = 1;
         StatusContant.isAutogenerate = 0;
         StatusContant.UPDATEFLAG = 1;

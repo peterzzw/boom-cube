@@ -28,13 +28,7 @@ public class LocalizedButtonText : MonoBehaviour
             textComponent.text = LocalizationManager.GetText(localizationKey);
 
             // 切换对应字体（同步材质，避免 TMP fallback NRE）
-            TMP_FontAsset font = LocalizationManager.GetCurrentFont();
-            if (font != null)
-            {
-                textComponent.font = font;
-                if (font.material != null)
-                    textComponent.fontSharedMaterial = font.material;
-            }
+            LocalizationManager.ApplyFont(textComponent, LocalizationManager.GetCurrentFont());
         }
     }
 }

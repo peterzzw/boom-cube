@@ -1,0 +1,1896 @@
+// SPDX-License-Identifier: MIT
+using System.Collections;
+using System.Collections.Generic;
+using TMPro;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
+using DG.Tweening;
+
+/// <summary>
+/// 对齐 demo/levels.html 第一版 Mission Select：图层顺序、切角渐变贴图、方块氛围层。
+/// </summary>
+public class HtmlStyleLevelSelect : MonoBehaviour
+{
+    public static HtmlStyleLevelSelect Instance { get; private set; }
+
+    static readonly Color Boom = new Color(0f, 0.941f, 1f, 1f);
+    static readonly Color Cube = new Color(0f, 0.867f, 0.094f, 1f);
+    static readonly Color Hot = new Color(1f, 0.922f, 0.016f, 1f);
+    static readonly Color Ink = new Color(0.918f, 0.965f, 1f, 1f);
+    static readonly Color Muted = new Color(0.745f, 0.843f, 0.922f, 0.62f);
+    static readonly Color Locked = new Color(0.290f, 0.333f, 0.392f, 1f);
+    static readonly Color[] ChapterTint =
+    {
+        new Color(0f, 0.941f, 1f),
+        new Color(0f, 0.867f, 0.094f),
+        new Color(1f, 0.922f, 0.016f),
+        new Color(1f, 0.420f, 0.290f),
+        new Color(0.369f, 0.906f, 1f),
+    };
+
+    const int ChapterCount = 5;
+
+    static TMP_FontAsset uiFont;
+    static Sprite whiteSprite;
+    static Sprite chipSprite;
+    static Sprite softGlow;
+    static Sprite padDone, padOpen, padLocked;
+    static Sprite playGrad, playDisabled;
+    static Texture2D worldTex;
+    static Texture2D arenaGridTex;
+    static Sprite beamSprite;
+    static Sprite shineSprite;
+    static Texture2D scanTex;
+
+    GameObject overlay;
+    RectTransform uiRoot;
+    RectTransform chaptersHost;
+    RectTransform gridHost;
+    RectTransform boardRt;
+    RectTransform detailRt;
+    Image boardBeam;
+    Image playImg;
+    Image playShadow;
+    Image statusBg;
+    TextMeshProUGUI eyebrowTmp, titleTmp, subTmp, backLabelTmp;
+    TextMeshProUGUI chapterTitleTmp, chapterDisTmp, legendTmp, detailLabelTmp;
+    TextMeshProUGUI levelNoTmp, levelChapterTmp, levelStatusTmp, levelTipTmp, playLabelTmp;
+    TextMeshProUGUI footHintTmp, footEscTmp;
+    Button playBtn;
+    class ChapterCell
+    {
+        public GameObject go;
+        public RectTransform rt;
+        public Image bg;
+        public Outline outline;
+        public Image glow;
+        public TextMeshProUGUI no;
+        public TextMeshProUGUI name;
+        public RectTransform fillRt;
+        public Image fillImg;
+        public Button btn;
+    }
+
+    class LevelCell
+    {
+        public GameObject go;
+        public RectTransform rt;
+        public Image glow;
+        public Image pad;
+        public Image ring;
+        public Outline ringOl;
+        public TextMeshProUGUI num;
+        public TextMeshProUGUI badge;
+        public CanvasGroup cg;
+        public Button btn;
+        public int slot;
+    }
+
+    readonly List<ChapterCell> chapterCells = new List<ChapterCell>();
+    readonly List<LevelCell> levelCells = new List<LevelCell>();
+    readonly List<Button> focusButtons = new List<Button>();
+
+    Button backBtn;
+    int focusIndex;
+    Outline backFocusOl;
+    Outline playFocusOl;
+
+    enum FocusZone { Back, Chapter, Level, Play }
+    FocusZone focusZone = FocusZone.Level;
+
+    int chapterIndex;
+    int levelIndex;
+    Color theme = Boom;
+    bool built;
+    bool oldHidden;
+    bool laidOut;
+    /// <summary>打开关卡页后忽略确认键若干帧，避免首页 Enter「选择关卡」同帧又触发开第一关。</summary>
+    int ignoreConfirmUntilFrame;
+
+    /// <summary>关卡选择指定开局后，短时间内忽略主菜单 startGame 对 levelIndex 的覆盖。</summary>
+    public static int LockedLevelId { get; private set; }
+    public static int LockedLevelFrame { get; private set; }
+
+    public static void LockLevelStart(int levelId)
+    {
+        LockedLevelId = levelId;
+        LockedLevelFrame = Time.frameCount;
+        StatusContant.levelIndex = levelId;
+    }
+
+    /// <summary>若本帧/刚由关卡页指定了关卡，返回 true 并写回 StatusContant。</summary>
+    public static bool TryConsumeLevelLock()
+    {
+        if (LockedLevelId <= 0) return false;
+        // 同帧或紧随其后的 Submit 都算
+        if (Time.frameCount - LockedLevelFrame > 2)
+        {
+            LockedLevelId = 0;
+            return false;
+        }
+        StatusContant.levelIndex = LockedLevelId;
+        return true;
+    }
+
+    public static void ClearLevelLock()
+    {
+        LockedLevelId = 0;
+    }
+
+    /// <summary>关卡选择页是否正在显示（供其它导航避开抢键）。</summary>
+    public bool IsOpen => overlay != null && overlay.activeInHierarchy;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+    static void Bootstrap()
+    {
+        if (Instance != null) return;
+        var go = new GameObject("HtmlStyleLevelSelect");
+        DontDestroyOnLoad(go);
+        go.AddComponent<HtmlStyleLevelSelect>();
+    }
+
+    void Awake()
+    {
+        if (Instance != null && Instance != this) { Destroy(gameObject); return; }
+        Instance = this;
+        CacheFonts();
+        LocalizationManager.OnLanguageChanged += OnLanguageChanged;
+        StartCoroutine(Prewarm());
+    }
+
+    void OnDestroy()
+    {
+        LocalizationManager.OnLanguageChanged -= OnLanguageChanged;
+        if (Instance == this) Instance = null;
+    }
+
+    void OnLanguageChanged()
+    {
+        if (!built || overlay == null) return;
+        ApplyFonts();
+        ApplyStaticLocalizedTexts();
+        RefreshChapterVisuals();
+        RefreshLevelVisuals();
+        RefreshDetail();
+    }
+
+    static string L(string key, params object[] args) => LocalizationManager.GetText(key, args);
+
+    static string ChapterTitle(int i)
+    {
+        i = Mathf.Clamp(i, 0, ChapterCount - 1);
+        string key = "Select_Chapter_" + i;
+        string t = L(key);
+        if (!IsMissingLoc(t, key)) return t;
+        // 旧 key 兜底（一直能取到）
+        t = L("Info_LevelRemark_" + i);
+        if (!IsMissingLoc(t, "Info_LevelRemark_" + i)) return t;
+        return LocalizationManager.IsChineseLanguage()
+            ? ChapterTitleZh[i]
+            : ChapterTitleEn[i];
+    }
+
+    static string ChapterShort(int i)
+    {
+        i = Mathf.Clamp(i, 0, ChapterCount - 1);
+        string key = "Select_ChapterShort_" + i;
+        string t = L(key);
+        if (!IsMissingLoc(t, key)) return t;
+
+        // 从完整标题「第一章:冷启动」截取短名
+        string title = ChapterTitle(i);
+        int colon = title.IndexOf(':');
+        if (colon < 0) colon = title.IndexOf('：');
+        if (colon >= 0 && colon + 1 < title.Length)
+        {
+            string shortName = title.Substring(colon + 1).Trim();
+            if (!string.IsNullOrEmpty(shortName)) return shortName;
+        }
+
+        return LocalizationManager.IsChineseLanguage()
+            ? ChapterShortZh[i]
+            : ChapterShortEn[i];
+    }
+
+    static string ChapterDis(int i)
+    {
+        i = Mathf.Clamp(i, 0, ChapterCount - 1);
+        string key = "Select_ChapterDis_" + i;
+        string t = L(key);
+        if (!IsMissingLoc(t, key)) return t;
+        t = L("Info_LevelDis_" + i);
+        if (!IsMissingLoc(t, "Info_LevelDis_" + i)) return t;
+        return ChapterDisZh[i];
+    }
+
+    static string ChapterTip(int i)
+    {
+        i = Mathf.Clamp(i, 0, ChapterCount - 1);
+        string key = "Select_ChapterTip_" + i;
+        string t = L(key);
+        if (!IsMissingLoc(t, key)) return t;
+        return LocalizationManager.IsChineseLanguage()
+            ? ChapterTipZh[i]
+            : ChapterTipEn[i];
+    }
+
+    static string ChapterNoLabel(int i)
+    {
+        i = Mathf.Clamp(i, 0, ChapterCount - 1);
+        return LocalizationManager.IsChineseLanguage()
+            ? $"第{i + 1}章"
+            : $"CHAPTER 0{i + 1}";
+    }
+
+    static bool IsMissingLoc(string value, string key) =>
+        string.IsNullOrEmpty(value) || value == key;
+
+    static readonly string[] ChapterTitleZh =
+        { "第一章:冷启动", "第二章:能量流", "第三章:加速段", "第四章:信号噪声", "第五章:能量过载" };
+    static readonly string[] ChapterTitleEn =
+        { "Chapter 1: Cold Start", "Chapter 2: Energy Flow", "Chapter 3: Acceleration", "Chapter 4: Signal Noise", "Chapter 5: Overload" };
+    static readonly string[] ChapterShortZh =
+        { "冷启动", "能量流", "加速段", "信号噪声", "能量过载" };
+    static readonly string[] ChapterShortEn =
+        { "Cold Start", "Energy Flow", "Acceleration", "Signal Noise", "Overload" };
+    static readonly string[] ChapterDisZh =
+        { "冷启动阶段，熟悉基础操作。", "能量流动，开始连锁消除。", "节奏加快，考验反应。", "干扰增加，考验策略。", "能量过载，完成最终挑战。" };
+    static readonly string[] ChapterTipZh =
+        { "熟悉移动、旋转与凑满消除。", "利用连击把能量条推满。", "下落更快，抓住短窗口连消。", "杂色干扰更多，优先规划形状。", "高压节奏下坚持到过载顶点。" };
+    static readonly string[] ChapterTipEn =
+        { "Learn move, rotate, and fill-to-clear.", "Use combos to fill the energy bar.", "Faster drops — catch short clear windows.", "More noise colors — plan shapes first.", "Hold on under high pressure to the peak." };
+
+    static void CacheFonts()
+    {
+        // 允许在字体修复后重新抓取可用中文字体
+        if (!LocalizationManager.IsUsableTmpFont(uiFont))
+            uiFont = null;
+        if (uiFont != null) return;
+        uiFont = LocalizationManager.GetChineseUiFont();
+        if (!LocalizationManager.IsUsableTmpFont(uiFont))
+            uiFont = TMP_Settings.defaultFontAsset;
+    }
+
+    IEnumerator Prewarm()
+    {
+        // 等 UIManager / level 面板就绪后一次性建好，跳转只做显隐
+        for (int i = 0; i < 120; i++)
+        {
+            var level = UIManager.Instance != null ? UIManager.Instance.GetPanel("level") : null;
+            if (level != null)
+            {
+                EnsureBuilt(level.transform as RectTransform);
+                if (overlay != null) overlay.SetActive(false);
+                yield break;
+            }
+            yield return null;
+        }
+    }
+
+    void EnsureBuilt(RectTransform levelRt)
+    {
+        if (levelRt == null) return;
+        CacheFonts();
+
+        // 旧版顶部有 eyebrow/说明时重建一次，避免预创建缓存卡住
+        if (built && overlay != null &&
+            (overlay.transform.Find("UI/Header/Eyebrow") != null
+             || overlay.transform.Find("UI/Header/Sub") != null))
+        {
+            Object.Destroy(overlay);
+            overlay = null;
+            built = false;
+            laidOut = false;
+            oldHidden = false;
+            chapterCells.Clear();
+            levelCells.Clear();
+            focusButtons.Clear();
+        }
+
+        if (!built || overlay == null)
+        {
+            Build(levelRt);
+            CreateChapterCells();
+            CreateLevelCells();
+            ApplyFonts();
+            ApplyStaticLocalizedTexts();
+            built = true;
+        }
+        else if (overlay.transform.parent != levelRt)
+            overlay.transform.SetParent(levelRt, false);
+    }
+
+    public void OnLevelPanelShown()
+    {
+        var level = UIManager.Instance != null ? UIManager.Instance.GetPanel("level") : null;
+        if (level == null) return;
+
+        EnsureBuilt(level.transform as RectTransform);
+        if (!oldHidden)
+        {
+            HideOld(level.transform);
+            oldHidden = true;
+        }
+
+        if (overlay == null) return;
+        // 关卡页不要背景方块，并清掉主菜单残留的 EventSystem 选中（否则 Enter 会点到「开始游戏」）
+        HomeMenuCubeField.Instance?.SetActive(false);
+        var cube = overlay.transform.Find("HtmlCubeLayer");
+        if (cube != null) cube.gameObject.SetActive(false);
+        if (EventSystem.current != null)
+        {
+            EventSystem.current.SetSelectedGameObject(null);
+            EventSystem.current.sendNavigationEvents = false;
+        }
+        if (ButtonTabNavigator.Instance != null)
+            ButtonTabNavigator.Instance.OnPanelOpened(new List<Button>());
+
+        SetMainMenuButtonsInteractable(false);
+
+        overlay.SetActive(true);
+        overlay.transform.SetAsLastSibling();
+
+        int cleared = SaveManager.GetMaxUnlockedLevel();
+        int focus = Mathf.Clamp(cleared + 1, 1, 50);
+        if (cleared <= 0) focus = 1;
+        chapterIndex = (focus - 1) / 10;
+        levelIndex = (focus - 1) % 10;
+        theme = ChapterTint[chapterIndex % ChapterTint.Length];
+
+        if (!laidOut)
+        {
+            Canvas.ForceUpdateCanvases();
+            Relayout();
+            laidOut = true;
+        }
+
+        ApplyThemeColors();
+        CacheFonts();
+        ApplyFonts();
+        ApplyStaticLocalizedTexts();
+        // DDOL 预热时若字体未就绪，章节字会空白；每次打开重建一次章节条
+        CreateChapterCells();
+        RefreshChapterVisuals();
+        RefreshLevelVisuals();
+        RefreshDetail();
+        SetupKeyboardFocus(preferLevel: true);
+        // 首页用 Enter 打开本页时，同帧 GetKeyDown 仍为 true，不能立刻当「开第一关」
+        ignoreConfirmUntilFrame = Time.frameCount + 1;
+    }
+
+    public void SelectChapter(int index)
+    {
+        if (!built || overlay == null || !overlay.activeInHierarchy) return;
+        index = Mathf.Clamp(index, 0, ChapterCount - 1);
+        chapterIndex = index;
+        theme = ChapterTint[index];
+        int first = 0;
+        for (int n = 0; n < 10; n++)
+            if (GetStatus(index * 10 + n + 1) != "locked") { first = n; break; }
+        levelIndex = first;
+        ApplyThemeColors();
+        RefreshChapterVisuals();
+        RefreshLevelVisuals();
+        RefreshDetail();
+    }
+
+    void HideOld(Transform levelRoot)
+    {
+        for (int i = 0; i < levelRoot.childCount; i++)
+        {
+            var c = levelRoot.GetChild(i);
+            if (c.name == "HtmlMissionSelect") continue;
+            if (c.name.Contains("HomeMenu") || c.name.Contains("CubeField") || c.name.Contains("HtmlLevel") || c.name.Contains("HtmlCube"))
+                continue;
+            if (c.GetComponent<HtmlMissionSelectTag>() != null) continue;
+            c.gameObject.SetActive(false);
+        }
+    }
+
+    void Build(RectTransform levelRt)
+    {
+        EnsureSprites();
+
+        overlay = new GameObject("HtmlMissionSelect", typeof(RectTransform), typeof(HtmlMissionSelectTag));
+        overlay.transform.SetParent(levelRt, false);
+        StretchFull(overlay.GetComponent<RectTransform>());
+
+        // —— 背景（命名对齐 HomeMenuCubeField 插入点）——
+        var solid = Img(overlay.transform, "HtmlSolidBackdrop", whiteSprite, Color.black, true);
+        StretchFull(solid.rectTransform);
+
+        var world = new GameObject("HtmlWorldLayer", typeof(RectTransform), typeof(RawImage));
+        world.transform.SetParent(overlay.transform, false);
+        StretchFull(world.GetComponent<RectTransform>());
+        var raw = world.GetComponent<RawImage>();
+        raw.texture = GetWorldTex();
+        raw.raycastTarget = false;
+
+        // 扫描线
+        var scan = new GameObject("Scan", typeof(RectTransform), typeof(RawImage));
+        scan.transform.SetParent(world.transform, false);
+        StretchFull(scan.GetComponent<RectTransform>());
+        var scanRaw = scan.GetComponent<RawImage>();
+        scanRaw.texture = GetScanTex();
+        scanRaw.color = new Color(1f, 1f, 1f, 0.55f);
+        scanRaw.raycastTarget = false;
+        var scanRt = scan.GetComponent<RectTransform>();
+        scanRt.DOAnchorPosY(16f, 9f).SetLoops(-1, LoopType.Restart).SetEase(Ease.Linear);
+
+        // 透视竞技场
+        var arena = Img(overlay.transform, "Arena", whiteSprite, new Color(Boom.r, Boom.g, Boom.b, 0.08f), false);
+        var aRt = arena.rectTransform;
+        aRt.anchorMin = aRt.anchorMax = new Vector2(0.5f, 0.5f);
+        aRt.sizeDelta = new Vector2(920f, 520f);
+        aRt.anchoredPosition = new Vector2(0f, -20f);
+        aRt.localEulerAngles = new Vector3(62f, 0f, 0f);
+        aRt.localScale = new Vector3(1.15f, 1.15f, 1f);
+        var aOl = arena.gameObject.AddComponent<Outline>();
+        aOl.effectColor = new Color(Boom.r, Boom.g, Boom.b, 0.35f);
+        aOl.effectDistance = new Vector2(1f, -1f);
+        var arenaGrid = new GameObject("ArenaGrid", typeof(RectTransform), typeof(RawImage));
+        arenaGrid.transform.SetParent(arena.transform, false);
+        StretchFull(arenaGrid.GetComponent<RectTransform>());
+        var ag = arenaGrid.GetComponent<RawImage>();
+        ag.texture = GetArenaGridTex();
+        ag.color = new Color(1f, 1f, 1f, 0.55f);
+        ag.raycastTarget = false;
+
+        // UI 根
+        var ui = new GameObject("UI", typeof(RectTransform));
+        ui.transform.SetParent(overlay.transform, false);
+        uiRoot = ui.GetComponent<RectTransform>();
+        uiRoot.anchorMin = new Vector2(0.5f, 0f);
+        uiRoot.anchorMax = new Vector2(0.5f, 1f);
+        uiRoot.pivot = new Vector2(0.5f, 0.5f);
+        uiRoot.sizeDelta = new Vector2(1240f, -56f);
+        uiRoot.anchoredPosition = Vector2.zero;
+
+        BuildHeader();
+        BuildChaptersHost();
+        BuildBody();
+        BuildFoot();
+
+        Relayout();
+    }
+
+    void Relayout()
+    {
+        if (uiRoot == null) return;
+        float h = uiRoot.rect.height;
+        if (h < 10f) h = Screen.height - 56f;
+        float w = uiRoot.rect.width;
+        if (w < 10f) w = Mathf.Min(1240f, Screen.width - 48f);
+
+        float topH = Mathf.Clamp(h * 0.09f, 56f, 72f);
+        float chH = Mathf.Clamp(h * 0.13f, 82f, 100f);
+        float footH = 32f;
+        float gap = 16f;
+        float bodyH = h - topH - chH - footH - gap * 3f;
+
+        SetBand(uiRoot.Find("Header") as RectTransform, 0f, topH);
+        float y = topH + gap;
+        SetBand(chaptersHost, y, chH);
+        y += chH + gap;
+        SetBand(uiRoot.Find("Body") as RectTransform, y, bodyH);
+        y += bodyH + gap;
+        SetBand(uiRoot.Find("Foot") as RectTransform, y, footH);
+
+        float detailW = Mathf.Clamp(w * 0.24f, 240f, 300f);
+        float bodyGap = 18f;
+        float boardW = w - detailW - bodyGap;
+        if (boardRt != null)
+        {
+            boardRt.anchorMin = new Vector2(0f, 0f);
+            boardRt.anchorMax = new Vector2(0f, 1f);
+            boardRt.pivot = new Vector2(0f, 0.5f);
+            boardRt.offsetMin = new Vector2(0f, 0f);
+            boardRt.offsetMax = new Vector2(boardW, 0f);
+        }
+        if (detailRt != null)
+        {
+            detailRt.anchorMin = new Vector2(1f, 0f);
+            detailRt.anchorMax = new Vector2(1f, 1f);
+            detailRt.pivot = new Vector2(1f, 0.5f);
+            detailRt.offsetMin = new Vector2(-detailW, 0f);
+            detailRt.offsetMax = new Vector2(0f, 0f);
+        }
+
+        RefreshChapterVisuals();
+        RefreshLevelVisuals();
+    }
+
+    static void SetBand(RectTransform rt, float top, float height)
+    {
+        if (rt == null) return;
+        rt.anchorMin = new Vector2(0f, 1f);
+        rt.anchorMax = new Vector2(1f, 1f);
+        rt.pivot = new Vector2(0.5f, 1f);
+        rt.sizeDelta = new Vector2(0f, height);
+        rt.anchoredPosition = new Vector2(0f, -top);
+    }
+
+    void BuildHeader()
+    {
+        var header = new GameObject("Header", typeof(RectTransform));
+        header.transform.SetParent(uiRoot, false);
+
+        // 顶部只留标题 + 返回，去掉 eyebrow / 长说明，避免拥挤
+        eyebrowTmp = null;
+        subTmp = null;
+
+        titleTmp = Tmp(header.transform, "Title", "",
+            40f, Ink, true, TextAlignmentOptions.MidlineLeft);
+        var tRt = titleTmp.rectTransform;
+        tRt.anchorMin = new Vector2(0f, 0f);
+        tRt.anchorMax = new Vector2(0.72f, 1f);
+        tRt.offsetMin = new Vector2(0f, 4f);
+        tRt.offsetMax = new Vector2(0f, -4f);
+        titleTmp.characterSpacing = 4f;
+        titleTmp.enableVertexGradient = true;
+        titleTmp.colorGradient = new VertexGradient(
+            Color.white,
+            Color.white,
+            Boom,
+            Cube);
+        var titleGlow = CreateGlowMat(titleTmp, Boom, 0.4f);
+        if (titleGlow != null) titleTmp.fontMaterial = titleGlow;
+
+        var back = Btn(header.transform, "Back", chipSprite, new Color(0.05f, 0.12f, 0.18f, 0.92f));
+        backBtn = back;
+        StyleSelectableButton(back);
+        var bRt = back.GetComponent<RectTransform>();
+        bRt.anchorMin = new Vector2(1f, 0.15f);
+        bRt.anchorMax = new Vector2(1f, 0.85f);
+        bRt.pivot = new Vector2(1f, 0.5f);
+        bRt.sizeDelta = new Vector2(120f, 0f);
+        bRt.anchoredPosition = Vector2.zero;
+        backFocusOl = back.gameObject.AddComponent<Outline>();
+        backFocusOl.effectColor = new Color(Boom.r, Boom.g, Boom.b, 0.55f);
+        backFocusOl.effectDistance = new Vector2(1.2f, -1.2f);
+        backLabelTmp = Tmp(back.transform, "L", "", 18f, Ink, true, TextAlignmentOptions.Center);
+        StretchFull(backLabelTmp.rectTransform);
+        backLabelTmp.characterSpacing = 12f;
+        back.onClick.AddListener(() =>
+        {
+            focusZone = FocusZone.Back;
+            ApplyFocusVisual();
+            ClearLevelLock();
+            SetMainMenuButtonsInteractable(true);
+            if (EventSystem.current != null)
+                EventSystem.current.sendNavigationEvents = true;
+            UIManager.Instance?.ShowOnly("main");
+            HtmlStyleHomeMenu.Instance?.OnMainPanelShown();
+        });
+    }
+
+    void BuildChaptersHost()
+    {
+        var go = new GameObject("Chapters", typeof(RectTransform));
+        go.transform.SetParent(uiRoot, false);
+        chaptersHost = go.GetComponent<RectTransform>();
+    }
+
+    void BuildBody()
+    {
+        var body = new GameObject("Body", typeof(RectTransform));
+        body.transform.SetParent(uiRoot, false);
+
+        boardRt = new GameObject("Board", typeof(RectTransform), typeof(Image)).GetComponent<RectTransform>();
+        boardRt.SetParent(body.transform, false);
+        var boardImg = boardRt.GetComponent<Image>();
+        boardImg.sprite = whiteSprite;
+        boardImg.color = new Color(0.031f, 0.071f, 0.125f, 0.88f);
+        boardImg.raycastTarget = true;
+        var boardOl = boardRt.gameObject.AddComponent<Outline>();
+        boardOl.effectColor = new Color(Boom.r, Boom.g, Boom.b, 0.4f);
+        boardOl.effectDistance = new Vector2(1.2f, -1.2f);
+
+        boardBeam = Img(boardRt, "Beam", GetBeamSprite(), Color.white, false);
+        var beamRt = boardBeam.rectTransform;
+        beamRt.anchorMin = new Vector2(0f, 1f);
+        beamRt.anchorMax = new Vector2(1f, 1f);
+        beamRt.pivot = new Vector2(0.5f, 1f);
+        beamRt.sizeDelta = new Vector2(0f, 3f);
+        boardBeam.DOFade(0.45f, 1.55f).SetLoops(-1, LoopType.Yoyo).SetEase(Ease.InOutSine);
+
+        chapterTitleTmp = Tmp(boardRt, "ChapterTitle", "第一章:冷启动", 24f, Ink, true, TextAlignmentOptions.TopLeft);
+        var ct = chapterTitleTmp.rectTransform;
+        ct.anchorMin = new Vector2(0f, 1f);
+        ct.anchorMax = new Vector2(0.7f, 1f);
+        ct.pivot = new Vector2(0f, 1f);
+        ct.anchoredPosition = new Vector2(22f, -18f);
+        ct.sizeDelta = new Vector2(0f, 32f);
+        chapterTitleTmp.characterSpacing = 8f;
+
+        chapterDisTmp = Tmp(boardRt, "ChapterDis", "", 16f, Muted, false, TextAlignmentOptions.TopLeft);
+        var cd = chapterDisTmp.rectTransform;
+        cd.anchorMin = new Vector2(0f, 1f);
+        cd.anchorMax = new Vector2(0.75f, 1f);
+        cd.pivot = new Vector2(0f, 1f);
+        cd.anchoredPosition = new Vector2(22f, -48f);
+        cd.sizeDelta = new Vector2(0f, 28f);
+
+        legendTmp = Tmp(boardRt, "Legend", "", 13f, Muted, true, TextAlignmentOptions.TopRight);
+        var lg = legendTmp.rectTransform;
+        lg.anchorMin = new Vector2(0.45f, 1f);
+        lg.anchorMax = new Vector2(1f, 1f);
+        lg.pivot = new Vector2(1f, 1f);
+        lg.anchoredPosition = new Vector2(-18f, -22f);
+        lg.sizeDelta = new Vector2(0f, 24f);
+        legendTmp.richText = true;
+        legendTmp.characterSpacing = 4f;
+
+        gridHost = new GameObject("Grid", typeof(RectTransform)).GetComponent<RectTransform>();
+        gridHost.SetParent(boardRt, false);
+        gridHost.anchorMin = new Vector2(0f, 0f);
+        gridHost.anchorMax = new Vector2(1f, 1f);
+        gridHost.offsetMin = new Vector2(18f, 16f);
+        gridHost.offsetMax = new Vector2(-18f, -78f);
+
+        detailRt = new GameObject("Detail", typeof(RectTransform), typeof(Image)).GetComponent<RectTransform>();
+        detailRt.SetParent(body.transform, false);
+        var dImg = detailRt.GetComponent<Image>();
+        dImg.sprite = whiteSprite;
+        dImg.color = new Color(0.025f, 0.075f, 0.12f, 0.94f);
+        var dOl = detailRt.gameObject.AddComponent<Outline>();
+        dOl.effectColor = new Color(Boom.r, Boom.g, Boom.b, 0.55f);
+        dOl.effectDistance = new Vector2(1.4f, -1.4f);
+
+        var shine = Img(detailRt, "Shine", GetShineSprite(), new Color(1f, 1f, 1f, 0.14f), false);
+        StretchFull(shine.rectTransform);
+        shine.rectTransform.DOAnchorPosX(48f, 2.25f).SetLoops(-1, LoopType.Yoyo).SetEase(Ease.InOutSine);
+
+        float dy = -20f;
+        detailLabelTmp = Tmp(detailRt, "Label", "", 14f, Boom, true, TextAlignmentOptions.TopLeft);
+        PlaceDetail(detailLabelTmp.rectTransform, ref dy, 22f);
+        detailLabelTmp.characterSpacing = 16f;
+        var detailGlow = CreateGlowMat(detailLabelTmp, Boom, 0.5f);
+        if (detailGlow != null) detailLabelTmp.fontMaterial = detailGlow;
+
+        levelNoTmp = Tmp(detailRt, "LevelNo", "第1关", 40f, Ink, true, TextAlignmentOptions.TopLeft);
+        PlaceDetail(levelNoTmp.rectTransform, ref dy, 48f);
+        levelNoTmp.characterSpacing = 4f;
+
+        levelChapterTmp = Tmp(detailRt, "LevelChapter", "", 16f, Muted, false, TextAlignmentOptions.TopLeft);
+        PlaceDetail(levelChapterTmp.rectTransform, ref dy, 26f);
+
+        statusBg = Img(detailRt, "StatusBg", chipSprite, new Color(0.02f, 0.06f, 0.1f, 0.9f), false);
+        var stBgRt = statusBg.rectTransform;
+        stBgRt.anchorMin = stBgRt.anchorMax = new Vector2(0f, 1f);
+        stBgRt.pivot = new Vector2(0f, 1f);
+        stBgRt.anchoredPosition = new Vector2(18f, dy);
+        stBgRt.sizeDelta = new Vector2(118f, 32f);
+        var stOl = statusBg.gameObject.AddComponent<Outline>();
+        stOl.effectColor = Boom;
+        stOl.effectDistance = new Vector2(1.2f, -1.2f);
+
+        levelStatusTmp = Tmp(detailRt, "Status", "可挑战", 15f, Boom, true, TextAlignmentOptions.Center);
+        StretchFull(levelStatusTmp.rectTransform);
+        levelStatusTmp.transform.SetParent(statusBg.transform, false);
+        StretchFull(levelStatusTmp.rectTransform);
+        dy -= 42f;
+
+        levelTipTmp = Tmp(detailRt, "Tip", "", 16f, Muted, false, TextAlignmentOptions.TopLeft);
+        PlaceDetail(levelTipTmp.rectTransform, ref dy, 70f);
+        levelTipTmp.enableWordWrapping = true;
+
+        // 立体黄按钮：阴影层 + 渐变层
+        playShadow = Img(detailRt, "PlayShadow", chipSprite, new Color(0.56f, 0.47f, 0f, 1f), false);
+        var shRt = playShadow.rectTransform;
+        shRt.anchorMin = new Vector2(0f, 0f);
+        shRt.anchorMax = new Vector2(1f, 0f);
+        shRt.pivot = new Vector2(0.5f, 0f);
+        shRt.offsetMin = new Vector2(16f, 10f);
+        shRt.offsetMax = new Vector2(-16f, 66f);
+
+        playBtn = Btn(detailRt, "Play", playGrad, Color.white);
+        StyleSelectableButton(playBtn);
+        playFocusOl = playBtn.gameObject.GetComponent<Outline>();
+        if (playFocusOl == null) playFocusOl = playBtn.gameObject.AddComponent<Outline>();
+        playFocusOl.effectColor = new Color(0.56f, 0.47f, 0f, 1f);
+        playFocusOl.effectDistance = new Vector2(0f, -5f);
+        var pRt = playBtn.GetComponent<RectTransform>();
+        pRt.anchorMin = new Vector2(0f, 0f);
+        pRt.anchorMax = new Vector2(1f, 0f);
+        pRt.pivot = new Vector2(0.5f, 0f);
+        pRt.offsetMin = new Vector2(16f, 18f);
+        pRt.offsetMax = new Vector2(-16f, 74f);
+        playImg = playBtn.GetComponent<Image>();
+        playLabelTmp = Tmp(playBtn.transform, "L", "开始挑战", 20f, new Color(0.04f, 0.05f, 0.06f), true, TextAlignmentOptions.Center);
+        StretchFull(playLabelTmp.rectTransform);
+        playLabelTmp.characterSpacing = 10f;
+        playBtn.onClick.AddListener(() =>
+        {
+            focusZone = FocusZone.Play;
+            ApplyFocusVisual();
+            OnPlay();
+        });
+    }
+
+    static void PlaceDetail(RectTransform rt, ref float dy, float height)
+    {
+        rt.anchorMin = new Vector2(0f, 1f);
+        rt.anchorMax = new Vector2(1f, 1f);
+        rt.pivot = new Vector2(0.5f, 1f);
+        rt.anchoredPosition = new Vector2(0f, dy);
+        rt.sizeDelta = new Vector2(-36f, height);
+        dy -= height + 8f;
+    }
+
+    void BuildFoot()
+    {
+        var foot = new GameObject("Foot", typeof(RectTransform));
+        foot.transform.SetParent(uiRoot, false);
+        footHintTmp = Tmp(foot.transform, "Hint", "",
+            13f, new Color(1f, 1f, 1f, 0.32f), true, TextAlignmentOptions.MidlineLeft);
+        StretchFull(footHintTmp.rectTransform);
+        footHintTmp.characterSpacing = 6f;
+        footEscTmp = Tmp(foot.transform, "Esc", "",
+            13f, new Color(1f, 1f, 1f, 0.32f), true, TextAlignmentOptions.MidlineRight);
+        StretchFull(footEscTmp.rectTransform);
+        footEscTmp.characterSpacing = 6f;
+    }
+
+    void ApplyFonts()
+    {
+        if (overlay == null) return;
+        CacheFonts();
+        TMP_FontAsset font = LocalizationManager.GetCurrentFont() ?? uiFont;
+        if (!LocalizationManager.IsUsableTmpFont(font)) return;
+
+        foreach (var tmp in overlay.GetComponentsInChildren<TextMeshProUGUI>(true))
+        {
+            if (tmp == null) continue;
+            LocalizationManager.ApplyFont(tmp, font);
+        }
+        if (titleTmp != null)
+        {
+            var glow = CreateGlowMat(titleTmp, Boom, 0.4f);
+            if (glow != null) titleTmp.fontMaterial = glow;
+        }
+        if (eyebrowTmp != null)
+        {
+            var glow = CreateGlowMat(eyebrowTmp, theme, 0.55f);
+            if (glow != null) eyebrowTmp.fontMaterial = glow;
+        }
+        if (detailLabelTmp != null)
+        {
+            var glow = CreateGlowMat(detailLabelTmp, Boom, 0.5f);
+            if (glow != null) detailLabelTmp.fontMaterial = glow;
+        }
+    }
+
+    void ApplyStaticLocalizedTexts()
+    {
+        if (titleTmp != null) titleTmp.text = L("Select_Info_Level_Title");
+        if (backLabelTmp != null) backLabelTmp.text = L("Button_Back");
+        if (legendTmp != null)
+        {
+            legendTmp.text =
+                $"<color=#{ColorUtility.ToHtmlStringRGB(Cube)}>◆ {L("Info_Togame_3")}</color>   " +
+                $"<color=#{ColorUtility.ToHtmlStringRGB(Boom)}>◆ {L("Info_Togame_2")}</color>   " +
+                $"<color=#{ColorUtility.ToHtmlStringRGB(Locked)}>◆ {L("Info_Togame_1")}</color>";
+        }
+        if (detailLabelTmp != null) detailLabelTmp.text = L("Select_LevelInfo");
+        if (footHintTmp != null) footHintTmp.text = L("Select_FootHint");
+        if (footEscTmp != null) footEscTmp.text = L("Select_FootEsc");
+    }
+
+    void ApplyThemeColors()
+    {
+        if (eyebrowTmp != null) eyebrowTmp.color = theme;
+        if (boardRt != null)
+        {
+            var ol = boardRt.GetComponent<Outline>();
+            if (ol != null) ol.effectColor = new Color(theme.r, theme.g, theme.b, 0.42f);
+        }
+        if (detailRt != null)
+        {
+            var ol = detailRt.GetComponent<Outline>();
+            if (ol != null) ol.effectColor = new Color(theme.r, theme.g, theme.b, 0.55f);
+            detailRt.GetComponent<Image>().color = Color.Lerp(
+                new Color(0.025f, 0.075f, 0.12f, 0.94f),
+                new Color(theme.r, theme.g, theme.b, 0.22f), 0.4f);
+        }
+    }
+
+    void CreateChapterCells()
+    {
+        foreach (var c in chapterCells)
+            if (c?.go != null) Destroy(c.go);
+        chapterCells.Clear();
+        if (chaptersHost == null) return;
+
+        for (int i = 0; i < ChapterCount; i++)
+        {
+            int ci = i;
+            Color tint = ChapterTint[i];
+            var go = new GameObject("Chapter" + i, typeof(RectTransform), typeof(Image), typeof(Button));
+            go.transform.SetParent(chaptersHost, false);
+            var cell = new ChapterCell
+            {
+                go = go,
+                rt = go.GetComponent<RectTransform>(),
+                bg = go.GetComponent<Image>(),
+            };
+            cell.rt.anchorMin = cell.rt.anchorMax = new Vector2(0f, 0.5f);
+            cell.rt.pivot = new Vector2(0f, 0.5f);
+
+            cell.bg.sprite = chipSprite;
+            cell.bg.type = Image.Type.Simple;
+            cell.outline = go.AddComponent<Outline>();
+            cell.outline.effectDistance = new Vector2(1.4f, -1.4f);
+
+            cell.glow = Img(go.transform, "Glow", softGlow, new Color(tint.r, tint.g, tint.b, 0.28f), false);
+            var gRt = cell.glow.rectTransform;
+            gRt.anchorMin = gRt.anchorMax = new Vector2(0.5f, 0.5f);
+            cell.glow.gameObject.SetActive(false);
+
+            // 章节号 + 短名：避免过大字距 + Ellipsis 把字裁没
+            cell.no = Tmp(go.transform, "No", ChapterNoLabel(i), 13f, tint, true, TextAlignmentOptions.TopLeft);
+            var noRt = cell.no.rectTransform;
+            noRt.anchorMin = new Vector2(0f, 1f);
+            noRt.anchorMax = new Vector2(1f, 1f);
+            noRt.pivot = new Vector2(0f, 1f);
+            noRt.anchoredPosition = new Vector2(16f, -12f);
+            noRt.sizeDelta = new Vector2(-28f, 20f);
+            cell.no.characterSpacing = 2f;
+            cell.no.fontStyle = FontStyles.Normal;
+            cell.no.enableWordWrapping = false;
+            cell.no.overflowMode = TextOverflowModes.Overflow;
+            cell.no.raycastTarget = false;
+
+            cell.name = Tmp(go.transform, "Name", ChapterShort(i), 22f, Ink, true, TextAlignmentOptions.TopLeft);
+            var nRt = cell.name.rectTransform;
+            nRt.anchorMin = new Vector2(0f, 1f);
+            nRt.anchorMax = new Vector2(1f, 1f);
+            nRt.pivot = new Vector2(0f, 1f);
+            nRt.anchoredPosition = new Vector2(16f, -34f);
+            nRt.sizeDelta = new Vector2(-28f, 30f);
+            cell.name.characterSpacing = 1f;
+            cell.name.fontStyle = FontStyles.Bold;
+            cell.name.enableWordWrapping = false;
+            cell.name.overflowMode = TextOverflowModes.Overflow;
+            cell.name.raycastTarget = false;
+
+            // 文字置顶，避免被 glow / 进度条盖住
+            cell.no.transform.SetAsLastSibling();
+            cell.name.transform.SetAsLastSibling();
+
+            var barBg = Img(go.transform, "BarBg", whiteSprite, new Color(1f, 1f, 1f, 0.08f), false);
+            var bb = barBg.rectTransform;
+            bb.anchorMin = new Vector2(0f, 0f);
+            bb.anchorMax = new Vector2(1f, 0f);
+            bb.pivot = new Vector2(0.5f, 0f);
+            bb.anchoredPosition = new Vector2(0f, 12f);
+            bb.sizeDelta = new Vector2(-28f, 3f);
+            cell.fillImg = Img(barBg.transform, "Fill", whiteSprite, Color.Lerp(tint, Cube, 0.35f), false);
+            cell.fillRt = cell.fillImg.rectTransform;
+            cell.fillRt.anchorMin = Vector2.zero;
+            cell.fillRt.offsetMin = cell.fillRt.offsetMax = Vector2.zero;
+
+            var btn = go.GetComponent<Button>();
+            cell.btn = btn;
+            StyleSelectableButton(btn);
+            btn.onClick.AddListener(() =>
+            {
+                focusZone = FocusZone.Chapter;
+                SelectChapter(ci);
+                focusIndex = IndexOfFocusButton(btn);
+                ApplyFocusVisual();
+            });
+
+            chapterCells.Add(cell);
+        }
+        RefreshChapterVisuals();
+    }
+
+    void RefreshChapterVisuals()
+    {
+        if (chaptersHost == null || chapterCells.Count == 0) return;
+        float w = chaptersHost.rect.width;
+        if (w < 10f) w = 1200f;
+        float gap = 10f;
+        float itemW = Mathf.Min(168f, (w - gap * 4f) / 5f);
+        float itemH = chaptersHost.rect.height;
+        if (itemH < 10f) itemH = 86f;
+        int cleared = SaveManager.GetMaxUnlockedLevel();
+
+        for (int i = 0; i < chapterCells.Count; i++)
+        {
+            var cell = chapterCells[i];
+            if (cell?.go == null) continue;
+            bool active = i == chapterIndex;
+            Color tint = ChapterTint[i];
+            int done = 0;
+            for (int n = 0; n < 10; n++)
+                if (i * 10 + n + 1 <= cleared) done++;
+            float progress = done / 10f;
+
+            cell.rt.sizeDelta = new Vector2(itemW, itemH - 6f);
+            cell.rt.anchoredPosition = new Vector2(i * (itemW + gap), active ? 4f : 0f);
+            cell.bg.color = active
+                ? new Color(tint.r * 0.55f + 0.05f, tint.g * 0.55f + 0.05f, tint.b * 0.55f + 0.05f, 0.95f)
+                : new Color(0.12f, 0.14f, 0.18f, 0.92f);
+            if (cell.outline != null)
+                cell.outline.effectColor = active ? Hot : new Color(tint.r, tint.g, tint.b, 0.45f);
+            if (cell.glow != null)
+            {
+                cell.glow.gameObject.SetActive(active);
+                if (active)
+                {
+                    cell.glow.color = new Color(tint.r, tint.g, tint.b, 0.28f);
+                    cell.glow.rectTransform.sizeDelta = new Vector2(itemW * 1.4f, itemH * 1.3f);
+                }
+            }
+            if (cell.no != null)
+            {
+                cell.no.gameObject.SetActive(true);
+                cell.no.color = active ? Hot : tint;
+                cell.no.overflowMode = TextOverflowModes.Overflow;
+                LocalizationManager.SafeSetText(cell.no, ChapterNoLabel(i), LocalizationManager.GetCurrentFont() ?? uiFont);
+            }
+            if (cell.name != null)
+            {
+                cell.name.gameObject.SetActive(true);
+                cell.name.color = active ? Color.white : Ink;
+                cell.name.overflowMode = TextOverflowModes.Overflow;
+                LocalizationManager.SafeSetText(cell.name, ChapterShort(i), LocalizationManager.GetCurrentFont() ?? uiFont);
+            }
+            if (cell.fillRt != null)
+                cell.fillRt.anchorMax = new Vector2(Mathf.Clamp01(progress), 1f);
+            if (cell.fillImg != null)
+                cell.fillImg.color = Color.Lerp(tint, Cube, 0.35f);
+
+            // 保证文字在最上层
+            if (cell.no != null) cell.no.transform.SetAsLastSibling();
+            if (cell.name != null) cell.name.transform.SetAsLastSibling();
+        }
+    }
+
+    void CreateLevelCells()
+    {
+        foreach (var c in levelCells)
+        {
+            if (c?.go == null) continue;
+            c.go.transform.DOKill();
+            Destroy(c.go);
+        }
+        levelCells.Clear();
+        if (gridHost == null) return;
+
+        for (int i = 0; i < 10; i++)
+        {
+            int li = i;
+            var go = new GameObject("Lv" + i, typeof(RectTransform), typeof(Image), typeof(Button), typeof(CanvasGroup));
+            go.transform.SetParent(gridHost, false);
+            var cell = new LevelCell
+            {
+                go = go,
+                rt = go.GetComponent<RectTransform>(),
+                slot = i,
+                cg = go.GetComponent<CanvasGroup>(),
+            };
+            cell.rt.anchorMin = cell.rt.anchorMax = new Vector2(0f, 1f);
+            cell.rt.pivot = new Vector2(0.5f, 0.5f);
+
+            var hit = go.GetComponent<Image>();
+            hit.sprite = whiteSprite;
+            hit.color = new Color(1f, 1f, 1f, 0.001f);
+            hit.raycastTarget = true;
+
+            cell.glow = Img(go.transform, "Glow", softGlow, new Color(Boom.r, Boom.g, Boom.b, 0.32f), false);
+            var gRt = cell.glow.rectTransform;
+            gRt.anchorMin = gRt.anchorMax = new Vector2(0.5f, 0.5f);
+
+            cell.pad = Img(go.transform, "Pad", padLocked, Color.white, false);
+            StretchFull(cell.pad.rectTransform);
+
+            cell.ring = Img(go.transform, "Ring", padLocked, new Color(Hot.r, Hot.g, Hot.b, 0.001f), false);
+            var rRt = cell.ring.rectTransform;
+            rRt.anchorMin = Vector2.zero;
+            rRt.anchorMax = Vector2.one;
+            rRt.offsetMin = new Vector2(-5f, -5f);
+            rRt.offsetMax = new Vector2(5f, 5f);
+            cell.ringOl = cell.ring.gameObject.AddComponent<Outline>();
+            cell.ringOl.effectColor = Hot;
+            cell.ringOl.effectDistance = new Vector2(2.8f, -2.8f);
+            cell.ring.gameObject.SetActive(false);
+
+            cell.num = Tmp(go.transform, "Num", (i + 1).ToString(), 36f, Ink, true, TextAlignmentOptions.Center);
+            var nRt = cell.num.rectTransform;
+            nRt.anchorMin = new Vector2(0.1f, 0.28f);
+            nRt.anchorMax = new Vector2(0.9f, 0.88f);
+            nRt.offsetMin = nRt.offsetMax = Vector2.zero;
+
+            cell.badge = Tmp(go.transform, "Badge", "未解锁", 12f, Locked, false, TextAlignmentOptions.BottomLeft);
+            var bRt = cell.badge.rectTransform;
+            bRt.anchorMin = new Vector2(0.1f, 0.06f);
+            bRt.anchorMax = new Vector2(0.92f, 0.28f);
+            bRt.offsetMin = bRt.offsetMax = Vector2.zero;
+
+            var btn = go.GetComponent<Button>();
+            cell.btn = btn;
+            StyleSelectableButton(btn);
+            btn.onClick.AddListener(() =>
+            {
+                focusZone = FocusZone.Level;
+                levelIndex = li;
+                focusIndex = IndexOfFocusButton(btn);
+                RefreshLevelVisuals();
+                RefreshDetail();
+                ApplyFocusVisual();
+            });
+
+            levelCells.Add(cell);
+        }
+        RefreshLevelVisuals();
+    }
+
+    void RefreshLevelVisuals()
+    {
+        if (gridHost == null || levelCells.Count == 0) return;
+
+        float gw = gridHost.rect.width;
+        float gh = gridHost.rect.height;
+        if (gw < 10f) gw = 700f;
+        if (gh < 10f) gh = 360f;
+        const int cols = 5;
+        const int rows = 2;
+        float gapX = 14f, gapY = 14f;
+        float cellSize = Mathf.Min((gw - gapX * (cols - 1)) / cols, (gh - gapY * (rows - 1)) / rows);
+        cellSize = Mathf.Clamp(cellSize, 78f, 130f);
+        float totalW = cellSize * cols + gapX * (cols - 1);
+        float startX = (gw - totalW) * 0.5f;
+        float startY = -4f;
+
+        for (int i = 0; i < levelCells.Count; i++)
+        {
+            var cell = levelCells[i];
+            if (cell?.go == null) continue;
+            int id = chapterIndex * 10 + i + 1;
+            string st = GetStatus(id);
+            int row = i / cols;
+            int col = i % cols;
+            bool selected = i == levelIndex;
+
+            cell.rt.sizeDelta = new Vector2(cellSize, cellSize);
+            cell.rt.anchoredPosition = new Vector2(
+                startX + col * (cellSize + gapX) + cellSize * 0.5f,
+                startY - row * (cellSize + gapY) - cellSize * 0.5f);
+            cell.rt.localScale = selected ? Vector3.one * 1.07f : Vector3.one;
+
+            if (cell.glow != null)
+            {
+                cell.glow.DOKill();
+                bool showGlow = st == "open" || selected;
+                cell.glow.gameObject.SetActive(showGlow);
+                if (showGlow)
+                {
+                    cell.glow.rectTransform.sizeDelta = new Vector2(cellSize * 1.4f, cellSize * 1.4f);
+                    cell.glow.color = selected
+                        ? new Color(Hot.r, Hot.g, Hot.b, 0.4f)
+                        : new Color(Boom.r, Boom.g, Boom.b, 0.32f);
+                    if (st == "open" && !selected)
+                        cell.glow.DOFade(0.12f, 1.15f).SetLoops(-1, LoopType.Yoyo);
+                }
+            }
+
+            if (cell.pad != null)
+            {
+                cell.pad.DOKill();
+                cell.pad.sprite = PadFor(st);
+                cell.pad.color = Color.white;
+                if (st == "open")
+                    cell.pad.DOFade(0.82f, 1.15f).SetLoops(-1, LoopType.Yoyo).SetEase(Ease.InOutSine);
+            }
+
+            if (cell.ring != null)
+            {
+                cell.ring.DOKill();
+                cell.ring.gameObject.SetActive(selected);
+                if (selected)
+                    cell.ring.DOFade(0.15f, 0.7f).SetLoops(-1, LoopType.Yoyo);
+            }
+
+            Color numCol = st == "done" ? new Color(0.784f, 1f, 0.831f)
+                : st == "open" ? new Color(0.784f, 0.984f, 1f)
+                : Locked;
+            if (selected) numCol = Hot;
+
+            if (cell.num != null)
+            {
+                cell.num.text = id.ToString();
+                cell.num.fontSize = cellSize * 0.36f;
+                cell.num.color = numCol;
+            }
+            if (cell.badge != null)
+            {
+                cell.badge.text = StatusLabel(st);
+                cell.badge.fontSize = Mathf.Max(11f, cellSize * 0.11f);
+                cell.badge.color = numCol;
+            }
+            if (cell.cg != null)
+                cell.cg.alpha = st == "locked" ? 0.72f : 1f;
+        }
+    }
+
+    static Sprite PadFor(string st)
+    {
+        if (st == "done") return padDone;
+        if (st == "open") return padOpen;
+        return padLocked;
+    }
+
+    void RefreshDetail()
+    {
+        int id = chapterIndex * 10 + levelIndex + 1;
+        string st = GetStatus(id);
+
+        if (chapterTitleTmp != null) chapterTitleTmp.text = ChapterTitle(chapterIndex);
+        if (chapterDisTmp != null) chapterDisTmp.text = ChapterDis(chapterIndex);
+        if (levelNoTmp != null) levelNoTmp.text = L("Info_LevelNo", id);
+        if (levelChapterTmp != null) levelChapterTmp.text = ChapterTitle(chapterIndex);
+        if (levelTipTmp != null) levelTipTmp.text = ChapterTip(chapterIndex);
+        if (levelStatusTmp != null)
+        {
+            levelStatusTmp.text = StatusLabel(st);
+            levelStatusTmp.color = st == "done" ? Cube : st == "open" ? Boom : Locked;
+        }
+        if (statusBg != null)
+        {
+            var ol = statusBg.GetComponent<Outline>();
+            if (ol != null)
+                ol.effectColor = st == "done" ? Cube : st == "open" ? Boom : Locked;
+        }
+
+        bool can = st != "locked";
+        if (playBtn != null) playBtn.interactable = can;
+        if (playLabelTmp != null)
+        {
+            playLabelTmp.text = st == "locked" ? L("Info_Togame_1")
+                : st == "done" ? L("Select_Replay")
+                : L("Select_Play");
+            playLabelTmp.color = can ? new Color(0.04f, 0.05f, 0.06f) : new Color(0.54f, 0.57f, 0.61f);
+        }
+        if (playImg != null)
+        {
+            playImg.sprite = can ? playGrad : playDisabled;
+            playImg.color = Color.white;
+        }
+        if (playShadow != null)
+            playShadow.color = can ? new Color(0.56f, 0.47f, 0f, 1f) : new Color(0.15f, 0.16f, 0.18f, 0.5f);
+    }
+
+    void OnPlay()
+    {
+        int id = chapterIndex * 10 + levelIndex + 1;
+        if (GetStatus(id) == "locked") return;
+
+        // 锁定本关，防止同帧主菜单「开始游戏」→ startGame() 把关卡号改掉
+        LockLevelStart(id);
+
+        if (EventSystem.current != null)
+        {
+            EventSystem.current.SetSelectedGameObject(null);
+            EventSystem.current.sendNavigationEvents = false;
+        }
+
+        Debug.Log($"[HtmlStyleLevelSelect] Start level {id}");
+        UIManager.Instance.ShowOnly("ready");
+
+        // ShowOnly 后再次写回，避免中间被 startGame 覆盖
+        StatusContant.levelIndex = id;
+
+        var nc = Object.FindObjectOfType<NodeController>(true);
+        if (nc != null) { nc.loadingGame(); return; }
+        var nc2 = Object.FindObjectOfType<NodeController2>(true);
+        if (nc2 != null) { nc2.loadingGame(); return; }
+        foreach (var c in Resources.FindObjectsOfTypeAll<NodeController>())
+        {
+            if (c != null && c.gameObject.scene.IsValid()) { c.loadingGame(); return; }
+        }
+        foreach (var c in Resources.FindObjectsOfTypeAll<NodeController2>())
+        {
+            if (c != null && c.gameObject.scene.IsValid()) { c.loadingGame(); return; }
+        }
+        Debug.LogError("[HtmlStyleLevelSelect] 找不到 NodeController");
+    }
+
+    static void SetMainMenuButtonsInteractable(bool on)
+    {
+        var main = UIManager.Instance != null ? UIManager.Instance.GetPanel("main") : null;
+        if (main == null) return;
+        foreach (var btn in main.GetComponentsInChildren<Button>(true))
+        {
+            if (btn == null) continue;
+            btn.interactable = on;
+        }
+    }
+
+    void Update()
+    {
+        if (overlay == null || !overlay.activeInHierarchy) return;
+        if (Input.GetKeyDown(KeyCode.Escape))
+        {
+            ClearLevelLock();
+            SetMainMenuButtonsInteractable(true);
+            if (EventSystem.current != null)
+                EventSystem.current.sendNavigationEvents = true;
+            UIManager.Instance?.ShowOnly("main");
+            HtmlStyleHomeMenu.Instance?.OnMainPanelShown();
+            return;
+        }
+
+        if (Input.GetKeyDown(KeyCode.RightArrow)) MoveFocus(1, 0);
+        else if (Input.GetKeyDown(KeyCode.LeftArrow)) MoveFocus(-1, 0);
+        else if (Input.GetKeyDown(KeyCode.DownArrow)) MoveFocus(0, -1);
+        else if (Input.GetKeyDown(KeyCode.UpArrow)) MoveFocus(0, 1);
+        else if (Input.GetKeyDown(KeyCode.Tab))
+        {
+            bool back = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
+            CycleFocus(back ? -1 : 1);
+        }
+        else if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter) || Input.GetKeyDown(KeyCode.Space))
+        {
+            if (Time.frameCount <= ignoreConfirmUntilFrame)
+                return;
+            ActivateFocused();
+        }
+    }
+
+    void SetupKeyboardFocus(bool preferLevel)
+    {
+        RebuildFocusList();
+        if (preferLevel && levelCells.Count > 0)
+        {
+            focusZone = FocusZone.Level;
+            focusIndex = IndexOfFocusButton(levelCells[Mathf.Clamp(levelIndex, 0, levelCells.Count - 1)].btn);
+        }
+        else if (focusButtons.Count > 0)
+            focusIndex = Mathf.Clamp(focusIndex, 0, focusButtons.Count - 1);
+
+        // 不用全局 TabNavigator，避免与本页方向键导航打架
+        if (ButtonTabNavigator.Instance != null)
+            ButtonTabNavigator.Instance.OnPanelOpened(new List<Button>());
+
+        ApplyFocusVisual();
+    }
+
+    void RebuildFocusList()
+    {
+        focusButtons.Clear();
+        if (backBtn != null) focusButtons.Add(backBtn);
+        for (int i = 0; i < chapterCells.Count; i++)
+            if (chapterCells[i]?.btn != null) focusButtons.Add(chapterCells[i].btn);
+        for (int i = 0; i < levelCells.Count; i++)
+            if (levelCells[i]?.btn != null) focusButtons.Add(levelCells[i].btn);
+        if (playBtn != null) focusButtons.Add(playBtn);
+    }
+
+    int IndexOfFocusButton(Button btn)
+    {
+        if (btn == null || focusButtons.Count == 0) RebuildFocusList();
+        int i = focusButtons.IndexOf(btn);
+        return i >= 0 ? i : 0;
+    }
+
+    static void StyleSelectableButton(Button btn)
+    {
+        if (btn == null) return;
+        var cols = btn.colors;
+        cols.normalColor = Color.white;
+        cols.highlightedColor = new Color(1f, 0.95f, 0.55f, 1f);
+        cols.selectedColor = Hot;
+        cols.pressedColor = Hot;
+        cols.disabledColor = new Color(0.5f, 0.5f, 0.5f, 0.6f);
+        cols.colorMultiplier = 1f;
+        btn.colors = cols;
+        var nav = btn.navigation;
+        nav.mode = Navigation.Mode.None;
+        btn.navigation = nav;
+    }
+
+    void CycleFocus(int delta)
+    {
+        if (focusButtons.Count == 0) RebuildFocusList();
+        if (focusButtons.Count == 0) return;
+        focusIndex = (focusIndex + delta + focusButtons.Count) % focusButtons.Count;
+        SyncZoneFromFocusIndex();
+        ApplyFocusSelection();
+        ApplyFocusVisual();
+        PlayFocusSfx();
+    }
+
+    void MoveFocus(int dx, int dy)
+    {
+        if (focusButtons.Count == 0) RebuildFocusList();
+        SyncZoneFromFocusIndex();
+
+        switch (focusZone)
+        {
+            case FocusZone.Back:
+                if (dy < 0 || dx != 0)
+                    SetFocusChapter(chapterIndex);
+                break;
+
+            case FocusZone.Chapter:
+                if (dx != 0)
+                    SetFocusChapter(Mathf.Clamp(chapterIndex + dx, 0, ChapterCount - 1));
+                else if (dy > 0)
+                    SetFocusBack();
+                else if (dy < 0)
+                    SetFocusLevel(Mathf.Clamp(chapterIndex, 0, 9)); // 落到同列附近
+                break;
+
+            case FocusZone.Level:
+            {
+                int col = levelIndex % 5;
+                int row = levelIndex / 5;
+                if (dx > 0)
+                {
+                    if (col < 4) SetFocusLevel(levelIndex + 1);
+                    else SetFocusPlay();
+                }
+                else if (dx < 0)
+                {
+                    if (col > 0) SetFocusLevel(levelIndex - 1);
+                }
+                else if (dy > 0)
+                {
+                    if (row > 0) SetFocusLevel(levelIndex - 5);
+                    else SetFocusChapter(Mathf.Clamp(col, 0, ChapterCount - 1));
+                }
+                else if (dy < 0)
+                {
+                    if (row < 1) SetFocusLevel(levelIndex + 5);
+                    else SetFocusPlay();
+                }
+                break;
+            }
+
+            case FocusZone.Play:
+                if (dx < 0)
+                    SetFocusLevel(Mathf.Min(levelIndex, 9));
+                else if (dy > 0)
+                    SetFocusLevel(Mathf.Min(4 + (levelIndex % 5), 9));
+                else if (dx > 0 || dy < 0)
+                    SetFocusBack();
+                break;
+        }
+
+        ApplyFocusVisual();
+        PlayFocusSfx();
+    }
+
+    void SetFocusBack()
+    {
+        focusZone = FocusZone.Back;
+        focusIndex = IndexOfFocusButton(backBtn);
+        ApplyFocusSelection();
+    }
+
+    void SetFocusChapter(int index)
+    {
+        index = Mathf.Clamp(index, 0, ChapterCount - 1);
+        focusZone = FocusZone.Chapter;
+        if (index != chapterIndex)
+            SelectChapter(index);
+        else
+        {
+            RefreshChapterVisuals();
+            RefreshLevelVisuals();
+            RefreshDetail();
+        }
+        if (index < chapterCells.Count && chapterCells[index]?.btn != null)
+            focusIndex = IndexOfFocusButton(chapterCells[index].btn);
+        ApplyFocusSelection();
+    }
+
+    void SetFocusLevel(int index)
+    {
+        index = Mathf.Clamp(index, 0, 9);
+        focusZone = FocusZone.Level;
+        levelIndex = index;
+        RefreshLevelVisuals();
+        RefreshDetail();
+        if (index < levelCells.Count && levelCells[index]?.btn != null)
+            focusIndex = IndexOfFocusButton(levelCells[index].btn);
+        ApplyFocusSelection();
+    }
+
+    void SetFocusPlay()
+    {
+        focusZone = FocusZone.Play;
+        focusIndex = IndexOfFocusButton(playBtn);
+        ApplyFocusSelection();
+    }
+
+    void SyncZoneFromFocusIndex()
+    {
+        if (focusButtons.Count == 0) return;
+        focusIndex = Mathf.Clamp(focusIndex, 0, focusButtons.Count - 1);
+        var btn = focusButtons[focusIndex];
+        if (btn == backBtn) focusZone = FocusZone.Back;
+        else if (btn == playBtn) focusZone = FocusZone.Play;
+        else
+        {
+            for (int i = 0; i < chapterCells.Count; i++)
+                if (chapterCells[i]?.btn == btn) { focusZone = FocusZone.Chapter; return; }
+            for (int i = 0; i < levelCells.Count; i++)
+                if (levelCells[i]?.btn == btn) { focusZone = FocusZone.Level; return; }
+        }
+    }
+
+    void ApplyFocusSelection()
+    {
+        // 关卡页只用自绘焦点，不写入 EventSystem。
+        // 否则 StandaloneInputModule 会把 Enter 交给主菜单残留选中的「开始游戏」。
+        if (EventSystem.current == null) return;
+        var cur = EventSystem.current.currentSelectedGameObject;
+        if (cur != null)
+            EventSystem.current.SetSelectedGameObject(null);
+    }
+
+    void ApplyFocusVisual()
+    {
+        bool backOn = focusZone == FocusZone.Back;
+        bool playOn = focusZone == FocusZone.Play;
+
+        if (backFocusOl != null)
+        {
+            backFocusOl.effectColor = backOn ? Hot : new Color(Boom.r, Boom.g, Boom.b, 0.55f);
+            backFocusOl.effectDistance = backOn ? new Vector2(2.4f, -2.4f) : new Vector2(1.2f, -1.2f);
+        }
+        if (backLabelTmp != null)
+            backLabelTmp.color = backOn ? Hot : Ink;
+
+        if (playFocusOl != null)
+        {
+            playFocusOl.effectColor = playOn ? Hot : new Color(0.56f, 0.47f, 0f, 1f);
+            playFocusOl.effectDistance = playOn ? new Vector2(2f, -6f) : new Vector2(0f, -5f);
+        }
+        if (playLabelTmp != null && playBtn != null && playBtn.interactable)
+            playLabelTmp.color = playOn ? new Color(0.15f, 0.1f, 0f) : new Color(0.04f, 0.05f, 0.06f);
+
+        // 章节：焦点描边加亮
+        for (int i = 0; i < chapterCells.Count; i++)
+        {
+            var cell = chapterCells[i];
+            if (cell?.outline == null) continue;
+            bool on = focusZone == FocusZone.Chapter && i == chapterIndex;
+            bool active = i == chapterIndex;
+            Color tint = ChapterTint[i];
+            cell.outline.effectColor = on ? Hot : (active ? Hot : new Color(tint.r, tint.g, tint.b, 0.45f));
+            cell.outline.effectDistance = on ? new Vector2(2.2f, -2.2f) : new Vector2(1.4f, -1.4f);
+        }
+
+        ApplyFocusSelection();
+    }
+
+    void ActivateFocused()
+    {
+        // 先掐掉 EventSystem，防止同帧 Submit 点到主菜单「开始游戏」
+        if (EventSystem.current != null)
+            EventSystem.current.SetSelectedGameObject(null);
+
+        SyncZoneFromFocusIndex();
+        switch (focusZone)
+        {
+            case FocusZone.Back:
+                backBtn?.onClick.Invoke();
+                break;
+            case FocusZone.Chapter:
+                SetFocusLevel(levelIndex);
+                ApplyFocusVisual();
+                PlayFocusSfx();
+                break;
+            case FocusZone.Level:
+            {
+                int id = chapterIndex * 10 + levelIndex + 1;
+                if (GetStatus(id) != "locked")
+                    OnPlay();
+                else
+                {
+                    SetFocusPlay();
+                    ApplyFocusVisual();
+                    PlayFocusSfx();
+                }
+                break;
+            }
+            case FocusZone.Play:
+                OnPlay();
+                break;
+        }
+    }
+
+    void PlayFocusSfx()
+    {
+        if (MusicManager.Instance != null)
+            MusicManager.Instance.ButtonChioseMusic();
+    }
+
+    static string GetStatus(int levelId)
+    {
+        int cleared = SaveManager.GetMaxUnlockedLevel();
+        if (levelId <= cleared) return "done";
+        if (cleared <= 0 && levelId == 1) return "open";
+        if (levelId == cleared + 1) return "open";
+        return "locked";
+    }
+
+    static string StatusLabel(string st) =>
+        st == "done" ? L("Info_Togame_3") : st == "open" ? L("Info_Togame_2") : L("Info_Togame_1");
+
+    // ——— helpers ———
+
+    static void StretchFull(RectTransform rt)
+    {
+        rt.anchorMin = Vector2.zero;
+        rt.anchorMax = Vector2.one;
+        rt.offsetMin = Vector2.zero;
+        rt.offsetMax = Vector2.zero;
+        rt.localScale = Vector3.one;
+    }
+
+    static Image Img(Transform parent, string name, Sprite sp, Color c, bool raycast)
+    {
+        var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        go.transform.SetParent(parent, false);
+        var img = go.GetComponent<Image>();
+        img.sprite = sp;
+        img.color = c;
+        img.raycastTarget = raycast;
+        return img;
+    }
+
+    static Button Btn(Transform parent, string name, Sprite sp, Color c)
+    {
+        var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
+        go.transform.SetParent(parent, false);
+        var img = go.GetComponent<Image>();
+        img.sprite = sp;
+        img.color = c;
+        img.raycastTarget = true;
+        var nav = go.GetComponent<Button>().navigation;
+        nav.mode = Navigation.Mode.None;
+        go.GetComponent<Button>().navigation = nav;
+        return go.GetComponent<Button>();
+    }
+
+    TextMeshProUGUI Tmp(Transform parent, string name, string text, float size, Color color, bool display, TextAlignmentOptions align)
+    {
+        var go = new GameObject(name, typeof(RectTransform), typeof(TextMeshProUGUI));
+        go.transform.SetParent(parent, false);
+        var tmp = go.GetComponent<TextMeshProUGUI>();
+        var font = LocalizationManager.IsUsableTmpFont(uiFont)
+            ? uiFont
+            : LocalizationManager.GetChineseUiFont();
+        LocalizationManager.SafeSetText(tmp, text ?? "", font);
+        tmp.fontSize = size;
+        tmp.color = color;
+        tmp.fontStyle = display ? FontStyles.Bold : FontStyles.Normal;
+        tmp.alignment = align;
+        tmp.raycastTarget = false;
+        tmp.enableWordWrapping = false;
+        tmp.overflowMode = TextOverflowModes.Overflow;
+        tmp.richText = true;
+        return tmp;
+    }
+
+    static Material CreateGlowMat(TextMeshProUGUI tmp, Color glow, float power)
+    {
+        if (tmp.fontSharedMaterial == null) return null;
+        var mat = new Material(tmp.fontSharedMaterial);
+        if (mat.HasProperty(ShaderUtilities.ID_GlowColor))
+        {
+            mat.EnableKeyword("GLOW_ON");
+            mat.SetColor(ShaderUtilities.ID_GlowColor, new Color(glow.r, glow.g, glow.b, power));
+            mat.SetFloat(ShaderUtilities.ID_GlowPower, power);
+            mat.SetFloat(ShaderUtilities.ID_GlowOuter, 0.6f);
+        }
+        return mat;
+    }
+
+    static void EnsureSprites()
+    {
+        if (whiteSprite == null)
+        {
+            whiteSprite = Sprite.Create(Texture2D.whiteTexture,
+                new Rect(0, 0, 1, 1), new Vector2(0.5f, 0.5f), 1f);
+            whiteSprite.name = "HtmlWhite";
+        }
+        if (chipSprite == null)
+            chipSprite = MakePolySprite("HtmlChip", 160, 72, ChipPoly(),
+                new Color(0.9f, 0.95f, 1f, 1f), new Color(0.55f, 0.62f, 0.72f, 1f), 0.22f, 2.2f);
+        if (padDone == null)
+            padDone = MakePadSprite("PadDone",
+                new Color(0.03f, 0.14f, 0.07f, 0.98f),
+                new Color(0.05f, 0.28f, 0.12f, 0.98f),
+                new Color(Cube.r, Cube.g, Cube.b, 0.85f),
+                new Color(0f, 0.55f, 0.12f, 0.35f));
+        if (padOpen == null)
+            padOpen = MakePadSprite("PadOpen",
+                new Color(0.02f, 0.1f, 0.16f, 0.98f),
+                new Color(0.04f, 0.2f, 0.28f, 0.98f),
+                new Color(Boom.r, Boom.g, Boom.b, 0.9f),
+                new Color(0f, 0.55f, 0.7f, 0.4f));
+        if (padLocked == null)
+            padLocked = MakePadSprite("PadLocked",
+                new Color(0.08f, 0.09f, 0.11f, 0.95f),
+                new Color(0.12f, 0.14f, 0.17f, 0.95f),
+                new Color(0.4f, 0.45f, 0.5f, 0.45f),
+                Color.clear);
+        if (playGrad == null)
+            playGrad = MakePolySprite("PlayGrad", 256, 64, ChipPoly(),
+                new Color(1f, 0.91f, 0.29f, 1f), new Color(0.83f, 0.71f, 0f, 1f), 0.55f, 0f);
+        if (playDisabled == null)
+            playDisabled = MakePolySprite("PlayOff", 256, 64, ChipPoly(),
+                new Color(0.23f, 0.26f, 0.3f, 1f), new Color(0.18f, 0.2f, 0.24f, 1f), 0.4f, 0f);
+        if (softGlow == null)
+            softGlow = MakeGlowSprite(128);
+    }
+
+    static Vector2[] ChipPoly() => new[]
+    {
+        new Vector2(0.10f, 1f), new Vector2(1f, 1f), new Vector2(0.90f, 0f), new Vector2(0f, 0f)
+    };
+
+    static Vector2[] PadPoly() => new[]
+    {
+        new Vector2(0.14f, 1f), new Vector2(1f, 1f), new Vector2(1f, 0.14f),
+        new Vector2(0.86f, 0f), new Vector2(0f, 0f), new Vector2(0f, 0.86f)
+    };
+
+    static Sprite MakePadSprite(string name, Color top, Color bot, Color border, Color hi)
+    {
+        int w = 160, h = 160;
+        var tex = new Texture2D(w, h, TextureFormat.RGBA32, false) { name = name, filterMode = FilterMode.Bilinear };
+        var poly = ToPx(PadPoly(), w, h);
+        for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++)
+        {
+            var p = new Vector2(x + 0.5f, y + 0.5f);
+            if (!PointInPoly(p, poly)) { tex.SetPixel(x, y, Color.clear); continue; }
+            float edge = EdgeDist(p, poly);
+            float aa = Mathf.Clamp01(edge / 1.6f);
+            float v = y / (float)(h - 1);
+            float u = x / (float)(w - 1);
+            Color c = Color.Lerp(bot, top, v);
+            // 左上高光
+            float gloss = Mathf.Clamp01(1.1f - (u * 0.55f + (1f - v) * 0.7f));
+            if (hi.a > 0.01f) c = Color.Lerp(c, hi, gloss * 0.55f);
+            // 描边
+            if (edge < 3.2f) c = Color.Lerp(border, c, Mathf.Clamp01(edge / 3.2f));
+            c.a = aa;
+            tex.SetPixel(x, y, c);
+        }
+        tex.Apply(false, false);
+        return Sprite.Create(tex, new Rect(0, 0, w, h), new Vector2(0.5f, 0.5f), 100f);
+    }
+
+    static Sprite MakePolySprite(string name, int w, int h, Vector2[] uvPoly, Color top, Color bot, float gloss, float border)
+    {
+        var tex = new Texture2D(w, h, TextureFormat.RGBA32, false) { name = name, filterMode = FilterMode.Bilinear };
+        var poly = ToPx(uvPoly, w, h);
+        for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++)
+        {
+            var p = new Vector2(x + 0.5f, y + 0.5f);
+            if (!PointInPoly(p, poly)) { tex.SetPixel(x, y, Color.clear); continue; }
+            float edge = EdgeDist(p, poly);
+            float aa = Mathf.Clamp01(edge / 1.5f);
+            float v = y / (float)(h - 1);
+            Color c = Color.Lerp(bot, top, v);
+            float g = Mathf.Clamp01(1f - ((x / (float)(w - 1)) * 0.4f + (1f - v) * 0.5f));
+            c = Color.Lerp(c, Color.white, g * gloss * 0.35f);
+            if (border > 0.1f && edge < border)
+                c = Color.Lerp(new Color(1f, 1f, 1f, 0.55f), c, edge / border);
+            c.a = aa;
+            tex.SetPixel(x, y, c);
+        }
+        tex.Apply(false, false);
+        return Sprite.Create(tex, new Rect(0, 0, w, h), new Vector2(0.5f, 0.5f), 100f);
+    }
+
+    static Vector2[] ToPx(Vector2[] uv, int w, int h)
+    {
+        var poly = new Vector2[uv.Length];
+        for (int i = 0; i < uv.Length; i++)
+            poly[i] = new Vector2(uv[i].x * (w - 1), uv[i].y * (h - 1));
+        return poly;
+    }
+
+    static bool PointInPoly(Vector2 p, Vector2[] poly)
+    {
+        bool inside = false;
+        for (int i = 0, j = poly.Length - 1; i < poly.Length; j = i++)
+        {
+            if (((poly[i].y > p.y) != (poly[j].y > p.y)) &&
+                (p.x < (poly[j].x - poly[i].x) * (p.y - poly[i].y) / (poly[j].y - poly[i].y + 1e-6f) + poly[i].x))
+                inside = !inside;
+        }
+        return inside;
+    }
+
+    static float EdgeDist(Vector2 p, Vector2[] poly)
+    {
+        float min = 9999f;
+        for (int i = 0; i < poly.Length; i++)
+        {
+            Vector2 a = poly[i];
+            Vector2 b = poly[(i + 1) % poly.Length];
+            min = Mathf.Min(min, DistPointSeg(p, a, b));
+        }
+        return min;
+    }
+
+    static float DistPointSeg(Vector2 p, Vector2 a, Vector2 b)
+    {
+        Vector2 ab = b - a;
+        float t = Mathf.Clamp01(Vector2.Dot(p - a, ab) / (ab.sqrMagnitude + 1e-6f));
+        return Vector2.Distance(p, a + ab * t);
+    }
+
+    static Sprite MakeGlowSprite(int size)
+    {
+        var tex = new Texture2D(size, size, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear };
+        float r = size * 0.5f;
+        for (int y = 0; y < size; y++)
+        for (int x = 0; x < size; x++)
+        {
+            float d = Vector2.Distance(new Vector2(x + 0.5f, y + 0.5f), new Vector2(r, r)) / r;
+            float a = Mathf.Clamp01(1f - d);
+            a = a * a * a;
+            tex.SetPixel(x, y, new Color(1f, 1f, 1f, a));
+        }
+        tex.Apply(false, false);
+        return Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f);
+    }
+
+    static Sprite GetBeamSprite()
+    {
+        if (beamSprite != null) return beamSprite;
+        int w = 256, h = 4;
+        var tex = new Texture2D(w, h, TextureFormat.RGBA32, false);
+        for (int x = 0; x < w; x++)
+        {
+            float t = x / (float)(w - 1);
+            Color c;
+            if (t < 0.33f) c = Color.Lerp(new Color(0, 0, 0, 0), Boom, t / 0.33f);
+            else if (t < 0.66f) c = Color.Lerp(Boom, Cube, (t - 0.33f) / 0.33f);
+            else c = Color.Lerp(Cube, Hot, (t - 0.66f) / 0.34f);
+            if (t < 0.08f || t > 0.92f) c.a *= t < 0.08f ? t / 0.08f : (1f - t) / 0.08f;
+            for (int y = 0; y < h; y++) tex.SetPixel(x, y, c);
+        }
+        tex.Apply(false, false);
+        beamSprite = Sprite.Create(tex, new Rect(0, 0, w, h), new Vector2(0.5f, 0.5f), 100f);
+        return beamSprite;
+    }
+
+    static Sprite GetShineSprite()
+    {
+        if (shineSprite != null) return shineSprite;
+        int w = 128, h = 256;
+        var tex = new Texture2D(w, h, TextureFormat.RGBA32, false);
+        for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++)
+        {
+            float u = x / (float)(w - 1);
+            float band = 1f - Mathf.Abs(u - 0.5f) * 2f;
+            band = Mathf.Pow(Mathf.Max(0f, band), 2.5f);
+            tex.SetPixel(x, y, new Color(1f, 1f, 1f, band * 0.5f));
+        }
+        tex.Apply(false, false);
+        shineSprite = Sprite.Create(tex, new Rect(0, 0, w, h), new Vector2(0.5f, 0.5f), 100f);
+        return shineSprite;
+    }
+
+    static Texture2D GetScanTex()
+    {
+        if (scanTex != null) return scanTex;
+        int w = 8, h = 256;
+        scanTex = new Texture2D(w, h, TextureFormat.RGBA32, false)
+        {
+            wrapMode = TextureWrapMode.Repeat,
+            filterMode = FilterMode.Point
+        };
+        for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++)
+        {
+            bool line = (y % 4) == 0;
+            scanTex.SetPixel(x, y, line
+                ? new Color(Boom.r, Boom.g, Boom.b, 0.06f)
+                : Color.clear);
+        }
+        scanTex.Apply(false, false);
+        return scanTex;
+    }
+
+    static Texture2D GetWorldTex()
+    {
+        if (worldTex != null) return worldTex;
+        int w = 960, h = 540;
+        worldTex = new Texture2D(w, h, TextureFormat.RGBA32, false)
+        {
+            filterMode = FilterMode.Bilinear,
+            wrapMode = TextureWrapMode.Clamp
+        };
+        for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++)
+        {
+            float u = x / (float)(w - 1);
+            float v = y / (float)(h - 1); // 0=底 1=顶
+            // linear #0a1524 → #02040a → #000
+            Color c = v > 0.55f
+                ? Color.Lerp(new Color(0.008f, 0.016f, 0.039f), new Color(0.039f, 0.082f, 0.141f), (v - 0.55f) / 0.45f)
+                : Color.Lerp(Color.black, new Color(0.008f, 0.016f, 0.039f), v / 0.55f);
+
+            // 顶部青色光晕
+            float dx = (u - 0.5f) / 0.45f;
+            float dy = (v - 1.05f) / 0.55f;
+            float rad = Mathf.Clamp01(1f - Mathf.Sqrt(dx * dx + dy * dy));
+            c = Color.Lerp(c, new Color(0f, 0.55f, 0.65f), rad * rad * 0.28f);
+
+            // 右下绿
+            float g = Mathf.Clamp01(1f - Vector2.Distance(new Vector2(u, v), new Vector2(0.85f, 0.2f)) / 0.5f);
+            c = Color.Lerp(c, new Color(0f, 0.35f, 0.06f), g * g * 0.14f);
+
+            // 左下黄
+            float yel = Mathf.Clamp01(1f - Vector2.Distance(new Vector2(u, v), new Vector2(0.1f, 0.3f)) / 0.42f);
+            c = Color.Lerp(c, new Color(0.35f, 0.28f, 0.02f), yel * yel * 0.08f);
+
+            worldTex.SetPixel(x, y, c);
+        }
+        worldTex.Apply(false, true);
+        return worldTex;
+    }
+
+    static Texture2D GetArenaGridTex()
+    {
+        if (arenaGridTex != null) return arenaGridTex;
+        int s = 256;
+        arenaGridTex = new Texture2D(s, s, TextureFormat.RGBA32, false)
+        {
+            wrapMode = TextureWrapMode.Repeat,
+            filterMode = FilterMode.Bilinear
+        };
+        for (int y = 0; y < s; y++)
+        for (int x = 0; x < s; x++)
+        {
+            bool line = (x % 32) == 0 || (y % 32) == 0;
+            float cx = (x - s * 0.5f) / (s * 0.5f);
+            float cy = (y - s * 0.5f) / (s * 0.5f);
+            float rad = Mathf.Clamp01(1f - Mathf.Sqrt(cx * cx + cy * cy));
+            arenaGridTex.SetPixel(x, y, line
+                ? new Color(Boom.r, Boom.g, Boom.b, 0.22f + rad * 0.2f)
+                : new Color(0f, 0.05f, 0.08f, 0.12f + rad * 0.2f));
+        }
+        arenaGridTex.Apply(false, true);
+        return arenaGridTex;
+    }
+}
+
+public class HtmlMissionSelectTag : MonoBehaviour { }

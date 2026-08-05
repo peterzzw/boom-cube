@@ -118,13 +118,11 @@ public class PlayerController : MonoBehaviour
     const int CollapseMinClearCount = 20;
     /// <summary>全局悬空扫描开关；局部列下落不受此影响。</summary>
     const bool EnableGlobalBlockCollapse = true;
-    /// <summary>接下来的 autoMove 是否播放多排崩落音效。</summary>
-    bool playCollapseFallSfx;
     public bool IsInClearFallChain => isBoomCombe;
     private bool isCombed = false;
     private int block3Nums = 0;
     private int block4Nums = 0;
-    Vector3 hitPos = new Vector3(0, 5, -60);
+    Vector3 hitPos = new Vector3(0, 5, -45);
     Vector3  normalPos = new Vector3(0, 10, -70);
     public Image kill3Bar;
     public Image kill4Bar;
@@ -440,8 +438,8 @@ public class PlayerController : MonoBehaviour
                 if (c.GetComponent<Cube>() == null)
                     c.AddComponent<Cube>();
                 GameUtils.ShowBlockVisual(c.transform);
-                if (yCubeDownFlag == 1 || yCubeDownFlag == 2)
-                    GameUtils.SetBlockVisualMaterial(c.transform, staticMaterial);
+                // 对齐场上色；勿强换 staticMaterial（二三章材质会不一致）
+                GameUtils.SyncBlockToActivePlayColor(c.transform, this);
                 GameUtils.SetBlockShadowCasting(c.transform, false);
                 
                 c.transform.SetParent(null); // 将其设为场景根节点
@@ -721,6 +719,8 @@ public class PlayerController : MonoBehaviour
                 if (c.GetComponent<Cube>() == null)
                     c.AddComponent<Cube>();
                 GameUtils.ShowBlockVisual(c.transform);
+                // 预览生成时的色可能已落后于场上主题色，激活下落前强制对齐
+                GameUtils.SyncBlockToActivePlayColor(c.transform, this);
                 GameUtils.SetBlockShadowCasting(c.transform, false);
 
                 c.transform.SetParent(null); // 将其设为场景根节点
@@ -1465,7 +1465,7 @@ public class PlayerController : MonoBehaviour
 
     public void FlashRed(Vector3 moveDelta, float duration = 0.3f)
     {
-        // 碰壁反馈：音效节流 + 闪红/发光；火花只在贴墙那一侧。
+        // 碰壁反馈：音效节流 + 贴墙火花；不改方块颜色
         float now = Time.unscaledTime;
         bool pulse = now - lastWallHitFeedbackTime >= 0.12f;
         if (pulse)
@@ -1474,13 +1474,6 @@ public class PlayerController : MonoBehaviour
             try { MainManager.donotMusic(); } catch { /* MusicManager 未就绪时仍走视觉 */ }
             if (moveDelta.sqrMagnitude > 0.01f)
                 SpawnWallHitSparks(moveDelta);
-        }
-
-        if (clones == null) return;
-        foreach (GameObject clone in clones)
-        {
-            if (clone == null) continue;
-            GameUtils.PlayFlashRed(clone.transform, duration);
         }
     }
 
@@ -1965,6 +1958,13 @@ public class PlayerController : MonoBehaviour
     {
         ClampBlocksAboveGround();
         GameUtils.PlayLandingScreenShake();
+        // 落地灰尘：默认喷「与下方接触」的块；调参面板可改成喷整件
+        List<GameObject> dustTargets = LandingDustFx.BurstAllClones
+            ? clones
+            : GetLowestYClones();
+        if (dustTargets == null || dustTargets.Count == 0)
+            dustTargets = clones;
+        LandingDustFx.BurstMany(dustTargets);
         foreach (GameObject clone in clones)
         {
             if (clone == null) continue;
@@ -2166,7 +2166,6 @@ public class PlayerController : MonoBehaviour
             if (!exists)
                 reosXz.Add(blockPosition);
         }
-        playCollapseFallSfx = true;
         autoMove();
     }
 
@@ -2191,24 +2190,19 @@ public class PlayerController : MonoBehaviour
         }
 
         StatusContant.GAMESTATUS = 2;
-        playCollapseFallSfx = false;
         autoMove();
     }
 
     void autoMove(){
         if (reosXz.Count == 0)
         {
-            playCollapseFallSfx = false;
             OnClearFallAnimationComplete();
             return;
         }
-        if (playCollapseFallSfx)
-        {
-            playCollapseFallSfx = false;
-            MainManager.CollapseFallMusic();
-        }
+        // 消除后上方块下落：不播「崩落」音，落地时再播落地音
         ScheduleLandingFallback();
         Sequence sequence = DOTween.Sequence();
+        bool anyFell = false;
         foreach (var position in reosXz)
         {
             List<GameObject> objectsTop = new List<GameObject>();
@@ -2272,15 +2266,22 @@ public class PlayerController : MonoBehaviour
                     }
                     if(true){
                         float targetY = Mathf.Max(0f, y + i + 1);
-                        sequence.Join(obj.transform.DOMoveY(targetY, .5f).SetEase(Ease.OutBounce).OnStart(() => {
+                        GameObject landed = obj;
+                        float fromY = landed.transform.position.y;
+                        if (Mathf.Abs(fromY - targetY) > 0.01f)
+                            anyFell = true;
+                        sequence.Join(landed.transform.DOMoveY(targetY, .5f).SetEase(Ease.OutBounce).OnStart(() => {
                             Debug.Log("Move Tween Started!");
                         }).OnComplete(() =>
                         {
-                            Vector3 pos = obj.transform.position;
+                            Vector3 pos = landed.transform.position;
                             pos.x = Mathf.Round(pos.x);
                             pos.y = Mathf.Max(0f, Mathf.Round(pos.y));
                             pos.z = Mathf.Round(pos.z);
-                            obj.transform.position = pos;
+                            landed.transform.position = pos;
+                            // 消除后列下落：真正下移的块在接触面喷尘
+                            if (Mathf.Abs(fromY - targetY) > 0.01f)
+                                LandingDustFx.BurstAtContact(landed.transform);
                         }));
                         // var key = elvels[elvelIndex];
                         // musicManager.PlayMoveMusic(key);
@@ -2291,6 +2292,9 @@ public class PlayerController : MonoBehaviour
         sequence.OnComplete(() =>
         {
             ClampBlocksAboveGround();
+            // 上方块落稳：播落地音（绕过消除链里对 PlayDownMusic1 的屏蔽）
+            if (anyFell && MusicManager.Instance != null)
+                MusicManager.Instance.PlayDownMusic1();
             OnClearFallAnimationComplete();
         });  
     }
@@ -2893,7 +2897,8 @@ public class PlayerController : MonoBehaviour
         // 旧技能链路径：按块数粗估行数，并驱动 BGM
         int approxLines = Mathf.Max(1, desList.Count / 10);
         AtmosphereProxy.OnClearReact(approxLines, killCount);
-        if (killCount == 1)
+        // 仅连消才刷统一色；首次普通消除不变色
+        if (killCount >= 2)
             GameUtils.EnablePostClearGrayFromPlayer(this);
 
         float time = (0.1f-killCount*.01f)<0.01f?0.01f:(0.5f-killCount*.1f);
@@ -2971,10 +2976,20 @@ public class PlayerController : MonoBehaviour
             distinctYs = ys.Count;
         }
         bool multiRow = lineCount >= 2 || distinctYs >= 2 || desList.Count >= CollapseMinClearCount;
+        // 连消（同一次落地链第 2 次起）或多消才整场变色；普通单消不变色
+        bool isCombo = killCount >= 2;
+        bool shouldThemeRecolor = GameUtils.PlayColorThemeEnabled && (multiRow || isCombo);
 
-        // 第一关：不走今天的消行变色 / 主题色，保持原消除表现
+        // 先记下消除块原色，供普通消除爆炸用（变色前采样）
+        var fxData = new List<(Vector3 pos, Color color)>(desList.Count);
+        foreach (GameObject b in desList)
+        {
+            if (b == null) continue;
+            fxData.Add((b.transform.position, ResolveClearBoomColor(b)));
+        }
+
         Color clearColor = Color.white;
-        if (GameUtils.PlayColorThemeEnabled)
+        if (shouldThemeRecolor)
         {
             clearColor = GameUtils.NextMultiClearThemeColor();
             GameUtils.PaintClearRowRandomColor(desList, clearColor);
@@ -2982,16 +2997,6 @@ public class PlayerController : MonoBehaviour
             if (SlowBorderPowerController.Instance != null)
                 SlowBorderPowerController.Instance.SetColor(clearColor);
             AtmosphereProxy.SetTheme(clearColor);
-        }
-
-        var fxData = new List<(Vector3 pos, Color color)>(desList.Count);
-        foreach (GameObject b in desList)
-        {
-            if (b == null) continue;
-            Color c = GameUtils.PlayColorThemeEnabled
-                ? clearColor
-                : GameUtils.GetBlockVisualColor(b.transform);
-            fxData.Add((b.transform.position, c));
         }
 
         foreach (GameObject b in desList)
@@ -3004,7 +3009,10 @@ public class PlayerController : MonoBehaviour
 
         if (multiRow && GameUtils.PlayColorThemeEnabled)
         {
-            CubeParticleBurstFx.BurstBlocksGameplay(desList, GameUtils.ApplyMultiClearParticleBoost(clearColor));
+            Color particleColor = shouldThemeRecolor
+                ? clearColor
+                : (fxData.Count > 0 ? fxData[0].color : Color.white);
+            CubeParticleBurstFx.BurstBlocksGameplay(desList, GameUtils.ApplyMultiClearParticleBoost(particleColor));
         }
         else
         {
@@ -3014,18 +3022,44 @@ public class PlayerController : MonoBehaviour
             BlockExplosion fx = EnsureExplosionController();
             foreach (var item in fxData)
             {
+                // 普通消除：碎块跟被消方块同色；连消/多消：跟主题色
+                Color boomColor = shouldThemeRecolor ? clearColor : item.color;
                 if (fx != null)
-                    fx.ExplodeAtPosition(item.pos, item.color, 4f);
+                    fx.ExplodeAtPosition(item.pos, boomColor, 4f);
             }
 
-            if (!GameUtils.PlayColorThemeEnabled && desList.Count > 0)
+            if (!shouldThemeRecolor && desList.Count > 0 && fxData.Count > 0)
             {
-                Color c = fxData.Count > 0 ? fxData[0].color : Color.white;
+                Color c = fxData[0].color;
                 if (SlowBorderPowerController.Instance != null)
                     SlowBorderPowerController.Instance.SetColor(c);
                 AtmosphereProxy.SetTheme(c);
             }
         }
+    }
+
+    /// <summary>消除爆炸取色：优先方块当前外观色；读到近白时退回玩法色 / Cube 记录色。</summary>
+    static Color ResolveClearBoomColor(GameObject block)
+    {
+        if (block == null)
+            return GameUtils.GetActivePlayColor();
+
+        Color c = GameUtils.GetBlockVisualColor(block.transform);
+        if (IsNearWhite(c))
+        {
+            Cube cube = block.GetComponent<Cube>();
+            if (cube != null && cube.originalColor.maxColorComponent > 0.05f && !IsNearWhite(cube.originalColor))
+                c = cube.originalColor;
+            else
+                c = GameUtils.GetActivePlayColor();
+        }
+        c.a = 1f;
+        return c;
+    }
+
+    static bool IsNearWhite(Color c)
+    {
+        return c.r > 0.92f && c.g > 0.92f && c.b > 0.92f;
     }
 
     void ApplyLineClearRemoval(List<GameObject> desList, int lineCount = 1)

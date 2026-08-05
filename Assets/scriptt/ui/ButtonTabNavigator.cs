@@ -3,64 +3,181 @@ using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
+/// <summary>
+/// 面板内按钮键盘导航：↑↓←→ / Tab 切换，Enter/空格确认。
+/// 注意：主菜单关闭 sendNavigationEvents，避免与 InputModule 重复提交点错按钮。
+/// </summary>
 public class ButtonTabNavigator : MonoBehaviour
 {
     public static ButtonTabNavigator Instance;
 
     private List<Button> currentButtons = new List<Button>();
     private int selectedIndex = -1;
-    private bool isNavigating = false;
+    private bool isNavigating;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+    static void Bootstrap()
+    {
+        EnsureExists();
+    }
+
+    public static ButtonTabNavigator EnsureExists()
+    {
+        if (Instance != null) return Instance;
+        var existing = Object.FindObjectOfType<ButtonTabNavigator>();
+        if (existing != null)
+        {
+            Instance = existing;
+            return Instance;
+        }
+        var go = new GameObject("ButtonTabNavigator");
+        Object.DontDestroyOnLoad(go);
+        Instance = go.AddComponent<ButtonTabNavigator>();
+        return Instance;
+    }
 
     void Awake()
     {
+        if (Instance != null && Instance != this)
+        {
+            Destroy(gameObject);
+            return;
+        }
         Instance = this;
     }
 
     void Update()
     {
         if (currentButtons.Count == 0) return;
+        if (EventSystem.current == null) return;
 
-        // 鼠标悬停检测
-        GameObject hoveredObj = EventSystem.current.currentSelectedGameObject;
-        if (hoveredObj != null && hoveredObj.GetComponent<Button>() != null && !isNavigating)
+        // 关卡选择页自己处理键盘
+        if (HtmlStyleLevelSelect.Instance != null && HtmlStyleLevelSelect.Instance.IsOpen)
+            return;
+
+        // 同步鼠标点选到索引
+        GameObject selectedObj = EventSystem.current.currentSelectedGameObject;
+        if (selectedObj != null && !isNavigating)
         {
-            
-            selectedIndex = currentButtons.IndexOf(hoveredObj.GetComponent<Button>());
+            var btn = selectedObj.GetComponent<Button>();
+            if (btn != null)
+            {
+                int idx = currentButtons.IndexOf(btn);
+                if (idx >= 0) selectedIndex = idx;
+            }
+        }
+
+        if (Input.GetKeyDown(KeyCode.Tab))
+        {
+            bool shift = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
+            MoveSelection(shift ? -1 : 1);
             return;
         }
 
-        // Tab键切换
-        if (Input.GetKeyDown(KeyCode.Tab))
+        if (Input.GetKeyDown(KeyCode.DownArrow) || Input.GetKeyDown(KeyCode.RightArrow))
         {
-            isNavigating = true;
+            MoveSelection(1);
+            return;
+        }
 
-            bool shiftPressed = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
+        if (Input.GetKeyDown(KeyCode.UpArrow) || Input.GetKeyDown(KeyCode.LeftArrow))
+        {
+            MoveSelection(-1);
+            return;
+        }
 
-            if (shiftPressed)
-                selectedIndex = (selectedIndex - 1 + currentButtons.Count) % currentButtons.Count;
-            else
-                selectedIndex = (selectedIndex + 1) % currentButtons.Count;
-
-            SetSelectedButton(currentButtons[selectedIndex]);
+        if (Input.GetKeyDown(KeyCode.Return)
+            || Input.GetKeyDown(KeyCode.KeypadEnter)
+            || Input.GetKeyDown(KeyCode.Space))
+        {
+            ActivateSelected();
         }
     }
 
-    private void SetSelectedButton(Button button)
+    void MoveSelection(int delta)
     {
-        MusicManager.Instance.ButtonChioseMusic();
-        EventSystem.current.SetSelectedGameObject(null);  // 清空
+        if (currentButtons.Count == 0) return;
+        isNavigating = true;
+
+        if (selectedIndex < 0)
+            selectedIndex = delta > 0 ? 0 : currentButtons.Count - 1;
+        else
+            selectedIndex = (selectedIndex + delta + currentButtons.Count) % currentButtons.Count;
+
+        int guard = currentButtons.Count;
+        bool found = false;
+        while (guard-- > 0)
+        {
+            var b = currentButtons[selectedIndex];
+            if (b != null && b.gameObject.activeInHierarchy && b.interactable)
+            {
+                found = true;
+                break;
+            }
+            selectedIndex = (selectedIndex + (delta >= 0 ? 1 : -1) + currentButtons.Count) % currentButtons.Count;
+        }
+
+        if (found)
+            SetSelectedButton(currentButtons[selectedIndex]);
+        isNavigating = false;
+    }
+
+    void ActivateSelected()
+    {
+        if (selectedIndex < 0 || selectedIndex >= currentButtons.Count) return;
+        var button = currentButtons[selectedIndex];
+        if (button == null || !button.interactable || !button.gameObject.activeInHierarchy)
+            return;
+
+        if (EventSystem.current != null)
+            EventSystem.current.SetSelectedGameObject(button.gameObject);
+
+        button.onClick.Invoke();
+    }
+
+    static string DescribeButton(Button button)
+    {
+        if (button == null) return "null";
+        var loc = button.GetComponentInChildren<LocalizedButtonText>(true);
+        if (loc != null && !string.IsNullOrEmpty(loc.localizationKey))
+            return loc.localizationKey;
+        var tmp = button.GetComponentInChildren<TMPro.TextMeshProUGUI>(true);
+        if (tmp != null) return tmp.text;
+        return button.gameObject.name;
+    }
+
+    void SetSelectedButton(Button button, bool playFocusSfx = true)
+    {
+        if (button == null || EventSystem.current == null) return;
+        if (playFocusSfx && MusicManager.Instance != null)
+            MusicManager.Instance.ButtonChioseMusic();
+        EventSystem.current.SetSelectedGameObject(null);
         EventSystem.current.SetSelectedGameObject(button.gameObject);
     }
 
     public void OnPanelOpened(List<Button> buttons)
     {
-        currentButtons = buttons;
+        currentButtons = buttons ?? new List<Button>();
         selectedIndex = -1;
+        isNavigating = false;
 
-        if (currentButtons.Count == 1)
+        if (currentButtons.Count == 0)
         {
-            selectedIndex = 0;
-            SetSelectedButton(currentButtons[0]);
+            if (EventSystem.current != null)
+                EventSystem.current.SetSelectedGameObject(null);
+            return;
+        }
+
+        for (int i = 0; i < currentButtons.Count; i++)
+        {
+            var b = currentButtons[i];
+            if (b != null && b.gameObject.activeInHierarchy && b.interactable)
+            {
+                selectedIndex = i;
+                // 面板刚打开时的默认选中：不要播焦点音
+                SetSelectedButton(b, playFocusSfx: false);
+                return;
+            }
         }
     }
 }

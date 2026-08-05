@@ -86,6 +86,24 @@ public static class ClearBackgroundFx
     static void FlashLights(Color color, float strength)
     {
         strength = Mathf.Clamp01(strength);
+
+        // 第 11 关 / house 栈（原第 5 关）
+        if (LevelAtmosphereGate.UsesLevel5PhotoAtmosphere)
+        {
+            if (SceneLightManager1.Instance != null)
+            {
+                SceneLightManager1.Instance.EnterIntense();
+                DOVirtual.DelayedCall(0.08f, () =>
+                {
+                    if (SceneLightManager1.Instance != null)
+                        SceneLightManager1.Instance.ExitIntense();
+                }).SetUpdate(true);
+            }
+            AtmosphereProxy.OnDrum();
+            return;
+        }
+
+        // house4 赛博栈
         if (SceneLightManager4.Instance != null)
             SceneLightManager4.Instance.OnDrum(color);
 
@@ -128,12 +146,25 @@ public static class ClearBackgroundFx
     {
         Camera cam = Camera.main;
         if (cam == null) return;
-        Transform rig = cam.transform.parent != null ? cam.transform.parent : cam.transform;
+        Transform camT = cam.transform;
+        Transform rig = camT.parent != null ? camT.parent : camT;
+
         DOTween.Kill(TweenId);
         rig.DOShakePosition(duration, strength, 14, 90f, false, true)
             .SetId(TweenId);
-        cam.transform.DOShakeRotation(duration, new Vector3(strength * 4f, strength * 4f, 0f), 12, 90f, true)
-            .SetId(TweenId);
+        camT.DOShakeRotation(duration, new Vector3(strength * 4f, strength * 4f, 0f), 12, 90f, true)
+            .SetId(TweenId)
+            .OnComplete(() =>
+            {
+                if (camT != null)
+                    camT.localRotation = Quaternion.identity;
+            })
+            .OnKill(() =>
+            {
+                // 被下一次震动打断时也归零，避免残留倾斜
+                if (camT != null)
+                    camT.localRotation = Quaternion.identity;
+            });
     }
 
     static void BorderPulse(float peakScale, float duration)

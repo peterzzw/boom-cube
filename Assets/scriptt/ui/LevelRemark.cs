@@ -84,5 +84,8 @@ public class LevelRemark : MonoBehaviour
                 continue;
             parentImages[i].color = (i == clickedIndex) ? selectedColor : normalColor;
         }
+
+        // HTML 关卡选择皮肤：只换章刷新，不重建页面
+        HtmlStyleLevelSelect.Instance?.SelectChapter(clickedIndex);
     }
 }

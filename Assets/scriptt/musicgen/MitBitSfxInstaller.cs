@@ -10,7 +10,7 @@ public class MitBitSfxInstaller : MonoBehaviour
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Bootstrap()
     {
-        MitBitSfxRuntime.EnsureLoaded();
+        // 不在这里同步 EnsureLoaded：会卡启动帧
         if (Object.FindObjectOfType<MitBitSfxInstaller>() != null) return;
         var go = new GameObject("MitBitSfxInstaller");
         Object.DontDestroyOnLoad(go);
@@ -19,6 +19,13 @@ public class MitBitSfxInstaller : MonoBehaviour
 
     void Start()
     {
+        StartCoroutine(WarmAndPatch());
+    }
+
+    System.Collections.IEnumerator WarmAndPatch()
+    {
+        yield return null;
+        yield return null;
         MitBitSfxRuntime.EnsureLoaded();
         if (MusicManager.Instance != null && MusicManager.Instance.musicMain != null)
             PatchClips(MusicManager.Instance.musicMain);
@@ -28,7 +35,11 @@ public class MitBitSfxInstaller : MonoBehaviour
             if (main != null)
                 PatchClips(main);
         }
-        Debug.Log("[MitBitSfx] ready · tech land/transform/move/clear/chord/gain/wall/ui");
+    }
+
+    public static void TryPatchMusicMain(MusicMain main)
+    {
+        PatchClips(main);
     }
 
     static void PatchClips(MusicMain main)

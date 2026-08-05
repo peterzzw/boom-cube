@@ -18,5 +18,13 @@ public class LocalizationInitializer : MonoBehaviour
         LocalizationManager.fontJapanese = fontJapanese;
         LocalizationManager.fontKorean = fontKorean;
         LocalizationManager.fontRussian = fontRussian;
+
+        LocalizationManager.SanitizeFontFallbacks(fontEnglish);
+        LocalizationManager.SanitizeFontFallbacks(fontChineseSimplified);
+        LocalizationManager.SanitizeFontFallbacks(fontChineseTraditional);
+        LocalizationManager.SanitizeFontFallbacks(fontJapanese);
+        LocalizationManager.SanitizeFontFallbacks(fontKorean);
+        LocalizationManager.SanitizeFontFallbacks(fontRussian);
+        LocalizationManager.SanitizeGlobalTmpFallbacks();
     }
 }

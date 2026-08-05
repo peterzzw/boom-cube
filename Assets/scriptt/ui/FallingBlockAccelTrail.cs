@@ -4,7 +4,7 @@ using UnityEngine;
 
 /// <summary>
 /// 长按加速下落时，给当前下落件挂 TrailRenderer 拖尾；松手/落地清除。
-/// 拖尾颜色跟方块一致，半透明；挂在方块视觉中心。
+/// 拖尾颜色跟方块一致、不透明并略提亮；挂在方块视觉中心。
 /// </summary>
 public static class FallingBlockAccelTrail
 {
@@ -13,7 +13,10 @@ public static class FallingBlockAccelTrail
     const float StartWidth = 0.55f;
     const float EndWidth = 0.05f;
     const float MinVertexDistance = 0.08f;
-    const float TrailAlpha = 0.8f;
+    /// <summary>相对方块色的亮度倍率。</summary>
+    const float BrightnessBoost = 1.45f;
+    /// <summary>略混白，让拖尾更亮。</summary>
+    const float WhiteMix = 0.18f;
 
     static Material sharedMat;
     static readonly List<TrailRenderer> active = new List<TrailRenderer>(8);
@@ -32,14 +35,19 @@ public static class FallingBlockAccelTrail
 
             TrailRenderer tr = EnsureTrail(clone);
             Color c = GameUtils.GetBlockVisualColor(clone.transform);
-            // 过暗时退回玩法色，避免拖尾几乎看不见
             float maxRgb = Mathf.Max(c.r, Mathf.Max(c.g, c.b));
             if (maxRgb < 0.08f)
                 c = GameUtils.GetActivePlayColor();
 
-            c.a = TrailAlpha;
+            c = Color.Lerp(c, Color.white, WhiteMix);
+            c.r = Mathf.Min(c.r * BrightnessBoost, 2.5f);
+            c.g = Mathf.Min(c.g * BrightnessBoost, 2.5f);
+            c.b = Mathf.Min(c.b * BrightnessBoost, 2.5f);
+            c.a = 1f;
+
             tr.startColor = c;
-            tr.endColor = new Color(c.r, c.g, c.b, 0f);
+            // 尾端只收窄/收短，颜色保持不透明亮色再自然消掉
+            tr.endColor = new Color(c.r, c.g, c.b, 1f);
             tr.Clear();
             tr.emitting = true;
             active.Add(tr);
@@ -139,12 +147,13 @@ public static class FallingBlockAccelTrail
             sharedMat.SetColor("_Color", Color.white);
         if (sharedMat.HasProperty("_Surface"))
             sharedMat.SetFloat("_Surface", 1f); // Transparent
+        // Additive：拖尾更亮、更有发光感
         if (sharedMat.HasProperty("_Blend"))
-            sharedMat.SetFloat("_Blend", 0f); // Alpha
+            sharedMat.SetFloat("_Blend", 1f);
         if (sharedMat.HasProperty("_SrcBlend"))
             sharedMat.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
         if (sharedMat.HasProperty("_DstBlend"))
-            sharedMat.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+            sharedMat.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.One);
         if (sharedMat.HasProperty("_ZWrite"))
             sharedMat.SetFloat("_ZWrite", 0f);
         sharedMat.renderQueue = 3000;

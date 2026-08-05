@@ -26,13 +26,15 @@ public static class MitBitSfxRuntime
     public static AudioClip SoftDropWhoosh { get; private set; }
     public static AudioClip CollapseQuake { get; private set; }
     public static AudioClip CollapseFall { get; private set; }
+    public static AudioClip WaterScaleDrum { get; private set; }
 
     public static void EnsureLoaded()
     {
         if (ready && VictoryWhoosh != null && VictoryJoy != null
             && FrostFlash != null && CubeBurst != null
             && CollapseQuake != null && CollapseFall != null
-            && CountdownTick != null && CountdownGo != null)
+            && CountdownTick != null && CountdownGo != null
+            && WaterScaleDrum != null)
             return;
 
         if (!ready)
@@ -44,7 +46,12 @@ public static class MitBitSfxRuntime
             ClearChord = Gen(MitBitSfxGen.Kind.ClearChord, "clear_chord");
             ClearGain = Gen(MitBitSfxGen.Kind.ClearGain, "clear_gain");
             Wall = Gen(MitBitSfxGen.Kind.Wall, "wall");
-            Ui = Gen(MitBitSfxGen.Kind.Ui, "ui");
+            Ui = Gen(MitBitSfxGen.Kind.Ui, "ui_focus_v2");
+        }
+        else if (Ui == null || Ui.name.IndexOf("ui_focus_v2", System.StringComparison.Ordinal) < 0)
+        {
+            // 强制刷新菜单焦点音，避免沿用旧的廉价短叮
+            Ui = Gen(MitBitSfxGen.Kind.Ui, "ui_focus_v2");
         }
 
         if (CountdownTick == null)
@@ -65,6 +72,8 @@ public static class MitBitSfxRuntime
             CollapseQuake = Gen(MitBitSfxGen.Kind.CollapseQuake, "collapse_quake");
         if (CollapseFall == null)
             CollapseFall = Gen(MitBitSfxGen.Kind.CollapseFall, "collapse_fall");
+        if (WaterScaleDrum == null)
+            WaterScaleDrum = Gen(MitBitSfxGen.Kind.WaterScaleDrum, "water_scale_drum");
         ready = true;
     }
 
@@ -80,6 +89,7 @@ public static class MitBitSfxRuntime
         CollapseFall = null;
         CountdownTick = null;
         CountdownGo = null;
+        WaterScaleDrum = null;
         EnsureLoaded();
     }
 
