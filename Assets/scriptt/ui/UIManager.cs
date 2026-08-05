@@ -458,14 +458,31 @@ public class UIManager : MonoBehaviour
     }
     
     public void GoButtonClicked(){
-        // 第一章进关：不要 3-2-1 倒计时（第 1 关有引导；其余章内关直接开打）
+        // 第一章：不要 3-2-1 倒计时 UI，但仍要立刻切场景/套气氛
         if (ChapterUtil.IsChapter1)
         {
+            WarmAtmosphereWithoutCountdownUi();
             BeginGameplayAfterCountdown();
             return;
         }
         // 第二/三章：加载完后先 3-2-1（ready 遮罩仍在），倒计时完再进关收遮罩
         LevelStartCountdown.PlayThen(BeginGameplayAfterCountdown);
+    }
+
+    /// <summary>无倒计时 UI 时同步做场景切换 + 气氛 + 音轨（原 3-2-1 预热内容）。</summary>
+    static void WarmAtmosphereWithoutCountdownUi()
+    {
+        if (StatusContant.levelConfig != null)
+            ChapterSceneRouter.SwitchForCurrentLevel(StatusContant.levelConfig.scene);
+
+        LevelAtmosphereGate.ApplyForCurrentLevel();
+
+        if (StatusContant.levelConfig != null
+            && !LevelAtmosphereGate.UsesLevel5PhotoAtmosphere)
+            AtmosphereProxy.LoadLevelTracks(StatusContant.levelConfig.music);
+
+        if (LevelAtmosphereGate.UsesDawnFogAtmosphere)
+            MistyForestAmbientBgm.NotifyGameplayStarted();
     }
 
     void BeginGameplayAfterCountdown()

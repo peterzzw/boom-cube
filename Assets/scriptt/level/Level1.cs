@@ -438,6 +438,7 @@ public class Level1:MonoBehaviour,LevelInterface{
         }
         else
         {
+            LevelAtmosphereGate.ApplyForCurrentLevel();
             gameGo();
         }
         

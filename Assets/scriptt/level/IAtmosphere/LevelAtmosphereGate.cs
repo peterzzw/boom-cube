@@ -59,8 +59,8 @@ public static class LevelAtmosphereGate
 
         Debug.Log($"[LevelAtmosphereGate] chapter={ChapterUtil.GetChapter()} level={StatusContant.levelIndex} dawnFog={fog} grove={grove} blackVoid={black} rainGlass={rainGlass} photoCycle={photoCycle} hideEnv={hideEnv}");
 
-        // 静图关先切到原第 5 关环境根，再藏 house4，避免只剩黑底
-        if (photoCycle && StatusContant.levelConfig != null)
+        // 始终切到本关环境根（不能只靠 3-2-1 预热；第一章跳过倒计时 UI 时也必须切）
+        if (StatusContant.levelConfig != null)
             ChapterSceneRouter.SwitchForCurrentLevel(StatusContant.levelConfig.scene);
         else if (photoCycle)
             ChapterSceneRouter.SwitchForCurrentLevel(ChapterSceneRouter.PhotoCycleSceneIndex);
