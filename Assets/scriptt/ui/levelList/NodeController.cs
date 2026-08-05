@@ -44,6 +44,7 @@ public class NodeController : MonoBehaviour
     }
     void OnButtonClicked(int index)
     {
+        EndlessMode.End();
         Debug.Log("点击了按钮 index = " + index);
         // int unlockedLevel = SaveManager.GetMaxUnlockedLevel();
         // if(unlockedLevel<index){
@@ -58,25 +59,23 @@ public class NodeController : MonoBehaviour
     }
     public void startGame()
     {
-        // 关卡选择页已指定关卡时，禁止主菜单「开始游戏」覆盖 levelIndex
+        // 关卡选择页已指定关卡时，禁止主菜单覆盖
         if (HtmlStyleLevelSelect.TryConsumeLevelLock())
         {
+            EndlessMode.End();
             Debug.Log($"[NodeController] startGame ignored overwrite → keep level {StatusContant.levelIndex}");
             UIManager.Instance.ShowOnly("ready");
             loadingGame();
             return;
         }
 
-        StatusContant.levelIndex = SaveManager.GetMaxUnlockedLevel() + 1;
-        if (StatusContant.levelIndex > 4)
-        {
-            StatusContant.levelIndex = 1;
-        }
-        UIManager.Instance.ShowOnly("ready");
-        loadingGame();
+        // 主菜单「开始」→ 无限模式
+        if (UIManager.Instance != null)
+            UIManager.Instance.StartEndlessMode();
     }
     public void nextGame()
     {
+        EndlessMode.End();
         StatusContant.levelIndex = StatusContant.levelIndex+1;
         if (StatusContant.levelIndex>4)
         {

@@ -4,7 +4,7 @@
     "Info_LevelNo": "Уровень {0}",
     "Info_BestTiem": "Ваше время: {0}с",
     "Info_LimitTime": " Лимит времени: {0}с",
-    "Button_StartGame": "Начать игру",
+    "Button_StartGame": "Бесконечный режим",
     "Button_LevelSelect": "Выбор уровня",
     "Button_Settings": "Язык",
     "Button_ExitGame": "Выход из игры",

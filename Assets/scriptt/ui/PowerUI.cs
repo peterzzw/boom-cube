@@ -272,12 +272,16 @@ public class PowerUI : MonoBehaviour
     }
     public void OnPowerFull()
     {
+        if (EndlessMode.Active)
+            return;
         BeginVictory("能量满格");
     }
 
     /// <summary>累计得分达到本关目标总分时通关（与能量满格共用过关演出）。</summary>
     public void TryVictoryByTargetScore()
     {
+        if (EndlessMode.Active)
+            return;
         if (StatusContant.FLAG == 2 || StatusContant.UPDATEFLAG == 2)
             return;
         if (Level1.IsTutorialFlowActive || Level1.IsClearTutorialRunning)
@@ -363,6 +367,8 @@ public class PowerUI : MonoBehaviour
     }
     public void OverGame()
     {
+        if (EndlessMode.Active)
+            return;
         // 引导收尾 / 弹窗等待 / 未开打：禁止能量空导致失败
         if (Level1.IsTutorialFlowActive || Level1ChallengeOffer.IsVisible)
             return;
@@ -383,7 +389,8 @@ public class PowerUI : MonoBehaviour
             return;
         if (StatusContant.GAMESTATUS != 1 || StatusContant.FLAG != 1)
             return;
-        if (power==0)
+        // 无限模式：能量可空但不结束对局
+        if (power==0 && !EndlessMode.Active)
         {
             isFinish=true;
             OverGame();

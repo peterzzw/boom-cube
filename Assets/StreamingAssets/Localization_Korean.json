@@ -4,7 +4,7 @@
     "Info_LevelNo": "{0}단계",
     "Info_BestTiem": "클리어 시간: {0}초",
     "Info_LimitTime": "제한 시간: {0}초",
-    "Button_StartGame": "게임 시작",
+    "Button_StartGame": "무한 모드",
     "Button_LevelSelect": "레벨 선택",
     "Button_Settings": "언어 설정",
     "Button_ExitGame": "게임 종료",

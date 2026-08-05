@@ -15,6 +15,8 @@ public static class LevelAtmosphereGate
     {
         get
         {
+            if (EndlessMode.Active)
+                return false;
             if (ChapterUtil.IsChapter2)
                 return false;
             if (ChapterUtil.UsesEnergyGroveAtmosphere)
@@ -29,23 +31,37 @@ public static class LevelAtmosphereGate
         }
     }
 
-    public static bool UsesEnergyGroveAtmosphere => ChapterUtil.UsesEnergyGroveAtmosphere;
+    public static bool UsesEnergyGroveAtmosphere =>
+        !EndlessMode.Active && ChapterUtil.UsesEnergyGroveAtmosphere;
 
-    public static bool UsesClassicHouse4 => StatusContant.levelIndex == 1;
+    public static bool UsesClassicHouse4 =>
+        !EndlessMode.Active && StatusContant.levelIndex == 1;
 
-    public static bool UsesBlackVoidBackdrop => ChapterUtil.UsesBlackVoidBackdrop;
+    public static bool UsesBlackVoidBackdrop =>
+        !EndlessMode.Active && ChapterUtil.UsesBlackVoidBackdrop;
 
     /// <summary>第一章第 3 关：背景 Quad 雨滴玻璃。</summary>
     public static bool UsesRainGlassAtmosphere =>
-        ChapterUtil.IsChapter1 && StatusContant.levelIndex == 3;
+        !EndlessMode.Active && ChapterUtil.IsChapter1 && StatusContant.levelIndex == 3;
 
     /// <summary>第二章第 1 关（11）：背景静图轮换（原第 5 关效果）。</summary>
     public static bool UsesLevel5PhotoAtmosphere =>
-        StatusContant.levelIndex == ChapterUtil.Chapter2FirstLevelId;
+        !EndlessMode.Active && StatusContant.levelIndex == ChapterUtil.Chapter2FirstLevelId;
 
     /// <summary>进关 / 切关时同步整套气氛开关。</summary>
     public static void ApplyForCurrentLevel()
     {
+        if (EndlessMode.Active)
+        {
+            Debug.Log($"[LevelAtmosphereGate] EndlessMode skin={EndlessMode.SkinIndex}");
+            VictoryScreenFx.Hide();
+            AtmosphereOverlayFx.ResumeForGameplay();
+            ScreenWaterRippleFx.ResumeForGameplay();
+            EndlessMode.ApplyCurrentSkin(reloadMusic: true);
+            GameUtils.ApplyPlayColorForCurrentLevel();
+            return;
+        }
+
         bool fog = UsesDawnFogAtmosphere;
         bool grove = UsesEnergyGroveAtmosphere;
         bool black = UsesBlackVoidBackdrop;

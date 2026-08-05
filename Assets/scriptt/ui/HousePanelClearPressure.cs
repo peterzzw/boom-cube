@@ -292,8 +292,8 @@ public class HousePanelClearPressure : MonoBehaviour
 
     static bool CanArmPressure()
     {
-        // 第一章没有倒计时玩法 / 倒计时 UI
-        if (ChapterUtil.IsChapter1)
+        // 第一章 / 无限模式：没有倒计时玩法 UI
+        if (ChapterUtil.IsChapter1 || EndlessMode.Active)
             return false;
         if (Level1.IsTutorialFlowActive || Level1.IsClearTutorialRunning)
             return false;
@@ -306,7 +306,7 @@ public class HousePanelClearPressure : MonoBehaviour
 
     static bool CanKeepPressure()
     {
-        if (ChapterUtil.IsChapter1)
+        if (ChapterUtil.IsChapter1 || EndlessMode.Active)
             return false;
         if (Level1.IsTutorialFlowActive || Level1.IsClearTutorialRunning)
             return false;

@@ -236,7 +236,7 @@ public class FakeLoadingBarManager : MonoBehaviour
         tipAdvanceStarted = false;
         // 贴图预读挪进 goonRoutine（方块动画出现之后），避免点按钮当帧卡
 
-        if (StatusContant.levelIndex == 1)
+        if (StatusContant.levelIndex == 1 && !EndlessMode.Active)
         {
             if (redme != null)
                 redme.SetActive(true);
@@ -256,8 +256,8 @@ public class FakeLoadingBarManager : MonoBehaviour
             return;
         }
 
-        // 第一关 tip「下一步」：立刻进关，不要再播假加载
-        if (StatusContant.levelIndex == 1)
+        // 第一关 tip「下一步」：立刻进关，不要再播假加载（无限模式跳过 tip）
+        if (StatusContant.levelIndex == 1 && !EndlessMode.Active)
         {
             if (tipAdvanceStarted) return;
             tipAdvanceStarted = true;

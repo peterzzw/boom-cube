@@ -285,6 +285,9 @@ public class UIManager : MonoBehaviour
     }
     public void ShowOnly(string key)
     {
+        if (key == "main" || key == "level")
+            EndlessMode.End();
+
         // MusicManager.Instance.ButtonChioseMusic();
         foreach (var panel in panelDict.Values)
         {
@@ -406,32 +409,53 @@ public class UIManager : MonoBehaviour
     }
     public void OnStartButtonClicked()
     {
-        if (HtmlStyleLevelSelect.TryConsumeLevelLock())
-        {
-            Debug.Log($"[UIManager] OnStartButtonClicked keep level {StatusContant.levelIndex}");
-            UIManager.Instance.ShowOnly("ready");
-            return;
-        }
+        // 主菜单「开始」= 无限模式（独立环境拷贝，不污染章节）
+        StartEndlessMode();
+    }
 
-        StatusContant.levelIndex = Mathf.Max(1, SaveManager.GetMaxUnlockedLevel());
+    /// <summary>进入无限模式：独立场景拷贝 + 第 1 关玩法配置，无引导。</summary>
+    public void StartEndlessMode()
+    {
+        EndlessMode.Begin();
+        StatusContant.levelIndex = EndlessMode.ProxyLevelId;
         UIManager.Instance.ShowOnly("ready");
-        Debug.Log("Start Game");
+
+        var node = Object.FindObjectOfType<NodeController>(true);
+        if (node != null)
+            node.loadingGame();
+        else
+        {
+            AchievementManager.Instance?.ResetPerGameAchievements();
+            StatusContant.isToFuck = 1;
+            LevelConfig config = LevelConfigLoader.Instance != null
+                ? LevelConfigLoader.Instance.GetLevel(StatusContant.levelIndex)
+                : null;
+            StatusContant.levelConfig = config;
+            if (config != null)
+                StatusContant.colorTypes = GameUtils.ConvertTypes(config.difficultyObject.paramsData.colorTypes);
+            Score2Manager.Instance?.resetScore();
+            FakeLoadingBarManager.Instance?.StartLoading();
+        }
+        Debug.Log("[UIManager] Endless Mode");
     }
     
     public void OnChangeLanguageClicked()
     {
+        EndlessMode.End();
         // ++StatusContant.levelIndex;
         UIManager.Instance.ShowOnly("changeLanguage");
         // 开始游戏逻辑
     }
     public void OnachievementClicked()
     {
+        EndlessMode.End();
         // ++StatusContant.levelIndex;
         UIManager.Instance.ShowOnly("achievement");
         // 开始游戏逻辑
     }
     public void OnGuidedModeClicked()
     {
+        EndlessMode.End();
         StatusContant.levelIndex=100;
         UIManager.Instance.ShowOnly("ready");
         // 开始游戏逻辑
@@ -451,6 +475,7 @@ public class UIManager : MonoBehaviour
     
     public void LevelIndexButtonClicked()
     {
+        EndlessMode.End();
         // 进入关卡选择页（不是开局）
         Debug.Log("[UIManager] LevelIndexButtonClicked → ShowOnly(level)");
         UIManager.Instance.ShowOnly("level");
@@ -458,8 +483,8 @@ public class UIManager : MonoBehaviour
     }
     
     public void GoButtonClicked(){
-        // 第一章：不要 3-2-1 倒计时 UI，但仍要立刻切场景/套气氛
-        if (ChapterUtil.IsChapter1)
+        // 无限模式 / 第一章：不要 3-2-1 UI，但仍要切场景+气氛
+        if (EndlessMode.Active || ChapterUtil.IsChapter1)
         {
             WarmAtmosphereWithoutCountdownUi();
             BeginGameplayAfterCountdown();
@@ -472,6 +497,14 @@ public class UIManager : MonoBehaviour
     /// <summary>无倒计时 UI 时同步做场景切换 + 气氛 + 音轨（原 3-2-1 预热内容）。</summary>
     static void WarmAtmosphereWithoutCountdownUi()
     {
+        if (EndlessMode.Active)
+        {
+            LevelAtmosphereGate.ApplyForCurrentLevel();
+            if (StatusContant.levelConfig != null)
+                AtmosphereProxy.LoadLevelTracks(StatusContant.levelConfig.music);
+            return;
+        }
+
         if (StatusContant.levelConfig != null)
             ChapterSceneRouter.SwitchForCurrentLevel(StatusContant.levelConfig.scene);
 

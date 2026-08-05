@@ -2963,6 +2963,7 @@ public class PlayerController : MonoBehaviour
 
         killCount++;
         AtmosphereProxy.OnClearReact(Mathf.Max(1, lineCount), killCount);
+        EndlessMode.OnLineClear(lineCount);
 
         int distinctYs = 0;
         if (desList != null && desList.Count > 0)

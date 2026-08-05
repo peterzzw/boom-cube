@@ -43,6 +43,7 @@ public class NodeController2 : MonoBehaviour
     }
     void OnButtonClicked(int index)
     {
+        EndlessMode.End();
         Debug.Log("点击了按钮 index = " + index);
         int nums = (chapterIndex - 1) * ChapterUtil.LevelsPerChapter + index;
         // 未解锁关不可进
@@ -57,15 +58,15 @@ public class NodeController2 : MonoBehaviour
     {
         if (HtmlStyleLevelSelect.TryConsumeLevelLock())
         {
+            EndlessMode.End();
             Debug.Log($"[NodeController2] startGame ignored overwrite → keep level {StatusContant.levelIndex}");
             UIManager.Instance.ShowOnly("ready");
             loadingGame();
             return;
         }
 
-        StatusContant.levelIndex = SaveManager.GetMaxUnlockedLevel() + 1;
-        UIManager.Instance.ShowOnly("ready");
-        loadingGame();
+        if (UIManager.Instance != null)
+            UIManager.Instance.StartEndlessMode();
     }
     public void restartGame()
     {

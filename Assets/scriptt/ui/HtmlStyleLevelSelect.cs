@@ -1186,6 +1186,7 @@ public class HtmlStyleLevelSelect : MonoBehaviour
 
     void OnPlay()
     {
+        EndlessMode.End();
         int id = chapterIndex * 10 + levelIndex + 1;
         if (GetStatus(id) == "locked") return;
 
