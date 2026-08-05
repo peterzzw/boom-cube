@@ -196,6 +196,10 @@ public static class GameUtils
     /// </summary>
     public static Color ResolveFieldMatchedPlayColor(PlayerController pc)
     {
+        // 主题色锁定时以 ForcedPlayColor 为准，禁止再采样场上（避免读到旧材质/MPB 把主题色带偏）
+        if (ForceGrayBlocks)
+            return GetActivePlayColor();
+
         Color fallback = GetActivePlayColor();
         if (pc == null || pc.blocks == null || pc.blocks.Count == 0)
             return fallback;
@@ -209,6 +213,20 @@ public static class GameUtils
             GameObject b = pc.blocks[i];
             if (b == null || !b.activeInHierarchy) continue;
             if (falling != null && falling.Contains(b)) continue;
+
+            // 优先逻辑色，避免第二章 sharedMaterial / MPB 读偏
+            Cube cube = b.GetComponent<Cube>();
+            if (cube != null
+                && cube.originalColor.a > 0.01f
+                && cube.originalColor.maxColorComponent > 0.05f)
+            {
+                Color oc = cube.originalColor;
+                if (!(oc.r > 0.92f && oc.g > 0.92f && oc.b > 0.92f))
+                {
+                    oc.a = 1f;
+                    return oc;
+                }
+            }
 
             Color c = GetBlockVisualColor(b.transform);
             if (c.maxColorComponent < 0.06f) continue;
@@ -233,13 +251,15 @@ public static class GameUtils
             return;
         }
 
-        Color play = pc != null ? ResolveFieldMatchedPlayColor(pc) : GetActivePlayColor();
-        // 把采样到的场上色写回，避免下一组预览仍用旧 cubeColor
-        if (!ForceGrayBlocks && !IsLevel1)
+        // 主题色锁定：只认 ForcedPlayColor，绝不因场上采样改写主题色
+        Color play = ForceGrayBlocks
+            ? ForcedPlayColor
+            : (pc != null ? ResolveFieldMatchedPlayColor(pc) : GetActivePlayColor());
+        play.a = 1f;
+
+        if (!ForceGrayBlocks)
             StatusContant.cubeColor = play;
-        else if (ForceGrayBlocks)
-            ForcedPlayColor = play;
-        // 与场上主题刷色用同一档自发光，避免「同色不同亮」
+
         float emis = ForceGrayBlocks ? ThemeEmissionScale : 0f;
         ForceSetBlockVisualColor(blockRoot, play, emis);
     }
@@ -1030,6 +1050,21 @@ public static class GameUtils
 
     public static Color GetBlockVisualColor(Transform blockRoot)
     {
+        if (blockRoot == null)
+            return Color.white;
+
+        // 第二章 / 主题色：优先逻辑色，避免 sharedMaterial 与可见色不一致
+        Cube cube = blockRoot.GetComponent<Cube>();
+        if (cube != null
+            && cube.originalColor.a > 0.01f
+            && cube.originalColor.maxColorComponent > 0.02f
+            && (ForceGrayBlocks || ChapterUtil.IsChapter2))
+        {
+            Color oc = cube.originalColor;
+            oc.a = 1f;
+            return oc;
+        }
+
         Renderer[] renderers = GetBlockVisualRenderers(blockRoot);
         if (renderers.Length == 0 || renderers[0] == null)
             return Color.white;
@@ -1476,9 +1511,12 @@ public static class GameUtils
 
         ShowBlockVisual(block.transform);
 
-        Color playColor = PlayerController.Instance != null
-            ? ResolveFieldMatchedPlayColor(PlayerController.Instance)
-            : GetActivePlayColor();
+        // 主题色锁定时直接用 ForcedPlayColor；否则再尝试对齐场上
+        Color playColor = ForceGrayBlocks
+            ? GetActivePlayColor()
+            : (PlayerController.Instance != null
+                ? ResolveFieldMatchedPlayColor(PlayerController.Instance)
+                : GetActivePlayColor());
         if (!IsLevel1 && !ForceGrayBlocks)
             StatusContant.cubeColor = playColor;
         float playEmis = ForceGrayBlocks ? -1f : 0f;

@@ -102,6 +102,9 @@ public static class Chapter2BlockStyle
         foreach (Renderer renderer in renderers)
         {
             if (renderer == null) continue;
+            if (renderer is ParticleSystemRenderer) continue;
+            // 清掉对象池 / 第一章残留 MPB，否则下落块偶发显示旧色
+            renderer.SetPropertyBlock(null);
             Material mat = new Material(sharedTemplate);
             ApplyLitLook(mat, tint);
             renderer.sharedMaterial = mat;
@@ -142,6 +145,7 @@ public static class Chapter2BlockStyle
         {
             if (renderer == null) continue;
             if (renderer is ParticleSystemRenderer) continue;
+            renderer.SetPropertyBlock(null);
             ApplyLitLook(renderer.material, use);
         }
 
