@@ -15,8 +15,9 @@ public static class LevelAtmosphereGate
     {
         get
         {
+            // 无限模式：仅雾林皮肤走雾林套件
             if (EndlessMode.Active)
-                return false;
+                return EndlessMode.IsFogSkin;
             if (ChapterUtil.IsChapter2)
                 return false;
             if (ChapterUtil.UsesEnergyGroveAtmosphere)

@@ -95,27 +95,32 @@ public class EndlessSceneBootstrap : MonoBehaviour
 
 /// <summary>
 /// 无限模式状态与皮肤切换。环境只用 EndlessSceneBootstrap 的拷贝。
+/// skin0 = 雾林（第一章第 2 关那套）；skin1 = 第二章 house 壳 + 气氛第 4 档。
 /// </summary>
 public static class EndlessMode
 {
     /// <summary>玩法代理关：第一章第 2 关（无引导，自由下落那套）。</summary>
     public const int ProxyLevelId = 2;
+    public const int Chapter2AtmosphereTier = 4;
 
     public static bool Active { get; private set; }
-    /// <summary>0 = 拷贝自 scenes[0]；1 = 拷贝自 scenes[1]。</summary>
+    /// <summary>0 = 雾林；1 = 第二章场景。</summary>
     public static int SkinIndex { get; private set; }
+    public static bool IsFogSkin => Active && SkinIndex == 0;
+    public static bool IsChapter2Skin => Active && SkinIndex == 1;
 
     static bool pendingSkinSwap;
     static Tween pendingSwapTween;
+    static Tween tierForceTween;
 
     public static void Begin()
     {
         CancelPendingSwap();
         EndlessSceneBootstrap.EnsureClones();
         Active = true;
-        // 开局固定第一章经典场景拷贝（scenes[0]），不是引导黑底
+        // 开局雾林（不是引导黑底）
         SkinIndex = 0;
-        Debug.Log("[EndlessMode] Begin skin=0 (ch1 classic clone)");
+        Debug.Log("[EndlessMode] Begin skin=0 (fog forest)");
     }
 
     public static void End()
@@ -124,11 +129,15 @@ public static class EndlessMode
         if (!Active) return;
         Active = false;
         SkinIndex = 0;
+        MistyForestAmbientBgm.MuteOriginalBgm = false;
+        MistyForestAmbientBgm.NotifyGameplayEnded();
+        ClearFogScatterVideo.SetPackageActive(false);
+        CyberGameplayRestyle.ForceClassicLook();
         DeactivateEndlessRoots();
         Debug.Log("[EndlessMode] End");
     }
 
-    /// <summary>单次消除 ≥2 排时切换世界皮肤。</summary>
+    /// <summary>单次消除 ≥2 排时切换：雾林 ↔ 第二章场景。</summary>
     public static void OnLineClear(int lineCount, int distinctRows = 0)
     {
         if (!Active) return;
@@ -138,7 +147,7 @@ public static class EndlessMode
 
         pendingSkinSwap = true;
         SkinIndex = 1 - SkinIndex;
-        Debug.Log($"[EndlessMode] clear rows={rows} → skin={SkinIndex}");
+        Debug.Log($"[EndlessMode] clear rows={rows} → skin={SkinIndex} ({(SkinIndex == 0 ? "fog" : "ch2")})");
         pendingSwapTween = DOVirtual.DelayedCall(0.35f, () =>
         {
             pendingSkinSwap = false;
@@ -158,23 +167,58 @@ public static class EndlessMode
             return;
         }
 
-        // 强制从第一章经典壳开局（skin0=scenes[0] 拷贝），绝不用引导黑底
         if (SkinIndex != 0 && SkinIndex != 1)
             SkinIndex = 0;
 
-        // 章节环境全部关掉，只开无限模式拷贝
         DeactivateChapterRoots();
 
-        int idx = SkinIndex == 0
-            ? EndlessSceneBootstrap.Skin0Index
-            : EndlessSceneBootstrap.Skin1Index;
+        if (SkinIndex == 0)
+            ApplyFogForestSkin(reloadMusic);
+        else
+            ApplyChapter2WorldSkin(reloadMusic);
+    }
+
+    /// <summary>雾林：与第一章第 2 关同款（藏环境网格 + 雾林视频 + 赛博覆写）。</summary>
+    static void ApplyFogForestSkin(bool reloadMusic)
+    {
+        int idx = EndlessSceneBootstrap.Skin0Index;
         if (SceneSwitcher.Instance != null)
             SceneSwitcher.Instance.SwitchScene(idx);
+        // 雾林靠背景视频，实体壳藏掉（同 HideHouse4Visuals 思路）
+        SetRootRenderersEnabled(idx, false);
 
-        // 开齐当前拷贝的网格（避免模板曾被藏过导致黑屏）
-        EnsureActiveSkinRenderersEnabled(idx);
+        Level1BlackBackdrop.Clear();
+        Level5PhotoBackdrop.Clear();
+        QuadRainGlassBackdrop.Clear();
+        EnergyGroveAtmosphere.SetActive(false);
+        AtmosphereLightCycle.CycleEnabled = false;
 
-        // 清掉引导关黑底 / 雾林 / 静图，保证看到的是第一章实体场景
+        CyberGameplayRestyle.SetEnabled(true);
+        ClearFogScatterVideo.SetPackageActive(true);
+        ScreenRainGlassFx.SetEnabled(false);
+        ScreenWaterRippleFx.SetAutoEnabled(true);
+        MistyForestAmbientBgm.MuteOriginalBgm = true;
+
+        RegisterMusicOnActiveSkin();
+        if (reloadMusic && StatusContant.levelConfig != null)
+        {
+            AtmosphereProxy.LoadLevelTracks(StatusContant.levelConfig.music);
+            AtmosphereProxy.RestoreMasterVolume(0.35f);
+        }
+        MistyForestAmbientBgm.NotifyGameplayStarted();
+    }
+
+    /// <summary>第二章 house 壳：开网格，气氛强制第 4 档。</summary>
+    static void ApplyChapter2WorldSkin(bool reloadMusic)
+    {
+        MistyForestAmbientBgm.MuteOriginalBgm = false;
+        MistyForestAmbientBgm.NotifyGameplayEnded();
+
+        int idx = EndlessSceneBootstrap.Skin1Index;
+        if (SceneSwitcher.Instance != null)
+            SceneSwitcher.Instance.SwitchScene(idx);
+        SetRootRenderersEnabled(idx, true);
+
         CyberGameplayRestyle.ForceClassicLook();
         Level1BlackBackdrop.Clear();
         ClearFogScatterVideo.SetPackageActive(false);
@@ -182,12 +226,11 @@ public static class EndlessMode
         QuadRainGlassBackdrop.Clear();
         EnergyGroveAtmosphere.SetActive(false);
         AtmosphereLightCycle.CycleEnabled = false;
-        AtmosphereLightCycle.RestoreChapter1Light();
         ScreenRainGlassFx.SetEnabled(false);
         ScreenWaterRippleFx.SetAutoEnabled(false);
-        MistyForestAmbientBgm.MuteOriginalBgm = false;
-        MistyForestAmbientBgm.NotifyGameplayEnded();
 
+        // 启用 house 拷贝上的灯光/鼓点互动
+        EnableChapter2Behaviours(idx);
         RegisterMusicOnActiveSkin();
 
         if (reloadMusic && StatusContant.levelConfig != null)
@@ -195,15 +238,54 @@ public static class EndlessMode
             AtmosphereProxy.LoadLevelTracks(StatusContant.levelConfig.music);
             AtmosphereProxy.RestoreMasterVolume(0.35f);
         }
+
+        // LoadLevelTracks 异步结束后会把档位打回 0，延后再强制第 4 档
+        ForceAtmosphereTier4();
+        if (tierForceTween != null && tierForceTween.IsActive())
+            tierForceTween.Kill();
+        tierForceTween = DOVirtual.DelayedCall(0.85f, () =>
+        {
+            if (Active && IsChapter2Skin)
+                ForceAtmosphereTier4();
+        }).SetUpdate(true);
     }
 
-    static void EnsureActiveSkinRenderersEnabled(int sceneIndex)
+    static void ForceAtmosphereTier4()
     {
-        if (SceneSwitcher.Instance == null || SceneSwitcher.Instance.scenes == null)
-            return;
-        if (sceneIndex < 0 || sceneIndex >= SceneSwitcher.Instance.scenes.Length)
-            return;
-        GameObject root = SceneSwitcher.Instance.scenes[sceneIndex];
+        try
+        {
+            AtmosphereProxy.SetMusicLevel(Chapter2AtmosphereTier);
+        }
+        catch { /* ignore */ }
+    }
+
+    static void EnableChapter2Behaviours(int sceneIndex)
+    {
+        GameObject root = GetSceneRoot(sceneIndex);
+        if (root == null) return;
+        EnableBehaviours<SceneLightManager1>(root.transform);
+        EnableBehaviours<DrumMaterialResponder>(root.transform);
+        EnableBehaviours<BeatLight>(root.transform);
+        EnableBehaviours<MetallicPulse>(root.transform);
+        EnableBehaviours<PulseExpandFade>(root.transform);
+        EnableBehaviours<ParticleBreath>(root.transform);
+        EnableBehaviours<FourStemMusicController>(root.transform);
+    }
+
+    static void EnableBehaviours<T>(Transform root) where T : Behaviour
+    {
+        if (root == null) return;
+        var list = root.GetComponentsInChildren<T>(true);
+        for (int i = 0; i < list.Length; i++)
+        {
+            if (list[i] != null)
+                list[i].enabled = true;
+        }
+    }
+
+    static void SetRootRenderersEnabled(int sceneIndex, bool enabled)
+    {
+        GameObject root = GetSceneRoot(sceneIndex);
         if (root == null) return;
         if (!root.activeSelf)
             root.SetActive(true);
@@ -212,8 +294,17 @@ public static class EndlessMode
         for (int i = 0; i < renderers.Length; i++)
         {
             if (renderers[i] != null)
-                renderers[i].enabled = true;
+                renderers[i].enabled = enabled;
         }
+    }
+
+    static GameObject GetSceneRoot(int sceneIndex)
+    {
+        if (SceneSwitcher.Instance == null || SceneSwitcher.Instance.scenes == null)
+            return null;
+        if (sceneIndex < 0 || sceneIndex >= SceneSwitcher.Instance.scenes.Length)
+            return null;
+        return SceneSwitcher.Instance.scenes[sceneIndex];
     }
 
     static void DeactivateChapterRoots()
@@ -246,14 +337,10 @@ public static class EndlessMode
 
     static void RegisterMusicOnActiveSkin()
     {
-        if (SceneSwitcher.Instance == null || SceneSwitcher.Instance.scenes == null)
-            return;
         int idx = SkinIndex == 0
             ? EndlessSceneBootstrap.Skin0Index
             : EndlessSceneBootstrap.Skin1Index;
-        if (idx < 0 || idx >= SceneSwitcher.Instance.scenes.Length)
-            return;
-        GameObject root = SceneSwitcher.Instance.scenes[idx];
+        GameObject root = GetSceneRoot(idx);
         if (root == null) return;
 
         SilenceAllFourStem();
@@ -311,5 +398,8 @@ public static class EndlessMode
         if (pendingSwapTween != null && pendingSwapTween.IsActive())
             pendingSwapTween.Kill();
         pendingSwapTween = null;
+        if (tierForceTween != null && tierForceTween.IsActive())
+            tierForceTween.Kill();
+        tierForceTween = null;
     }
 }
