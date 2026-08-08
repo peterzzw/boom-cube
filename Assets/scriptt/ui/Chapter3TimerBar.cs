@@ -75,22 +75,16 @@ public class Chapter3TimerBar : MonoBehaviour
 
     void Refresh(bool force)
     {
-        var tm = TimerManager.Instance;
-        if (tm == null || fillRt == null || timeLabel == null) return;
+        if (fillRt == null || timeLabel == null) return;
 
-        float limit = Mathf.Max(0.01f, tm.timeLimit);
-        float left = Mathf.Clamp(tm.timeLeft, 0f, limit);
-        // 未 StartTimer 时也显示满条+总时长，避免空白
-        if (!tm.levelActive && force)
+        // 直接读第三章自己的时钟，不依赖 TimerManager
+        float limit = Mathf.Max(0.01f, Chapter3TimedClearMode.TimeLimit);
+        float left = Mathf.Clamp(Chapter3TimedClearMode.TimeLeft, 0f, limit);
+        if (!Chapter3TimedClearMode.Active && force)
             left = limit;
 
         float targetRatio = Mathf.Clamp01(left / limit);
-        if (force)
-            displayedRatio = targetRatio;
-        else if (tm.levelActive)
-            displayedRatio = targetRatio; // 直接跟真实时间，200s 匀速退完
-        else
-            return;
+        displayedRatio = targetRatio;
 
         fillRt.anchorMin = Vector2.zero;
         fillRt.anchorMax = new Vector2(displayedRatio, 1f);

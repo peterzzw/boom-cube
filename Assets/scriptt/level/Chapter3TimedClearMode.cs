@@ -4,7 +4,7 @@ using UnityEngine;
 
 /// <summary>
 /// 第三章玩法：固定时间内完成指定消除次数，否则失败。
-/// 第 1 关默认 200 秒 / 30 次（可由 JSON clearTarget、timeLimitSeconds 覆盖）。
+/// 自带计时驱动（不依赖场景 TimerManager 是否存在/是否在跑）。
 /// </summary>
 public static class Chapter3TimedClearMode
 {
@@ -14,15 +14,20 @@ public static class Chapter3TimedClearMode
     static bool running;
     static int clearCount;
     static int clearTarget = DefaultClearTarget;
+    static float timeLimit = DefaultTimeLimitSeconds;
+    static float timeLeft;
+    static bool timedOut;
+    static Chapter3TimedClearRunner runner;
 
     public static bool Active => running && ChapterUtil.IsChapter3;
 
-    /// <summary>走消除次数通关时，屏蔽得分达线通关。</summary>
     public static bool BlocksScoreVictory =>
         ChapterUtil.IsChapter3 && GetConfiguredClearTarget() > 0;
 
     public static int ClearCount => clearCount;
     public static int ClearTarget => clearTarget;
+    public static float TimeLimit => timeLimit;
+    public static float TimeLeft => timeLeft;
 
     public static void BeginForCurrentLevel()
     {
@@ -36,19 +41,23 @@ public static class Chapter3TimedClearMode
         if (clearTarget <= 0)
             clearTarget = DefaultClearTarget;
 
-        float timeLimit = GetConfiguredTimeLimit();
+        timeLimit = GetConfiguredTimeLimit();
         if (timeLimit <= 0.01f)
             timeLimit = DefaultTimeLimitSeconds;
 
         clearCount = 0;
+        timeLeft = timeLimit;
+        timedOut = false;
         running = true;
 
+        EnsureRunner();
+
+        // 顺带藏旧数字倒计时（有的话）
         if (TimerManager.Instance != null)
         {
-            TimerManager.Instance.timeLimit = timeLimit;
-            TimerManager.Instance.StartTimer();
-            // 第三章用矩形进度条，隐藏旧的纯数字倒计时
             TimerManager.Instance.SetClassicTimerTextVisible(false);
+            // 不再依赖它的 Update；避免双重超时
+            TimerManager.Instance.StopTimer();
         }
 
         Chapter3TimerBar.Show();
@@ -70,30 +79,41 @@ public static class Chapter3TimedClearMode
 
     public static void End()
     {
-        if (!running)
-        {
-            Chapter3TimerBar.Hide();
-            return;
-        }
         running = false;
-        if (TimerManager.Instance != null && TimerManager.Instance.levelActive)
-            TimerManager.Instance.StopTimer();
-        // 恢复其它章节可用的经典倒计时文本（默认藏着也无）
+        timedOut = false;
         if (TimerManager.Instance != null)
             TimerManager.Instance.SetClassicTimerTextVisible(true);
         Chapter3TimerBar.Hide();
+    }
+
+    /// <summary>由 Runner 每帧调用。</summary>
+    public static void Tick(float dt)
+    {
+        if (!Active || timedOut) return;
+        if (StatusContant.FLAG == 2 || StatusContant.UPDATEFLAG == 2) return;
+
+        timeLeft -= dt;
+        if (timeLeft > 0f) return;
+
+        timeLeft = 0f;
+        timedOut = true;
+        running = false;
+        Chapter3TimerBar.Hide();
+        Debug.Log("[Chapter3TimedClearMode] time out → defeat");
+
+        if (LevelManager.Instance != null)
+            LevelManager.Instance.Defeat();
+        else if (MainManager.ile != null)
+            MainManager.ile.Defeat();
     }
 
     static void TriggerVictory()
     {
         if (!running) return;
         running = false;
-
-        if (TimerManager.Instance != null)
-            TimerManager.Instance.StopTimer();
+        Chapter3TimerBar.Hide();
         if (TimerManager.Instance != null)
             TimerManager.Instance.SetClassicTimerTextVisible(true);
-        Chapter3TimerBar.Hide();
 
         StatusContant.FLAG = 2;
         Debug.Log($"[Chapter3TimedClearMode] victory clears={clearCount}/{clearTarget}");
@@ -102,6 +122,14 @@ public static class Chapter3TimedClearMode
             LevelManager.Instance.Victory();
         else
             VictoryScreenFx.PlayFullVictoryFallback();
+    }
+
+    static void EnsureRunner()
+    {
+        if (runner != null) return;
+        var go = new GameObject("Chapter3TimedClearRunner");
+        Object.DontDestroyOnLoad(go);
+        runner = go.AddComponent<Chapter3TimedClearRunner>();
     }
 
     static void RefreshProgressUi()
@@ -116,7 +144,6 @@ public static class Chapter3TimedClearMode
         var p = StatusContant.levelConfig?.difficultyObject?.paramsData;
         if (p != null && p.clearTarget > 0)
             return p.clearTarget;
-        // 第三章第 1 关默认 30
         if (StatusContant.levelIndex == ChapterUtil.Chapter3FirstLevelId)
             return DefaultClearTarget;
         return p != null ? p.clearTarget : DefaultClearTarget;
@@ -130,5 +157,15 @@ public static class Chapter3TimedClearMode
         if (StatusContant.levelIndex == ChapterUtil.Chapter3FirstLevelId)
             return DefaultTimeLimitSeconds;
         return p != null ? p.timeLimitSeconds : DefaultTimeLimitSeconds;
+    }
+}
+
+/// <summary>第三章限时心跳：用 unscaledDeltaTime，不受 timeScale 卡死影响。</summary>
+public class Chapter3TimedClearRunner : MonoBehaviour
+{
+    void Update()
+    {
+        if (!Chapter3TimedClearMode.Active) return;
+        Chapter3TimedClearMode.Tick(Time.unscaledDeltaTime);
     }
 }
