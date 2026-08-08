@@ -11,12 +11,14 @@ using UnityEngine;
 public class Chapter3CurveBackdrop : MonoBehaviour
 {
     const string QuadName = "Quad3";
-    const int TexW = 640;
-    const int TexH = 360;
-    const int Samples = 48;
+    const int TexW = 1280;
+    const int TexH = 720;
+    const int Samples = 96;
     const float DrawSeconds = 0.52f;
     const float RetractSeconds = 0.8f;
-    const int LineRadius = 2;
+    /// <summary>线芯半径（像素）；外沿再软边抗锯齿。</summary>
+    const float LineCoreRadius = 2.2f;
+    const float LineSoftEdge = 1.6f;
 
     static Chapter3CurveBackdrop instance;
 
@@ -223,14 +225,17 @@ public class Chapter3CurveBackdrop : MonoBehaviour
 
     void DrawStroke(Stroke s)
     {
-        int last = Mathf.Max(1, Mathf.CeilToInt(s.progress * Samples));
-        Vector2 prev = s.pts[0];
-        for (int i = 1; i <= last; i++)
+        float endT = Mathf.Clamp01(s.progress);
+        if (endT <= 0.001f) return;
+
+        // 按弧长近似多采样，减少折线棱角
+        int steps = Mathf.Max(8, Mathf.CeilToInt(endT * Samples * 2.5f));
+        Vector2 prev = Sample(s.pts, 0f);
+        for (int i = 1; i <= steps; i++)
         {
-            float t = i / (float)Samples;
-            if (t > s.progress) break;
-            Vector2 cur = Sample(s.pts, Mathf.Min(t, s.progress));
-            DrawThickLine(prev, cur, s.color);
+            float t = endT * (i / (float)steps);
+            Vector2 cur = Sample(s.pts, t);
+            DrawSoftSegment(prev, cur, s.color);
             prev = cur;
         }
     }
@@ -244,40 +249,70 @@ public class Chapter3CurveBackdrop : MonoBehaviour
         return Vector2.Lerp(pts[i], pts[j], a);
     }
 
-    void DrawThickLine(Vector2 uvA, Vector2 uvB, Color32 col)
+    void DrawSoftSegment(Vector2 uvA, Vector2 uvB, Color32 col)
     {
-        int x0 = Mathf.RoundToInt(uvA.x * (TexW - 1));
-        int y0 = Mathf.RoundToInt(uvA.y * (TexH - 1));
-        int x1 = Mathf.RoundToInt(uvB.x * (TexW - 1));
-        int y1 = Mathf.RoundToInt(uvB.y * (TexH - 1));
+        float x0 = uvA.x * (TexW - 1);
+        float y0 = uvA.y * (TexH - 1);
+        float x1 = uvB.x * (TexW - 1);
+        float y1 = uvB.y * (TexH - 1);
 
-        int dx = Mathf.Abs(x1 - x0);
-        int dy = Mathf.Abs(y1 - y0);
-        int sx = x0 < x1 ? 1 : -1;
-        int sy = y0 < y1 ? 1 : -1;
-        int err = dx - dy;
+        float dx = x1 - x0;
+        float dy = y1 - y0;
+        float len = Mathf.Sqrt(dx * dx + dy * dy);
+        int steps = Mathf.Max(1, Mathf.CeilToInt(len));
+        float inv = 1f / steps;
+        float stampR = LineCoreRadius + LineSoftEdge;
 
-        while (true)
+        for (int i = 0; i <= steps; i++)
         {
-            Stamp(x0, y0, col);
-            if (x0 == x1 && y0 == y1) break;
-            int e2 = 2 * err;
-            if (e2 > -dy) { err -= dy; x0 += sx; }
-            if (e2 < dx) { err += dx; y0 += sy; }
+            float t = i * inv;
+            float px = x0 + dx * t;
+            float py = y0 + dy * t;
+            StampSoft(px, py, stampR, col);
         }
     }
 
-    void Stamp(int cx, int cy, Color32 col)
+    void StampSoft(float cx, float cy, float radius, Color32 col)
     {
-        for (int oy = -LineRadius; oy <= LineRadius; oy++)
-        for (int ox = -LineRadius; ox <= LineRadius; ox++)
+        int minX = Mathf.Max(0, Mathf.FloorToInt(cx - radius - 1f));
+        int maxX = Mathf.Min(TexW - 1, Mathf.CeilToInt(cx + radius + 1f));
+        int minY = Mathf.Max(0, Mathf.FloorToInt(cy - radius - 1f));
+        int maxY = Mathf.Min(TexH - 1, Mathf.CeilToInt(cy + radius + 1f));
+        float softStart = LineCoreRadius;
+        float softEnd = LineCoreRadius + LineSoftEdge;
+        float softSpan = Mathf.Max(0.001f, softEnd - softStart);
+
+        for (int y = minY; y <= maxY; y++)
         {
-            if (ox * ox + oy * oy > LineRadius * LineRadius + 1) continue;
-            int x = cx + ox;
-            int y = cy + oy;
-            if (x < 0 || x >= TexW || y < 0 || y >= TexH) continue;
-            pixels[y * TexW + x] = col;
+            float dy = y + 0.5f - cy;
+            for (int x = minX; x <= maxX; x++)
+            {
+                float dx = x + 0.5f - cx;
+                float dist = Mathf.Sqrt(dx * dx + dy * dy);
+                if (dist >= softEnd) continue;
+
+                float cover = dist <= softStart
+                    ? 1f
+                    : 1f - Mathf.Clamp01((dist - softStart) / softSpan);
+                // smoothstep
+                cover = cover * cover * (3f - 2f * cover);
+                if (cover <= 0.004f) continue;
+                BlendPixel(x, y, col, cover);
+            }
         }
+    }
+
+    void BlendPixel(int x, int y, Color32 src, float alpha)
+    {
+        int i = y * TexW + x;
+        Color32 dst = pixels[i];
+        float a = Mathf.Clamp01(alpha);
+        float inv = 1f - a;
+        pixels[i] = new Color32(
+            (byte)(src.r * a + dst.r * inv),
+            (byte)(src.g * a + dst.g * inv),
+            (byte)(src.b * a + dst.b * inv),
+            255);
     }
 
     void ClearPixels()
@@ -305,8 +340,8 @@ public class Chapter3CurveBackdrop : MonoBehaviour
             canvas.wrapMode = TextureWrapMode.Clamp;
             canvas.filterMode = FilterMode.Bilinear;
             pixels = new Color32[TexW * TexH];
-            // 浅纸色，和 HTML demo 接近；线更醒目
-            clearColor = new Color32(247, 242, 232, 255);
+            // 深色底，不抢方块视觉
+            clearColor = new Color32(22, 24, 32, 255);
             ClearPixels();
             Upload();
         }
