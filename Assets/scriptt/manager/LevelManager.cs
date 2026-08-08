@@ -137,6 +137,7 @@ public class LevelManager : MonoBehaviour
         
         
         // int score = TimerManager.Instance.timeLeft
+        Chapter3TimedClearMode.End();
         SaveManager.UpdateLevelData(StatusContant.levelIndex,10,2,20);
         // }
         
@@ -154,6 +155,7 @@ public class LevelManager : MonoBehaviour
     }
     public void Defeat(){
         // Victory();
+        Chapter3TimedClearMode.End();
         PowerUI.Instance.reset();
         StatusContant.UPDATEFLAG=2;
         StatusContant.FLAG=2;

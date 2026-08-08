@@ -38,4 +38,8 @@ public class DifficultyParams
     public float[] colorProbabilities;
     /// <summary>本关目标总分；驱动背景视频 2-2-2-4 进度。≤0 时由 LevelGoalUtil 回退推算。</summary>
     public int targetScore;
+    /// <summary>第三章限时关：倒计时秒数。≤0 表示不用限时模式。</summary>
+    public float timeLimitSeconds;
+    /// <summary>第三章限时关：需要完成的消除次数。≤0 表示不按消除次数通关。</summary>
+    public int clearTarget;
 }

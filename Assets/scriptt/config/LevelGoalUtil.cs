@@ -23,6 +23,10 @@ public static class LevelGoalUtil
 
     public static int GetTargetScore()
     {
+        // 第三章限时消除关：不通关看总分，避免误触得分胜利
+        if (Chapter3TimedClearMode.BlocksScoreVictory)
+            return 0;
+
         var cfg = StatusContant.levelConfig;
         var p = cfg?.difficultyObject?.paramsData;
 

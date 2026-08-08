@@ -8,9 +8,11 @@
       "num": "1",
       "difficultyObject": {
         "id": "D4",
-        "description": "极限节奏，挑战极大",
+        "description": "限时消除：200秒内消除30次",
         "paramsData": {
-          "targetScore": 220,
+          "targetScore": 0,
+          "clearTarget": 30,
+          "timeLimitSeconds": 200,
           "highCountdownDuration": [30, 30, 30, 10],
           "energyGainMultiplier": [0.08, 0.30, 0.2, 0.2],
           "shapeProbability": [0, 1, 1],

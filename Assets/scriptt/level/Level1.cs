@@ -413,6 +413,16 @@ public class Level1:MonoBehaviour,LevelInterface{
         InputStatus.SetAll(true);
         playerController.go();
         Debug.Log($"[Level1] BeginPlay level={StatusContant.levelIndex} clones={playerController.clones?.Count} speed={StatusContant.down1_speed} FLAG={StatusContant.FLAG} GS={StatusContant.GAMESTATUS} move={StatusContant.moveType}");
+
+        if (ChapterUtil.IsChapter3)
+        {
+            GameUtils.SetUIProgressVisible(true);
+            Chapter3TimedClearMode.BeginForCurrentLevel();
+        }
+        else
+        {
+            Chapter3TimedClearMode.End();
+        }
     }
     public void startGame(){
         if (StatusContant.levelIndex==1)

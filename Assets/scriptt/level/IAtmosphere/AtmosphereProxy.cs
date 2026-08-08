@@ -81,6 +81,10 @@ public static class AtmosphereProxy
         if (ChapterUtil.IsChapter3)
             Chapter3CurveBackdrop.OnClear(lineCount, comboStep);
 
+        // 第三章限时：累计消除次数
+        if (ChapterUtil.IsChapter3)
+            Chapter3TimedClearMode.OnClearEvent();
+
         // 第 11 关（原第 5 关静图轮换）：每次消除切一张背景图
         if (LevelAtmosphereGate.UsesLevel5PhotoAtmosphere)
             Level5PhotoBackdrop.AdvanceOnClear();
