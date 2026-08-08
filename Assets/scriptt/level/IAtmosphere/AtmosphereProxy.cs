@@ -77,6 +77,10 @@ public static class AtmosphereProxy
             current.OnClearReact(lineCount, comboStep);
         ClearBackgroundFx.React(lineCount, comboStep);
 
+        // 第三章 Quad3：每次消除追加一条汇中曲线
+        if (ChapterUtil.IsChapter3)
+            Chapter3CurveBackdrop.OnClear(lineCount, comboStep);
+
         // 第 11 关（原第 5 关静图轮换）：每次消除切一张背景图
         if (LevelAtmosphereGate.UsesLevel5PhotoAtmosphere)
             Level5PhotoBackdrop.AdvanceOnClear();

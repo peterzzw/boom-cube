@@ -149,5 +149,11 @@ public static class LevelAtmosphereGate
         }
         else
             Level5PhotoBackdrop.Clear();
+
+        // 第三章：相机下 Quad3 曲线画布
+        if (ChapterUtil.IsChapter3)
+            Chapter3CurveBackdrop.Apply();
+        else
+            Chapter3CurveBackdrop.Clear();
     }
 }
