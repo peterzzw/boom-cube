@@ -5,28 +5,31 @@ using UnityEngine.UI;
 using TMPro;
 
 /// <summary>
-/// 第三章专用：矩形倒计时进度条，中间显示剩余秒数。
-/// 运行时创建，仅 Chapter3TimedClearMode 激活时显示，不影响其它章节 TimerManager 文本。
+/// 第三章专用：矩形倒计时进度条（随 200s 慢慢缩短），中间显示时间。
+/// 仅 Chapter3TimedClearMode 激活时显示。
 /// </summary>
 public class Chapter3TimerBar : MonoBehaviour
 {
     public static Chapter3TimerBar Instance { get; private set; }
 
-    const float BarWidth = 320f;
-    const float BarHeight = 36f;
-    const float TopOffset = 28f;
+    const float BarWidth = 420f;
+    const float BarHeight = 44f;
+    const float TopOffset = 32f;
+    const string FontResourcePath = "Fonts/AlibabaPuHuiTi-3-55-Regular SDF";
 
-    static readonly Color TrackColor = new Color(0.08f, 0.09f, 0.14f, 0.88f);
-    static readonly Color FillNormal = new Color(0.35f, 0.78f, 0.95f, 0.95f);
-    static readonly Color FillWarn = new Color(0.95f, 0.45f, 0.28f, 0.98f);
-    static readonly Color FillCritical = new Color(0.92f, 0.2f, 0.22f, 1f);
-    static readonly Color BorderColor = new Color(1f, 1f, 1f, 0.22f);
+    static readonly Color TrackColor = new Color(0.06f, 0.07f, 0.11f, 0.92f);
+    static readonly Color FillNormal = new Color(0.28f, 0.82f, 0.95f, 1f);
+    static readonly Color FillWarn = new Color(1f, 0.55f, 0.25f, 1f);
+    static readonly Color FillCritical = new Color(0.95f, 0.22f, 0.28f, 1f);
+    static readonly Color BorderColor = new Color(1f, 1f, 1f, 0.28f);
 
     RectTransform root;
+    RectTransform fillRt;
     Image fillImage;
     TextMeshProUGUI timeLabel;
     bool built;
     bool visible;
+    float displayedRatio = 1f;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Bootstrap()
@@ -47,6 +50,13 @@ public class Chapter3TimerBar : MonoBehaviour
     {
         var bar = Ensure();
         bar.BuildIfNeeded();
+        if (!bar.built)
+        {
+            // Canvas 可能尚未就绪，下帧再试
+            bar.StartCoroutine(bar.ShowWhenReady());
+            return;
+        }
+        bar.displayedRatio = 1f;
         bar.SetVisible(true);
         bar.Refresh(force: true);
     }
@@ -57,13 +67,31 @@ public class Chapter3TimerBar : MonoBehaviour
         Instance.SetVisible(false);
     }
 
+    System.Collections.IEnumerator ShowWhenReady()
+    {
+        for (int i = 0; i < 30 && !built; i++)
+        {
+            yield return null;
+            BuildIfNeeded();
+        }
+        if (!built) yield break;
+        displayedRatio = 1f;
+        SetVisible(true);
+        Refresh(force: true);
+    }
+
     void Update()
     {
-        if (!visible || !built) return;
+        if (!visible) return;
         if (!Chapter3TimedClearMode.Active)
         {
             SetVisible(false);
             return;
+        }
+        if (!built)
+        {
+            BuildIfNeeded();
+            if (!built) return;
         }
         Refresh(force: false);
     }
@@ -71,27 +99,40 @@ public class Chapter3TimerBar : MonoBehaviour
     void Refresh(bool force)
     {
         var tm = TimerManager.Instance;
-        if (tm == null || fillImage == null || timeLabel == null) return;
+        if (tm == null || fillRt == null || timeLabel == null) return;
+        if (!tm.levelActive && !force) return;
 
         float limit = Mathf.Max(0.01f, tm.timeLimit);
-        float left = Mathf.Max(0f, tm.timeLeft);
-        float ratio = Mathf.Clamp01(left / limit);
+        float left = Mathf.Clamp(tm.timeLeft, 0f, limit);
+        float targetRatio = Mathf.Clamp01(left / limit);
 
-        fillImage.fillAmount = ratio;
-        if (ratio > 0.25f)
+        // 跟真实剩余时间走；略做平滑，避免跳秒感，但仍在约 200s 内退完
+        if (force)
+            displayedRatio = targetRatio;
+        else
+            displayedRatio = Mathf.MoveTowards(displayedRatio, targetRatio, Time.unscaledDeltaTime * 1.25f);
+
+        // 用宽度锚点缩短填充（比 Image.Filled + 1x1 白图更可靠）
+        fillRt.anchorMin = new Vector2(0f, 0f);
+        fillRt.anchorMax = new Vector2(displayedRatio, 1f);
+        fillRt.offsetMin = Vector2.zero;
+        fillRt.offsetMax = Vector2.zero;
+
+        if (displayedRatio > 0.25f)
             fillImage.color = FillNormal;
-        else if (ratio > 0.1f)
+        else if (displayedRatio > 0.1f)
             fillImage.color = FillWarn;
         else
             fillImage.color = FillCritical;
 
-        int sec = Mathf.CeilToInt(left);
+        // 始终 mm:ss，例如 3:20 → 0:00
+        int sec = Mathf.Max(0, Mathf.CeilToInt(left));
         string text = FormatTime(sec);
         if (force || timeLabel.text != text)
             timeLabel.text = text;
 
-        timeLabel.color = ratio <= 0.1f
-            ? new Color(1f, 0.85f, 0.85f, 1f)
+        timeLabel.color = displayedRatio <= 0.1f
+            ? new Color(1f, 0.82f, 0.82f, 1f)
             : Color.white;
     }
 
@@ -100,7 +141,7 @@ public class Chapter3TimerBar : MonoBehaviour
         totalSeconds = Mathf.Max(0, totalSeconds);
         int m = totalSeconds / 60;
         int s = totalSeconds % 60;
-        return m > 0 ? $"{m}:{s:00}" : s.ToString();
+        return string.Format("{0}:{1:00}", m, s);
     }
 
     void SetVisible(bool on)
@@ -116,10 +157,7 @@ public class Chapter3TimerBar : MonoBehaviour
 
         Canvas canvas = FindUiCanvas();
         if (canvas == null)
-        {
-            Debug.LogWarning("[Chapter3TimerBar] 找不到 Canvas，延后创建");
             return;
-        }
 
         var rootGo = new GameObject("Chapter3TimerBarRoot", typeof(RectTransform));
         rootGo.transform.SetParent(canvas.transform, false);
@@ -130,49 +168,61 @@ public class Chapter3TimerBar : MonoBehaviour
         root.sizeDelta = new Vector2(BarWidth, BarHeight);
         root.anchoredPosition = new Vector2(0f, -TopOffset);
 
-        // 描边底
         var border = CreateImage(root, "Border", BorderColor);
         Stretch(border.rectTransform);
-        border.raycastTarget = false;
 
-        // 内槽
         var trackRt = CreateChild(root, "Track");
         Inset(trackRt, 2f);
         var track = trackRt.gameObject.AddComponent<Image>();
         track.color = TrackColor;
         track.raycastTarget = false;
-        track.sprite = WhiteSprite();
+        track.sprite = UiWhiteSprite();
         track.type = Image.Type.Simple;
 
-        // 进度填充（从左到右变短 = 时间减少）
-        var fillRt = CreateChild(trackRt, "Fill");
-        Stretch(fillRt);
+        fillRt = CreateChild(trackRt, "Fill");
+        fillRt.anchorMin = new Vector2(0f, 0f);
+        fillRt.anchorMax = new Vector2(1f, 1f);
+        fillRt.offsetMin = Vector2.zero;
+        fillRt.offsetMax = Vector2.zero;
         fillImage = fillRt.gameObject.AddComponent<Image>();
-        fillImage.sprite = WhiteSprite();
-        fillImage.type = Image.Type.Filled;
-        fillImage.fillMethod = Image.FillMethod.Horizontal;
-        fillImage.fillOrigin = (int)Image.OriginHorizontal.Left;
-        fillImage.fillAmount = 1f;
+        fillImage.sprite = UiWhiteSprite();
+        fillImage.type = Image.Type.Simple;
         fillImage.color = FillNormal;
         fillImage.raycastTarget = false;
 
-        // 中间时间文字
         var textGo = new GameObject("TimeLabel", typeof(RectTransform));
         textGo.transform.SetParent(root, false);
-        var textRt = textGo.GetComponent<RectTransform>();
-        Stretch(textRt);
+        Stretch(textGo.GetComponent<RectTransform>());
         timeLabel = textGo.AddComponent<TextMeshProUGUI>();
         timeLabel.alignment = TextAlignmentOptions.Center;
-        timeLabel.fontSize = 22f;
+        timeLabel.fontSize = 26f;
         timeLabel.fontStyle = FontStyles.Bold;
         timeLabel.color = Color.white;
         timeLabel.raycastTarget = false;
-        timeLabel.text = "0";
-        if (TMP_Settings.defaultFontAsset != null)
-            timeLabel.font = TMP_Settings.defaultFontAsset;
+        timeLabel.enableWordWrapping = false;
+        timeLabel.overflowMode = TextOverflowModes.Overflow;
+        timeLabel.text = "3:20";
+        ApplyNiceFont(timeLabel);
+        timeLabel.outlineWidth = 0.22f;
+        timeLabel.outlineColor = new Color32(0, 0, 0, 180);
 
         built = true;
         rootGo.SetActive(visible);
+        root.SetAsLastSibling();
+    }
+
+    static void ApplyNiceFont(TextMeshProUGUI tmp)
+    {
+        var font = Resources.Load<TMP_FontAsset>(FontResourcePath);
+        if (font == null)
+            font = Resources.Load<TMP_FontAsset>("Fonts/NotoSansSC-Medium SDF");
+        if (font == null)
+            font = TMP_Settings.defaultFontAsset;
+        if (font == null) return;
+
+        tmp.font = font;
+        if (font.material != null)
+            tmp.fontSharedMaterial = font.material;
     }
 
     static Canvas FindUiCanvas()
@@ -198,7 +248,7 @@ public class Chapter3TimerBar : MonoBehaviour
     {
         var rt = CreateChild(parent, name);
         var img = rt.gameObject.AddComponent<Image>();
-        img.sprite = WhiteSprite();
+        img.sprite = UiWhiteSprite();
         img.color = color;
         img.raycastTarget = false;
         return img;
@@ -227,12 +277,18 @@ public class Chapter3TimerBar : MonoBehaviour
         rt.offsetMax = new Vector2(-pad, -pad);
     }
 
-    static Sprite whiteSprite;
-    static Sprite WhiteSprite()
+    static Sprite uiWhiteSprite;
+    static Sprite UiWhiteSprite()
     {
-        if (whiteSprite != null) return whiteSprite;
-        var tex = Texture2D.whiteTexture;
-        whiteSprite = Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0.5f), 100f);
-        return whiteSprite;
+        if (uiWhiteSprite != null) return uiWhiteSprite;
+        // 32x32 白图，Filled/拉伸都正常（别用 1x1 whiteTexture）
+        var tex = new Texture2D(32, 32, TextureFormat.RGBA32, false);
+        var px = new Color32[32 * 32];
+        for (int i = 0; i < px.Length; i++)
+            px[i] = new Color32(255, 255, 255, 255);
+        tex.SetPixels32(px);
+        tex.Apply(false, true);
+        uiWhiteSprite = Sprite.Create(tex, new Rect(0, 0, 32, 32), new Vector2(0.5f, 0.5f), 100f);
+        return uiWhiteSprite;
     }
 }
