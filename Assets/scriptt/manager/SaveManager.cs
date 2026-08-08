@@ -39,7 +39,7 @@ public static class SaveManager
             CurrentData = new SaveData();
             Save();   // 自动保存一个新的文件
             Debug.Log("No save found. Created new save data.");
-            EnsurePlayable(ChapterUtil.Chapter2FirstLevelId);
+            EnsurePlayable(ChapterUtil.Chapter3FirstLevelId);
             return;
         }
 
@@ -58,7 +58,7 @@ public static class SaveManager
 
             CurrentData = new SaveData();
             Save();
-            EnsurePlayable(ChapterUtil.Chapter2FirstLevelId);
+            EnsurePlayable(ChapterUtil.Chapter3FirstLevelId);
             return;
         }
 
@@ -74,13 +74,13 @@ public static class SaveManager
 
             CurrentData = new SaveData();
             Save();
-            EnsurePlayable(ChapterUtil.Chapter2FirstLevelId);
+            EnsurePlayable(ChapterUtil.Chapter3FirstLevelId);
             return;
         }
 
         Debug.Log("Loaded save data.");
-        // 测试：确保第二章第 1 关（11）可选
-        EnsurePlayable(ChapterUtil.Chapter2FirstLevelId);
+        // 测试：确保第三章第 1 关（21）可选
+        EnsurePlayable(ChapterUtil.Chapter3FirstLevelId);
     }
 
     /// <summary>
