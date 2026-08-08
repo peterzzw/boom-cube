@@ -18,7 +18,8 @@ public static class LevelAtmosphereGate
             // 无限模式：仅雾林皮肤走雾林套件
             if (EndlessMode.Active)
                 return EndlessMode.IsFogSkin;
-            if (ChapterUtil.IsChapter2)
+            // 第三/二章不走第一章雾林（即便玩法复用第 2 关）
+            if (ChapterUtil.IsChapter3 || ChapterUtil.IsChapter2)
                 return false;
             if (ChapterUtil.UsesEnergyGroveAtmosphere)
                 return false;
@@ -70,9 +71,10 @@ public static class LevelAtmosphereGate
         bool photoCycle = UsesLevel5PhotoAtmosphere;
 
         // 与原第 5 关一致：静图关藏 house4，但 SceneSwitcher 切到 house（scenes[1]）保持显示。
-        // 第二章其它关：整章藏环境做纯黑底。
+        // 第二/三章：藏第一章 house4 环境。
         bool hideEnv = fog || grove || rainGlass || photoCycle
-            || (ChapterUtil.IsChapter2 && !photoCycle);
+            || (ChapterUtil.IsChapter2 && !photoCycle)
+            || ChapterUtil.IsChapter3;
 
         Debug.Log($"[LevelAtmosphereGate] chapter={ChapterUtil.GetChapter()} level={StatusContant.levelIndex} dawnFog={fog} grove={grove} blackVoid={black} rainGlass={rainGlass} photoCycle={photoCycle} hideEnv={hideEnv}");
 
@@ -102,7 +104,8 @@ public static class LevelAtmosphereGate
             Level1BlackBackdrop.Clear();
 
         ClearFogScatterVideo.SetPackageActive(fog);
-        if (!fog && !rainGlass && !photoCycle)
+        // 第三章用 Quad3，不要把第一章视频板刷成黑底盖住
+        if (!fog && !rainGlass && !photoCycle && !ChapterUtil.IsChapter3)
             ClearFogScatterVideo.ApplySolidBlackBackdrop();
 
         GameUtils.ApplyPlayColorForCurrentLevel();

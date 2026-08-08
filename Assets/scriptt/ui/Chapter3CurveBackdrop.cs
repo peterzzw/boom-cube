@@ -105,6 +105,9 @@ public class Chapter3CurveBackdrop : MonoBehaviour
         strokes.Clear();
         ClearPixels();
         Upload();
+        // 藏第一章视频板 / 静图板，只留 Quad3
+        SetNamedQuadVisible("Quad", false);
+        SetNamedQuadVisible("Quad2", false);
         SetQuadVisible(true);
         enabled = true;
     }
@@ -120,6 +123,8 @@ public class Chapter3CurveBackdrop : MonoBehaviour
             Upload();
         }
         SetQuadVisible(false);
+        // 离开第三章：把默认视频板还回去（具体黑底/雾林由气氛闸再刷）
+        SetNamedQuadVisible("Quad", true);
     }
 
     void SpawnStroke()
@@ -381,6 +386,33 @@ public class Chapter3CurveBackdrop : MonoBehaviour
         if (boundQuad.gameObject.activeSelf != on)
             boundQuad.gameObject.SetActive(on);
         boundQuad.enabled = on;
+    }
+
+    static void SetNamedQuadVisible(string name, bool on)
+    {
+        Camera cam = Camera.main;
+        if (cam == null)
+        {
+            foreach (var c in Object.FindObjectsOfType<Camera>(true))
+            {
+                if (c != null && c.CompareTag("MainCamera"))
+                {
+                    cam = c;
+                    break;
+                }
+            }
+        }
+        if (cam == null) return;
+
+        Transform t = FindChildNamed(cam.transform, name);
+        if (t == null) return;
+        // 只动精确名为 Quad / Quad2 的节点，避免误伤 Quad3
+        if (t.name != name) return;
+        if (t.gameObject.activeSelf != on)
+            t.gameObject.SetActive(on);
+        var mr = t.GetComponent<MeshRenderer>();
+        if (mr != null)
+            mr.enabled = on;
     }
 
     static Vector2 RandomEdgeUv()
