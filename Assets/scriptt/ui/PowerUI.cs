@@ -369,6 +369,9 @@ public class PowerUI : MonoBehaviour
     {
         if (EndlessMode.Active)
             return;
+        // 第三章限时消除：只看倒计时，不因能量空失败
+        if (Chapter3TimedClearMode.Active)
+            return;
         // 引导收尾 / 弹窗等待 / 未开打：禁止能量空导致失败
         if (Level1.IsTutorialFlowActive || Level1ChallengeOffer.IsVisible)
             return;
@@ -389,8 +392,8 @@ public class PowerUI : MonoBehaviour
             return;
         if (StatusContant.GAMESTATUS != 1 || StatusContant.FLAG != 1)
             return;
-        // 无限模式：能量可空但不结束对局
-        if (power==0 && !EndlessMode.Active)
+        // 无限模式 / 第三章限时：能量可空但不结束对局
+        if (power==0 && !EndlessMode.Active && !Chapter3TimedClearMode.Active)
         {
             isFinish=true;
             OverGame();
