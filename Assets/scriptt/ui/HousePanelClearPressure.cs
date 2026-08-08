@@ -81,7 +81,7 @@ public class HousePanelClearPressure : MonoBehaviour
     public static void NotifyClear()
     {
         if (Instance == null) Bootstrap();
-        if (ChapterUtil.IsChapter1)
+        if (ChapterUtil.IsChapter1 || ChapterUtil.IsChapter3)
         {
             Instance.StopInternal(restore: true);
             return;
@@ -94,7 +94,7 @@ public class HousePanelClearPressure : MonoBehaviour
     public static void NotifyGameplayStarted()
     {
         if (Instance == null) Bootstrap();
-        if (ChapterUtil.IsChapter1)
+        if (ChapterUtil.IsChapter1 || ChapterUtil.IsChapter3)
         {
             Instance.StopInternal(restore: true);
             return;
@@ -292,8 +292,8 @@ public class HousePanelClearPressure : MonoBehaviour
 
     static bool CanArmPressure()
     {
-        // 第一章 / 无限模式：没有倒计时玩法 UI
-        if (ChapterUtil.IsChapter1 || EndlessMode.Active)
+        // 第一/三章 / 无限模式：没有第二章压力倒计时 UI
+        if (ChapterUtil.IsChapter1 || ChapterUtil.IsChapter3 || EndlessMode.Active)
             return false;
         if (Level1.IsTutorialFlowActive || Level1.IsClearTutorialRunning)
             return false;
@@ -306,7 +306,7 @@ public class HousePanelClearPressure : MonoBehaviour
 
     static bool CanKeepPressure()
     {
-        if (ChapterUtil.IsChapter1 || EndlessMode.Active)
+        if (ChapterUtil.IsChapter1 || ChapterUtil.IsChapter3 || EndlessMode.Active)
             return false;
         if (Level1.IsTutorialFlowActive || Level1.IsClearTutorialRunning)
             return false;

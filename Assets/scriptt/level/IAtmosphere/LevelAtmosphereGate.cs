@@ -153,9 +153,12 @@ public static class LevelAtmosphereGate
         else
             Level5PhotoBackdrop.Clear();
 
-        // 第三章：相机下 Quad3 曲线画布
+        // 第三章：相机下 Quad3 曲线画布 + 关掉第二章压力倒计时
         if (ChapterUtil.IsChapter3)
+        {
+            HousePanelClearPressure.StopAndRestore();
             Chapter3CurveBackdrop.Apply();
+        }
         else
             Chapter3CurveBackdrop.Clear();
     }
