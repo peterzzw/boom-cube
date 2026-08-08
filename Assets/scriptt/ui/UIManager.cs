@@ -483,14 +483,14 @@ public class UIManager : MonoBehaviour
     }
     
     public void GoButtonClicked(){
-        // 无限模式 / 第一章：不要 3-2-1 UI，但仍要切场景+气氛
-        if (EndlessMode.Active || ChapterUtil.IsChapter1)
+        // 无限模式 / 第一章 / 第三章：不要 3-2-1 UI，进关即开打（第三章限时立刻走）
+        if (EndlessMode.Active || ChapterUtil.IsChapter1 || ChapterUtil.IsChapter3)
         {
             WarmAtmosphereWithoutCountdownUi();
             BeginGameplayAfterCountdown();
             return;
         }
-        // 第二/三章：加载完后先 3-2-1（ready 遮罩仍在），倒计时完再进关收遮罩
+        // 第二章：加载完后先 3-2-1（ready 遮罩仍在），倒计时完再进关收遮罩
         LevelStartCountdown.PlayThen(BeginGameplayAfterCountdown);
     }
 
