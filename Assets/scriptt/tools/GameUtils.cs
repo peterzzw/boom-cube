@@ -27,15 +27,15 @@ public static class GameUtils
     };
 
     /// <summary>
-    /// 第一章第 3 关：Cube0；其余第一章 / 第二章：Cube1；第三章：Cube2。
+    /// 第一章第 3 关 / 第三章：Cube0；其余第一章 / 第二章：Cube1 / Cube2 另有分支。
     /// </summary>
     public static string BlockVisualNodeName
     {
         get
         {
-            if (StatusContant.levelIndex == 3)
+            if (StatusContant.levelIndex == 3 || ChapterUtil.IsChapter3)
                 return Chapter1Level3BlockVisualNodeName;
-            if (ChapterUtil.IsChapter3)
+            if (ChapterUtil.IsChapter2)
                 return Chapter2BlockVisualNodeName;
             return Chapter1BlockVisualNodeName;
         }
