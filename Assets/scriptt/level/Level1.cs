@@ -413,6 +413,17 @@ public class Level1:MonoBehaviour,LevelInterface{
         InputStatus.SetAll(true);
         playerController.go();
         Debug.Log($"[Level1] BeginPlay level={StatusContant.levelIndex} clones={playerController.clones?.Count} speed={StatusContant.down1_speed} FLAG={StatusContant.FLAG} GS={StatusContant.GAMESTATUS} move={StatusContant.moveType}");
+
+        // 第三章：进关开打后再启动 200s（3-2-1 结束后）
+        if (ChapterUtil.IsChapter3)
+        {
+            GameUtils.SetUIProgressVisible(true);
+            Chapter3TimedClearMode.BeginForCurrentLevel();
+        }
+        else
+        {
+            Chapter3TimedClearMode.End();
+        }
     }
     public void startGame(){
         if (StatusContant.levelIndex==1)
@@ -440,16 +451,6 @@ public class Level1:MonoBehaviour,LevelInterface{
         {
             // 含无限模式（代理第 2 关）：直接开打，不进引导
             LevelAtmosphereGate.ApplyForCurrentLevel();
-            // 第三章：一进关就启动 200s 倒计时（不等摆块/开打动画）
-            if (ChapterUtil.IsChapter3)
-            {
-                GameUtils.SetUIProgressVisible(true);
-                Chapter3TimedClearMode.BeginForCurrentLevel();
-            }
-            else
-            {
-                Chapter3TimedClearMode.End();
-            }
             gameGo();
         }
         

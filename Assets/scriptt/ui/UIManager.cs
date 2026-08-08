@@ -211,6 +211,9 @@ public class UIManager : MonoBehaviour
         string n = canvas.gameObject.name;
         if (n.Contains("KeepAlive"))
             return true;
+        // 第三章限时条自有 Canvas，开局 Strip UI 时不能关掉
+        if (n.Contains("Chapter3TimerBar"))
+            return true;
         return canvas.GetComponent("KeepAliveDuringGameplay") != null;
     }
 
@@ -483,14 +486,14 @@ public class UIManager : MonoBehaviour
     }
     
     public void GoButtonClicked(){
-        // 无限模式 / 第一章 / 第三章：不要 3-2-1 UI，进关即开打（第三章限时立刻走）
-        if (EndlessMode.Active || ChapterUtil.IsChapter1 || ChapterUtil.IsChapter3)
+        // 无限模式 / 第一章：不要 3-2-1 UI，但仍要切场景+气氛
+        if (EndlessMode.Active || ChapterUtil.IsChapter1)
         {
             WarmAtmosphereWithoutCountdownUi();
             BeginGameplayAfterCountdown();
             return;
         }
-        // 第二章：加载完后先 3-2-1（ready 遮罩仍在），倒计时完再进关收遮罩
+        // 第二/三章：先 3-2-1，倒计时完再进关；第三章 200s 限时在进关开打后启动
         LevelStartCountdown.PlayThen(BeginGameplayAfterCountdown);
     }
 

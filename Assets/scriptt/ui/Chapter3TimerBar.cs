@@ -5,8 +5,8 @@ using UnityEngine.UI;
 using TMPro;
 
 /// <summary>
-/// 第三章专用：矩形倒计时进度条（随 200s 慢慢缩短），中间显示时间。
-/// 仅 Chapter3TimedClearMode 激活时显示。
+/// 第三章专用：矩形倒计时进度条（进关开打后随 200s 慢慢缩短），中间显示时间。
+/// 自带 Overlay Canvas，避免被 UIManager.ShowOnly 关掉。
 /// </summary>
 public class Chapter3TimerBar : MonoBehaviour
 {
@@ -23,6 +23,7 @@ public class Chapter3TimerBar : MonoBehaviour
     static readonly Color FillCritical = new Color(0.95f, 0.22f, 0.28f, 1f);
     static readonly Color BorderColor = new Color(1f, 1f, 1f, 0.28f);
 
+    Canvas ownCanvas;
     RectTransform root;
     RectTransform fillRt;
     Image fillImage;
@@ -50,12 +51,6 @@ public class Chapter3TimerBar : MonoBehaviour
     {
         var bar = Ensure();
         bar.BuildIfNeeded();
-        if (!bar.built)
-        {
-            // Canvas 可能尚未就绪，下帧再试
-            bar.StartCoroutine(bar.ShowWhenReady());
-            return;
-        }
         bar.displayedRatio = 1f;
         bar.SetVisible(true);
         bar.Refresh(force: true);
@@ -67,31 +62,13 @@ public class Chapter3TimerBar : MonoBehaviour
         Instance.SetVisible(false);
     }
 
-    System.Collections.IEnumerator ShowWhenReady()
-    {
-        for (int i = 0; i < 30 && !built; i++)
-        {
-            yield return null;
-            BuildIfNeeded();
-        }
-        if (!built) yield break;
-        displayedRatio = 1f;
-        SetVisible(true);
-        Refresh(force: true);
-    }
-
     void Update()
     {
-        if (!visible) return;
+        if (!visible || !built) return;
         if (!Chapter3TimedClearMode.Active)
         {
             SetVisible(false);
             return;
-        }
-        if (!built)
-        {
-            BuildIfNeeded();
-            if (!built) return;
         }
         Refresh(force: false);
     }
@@ -100,20 +77,22 @@ public class Chapter3TimerBar : MonoBehaviour
     {
         var tm = TimerManager.Instance;
         if (tm == null || fillRt == null || timeLabel == null) return;
-        if (!tm.levelActive && !force) return;
 
         float limit = Mathf.Max(0.01f, tm.timeLimit);
         float left = Mathf.Clamp(tm.timeLeft, 0f, limit);
-        float targetRatio = Mathf.Clamp01(left / limit);
+        // 未 StartTimer 时也显示满条+总时长，避免空白
+        if (!tm.levelActive && force)
+            left = limit;
 
-        // 跟真实剩余时间走；略做平滑，避免跳秒感，但仍在约 200s 内退完
+        float targetRatio = Mathf.Clamp01(left / limit);
         if (force)
             displayedRatio = targetRatio;
+        else if (tm.levelActive)
+            displayedRatio = targetRatio; // 直接跟真实时间，200s 匀速退完
         else
-            displayedRatio = Mathf.MoveTowards(displayedRatio, targetRatio, Time.unscaledDeltaTime * 1.25f);
+            return;
 
-        // 用宽度锚点缩短填充（比 Image.Filled + 1x1 白图更可靠）
-        fillRt.anchorMin = new Vector2(0f, 0f);
+        fillRt.anchorMin = Vector2.zero;
         fillRt.anchorMax = new Vector2(displayedRatio, 1f);
         fillRt.offsetMin = Vector2.zero;
         fillRt.offsetMax = Vector2.zero;
@@ -125,7 +104,6 @@ public class Chapter3TimerBar : MonoBehaviour
         else
             fillImage.color = FillCritical;
 
-        // 始终 mm:ss，例如 3:20 → 0:00
         int sec = Mathf.Max(0, Mathf.CeilToInt(left));
         string text = FormatTime(sec);
         if (force || timeLabel.text != text)
@@ -147,21 +125,30 @@ public class Chapter3TimerBar : MonoBehaviour
     void SetVisible(bool on)
     {
         visible = on;
-        if (root != null)
+        if (ownCanvas != null)
+            ownCanvas.gameObject.SetActive(on);
+        else if (root != null)
             root.gameObject.SetActive(on);
     }
 
     void BuildIfNeeded()
     {
-        if (built && root != null) return;
+        if (built && ownCanvas != null && root != null) return;
 
-        Canvas canvas = FindUiCanvas();
-        if (canvas == null)
-            return;
+        // 独立 Canvas：不被 ShowOnly("no") 关掉
+        var canvasGo = new GameObject("Chapter3TimerBarCanvas", typeof(RectTransform));
+        canvasGo.transform.SetParent(transform, false);
+        ownCanvas = canvasGo.AddComponent<Canvas>();
+        ownCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
+        ownCanvas.sortingOrder = 32000;
+        var scaler = canvasGo.AddComponent<CanvasScaler>();
+        scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+        scaler.referenceResolution = new Vector2(1920f, 1080f);
+        scaler.matchWidthOrHeight = 0.5f;
+        canvasGo.AddComponent<GraphicRaycaster>().enabled = false;
 
-        var rootGo = new GameObject("Chapter3TimerBarRoot", typeof(RectTransform));
-        rootGo.transform.SetParent(canvas.transform, false);
-        root = rootGo.GetComponent<RectTransform>();
+        root = new GameObject("Bar", typeof(RectTransform)).GetComponent<RectTransform>();
+        root.SetParent(canvasGo.transform, false);
         root.anchorMin = new Vector2(0.5f, 1f);
         root.anchorMax = new Vector2(0.5f, 1f);
         root.pivot = new Vector2(0.5f, 1f);
@@ -177,16 +164,14 @@ public class Chapter3TimerBar : MonoBehaviour
         track.color = TrackColor;
         track.raycastTarget = false;
         track.sprite = UiWhiteSprite();
-        track.type = Image.Type.Simple;
 
         fillRt = CreateChild(trackRt, "Fill");
-        fillRt.anchorMin = new Vector2(0f, 0f);
-        fillRt.anchorMax = new Vector2(1f, 1f);
+        fillRt.anchorMin = Vector2.zero;
+        fillRt.anchorMax = Vector2.one;
         fillRt.offsetMin = Vector2.zero;
         fillRt.offsetMax = Vector2.zero;
         fillImage = fillRt.gameObject.AddComponent<Image>();
         fillImage.sprite = UiWhiteSprite();
-        fillImage.type = Image.Type.Simple;
         fillImage.color = FillNormal;
         fillImage.raycastTarget = false;
 
@@ -207,8 +192,7 @@ public class Chapter3TimerBar : MonoBehaviour
         timeLabel.outlineColor = new Color32(0, 0, 0, 180);
 
         built = true;
-        rootGo.SetActive(visible);
-        root.SetAsLastSibling();
+        canvasGo.SetActive(visible);
     }
 
     static void ApplyNiceFont(TextMeshProUGUI tmp)
@@ -219,29 +203,9 @@ public class Chapter3TimerBar : MonoBehaviour
         if (font == null)
             font = TMP_Settings.defaultFontAsset;
         if (font == null) return;
-
         tmp.font = font;
         if (font.material != null)
             tmp.fontSharedMaterial = font.material;
-    }
-
-    static Canvas FindUiCanvas()
-    {
-        Canvas best = null;
-        int bestSort = int.MinValue;
-        var canvases = Object.FindObjectsOfType<Canvas>();
-        for (int i = 0; i < canvases.Length; i++)
-        {
-            var c = canvases[i];
-            if (c == null || !c.isActiveAndEnabled) continue;
-            if (c.renderMode == RenderMode.WorldSpace) continue;
-            if (c.sortingOrder >= bestSort)
-            {
-                bestSort = c.sortingOrder;
-                best = c;
-            }
-        }
-        return best;
     }
 
     static Image CreateImage(Transform parent, string name, Color color)
@@ -281,7 +245,6 @@ public class Chapter3TimerBar : MonoBehaviour
     static Sprite UiWhiteSprite()
     {
         if (uiWhiteSprite != null) return uiWhiteSprite;
-        // 32x32 白图，Filled/拉伸都正常（别用 1x1 whiteTexture）
         var tex = new Texture2D(32, 32, TextureFormat.RGBA32, false);
         var px = new Color32[32 * 32];
         for (int i = 0; i < px.Length; i++)
