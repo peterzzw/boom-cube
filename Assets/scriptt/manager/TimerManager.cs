@@ -14,41 +14,65 @@ public class TimerManager : MonoBehaviour
     public float animationDuration = 0.5f; // 动画时长
     public static TimerManager Instance;
 
+    /// <summary>第三章用矩形条时隐藏经典数字；其它章节保持原样。</summary>
+    bool classicTextForcedHidden;
+
     void Awake()
     {
         Instance = this;
     }
-    // void Start()
-    // {
-    //     // StartTimer();
-    //     Instance = this;
-    // }
+
+    /// <summary>仅第三章调用：隐藏/恢复场景里绑定的 timerText，不影响计时逻辑。</summary>
+    public void SetClassicTimerTextVisible(bool visible)
+    {
+        classicTextForcedHidden = !visible;
+        if (timerText == null) return;
+        if (!visible)
+        {
+            timerText.color = new Color(timerText.color.r, timerText.color.g, timerText.color.b, 0f);
+            DOTween.Kill(timerText);
+            DOTween.Kill(timerText.transform);
+        }
+        else if (!levelActive)
+        {
+            timerText.color = new Color(1f, 0f, 0f, 0f);
+        }
+    }
+
+    bool UseChapter3Bar => Chapter3TimedClearMode.Active || classicTextForcedHidden;
 
     void Update()
     {
         if (!levelActive) return;
 
         timeLeft -= Time.deltaTime;
-        
-        if (timerText != null)
+
+        // 第三章：数字倒计时交给 Chapter3TimerBar，这里不改 timerText、不播旧抖动
+        if (!UseChapter3Bar && timerText != null)
         {
             timerText.text = Mathf.CeilToInt(timeLeft).ToString();
         }
-        if(timeLeft<9f&&!isCountdown){
-            isCountdown=true;
+
+        if (timeLeft < 9f && !isCountdown)
+        {
+            isCountdown = true;
             MainManager.CountdownMusic();
-            timerText.color = Color.red; // 变红色
-            PlayShakeAnimation();
+            if (!UseChapter3Bar && timerText != null)
+            {
+                timerText.color = Color.red;
+                PlayShakeAnimation();
+            }
         }
         if (timeLeft <= 0f)
         {
             levelActive = false;
-            OnTimeOut(); // 时间到失败处理
+            OnTimeOut();
         }
     }
     void PlayShakeAnimation()
     {
         if (!levelActive) return;
+        if (UseChapter3Bar || timerText == null) return;
         if(timeLeft<1){
             timerText.DOColor(new Color(1f, 0f, 0f, 0f), 0.5f);
             return;
@@ -93,13 +117,15 @@ public class TimerManager : MonoBehaviour
         timeLeft = timeLimit;
         levelActive = true;
         isCountdown=false;
-        timerText.color = new Color(1f, 1f, 1f, 1f);
+        if (timerText != null && !UseChapter3Bar)
+            timerText.color = new Color(1f, 1f, 1f, 1f);
     }
 
     public void StopTimer()
     {
         levelActive = false;
-        timerText.color = new Color(1f, 0f, 0f, 0f);
+        if (timerText != null)
+            timerText.color = new Color(1f, 0f, 0f, 0f);
     }
 
     public void OnTimeOut()

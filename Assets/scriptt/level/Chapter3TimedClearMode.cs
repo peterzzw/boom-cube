@@ -47,8 +47,11 @@ public static class Chapter3TimedClearMode
         {
             TimerManager.Instance.timeLimit = timeLimit;
             TimerManager.Instance.StartTimer();
+            // 第三章用矩形进度条，隐藏旧的纯数字倒计时
+            TimerManager.Instance.SetClassicTimerTextVisible(false);
         }
 
+        Chapter3TimerBar.Show();
         RefreshProgressUi();
         Debug.Log($"[Chapter3TimedClearMode] begin time={timeLimit}s clears={clearTarget}");
     }
@@ -67,10 +70,18 @@ public static class Chapter3TimedClearMode
 
     public static void End()
     {
-        if (!running) return;
+        if (!running)
+        {
+            Chapter3TimerBar.Hide();
+            return;
+        }
         running = false;
         if (TimerManager.Instance != null && TimerManager.Instance.levelActive)
             TimerManager.Instance.StopTimer();
+        // 恢复其它章节可用的经典倒计时文本（默认藏着也无）
+        if (TimerManager.Instance != null)
+            TimerManager.Instance.SetClassicTimerTextVisible(true);
+        Chapter3TimerBar.Hide();
     }
 
     static void TriggerVictory()
@@ -80,6 +91,9 @@ public static class Chapter3TimedClearMode
 
         if (TimerManager.Instance != null)
             TimerManager.Instance.StopTimer();
+        if (TimerManager.Instance != null)
+            TimerManager.Instance.SetClassicTimerTextVisible(true);
+        Chapter3TimerBar.Hide();
 
         StatusContant.FLAG = 2;
         Debug.Log($"[Chapter3TimedClearMode] victory clears={clearCount}/{clearTarget}");
