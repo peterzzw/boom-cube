@@ -5,7 +5,7 @@ using UnityEngine;
 
 /// <summary>
 /// 第三章相机下 Quad3：消除时从边缘画到对侧屏幕边界的随机曲线；
-/// 连消继续追加；本次落地消除链结束时全部一起收回。
+/// 普通消除线留在画面上；仅连消/多消后，已画曲线在链结束时一起收回。
 /// 不改场景 YAML，运行时按名字查找 Quad3。
 /// </summary>
 public class Chapter3CurveBackdrop : MonoBehaviour
@@ -29,6 +29,8 @@ public class Chapter3CurveBackdrop : MonoBehaviour
     Color32 clearColor;
     bool active;
     bool retracting;
+    /// <summary>本落地链出现过连消/多消 → 链结束时收回已画线。</summary>
+    bool retractArmed;
     float retractT;
     float retractFrom;
 
@@ -82,7 +84,7 @@ public class Chapter3CurveBackdrop : MonoBehaviour
         instance.Deactivate();
     }
 
-    /// <summary>一次消除：追加一条随机曲线（终点为对侧屏幕边界）。</summary>
+    /// <summary>一次消除：追加一条随机曲线（普通消除不收回）。</summary>
     public static void OnClear(int lineCount, int comboStep)
     {
         if (!ChapterUtil.IsChapter3) return;
@@ -91,11 +93,22 @@ public class Chapter3CurveBackdrop : MonoBehaviour
         fx.SpawnStroke();
     }
 
-    /// <summary>本次落地消除链结束：无论几连，线上的曲线一起收回。</summary>
+    /// <summary>连消/多消：标记链结束时收回已画曲线（与主题变色同一时机）。</summary>
+    public static void NotifySpecialClear()
+    {
+        if (!ChapterUtil.IsChapter3) return;
+        var fx = EnsureInstance();
+        if (!fx.active) fx.Activate();
+        fx.retractArmed = true;
+    }
+
+    /// <summary>落地消除链结束：仅连消/多消后把已画曲线一起收回。</summary>
     public static void OnClearChainEnd(int totalCombo)
     {
         if (!ChapterUtil.IsChapter3) return;
         if (instance == null || !instance.active) return;
+        if (!instance.retractArmed) return;
+        instance.retractArmed = false;
         instance.BeginRetract();
     }
 
@@ -104,6 +117,7 @@ public class Chapter3CurveBackdrop : MonoBehaviour
         if (!EnsureQuadAndCanvas()) return;
         active = true;
         retracting = false;
+        retractArmed = false;
         strokes.Clear();
         ClearPixels();
         Upload();
@@ -118,6 +132,7 @@ public class Chapter3CurveBackdrop : MonoBehaviour
     {
         active = false;
         retracting = false;
+        retractArmed = false;
         strokes.Clear();
         if (canvas != null)
         {

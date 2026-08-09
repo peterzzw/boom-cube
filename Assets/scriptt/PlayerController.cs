@@ -2488,7 +2488,7 @@ public class PlayerController : MonoBehaviour
         // 3 层以上连击结束后补短促增益爆音；单层只保留脉冲
         if (endedCombo >= 2)
             AtmosphereProxy.OnClearComboEnd(endedCombo);
-        // 第三章：本次落地消除链结束（含只消一次）→ Quad3 曲线一起收回
+        // 第三章：落地消除链结束；仅连消/多消时收回 Quad3 已画曲线
         if (endedCombo >= 1)
             Chapter3CurveBackdrop.OnClearChainEnd(endedCombo);
         if (endedCombo >= 3)
@@ -2902,7 +2902,10 @@ public class PlayerController : MonoBehaviour
         AtmosphereProxy.OnClearReact(approxLines, killCount);
         // 仅连消才刷统一色；首次普通消除不变色
         if (killCount >= 2)
+        {
             GameUtils.EnablePostClearGrayFromPlayer(this);
+            Chapter3CurveBackdrop.NotifySpecialClear();
+        }
 
         float time = (0.1f-killCount*.01f)<0.01f?0.01f:(0.5f-killCount*.1f);
         DOVirtual.DelayedCall(time, () =>
@@ -3003,6 +3006,7 @@ public class PlayerController : MonoBehaviour
             if (SlowBorderPowerController.Instance != null)
                 SlowBorderPowerController.Instance.SetColor(clearColor);
             AtmosphereProxy.SetTheme(clearColor);
+            Chapter3CurveBackdrop.NotifySpecialClear();
         }
 
         foreach (GameObject b in desList)
