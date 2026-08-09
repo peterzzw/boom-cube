@@ -2146,6 +2146,8 @@ public class PlayerController : MonoBehaviour
 
         reosXz.Clear();
         List<GameObject> floating = GameUtils.GetFloatingBlocks(blocks,yMin);
+        if (floating.Count > 0)
+            CollapseColorWashFx.Play();
 
         foreach (GameObject f in floating)
         {
