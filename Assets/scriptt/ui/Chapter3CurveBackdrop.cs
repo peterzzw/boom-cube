@@ -90,10 +90,13 @@ public class Chapter3CurveBackdrop : MonoBehaviour
         if (!ChapterUtil.IsChapter3) return;
         var fx = EnsureInstance();
         if (!fx.active) fx.Activate();
+        // 新落地链的第一次消除：清掉上一链残留的收回标记，避免单消误缩
+        if (comboStep <= 1)
+            fx.retractArmed = false;
         fx.SpawnStroke();
     }
 
-    /// <summary>连消/多消：标记链结束时收回已画曲线（与主题变色同一时机）。</summary>
+    /// <summary>连消（同链第 2 次起）或一次消多行：标记链结束时收回已画曲线。</summary>
     public static void NotifySpecialClear()
     {
         if (!ChapterUtil.IsChapter3) return;

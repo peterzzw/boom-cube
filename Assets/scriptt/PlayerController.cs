@@ -2988,6 +2988,8 @@ public class PlayerController : MonoBehaviour
         // 连消（同一次落地链第 2 次起）或多消才整场变色；普通单消不变色
         bool isCombo = killCount >= 2;
         bool shouldThemeRecolor = GameUtils.PlayColorThemeEnabled && (multiRow || isCombo);
+        // 曲线收回只认：连消，或一次消 ≥2 行（不要用 distinctYs/块数，避免单消误缩）
+        bool shouldRetractCurves = isCombo || lineCount >= 2;
 
         // 先记下消除块原色，供普通消除爆炸用（变色前采样）
         var fxData = new List<(Vector3 pos, Color color)>(desList.Count);
@@ -3006,8 +3008,9 @@ public class PlayerController : MonoBehaviour
             if (SlowBorderPowerController.Instance != null)
                 SlowBorderPowerController.Instance.SetColor(clearColor);
             AtmosphereProxy.SetTheme(clearColor);
-            Chapter3CurveBackdrop.NotifySpecialClear();
         }
+        if (shouldRetractCurves)
+            Chapter3CurveBackdrop.NotifySpecialClear();
 
         foreach (GameObject b in desList)
         {
