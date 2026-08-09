@@ -379,22 +379,22 @@ public class Chapter3CurveBackdrop : MonoBehaviour
         // 已是清空色：直接按 cover 写
         if (dst.r == clearColor.r && dst.g == clearColor.g && dst.b == clearColor.b)
         {
-            int a = Mathf.Clamp(Mathf.RoundToInt(cover * 255f), 0, 255);
-            if (a <= 0) return;
-            int inv = 255 - a;
+            int alpha = Mathf.Clamp(Mathf.RoundToInt(cover * 255f), 0, 255);
+            if (alpha <= 0) return;
+            int inv = 255 - alpha;
             pixels[i] = new Color32(
-                (byte)((src.r * a + clearColor.r * inv) / 255),
-                (byte)((src.g * a + clearColor.g * inv) / 255),
-                (byte)((src.b * a + clearColor.b * inv) / 255),
+                (byte)((src.r * alpha + clearColor.r * inv) / 255),
+                (byte)((src.g * alpha + clearColor.g * inv) / 255),
+                (byte)((src.b * alpha + clearColor.b * inv) / 255),
                 255);
             return;
         }
 
         // 估现有覆盖（相对清空色），取 max 后再合成
         float existing = ApproxCover(dst, src);
-        float a = Mathf.Max(existing, cover);
-        if (a <= 0.004f) return;
-        int ia = Mathf.Clamp(Mathf.RoundToInt(a * 255f), 0, 255);
+        float merged = Mathf.Max(existing, cover);
+        if (merged <= 0.004f) return;
+        int ia = Mathf.Clamp(Mathf.RoundToInt(merged * 255f), 0, 255);
         int invA = 255 - ia;
         pixels[i] = new Color32(
             (byte)((src.r * ia + clearColor.r * invA) / 255),
