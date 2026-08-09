@@ -6,21 +6,20 @@ using UnityEngine;
 /// <summary>
 /// 第三章相机下 Quad3：消除时从边缘画到对侧屏幕边界的随机曲线；
 /// 普通消除线留在画面上；仅连消/多消后，已画曲线在链结束时一起收回。
-/// CPU 软画到低分辨率纹理：静止时不重绘；伸长时只补画新增段。
+/// CPU 软画到纹理：线段 SDF 抗锯齿；静止不重绘；伸长只补画新增段。
 /// 不改场景 YAML，运行时按名字查找 Quad3。
 /// </summary>
 public class Chapter3CurveBackdrop : MonoBehaviour
 {
     const string QuadName = "Quad3";
-    /// <summary>低分辨率即可，双线性放大；过高会拖垮 CPU 软光栅。</summary>
-    const int TexW = 640;
-    const int TexH = 360;
-    const int Samples = 48;
+    const int TexW = 1280;
+    const int TexH = 720;
+    const int Samples = 72;
     const float DrawSeconds = 0.52f;
     const float RetractSeconds = 0.8f;
-    /// <summary>线芯半径（像素）；外沿再软边抗锯齿。</summary>
-    const float LineCoreRadius = 1.4f;
-    const float LineSoftEdge = 1.0f;
+    /// <summary>线芯半径（像素）；外沿软边做抗锯齿。</summary>
+    const float LineCoreRadius = 1.6f;
+    const float LineSoftEdge = 2.4f;
 
     static Chapter3CurveBackdrop instance;
 
@@ -295,7 +294,7 @@ public class Chapter3CurveBackdrop : MonoBehaviour
         if (toT <= fromT + 0.0005f) return;
 
         float span = toT - fromT;
-        int steps = Mathf.Max(2, Mathf.CeilToInt(span * Samples * 1.6f));
+        int steps = Mathf.Max(2, Mathf.CeilToInt(span * Samples * 2.2f));
         Vector2 prev = Sample(s.pts, fromT);
         for (int i = 1; i <= steps; i++)
         {
@@ -315,6 +314,7 @@ public class Chapter3CurveBackdrop : MonoBehaviour
         return Vector2.Lerp(pts[i], pts[j], a);
     }
 
+    /// <summary>按线段距离场铺软边，避免圆章叠加产生的锯齿/断点。</summary>
     void DrawSoftSegment(Vector2 uvA, Vector2 uvB, Color32 col)
     {
         float x0 = uvA.x * (TexW - 1);
@@ -324,25 +324,14 @@ public class Chapter3CurveBackdrop : MonoBehaviour
 
         float dx = x1 - x0;
         float dy = y1 - y0;
-        float len = Mathf.Sqrt(dx * dx + dy * dy);
-        // 步长略大于 1px，减少 stamp 次数
-        int steps = Mathf.Max(1, Mathf.CeilToInt(len * 0.75f));
-        float inv = 1f / steps;
-        float stampR = LineCoreRadius + LineSoftEdge;
+        float lenSq = dx * dx + dy * dy;
+        float pad = LineCoreRadius + LineSoftEdge + 1.25f;
 
-        for (int i = 0; i <= steps; i++)
-        {
-            float t = i * inv;
-            StampSoft(x0 + dx * t, y0 + dy * t, stampR, col);
-        }
-    }
+        int minX = Mathf.Max(0, Mathf.FloorToInt(Mathf.Min(x0, x1) - pad));
+        int maxX = Mathf.Min(TexW - 1, Mathf.CeilToInt(Mathf.Max(x0, x1) + pad));
+        int minY = Mathf.Max(0, Mathf.FloorToInt(Mathf.Min(y0, y1) - pad));
+        int maxY = Mathf.Min(TexH - 1, Mathf.CeilToInt(Mathf.Max(y0, y1) + pad));
 
-    void StampSoft(float cx, float cy, float radius, Color32 col)
-    {
-        int minX = Mathf.Max(0, Mathf.FloorToInt(cx - radius));
-        int maxX = Mathf.Min(TexW - 1, Mathf.CeilToInt(cx + radius));
-        int minY = Mathf.Max(0, Mathf.FloorToInt(cy - radius));
-        int maxY = Mathf.Min(TexH - 1, Mathf.CeilToInt(cy + radius));
         float softStart = LineCoreRadius;
         float softEnd = LineCoreRadius + LineSoftEdge;
         float softEndSq = softEnd * softEnd;
@@ -351,12 +340,17 @@ public class Chapter3CurveBackdrop : MonoBehaviour
 
         for (int y = minY; y <= maxY; y++)
         {
-            float dy = y + 0.5f - cy;
-            float dySq = dy * dy;
+            float py = y + 0.5f - y0;
             for (int x = minX; x <= maxX; x++)
             {
-                float dx = x + 0.5f - cx;
-                float distSq = dx * dx + dySq;
+                float px = x + 0.5f - x0;
+                float t = 0f;
+                if (lenSq > 1e-6f)
+                    t = Mathf.Clamp01((px * dx + py * dy) / lenSq);
+
+                float qx = px - dx * t;
+                float qy = py - dy * t;
+                float distSq = qx * qx + qy * qy;
                 if (distSq >= softEndSq) continue;
 
                 float cover;
@@ -371,29 +365,55 @@ public class Chapter3CurveBackdrop : MonoBehaviour
                     cover = cover * cover * (3f - 2f * cover);
                 }
                 if (cover <= 0.004f) continue;
-                BlendPixel(x, y, col, cover);
+                BlendPixelMax(x, y, col, cover);
             }
         }
     }
 
-    void BlendPixel(int x, int y, Color32 src, float alpha)
+    /// <summary>同色叠画取更大覆盖，避免软边被反复混合变脏/变硬。</summary>
+    void BlendPixelMax(int x, int y, Color32 src, float cover)
     {
         int i = y * TexW + x;
         Color32 dst = pixels[i];
-        // alpha 已是 0~1；用字节近似混合，少几次 float→byte
-        int a = (int)(alpha * 255f);
-        if (a <= 0) return;
-        if (a >= 250)
+
+        // 已是清空色：直接按 cover 写
+        if (dst.r == clearColor.r && dst.g == clearColor.g && dst.b == clearColor.b)
         {
-            pixels[i] = new Color32(src.r, src.g, src.b, 255);
+            int a = Mathf.Clamp(Mathf.RoundToInt(cover * 255f), 0, 255);
+            if (a <= 0) return;
+            int inv = 255 - a;
+            pixels[i] = new Color32(
+                (byte)((src.r * a + clearColor.r * inv) / 255),
+                (byte)((src.g * a + clearColor.g * inv) / 255),
+                (byte)((src.b * a + clearColor.b * inv) / 255),
+                255);
             return;
         }
-        int inv = 255 - a;
+
+        // 估现有覆盖（相对清空色），取 max 后再合成
+        float existing = ApproxCover(dst, src);
+        float a = Mathf.Max(existing, cover);
+        if (a <= 0.004f) return;
+        int ia = Mathf.Clamp(Mathf.RoundToInt(a * 255f), 0, 255);
+        int invA = 255 - ia;
         pixels[i] = new Color32(
-            (byte)((src.r * a + dst.r * inv) / 255),
-            (byte)((src.g * a + dst.g * inv) / 255),
-            (byte)((src.b * a + dst.b * inv) / 255),
+            (byte)((src.r * ia + clearColor.r * invA) / 255),
+            (byte)((src.g * ia + clearColor.g * invA) / 255),
+            (byte)((src.b * ia + clearColor.b * invA) / 255),
             255);
+    }
+
+    float ApproxCover(Color32 dst, Color32 src)
+    {
+        // 用与线色通道差最大的一维估覆盖，避免软边被 over 混合啃掉
+        int best = 0;
+        int span = Mathf.Max(1, Mathf.Abs(src.r - clearColor.r));
+        best = Mathf.Max(best, Mathf.Abs(dst.r - clearColor.r) * 255 / span);
+        span = Mathf.Max(1, Mathf.Abs(src.g - clearColor.g));
+        best = Mathf.Max(best, Mathf.Abs(dst.g - clearColor.g) * 255 / span);
+        span = Mathf.Max(1, Mathf.Abs(src.b - clearColor.b));
+        best = Mathf.Max(best, Mathf.Abs(dst.b - clearColor.b) * 255 / span);
+        return Mathf.Clamp01(best / 255f);
     }
 
     void ClearPixels()
@@ -418,6 +438,14 @@ public class Chapter3CurveBackdrop : MonoBehaviour
         if (boundQuad == null || !boundQuad)
             boundQuad = ResolveQuad3();
         if (boundQuad == null) return false;
+
+        if (canvas != null && (canvas.width != TexW || canvas.height != TexH))
+        {
+            Destroy(canvas);
+            canvas = null;
+            pixels = null;
+            clearTemplate = null;
+        }
 
         if (canvas == null)
         {
