@@ -53,8 +53,8 @@ public static class ChapterUtil
         || (IsChapter2 && StatusContant.levelIndex != Chapter2FirstLevelId);
 
     /// <summary>
-    /// 第二/三章不换「普通」、不刷玩法色。
-    /// 第二章外观由 Chapter2BlockStyle（glossy SoftCube）负责；第三章用 Cube0 默认材质。
+    /// 第二/三章不换「普通」材质。
+    /// 第二章外观由 Chapter2BlockStyle（glossy SoftCube）负责；第三章用 Cube0 默认材质且不刷玩法色。
     /// </summary>
     public static bool KeepsPrefabBlockMaterial => IsChapter2 || IsChapter3;
 }

@@ -833,6 +833,15 @@ public static class GameUtils
     {
         if (blockRoot == null) return;
 
+        // 第三章：Cube0 默认材质，不改色、不写 MPB
+        if (ChapterUtil.IsChapter3)
+        {
+            Cube cubeKeep = blockRoot.GetComponent<Cube>();
+            if (cubeKeep != null)
+                cubeKeep.setBlockColorType(GetBlockVisualColor(blockRoot));
+            return;
+        }
+
         if (emissionScale < 0f)
             emissionScale = ThemeEmissionScale;
 
@@ -1521,11 +1530,13 @@ public static class GameUtils
             StatusContant.cubeColor = playColor;
         float playEmis = ForceGrayBlocks ? -1f : 0f;
 
-        // 第一章第 3 关：Cube0 用预制体默认材质，仍刷统一玩法色
+        // 第一章第 3 关 / 第三章：Cube0 预制体默认材质
         if (Cube0GlossyStyle.KeepPrefabMaterial)
         {
             Cube0GlossyStyle.ApplyDefaultVisualOnly(block, colorType, castShadows);
-            ForceSetBlockVisualColor(block.transform, playColor, playEmis);
+            // 第 3 关仍刷统一玩法色；第三章完全保留默认色
+            if (!ChapterUtil.IsChapter3)
+                ForceSetBlockVisualColor(block.transform, playColor, playEmis);
             return;
         }
 
@@ -1536,7 +1547,7 @@ public static class GameUtils
             return;
         }
 
-        // 第三等章：保留 Cube2 材质，仍刷统一玩法色
+        // 第二章等：保留预制体材质，仍刷统一玩法色
         if (ChapterUtil.KeepsPrefabBlockMaterial)
         {
             Renderer[] rs = GetBlockVisualRenderers(block.transform);

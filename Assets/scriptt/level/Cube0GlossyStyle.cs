@@ -4,15 +4,16 @@ using UnityEngine;
 using UnityEngine.Rendering;
 
 /// <summary>
-/// 第一章第 3 关：只用 Cube0 网格，材质保持预制体默认（不再运行时覆写）。
+/// 第一章第 3 关 / 第三章：只用 Cube0 网格，材质保持预制体默认（不再运行时覆写）。
 /// </summary>
 public static class Cube0GlossyStyle
 {
     /// <summary>已停用：不再套 Lit/AO，避免改坏默认材质。</summary>
     public static bool ShouldApply => false;
 
-    /// <summary>第 3 关保留 Cube0 自身材质，不换「普通」、不刷色。</summary>
-    public static bool KeepPrefabMaterial => StatusContant.levelIndex == 3;
+    /// <summary>第 3 关与第三章：保留 Cube0 自身材质，不换「普通」。</summary>
+    public static bool KeepPrefabMaterial =>
+        StatusContant.levelIndex == 3 || ChapterUtil.IsChapter3;
 
     public static bool TryApplyToBlock(GameObject block, BlockColorType colorType, bool castShadows)
     {
