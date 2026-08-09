@@ -6,19 +6,21 @@ using UnityEngine;
 /// <summary>
 /// 第三章相机下 Quad3：消除时从边缘画到对侧屏幕边界的随机曲线；
 /// 普通消除线留在画面上；仅连消/多消后，已画曲线在链结束时一起收回。
+/// CPU 软画到低分辨率纹理：静止时不重绘；伸长时只补画新增段。
 /// 不改场景 YAML，运行时按名字查找 Quad3。
 /// </summary>
 public class Chapter3CurveBackdrop : MonoBehaviour
 {
     const string QuadName = "Quad3";
-    const int TexW = 1280;
-    const int TexH = 720;
-    const int Samples = 96;
+    /// <summary>低分辨率即可，双线性放大；过高会拖垮 CPU 软光栅。</summary>
+    const int TexW = 640;
+    const int TexH = 360;
+    const int Samples = 48;
     const float DrawSeconds = 0.52f;
     const float RetractSeconds = 0.8f;
     /// <summary>线芯半径（像素）；外沿再软边抗锯齿。</summary>
-    const float LineCoreRadius = 2.2f;
-    const float LineSoftEdge = 1.6f;
+    const float LineCoreRadius = 1.4f;
+    const float LineSoftEdge = 1.0f;
 
     static Chapter3CurveBackdrop instance;
 
@@ -26,6 +28,7 @@ public class Chapter3CurveBackdrop : MonoBehaviour
     Material runtimeMat;
     Texture2D canvas;
     Color32[] pixels;
+    Color32[] clearTemplate;
     Color32 clearColor;
     bool active;
     bool retracting;
@@ -39,6 +42,7 @@ public class Chapter3CurveBackdrop : MonoBehaviour
         public Vector2[] pts; // UV 0~1, y 向上
         public Color32 color;
         public float progress; // 0~1 从起点画到对侧边界
+        public float drawn; // 已写入纹理的进度，用于增量绘制
         public float birth;
     }
 
@@ -151,6 +155,9 @@ public class Chapter3CurveBackdrop : MonoBehaviour
     {
         if (!active && !EnsureQuadAndCanvas()) return;
         active = true;
+
+        // 打断收回时纹理已是半截状态，需整幅重画
+        bool needFullRebuild = retracting;
         retracting = false;
 
         Vector2 start = RandomEdgeUv(out int startSide);
@@ -168,8 +175,12 @@ public class Chapter3CurveBackdrop : MonoBehaviour
             pts = pts,
             color = Palette[Random.Range(0, Palette.Length)],
             progress = 0f,
+            drawn = 0f,
             birth = Time.unscaledTime,
         });
+
+        if (needFullRebuild)
+            RebuildAllStrokesToProgress();
     }
 
     void BeginRetract()
@@ -193,7 +204,6 @@ public class Chapter3CurveBackdrop : MonoBehaviour
         }
 
         float dt = Time.unscaledDeltaTime;
-        bool dirty = false;
 
         if (retracting)
         {
@@ -204,9 +214,10 @@ public class Chapter3CurveBackdrop : MonoBehaviour
             {
                 var s = strokes[i];
                 s.progress = p;
+                s.drawn = p;
                 strokes[i] = s;
             }
-            dirty = true;
+
             if (retractT >= 1f)
             {
                 strokes.Clear();
@@ -215,43 +226,80 @@ public class Chapter3CurveBackdrop : MonoBehaviour
                 Upload();
                 return;
             }
+
+            // 收回必须整幅重画（进度变短，无法增量擦除）
+            RebuildAllStrokesToProgress();
+            return;
         }
-        else
+
+        bool grew = false;
+        for (int i = 0; i < strokes.Count; i++)
         {
-            for (int i = 0; i < strokes.Count; i++)
+            var s = strokes[i];
+            if (s.progress >= 1f)
             {
-                var s = strokes[i];
-                if (s.progress >= 1f) continue;
-                float age = Time.unscaledTime - s.birth;
-                s.progress = Mathf.Clamp01(EaseOutCubic(age / DrawSeconds));
-                strokes[i] = s;
-                dirty = true;
+                if (s.drawn < s.progress)
+                {
+                    DrawStrokeRange(s, s.drawn, 1f);
+                    s.drawn = 1f;
+                    strokes[i] = s;
+                    grew = true;
+                }
+                continue;
             }
+
+            float age = Time.unscaledTime - s.birth;
+            float next = Mathf.Clamp01(EaseOutCubic(age / DrawSeconds));
+            if (next <= s.drawn + 0.0005f)
+            {
+                s.progress = next;
+                strokes[i] = s;
+                continue;
+            }
+
+            DrawStrokeRange(s, s.drawn, next);
+            s.progress = next;
+            s.drawn = next;
+            strokes[i] = s;
+            grew = true;
         }
 
-        if (!dirty && strokes.Count == 0) return;
+        // 关键修复：线画满后不再每帧清屏重绘 + 上传（此前消两次就持续卡死）
+        if (grew)
+            Upload();
+    }
 
+    void RebuildAllStrokesToProgress()
+    {
         ClearPixels();
         for (int i = 0; i < strokes.Count; i++)
         {
             var s = strokes[i];
-            if (s.progress <= 0.001f) continue;
-            DrawStroke(s);
+            if (s.progress <= 0.001f)
+            {
+                s.drawn = 0f;
+                strokes[i] = s;
+                continue;
+            }
+            DrawStrokeRange(s, 0f, s.progress);
+            s.drawn = s.progress;
+            strokes[i] = s;
         }
         Upload();
     }
 
-    void DrawStroke(Stroke s)
+    void DrawStrokeRange(Stroke s, float fromT, float toT)
     {
-        float endT = Mathf.Clamp01(s.progress);
-        if (endT <= 0.001f) return;
+        fromT = Mathf.Clamp01(fromT);
+        toT = Mathf.Clamp01(toT);
+        if (toT <= fromT + 0.0005f) return;
 
-        // 按弧长近似多采样，减少折线棱角
-        int steps = Mathf.Max(8, Mathf.CeilToInt(endT * Samples * 2.5f));
-        Vector2 prev = Sample(s.pts, 0f);
+        float span = toT - fromT;
+        int steps = Mathf.Max(2, Mathf.CeilToInt(span * Samples * 1.6f));
+        Vector2 prev = Sample(s.pts, fromT);
         for (int i = 1; i <= steps; i++)
         {
-            float t = endT * (i / (float)steps);
+            float t = fromT + span * (i / (float)steps);
             Vector2 cur = Sample(s.pts, t);
             DrawSoftSegment(prev, cur, s.color);
             prev = cur;
@@ -277,43 +325,51 @@ public class Chapter3CurveBackdrop : MonoBehaviour
         float dx = x1 - x0;
         float dy = y1 - y0;
         float len = Mathf.Sqrt(dx * dx + dy * dy);
-        int steps = Mathf.Max(1, Mathf.CeilToInt(len));
+        // 步长略大于 1px，减少 stamp 次数
+        int steps = Mathf.Max(1, Mathf.CeilToInt(len * 0.75f));
         float inv = 1f / steps;
         float stampR = LineCoreRadius + LineSoftEdge;
 
         for (int i = 0; i <= steps; i++)
         {
             float t = i * inv;
-            float px = x0 + dx * t;
-            float py = y0 + dy * t;
-            StampSoft(px, py, stampR, col);
+            StampSoft(x0 + dx * t, y0 + dy * t, stampR, col);
         }
     }
 
     void StampSoft(float cx, float cy, float radius, Color32 col)
     {
-        int minX = Mathf.Max(0, Mathf.FloorToInt(cx - radius - 1f));
-        int maxX = Mathf.Min(TexW - 1, Mathf.CeilToInt(cx + radius + 1f));
-        int minY = Mathf.Max(0, Mathf.FloorToInt(cy - radius - 1f));
-        int maxY = Mathf.Min(TexH - 1, Mathf.CeilToInt(cy + radius + 1f));
+        int minX = Mathf.Max(0, Mathf.FloorToInt(cx - radius));
+        int maxX = Mathf.Min(TexW - 1, Mathf.CeilToInt(cx + radius));
+        int minY = Mathf.Max(0, Mathf.FloorToInt(cy - radius));
+        int maxY = Mathf.Min(TexH - 1, Mathf.CeilToInt(cy + radius));
         float softStart = LineCoreRadius;
         float softEnd = LineCoreRadius + LineSoftEdge;
+        float softEndSq = softEnd * softEnd;
+        float softStartSq = softStart * softStart;
         float softSpan = Mathf.Max(0.001f, softEnd - softStart);
 
         for (int y = minY; y <= maxY; y++)
         {
             float dy = y + 0.5f - cy;
+            float dySq = dy * dy;
             for (int x = minX; x <= maxX; x++)
             {
                 float dx = x + 0.5f - cx;
-                float dist = Mathf.Sqrt(dx * dx + dy * dy);
-                if (dist >= softEnd) continue;
+                float distSq = dx * dx + dySq;
+                if (distSq >= softEndSq) continue;
 
-                float cover = dist <= softStart
-                    ? 1f
-                    : 1f - Mathf.Clamp01((dist - softStart) / softSpan);
-                // smoothstep
-                cover = cover * cover * (3f - 2f * cover);
+                float cover;
+                if (distSq <= softStartSq)
+                {
+                    cover = 1f;
+                }
+                else
+                {
+                    float dist = Mathf.Sqrt(distSq);
+                    cover = 1f - Mathf.Clamp01((dist - softStart) / softSpan);
+                    cover = cover * cover * (3f - 2f * cover);
+                }
                 if (cover <= 0.004f) continue;
                 BlendPixel(x, y, col, cover);
             }
@@ -324,25 +380,37 @@ public class Chapter3CurveBackdrop : MonoBehaviour
     {
         int i = y * TexW + x;
         Color32 dst = pixels[i];
-        float a = Mathf.Clamp01(alpha);
-        float inv = 1f - a;
+        // alpha 已是 0~1；用字节近似混合，少几次 float→byte
+        int a = (int)(alpha * 255f);
+        if (a <= 0) return;
+        if (a >= 250)
+        {
+            pixels[i] = new Color32(src.r, src.g, src.b, 255);
+            return;
+        }
+        int inv = 255 - a;
         pixels[i] = new Color32(
-            (byte)(src.r * a + dst.r * inv),
-            (byte)(src.g * a + dst.g * inv),
-            (byte)(src.b * a + dst.b * inv),
+            (byte)((src.r * a + dst.r * inv) / 255),
+            (byte)((src.g * a + dst.g * inv) / 255),
+            (byte)((src.b * a + dst.b * inv) / 255),
             255);
     }
 
     void ClearPixels()
     {
-        for (int i = 0; i < pixels.Length; i++)
-            pixels[i] = clearColor;
+        if (clearTemplate != null && clearTemplate.Length == pixels.Length)
+            System.Array.Copy(clearTemplate, pixels, pixels.Length);
+        else
+        {
+            for (int i = 0; i < pixels.Length; i++)
+                pixels[i] = clearColor;
+        }
     }
 
     void Upload()
     {
         canvas.SetPixels32(pixels);
-        canvas.Apply(false);
+        canvas.Apply(false, false);
     }
 
     bool EnsureQuadAndCanvas()
@@ -360,6 +428,9 @@ public class Chapter3CurveBackdrop : MonoBehaviour
             pixels = new Color32[TexW * TexH];
             // 深色底，不抢方块视觉
             clearColor = new Color32(22, 24, 32, 255);
+            clearTemplate = new Color32[TexW * TexH];
+            for (int i = 0; i < clearTemplate.Length; i++)
+                clearTemplate[i] = clearColor;
             ClearPixels();
             Upload();
         }
