@@ -833,8 +833,8 @@ public static class GameUtils
     {
         if (blockRoot == null) return;
 
-        // 第三章：Cube0 默认材质，不改色、不写 MPB
-        if (ChapterUtil.IsChapter3)
+        // 第三章开局：Cube0 默认材质不改色；连消/多消锁定主题色后仍要刷色
+        if (ChapterUtil.IsChapter3 && !ForceGrayBlocks)
         {
             Cube cubeKeep = blockRoot.GetComponent<Cube>();
             if (cubeKeep != null)
@@ -1534,8 +1534,8 @@ public static class GameUtils
         if (Cube0GlossyStyle.KeepPrefabMaterial)
         {
             Cube0GlossyStyle.ApplyDefaultVisualOnly(block, colorType, castShadows);
-            // 第 3 关仍刷统一玩法色；第三章完全保留默认色
-            if (!ChapterUtil.IsChapter3)
+            // 第 3 关刷玩法色；第三章仅在连消/多消锁定主题色后刷色
+            if (!ChapterUtil.IsChapter3 || ForceGrayBlocks)
                 ForceSetBlockVisualColor(block.transform, playColor, playEmis);
             return;
         }
