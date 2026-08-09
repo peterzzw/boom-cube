@@ -4,7 +4,7 @@ using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
-/// 第三章相机下 Quad3：消除时从边缘向屏幕中心画随机曲线；
+/// 第三章相机下 Quad3：消除时从边缘画到对侧屏幕边界的随机曲线；
 /// 连消继续追加；本次落地消除链结束时全部一起收回。
 /// 不改场景 YAML，运行时按名字查找 Quad3。
 /// </summary>
@@ -36,7 +36,7 @@ public class Chapter3CurveBackdrop : MonoBehaviour
     {
         public Vector2[] pts; // UV 0~1, y 向上
         public Color32 color;
-        public float progress; // 0~1 从起点画到中心
+        public float progress; // 0~1 从起点画到对侧边界
         public float birth;
     }
 
@@ -82,7 +82,7 @@ public class Chapter3CurveBackdrop : MonoBehaviour
         instance.Deactivate();
     }
 
-    /// <summary>一次消除：追加一条随机曲线（终点中心）。</summary>
+    /// <summary>一次消除：追加一条随机曲线（终点为对侧屏幕边界）。</summary>
     public static void OnClear(int lineCount, int comboStep)
     {
         if (!ChapterUtil.IsChapter3) return;
@@ -135,10 +135,10 @@ public class Chapter3CurveBackdrop : MonoBehaviour
         active = true;
         retracting = false;
 
-        Vector2 start = RandomEdgeUv();
-        Vector2 end = new Vector2(0.5f, 0.5f);
+        Vector2 start = RandomEdgeUv(out int startSide);
+        Vector2 end = RandomOppositeEdgeUv(startSide);
         Vector2 c1 = RandomControl(start, end);
-        Vector2 mid = Vector2.Lerp(start, end, 0.65f);
+        Vector2 mid = Vector2.Lerp(start, end, 0.5f);
         Vector2 c2 = RandomControl(mid, end);
 
         var pts = new Vector2[Samples + 1];
@@ -450,9 +450,22 @@ public class Chapter3CurveBackdrop : MonoBehaviour
             mr.enabled = on;
     }
 
-    static Vector2 RandomEdgeUv()
+    /// <summary>0 上 / 1 右 / 2 下 / 3 左。</summary>
+    static Vector2 RandomEdgeUv(out int side)
     {
-        int side = Random.Range(0, 4);
+        side = Random.Range(0, 4);
+        return PointOnEdge(side);
+    }
+
+    /// <summary>对侧边界上的随机点（上↔下，左↔右）。</summary>
+    static Vector2 RandomOppositeEdgeUv(int startSide)
+    {
+        int opposite = (startSide + 2) % 4;
+        return PointOnEdge(opposite);
+    }
+
+    static Vector2 PointOnEdge(int side)
+    {
         float m = 0.02f;
         if (side == 0) return new Vector2(Random.Range(m, 1f - m), 1f - m);
         if (side == 1) return new Vector2(1f - m, Random.Range(m, 1f - m));
