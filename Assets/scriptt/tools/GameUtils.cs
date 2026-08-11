@@ -43,9 +43,9 @@ public static class GameUtils
 
     public static string GetBlockVisualNodeName() => BlockVisualNodeName;
 
-    const string IndestructibleTexPath = "Blocks/indestructible_block";
+    /// <summary>不可消除障碍外观：Cube 预制体下的 an 节点。</summary>
+    public const string IndestructibleVisualNodeName = "an";
     const int Level3IndestructibleCount = 4;
-    static Texture2D indestructibleTex;
 
     public static bool IsIndestructible(GameObject block)
     {
@@ -110,70 +110,24 @@ public static class GameUtils
         ClearIndestructibleVisual(block);
     }
 
-    static Texture2D GetIndestructibleTexture()
-    {
-        if (indestructibleTex == null)
-            indestructibleTex = Resources.Load<Texture2D>(IndestructibleTexPath);
-        return indestructibleTex;
-    }
-
-    static Material indestructibleSharedMat;
-
-    static Material GetOrCreateIndestructibleMaterial()
-    {
-        if (indestructibleSharedMat != null) return indestructibleSharedMat;
-        Shader sh = Shader.Find("Universal Render Pipeline/Lit");
-        if (sh == null) sh = Shader.Find("Universal Render Pipeline/Unlit");
-        if (sh == null) sh = Shader.Find("Unlit/Texture");
-        if (sh == null) sh = Shader.Find("Sprites/Default");
-        indestructibleSharedMat = new Material(sh);
-        indestructibleSharedMat.name = "IndestructibleBlockMat";
-        Texture2D tex = GetIndestructibleTexture();
-        if (tex != null)
-        {
-            if (indestructibleSharedMat.HasProperty("_BaseMap"))
-                indestructibleSharedMat.SetTexture("_BaseMap", tex);
-            if (indestructibleSharedMat.HasProperty("_MainTex"))
-                indestructibleSharedMat.SetTexture("_MainTex", tex);
-        }
-        if (indestructibleSharedMat.HasProperty("_BaseColor"))
-            indestructibleSharedMat.SetColor("_BaseColor", Color.white);
-        if (indestructibleSharedMat.HasProperty("_Color"))
-            indestructibleSharedMat.SetColor("_Color", Color.white);
-        if (indestructibleSharedMat.HasProperty("_Metallic"))
-            indestructibleSharedMat.SetFloat("_Metallic", 0.05f);
-        if (indestructibleSharedMat.HasProperty("_Smoothness"))
-            indestructibleSharedMat.SetFloat("_Smoothness", 0.25f);
-        if (indestructibleSharedMat.HasProperty("_EmissionColor"))
-        {
-            indestructibleSharedMat.SetColor("_EmissionColor", Color.black);
-            indestructibleSharedMat.DisableKeyword("_EMISSION");
-        }
-        return indestructibleSharedMat;
-    }
-
+    /// <summary>不可消除：只亮 Cube/an，保持预制体自带材质。</summary>
     public static void ApplyIndestructibleVisual(GameObject block)
     {
         if (block == null) return;
-        try { ShowBlockVisual(block.transform); } catch { /* ignore */ }
-
-        Material mat = GetOrCreateIndestructibleMaterial();
-        Cube cube = block.GetComponent<Cube>();
-        foreach (Renderer renderer in GetBlockVisualRenderers(block.transform))
+        Transform root = block.transform;
+        Transform an = root.Find(IndestructibleVisualNodeName);
+        if (an == null)
         {
-            if (renderer == null) continue;
-            renderer.enabled = true;
-            renderer.SetPropertyBlock(null);
-            if (cube != null && cube.indestructibleRestoreMat == null)
-                cube.indestructibleRestoreMat = renderer.sharedMaterial;
-            renderer.sharedMaterial = mat;
+            Debug.LogWarning("[GameUtils] 找不到不可消除外观节点 an");
+            return;
         }
 
-        if (cube != null)
+        ShowOnlyChild(root, IndestructibleVisualNodeName);
+        an.gameObject.SetActive(true);
+        foreach (Renderer renderer in an.GetComponentsInChildren<Renderer>(true))
         {
-            cube.setBlockColorType(new Color(0.15f, 0.15f, 0.16f, 1f));
-            cube.hasPrefabRestColor = true;
-            cube.prefabRestColor = new Color(0.15f, 0.15f, 0.16f, 1f);
+            if (renderer != null)
+                renderer.enabled = true;
         }
     }
 
@@ -181,16 +135,11 @@ public static class GameUtils
     {
         if (block == null) return;
         Cube cube = block.GetComponent<Cube>();
-        Material restore = cube != null ? cube.indestructibleRestoreMat : null;
-        foreach (Renderer renderer in GetBlockVisualRenderers(block.transform))
-        {
-            if (renderer == null) continue;
-            renderer.SetPropertyBlock(null);
-            if (restore != null)
-                renderer.sharedMaterial = restore;
-        }
         if (cube != null)
             cube.indestructibleRestoreMat = null;
+        // isIndestructible 已清时，恢复当前关卡正常外观
+        if (!IsIndestructible(block))
+            ShowBlockVisual(block.transform);
     }
 
     public static List<Vector3> points = new List<Vector3>();
@@ -818,6 +767,13 @@ public static class GameUtils
         if (blockRoot == null)
             return null;
 
+        if (IsIndestructible(blockRoot))
+        {
+            Transform an = blockRoot.Find(IndestructibleVisualNodeName);
+            if (an != null)
+                return an;
+        }
+
         string preferred = GetBlockVisualNodeName();
         Transform visual = blockRoot.Find(preferred);
         if (visual != null)
@@ -839,6 +795,15 @@ public static class GameUtils
 
     public static void ShowBlockVisual(Transform blockRoot)
     {
+        if (blockRoot == null)
+            return;
+
+        if (IsIndestructible(blockRoot))
+        {
+            ApplyIndestructibleVisual(blockRoot.gameObject);
+            return;
+        }
+
         Transform visual = GetBlockVisualRoot(blockRoot);
         if (visual == null)
             return;
