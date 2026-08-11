@@ -326,6 +326,14 @@ public class FakeLoadingBarManager : MonoBehaviour
             rt.anchoredPosition = new Vector2(0f, TipPreviewTopY);
             rt.sizeDelta = new Vector2(TipPreviewSize, TipPreviewSize);
             rt.localScale = Vector3.one;
+
+            // 外圈亮边，黑底说明页上不 dig 进背景
+            var outline = go.GetComponent<Outline>();
+            if (outline == null)
+                outline = go.AddComponent<Outline>();
+            outline.effectColor = new Color(1f, 0.92f, 0.2f, 0.85f);
+            outline.effectDistance = new Vector2(3f, -3f);
+            outline.useGraphicAlpha = true;
         }
 
         tipPreviewImage.gameObject.SetActive(true);
@@ -340,23 +348,142 @@ public class FakeLoadingBarManager : MonoBehaviour
         if (tipPreviewSprite != null)
             return tipPreviewSprite;
 
-        tipPreviewSprite = Resources.Load<Sprite>(TipPreviewResource);
-        if (tipPreviewSprite != null)
-            return tipPreviewSprite;
-
         var tex = Resources.Load<Texture2D>(TipPreviewResource);
         if (tex != null)
         {
-            tipPreviewSprite = Sprite.Create(
-                tex,
-                new Rect(0f, 0f, tex.width, tex.height),
-                new Vector2(0.5f, 0.5f),
-                100f);
+            tipPreviewSprite = CreateBrightenedTipSprite(tex);
+            if (tipPreviewSprite != null)
+                return tipPreviewSprite;
+        }
+
+        var asSprite = Resources.Load<Sprite>(TipPreviewResource);
+        if (asSprite != null && asSprite.texture != null)
+        {
+            tipPreviewSprite = CreateBrightenedTipSprite(asSprite.texture);
+            if (tipPreviewSprite != null)
+                return tipPreviewSprite;
+            tipPreviewSprite = asSprite;
             return tipPreviewSprite;
         }
 
-        Debug.LogWarning($"[FakeLoadingBarManager] 找不到不可消除预览图 Resources/{TipPreviewResource}");
-        return null;
+        tipPreviewSprite = CreateProceduralBrightTipSprite(256);
+        if (tipPreviewSprite == null)
+            Debug.LogWarning($"[FakeLoadingBarManager] 找不到不可消除预览图 Resources/{TipPreviewResource}");
+        return tipPreviewSprite;
+    }
+
+    /// <summary>深灰底+黑禁止符对比太低；提亮底板、禁止符改亮黄。</summary>
+    static Sprite CreateBrightenedTipSprite(Texture2D src)
+    {
+        if (src == null) return null;
+
+        Texture2D readable = src;
+        if (!src.isReadable)
+        {
+            try
+            {
+                var rt = RenderTexture.GetTemporary(src.width, src.height, 0, RenderTextureFormat.ARGB32);
+                Graphics.Blit(src, rt);
+                var prev = RenderTexture.active;
+                RenderTexture.active = rt;
+                readable = new Texture2D(src.width, src.height, TextureFormat.RGBA32, false);
+                readable.ReadPixels(new Rect(0, 0, src.width, src.height), 0, 0);
+                readable.Apply(false, false);
+                RenderTexture.active = prev;
+                RenderTexture.ReleaseTemporary(rt);
+            }
+            catch
+            {
+                return CreateProceduralBrightTipSprite(256);
+            }
+        }
+
+        int w = readable.width;
+        int h = readable.height;
+        var pixels = readable.GetPixels32();
+        var outTex = new Texture2D(w, h, TextureFormat.RGBA32, false);
+        outTex.filterMode = FilterMode.Bilinear;
+        outTex.wrapMode = TextureWrapMode.Clamp;
+
+        // 亮灰底板 + 亮黄禁止符，黑底 tip 页上可读
+        var brightBg = new Color32(168, 174, 186, 255);
+        var brightFg = new Color32(255, 230, 40, 255);
+
+        for (int i = 0; i < pixels.Length; i++)
+        {
+            Color32 c = pixels[i];
+            if (c.a < 8)
+            {
+                pixels[i] = new Color32(0, 0, 0, 0);
+                continue;
+            }
+
+            float lum = (c.r * 0.299f + c.g * 0.587f + c.b * 0.114f) / 255f;
+            // 原图：符号更黑，底板略亮
+            pixels[i] = lum < 0.22f ? brightFg : brightBg;
+        }
+
+        outTex.SetPixels32(pixels);
+        outTex.Apply(false, true);
+        if (readable != src)
+            Object.Destroy(readable);
+
+        return Sprite.Create(outTex, new Rect(0f, 0f, w, h), new Vector2(0.5f, 0.5f), 100f);
+    }
+
+    static Sprite CreateProceduralBrightTipSprite(int size)
+    {
+        size = Mathf.Clamp(size, 64, 512);
+        var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+        tex.filterMode = FilterMode.Bilinear;
+        var pixels = new Color32[size * size];
+
+        var bg = new Color32(168, 174, 186, 255);
+        var fg = new Color32(255, 230, 40, 255);
+        var clear = new Color32(0, 0, 0, 0);
+
+        float cx = (size - 1) * 0.5f;
+        float cy = (size - 1) * 0.5f;
+        float half = size * 0.5f - 1f;
+        float corner = size * 0.14f;
+        float ringOuter = size * 0.34f;
+        float ringInner = size * 0.24f;
+        float slashHalfW = size * 0.055f;
+
+        for (int y = 0; y < size; y++)
+        {
+            for (int x = 0; x < size; x++)
+            {
+                float dx = x - cx;
+                float dy = y - cy;
+
+                float qx = Mathf.Abs(dx) - (half - corner);
+                float qy = Mathf.Abs(dy) - (half - corner);
+                float sdf;
+                if (qx > 0f && qy > 0f)
+                    sdf = Mathf.Sqrt(qx * qx + qy * qy) - corner;
+                else
+                    sdf = Mathf.Max(qx, qy);
+
+                if (sdf > 0f)
+                {
+                    pixels[y * size + x] = clear;
+                    continue;
+                }
+
+                float r = Mathf.Sqrt(dx * dx + dy * dy);
+                bool onRing = r <= ringOuter && r >= ringInner;
+                float proj = (dx + dy) * 0.70710678f;
+                float along = (-dx + dy) * 0.70710678f;
+                bool onSlash = Mathf.Abs(proj) <= slashHalfW && Mathf.Abs(along) <= ringOuter * 0.92f;
+
+                pixels[y * size + x] = (onRing || onSlash) ? fg : bg;
+            }
+        }
+
+        tex.SetPixels32(pixels);
+        tex.Apply(false, true);
+        return Sprite.Create(tex, new Rect(0f, 0f, size, size), new Vector2(0.5f, 0.5f), 100f);
     }
 
     void OnTipNextClicked()
