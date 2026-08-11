@@ -5,8 +5,8 @@ using UnityEngine;
 using UnityEngine.UI;
 
 /// <summary>
-/// 全局崩塌：屏幕色带从上往下铺满随机色，到底时轻微回弹，再淡出。
-/// 运行时 Overlay，不改场景。
+/// 第三章全局崩塌：屏幕色带从上往下铺满随机色，到底时轻微回弹，再淡出。
+/// 其它章节不触发。运行时 Overlay，不改场景。
 /// </summary>
 public class CollapseColorWashFx : MonoBehaviour
 {
@@ -40,9 +40,11 @@ public class CollapseColorWashFx : MonoBehaviour
         return instance;
     }
 
-    /// <summary>崩塌下落开始时调用。</summary>
+    /// <summary>崩塌下落开始时调用（仅第三章）。</summary>
     public static void Play()
     {
+        if (!ChapterUtil.IsChapter3)
+            return;
         Ensure().PlayInternal();
     }
 
