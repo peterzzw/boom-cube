@@ -3451,23 +3451,24 @@ public class PlayerController : MonoBehaviour
         FastDropAccelSfx.Start();
     }
 
-    /// <summary>长按加速倍率（定稿，不读本地存档）。</summary>
+    /// <summary>兼容旧名：按 ↓ 已改为固定速度，不再按自然下落倍率加速。</summary>
     public const float FastDropAccelMul = 120f;
 
-    /// <summary>长按加速中：按定稿倍率重算 down1_speed。</summary>
+    /// <summary>
+    /// 按 ↓ 下落固定每帧位移（全关统一，与自然下落 downSpeed1 无关）。
+    /// 数值对齐原先「基准 0.02 × 120」的手感。
+    /// </summary>
+    public const float FastDropFixedSpeed = 0.02f * FastDropAccelMul;
+
+    /// <summary>按 ↓ 中：写入固定下落速度（不读关卡 downSpeed1）。</summary>
     public void RefreshFastDropAccelSpeed()
     {
         if (!fastDropAccelActive)
             return;
-        float baseSpeed = StatusContant.down1_speedTemp > 0.0001f
-            ? StatusContant.down1_speedTemp
-            : StatusContant.down1_speed / Mathf.Max(1f, FastDropAccelMul);
-        if (baseSpeed <= 0.0001f)
-            baseSpeed = 0.02f;
-        StatusContant.down1_speed = baseSpeed * FastDropAccelMul;
+        StatusContant.down1_speed = FastDropFixedSpeed;
     }
 
-    /// <summary>长按加速：连续下落；大步长拆成小步进，避免穿模导致落地链卡死。</summary>
+    /// <summary>按 ↓：固定速度连续下落；大步长拆成小步进，避免穿模导致落地链卡死。</summary>
     void ApplyFastDropAccelFall()
     {
         if (StatusContant.GAMESTATUS != 1 || clones == null || clones.Count == 0)
@@ -3479,7 +3480,7 @@ public class PlayerController : MonoBehaviour
             return;
         }
 
-        float remaining = Mathf.Max(0f, StatusContant.down1_speed);
+        float remaining = FastDropFixedSpeed;
         // checkBoom 只认约 1 格内接触；单帧掉太多会穿堆叠/漏落地
         const float MaxSubStep = 0.35f;
         while (remaining > 0.0001f && StatusContant.GAMESTATUS == 1)
@@ -3508,7 +3509,7 @@ public class PlayerController : MonoBehaviour
     }
 
     /// <summary>
-    /// 按下 ↓：立刻加速下落，松手也不停，一直落到落地。
+    /// 按下 ↓：立刻以固定速度下落，松手也不停，一直落到落地。
     /// 落地后若仍按住，需先松手再认下一次按下。
     /// </summary>
     void UpdateFastDropTapHold()
@@ -3540,7 +3541,7 @@ public class PlayerController : MonoBehaviour
             && clones != null && clones.Count > 0
             && !fastDropAccelActive;
 
-        // 按下沿：立刻加速，直到落地（松手不取消）
+        // 按下沿：立刻以固定速度下落，直到落地（松手不取消）
         if (canStartDrop && physicallyHeld && !fastDropKeyHeld)
         {
             fastDropKeyHeld = true;
