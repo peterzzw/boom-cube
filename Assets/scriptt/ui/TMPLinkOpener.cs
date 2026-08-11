@@ -28,7 +28,7 @@ public class TMPLinkOpener :
             if (linkID == "steam")
             {
                 Application.OpenURL(
-                    "https://store.steampowered.com/app/3687010/Boom_Cube?utm_source=demo"
+                    DemoGate.SteamStoreUrl
                 );
             }
         }

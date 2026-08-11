@@ -16,7 +16,7 @@ public static class DemoGate
     public const int LevelsPerOpenChapter = 3;
 
     public const string SteamStoreUrl =
-        "https://store.steampowered.com/app/3687010/Boom_Cube?utm_source=demo";
+        "https://store.steampowered.com/app/3687010/Boom_Cube/";
 
     public static bool IsChapterOpen(int chapterIndex0)
     {
