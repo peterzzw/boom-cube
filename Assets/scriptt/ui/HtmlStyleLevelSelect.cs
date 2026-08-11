@@ -1154,6 +1154,11 @@ public class HtmlStyleLevelSelect : MonoBehaviour
                 RefreshLevelVisuals();
                 RefreshDetail();
                 ApplyFocusVisual();
+
+                // 前三章试玩未开放关（完整版）：点选即跳转 Steam
+                int id = chapterIndex * 10 + li + 1;
+                if (GetStatus(id) == "full")
+                    DemoGate.OpenSteamPage();
             });
 
             levelCells.Add(cell);
@@ -1266,7 +1271,13 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         if (chapterDisTmp != null) chapterDisTmp.text = ChapterDis(chapterIndex);
         if (levelNoTmp != null) levelNoTmp.text = L("Info_LevelNo", id);
         if (levelChapterTmp != null) levelChapterTmp.text = ChapterTitle(chapterIndex);
-        if (levelTipTmp != null) levelTipTmp.text = ChapterTip(chapterIndex);
+        if (levelTipTmp != null)
+        {
+            if (st == "full")
+                levelTipTmp.text = L("Info_MengCeng_1");
+            else
+                levelTipTmp.text = ChapterTip(chapterIndex);
+        }
         if (levelStatusTmp != null)
         {
             levelStatusTmp.text = StatusLabel(st);
@@ -1280,27 +1291,31 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         }
 
         bool coming = DemoGate.IsChapterComingSoon(chapterIndex);
-        bool can = !coming && st != "locked" && st != "full";
-        if (playBtn != null) playBtn.interactable = can || coming;
+        bool isFull = st == "full";
+        bool canPlay = !coming && (st == "open" || st == "done");
+        bool canSteam = coming || isFull;
+        if (playBtn != null) playBtn.interactable = canPlay || canSteam;
         if (playLabelTmp != null)
         {
-            if (coming)
+            if (canSteam)
                 playLabelTmp.text = L("Select_DemoGoSteam");
-            else if (st == "full")
-                playLabelTmp.text = L("Select_DemoFullOnly");
             else
                 playLabelTmp.text = st == "locked" ? L("Info_Togame_1")
                     : st == "done" ? L("Select_Replay")
                     : L("Select_Play");
-            playLabelTmp.color = (can || coming) ? new Color(0.04f, 0.05f, 0.06f) : new Color(0.54f, 0.57f, 0.61f);
+            playLabelTmp.color = (canPlay || canSteam)
+                ? new Color(0.04f, 0.05f, 0.06f)
+                : new Color(0.54f, 0.57f, 0.61f);
         }
         if (playImg != null)
         {
-            playImg.sprite = (can || coming) ? playGrad : playDisabled;
+            playImg.sprite = (canPlay || canSteam) ? playGrad : playDisabled;
             playImg.color = Color.white;
         }
         if (playShadow != null)
-            playShadow.color = (can || coming) ? new Color(0.56f, 0.47f, 0f, 1f) : new Color(0.15f, 0.16f, 0.18f, 0.5f);
+            playShadow.color = (canPlay || canSteam)
+                ? new Color(0.56f, 0.47f, 0f, 1f)
+                : new Color(0.15f, 0.16f, 0.18f, 0.5f);
 
         RefreshDemoOverlay();
     }
