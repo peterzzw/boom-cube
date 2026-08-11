@@ -214,9 +214,6 @@ public class UIManager : MonoBehaviour
         // 第三章限时条自有 Canvas，开局 Strip UI 时不能关掉
         if (n.Contains("Chapter3TimerBar"))
             return true;
-        // fangda 画中画
-        if (n.Contains("FangdaPip"))
-            return true;
         return canvas.GetComponent("KeepAliveDuringGameplay") != null;
     }
 
