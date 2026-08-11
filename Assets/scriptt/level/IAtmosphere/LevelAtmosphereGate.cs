@@ -4,7 +4,7 @@ using UnityEngine;
 
 /// <summary>
 /// 关卡气氛隔离。
-/// 第一章：第 1 关黑底 / 第 2 关雾林视频 / 第 3 关雨滴玻璃。
+/// 第一章：第 1 关黑底 / 第 2、3 关雾林视频（同款场景）。
 /// 第二章第 1 关（11）：静图轮换 + 原第 5 关环境根 house（scenes[1]），藏 house4。
 /// 第二章其它关：纯黑背景并藏环境。
 /// </summary>
@@ -23,13 +23,14 @@ public static class LevelAtmosphereGate
                 return false;
             if (ChapterUtil.UsesEnergyGroveAtmosphere)
                 return false;
-            if (UsesRainGlassAtmosphere || UsesLevel5PhotoAtmosphere)
+            if (UsesLevel5PhotoAtmosphere)
                 return false;
             if (ChapterUtil.PlaysLikeChapter1Level2)
                 return true;
             if (!ChapterUtil.IsChapter1)
                 return false;
-            return StatusContant.levelIndex > 1;
+            // 第 2、3 关共用雾林场景
+            return StatusContant.levelIndex >= 2;
         }
     }
 
@@ -42,9 +43,8 @@ public static class LevelAtmosphereGate
     public static bool UsesBlackVoidBackdrop =>
         !EndlessMode.Active && ChapterUtil.UsesBlackVoidBackdrop;
 
-    /// <summary>第一章第 3 关：背景 Quad 雨滴玻璃。</summary>
-    public static bool UsesRainGlassAtmosphere =>
-        !EndlessMode.Active && ChapterUtil.IsChapter1 && StatusContant.levelIndex == 3;
+    /// <summary>雨滴玻璃已停用：第 3 关场景与第 2 关一致走雾林。</summary>
+    public static bool UsesRainGlassAtmosphere => false;
 
     /// <summary>第二章第 1 关（11）：背景静图轮换（原第 5 关效果）。</summary>
     public static bool UsesLevel5PhotoAtmosphere =>
@@ -113,8 +113,7 @@ public static class LevelAtmosphereGate
         VictoryScreenFx.Hide();
         AtmosphereOverlayFx.ResumeForGameplay();
         ScreenWaterRippleFx.ResumeForGameplay();
-        bool waterRippleAuto = fog
-            || (ChapterUtil.IsChapter1 && StatusContant.levelIndex == 3);
+        bool waterRippleAuto = fog;
         ScreenWaterRippleFx.SetAutoEnabled(waterRippleAuto);
 
         ScreenRainGlassFx.SetEnabled(false);

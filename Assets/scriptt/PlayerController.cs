@@ -3182,14 +3182,17 @@ public class PlayerController : MonoBehaviour
     }
     /// <summary>
     /// 整件刚体能下落的格数：四个块整体下移，直到贴地或撞到已落块。
+    /// 经典步进（moveType=2）按 0.5 格算；连续下滑按 1 格算。
     /// </summary>
     int GetLandingDropSteps()
     {
         if (clones == null || clones.Count == 0)
             return 0;
 
+        float step = GetGhostFallStep();
+        int maxSteps = StatusContant.moveType == 2 ? 80 : 40;
         int drop = 0;
-        for (int d = 1; d <= 40; d++)
+        for (int d = 1; d <= maxSteps; d++)
         {
             bool canDrop = true;
             foreach (GameObject clone in clones)
@@ -3198,8 +3201,8 @@ public class PlayerController : MonoBehaviour
                     continue;
 
                 Vector3 p = clone.transform.position;
-                float landY = Mathf.Round(p.y) - d;
-                if (landY < 0f)
+                float landY = SnapGhostY(p.y) - d * step;
+                if (landY < -0.01f)
                 {
                     canDrop = false;
                     break;
@@ -3207,13 +3210,14 @@ public class PlayerController : MonoBehaviour
 
                 float tx = Mathf.Round(p.x);
                 float tz = Mathf.Round(p.z);
+                float landKey = SnapGhostY(landY);
                 foreach (GameObject block in blocks)
                 {
                     if (block == null || clones.Contains(block))
                         continue;
                     Vector3 bp = block.transform.position;
                     if (Mathf.Round(bp.x) == tx
-                        && Mathf.Round(bp.y) == landY
+                        && Mathf.Abs(SnapGhostY(bp.y) - landKey) < 0.01f
                         && Mathf.Round(bp.z) == tz)
                     {
                         canDrop = false;
@@ -3230,6 +3234,19 @@ public class PlayerController : MonoBehaviour
         }
 
         return drop;
+    }
+
+    static float GetGhostFallStep()
+    {
+        // 经典俄罗斯：每次掉 0.5；其它模式按整格预览
+        return StatusContant.moveType == 2 ? 0.5f : 1f;
+    }
+
+    static float SnapGhostY(float y)
+    {
+        if (StatusContant.moveType == 2)
+            return Mathf.Round(y * 2f) * 0.5f;
+        return Mathf.Round(y);
     }
 
     void updateTS(){
@@ -3258,6 +3275,7 @@ public class PlayerController : MonoBehaviour
             return;
         }
 
+        float step = GetGhostFallStep();
         int index = 0;
         foreach (GameObject clone in clones)
         {
@@ -3270,8 +3288,8 @@ public class PlayerController : MonoBehaviour
             tsCube.SetActive(true);
 
             Vector3 p = clone.transform.position;
-            float landY = Mathf.Round(p.y) - drop;
-            tsCube.transform.position = new Vector3(p.x, landY, p.z);
+            float landY = SnapGhostY(p.y) - drop * step;
+            tsCube.transform.position = new Vector3(Mathf.Round(p.x), landY, Mathf.Round(p.z));
             tsCube.transform.rotation = clone.transform.rotation;
 
             index++;
@@ -3683,9 +3701,6 @@ public class PlayerController : MonoBehaviour
                 else if (!clearTutorialPauseAutoFall)
                     autoDownType2();
                 hideOrShow();
-                if (StatusContant.GAMESTATUS == 1
-                    || ((Level1.IsClearTutorialRunning || Level1.IsMoveKeyGuideRunning) && clones.Count > 0))
-                    updateTS();
             // }else{
             // autoDown();
             // }
@@ -3848,6 +3863,11 @@ public class PlayerController : MonoBehaviour
                 boxIndex %= randomArray.Count;
                 changeCube();
             }
+
+            // 经典步进下落：必须在本帧位移/变形之后再算幽灵落点，否则半格 Y 会算偏
+            if (StatusContant.GAMESTATUS == 1
+                || ((Level1.IsClearTutorialRunning || Level1.IsMoveKeyGuideRunning) && clones != null && clones.Count > 0))
+                updateTS();
         }
         
         if (Input.GetKey(GameUtils.GetKeyForAction("roteleft")) && InputStatus.GetKey("roteleft"))

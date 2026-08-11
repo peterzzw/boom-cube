@@ -149,9 +149,7 @@ public class ScreenWaterRippleFx : MonoBehaviour
     void TryAutoDrop()
     {
         bool fog = LevelAtmosphereGate.UsesDawnFogAtmosphere;
-        // 自动水滴只跟第 3 关雨夜，不跟第 5 关（第 5 关只共用玻璃面板）
-        bool rainGlassL3 = ChapterUtil.IsChapter1 && StatusContant.levelIndex == 3;
-        if (!fog && !rainGlassL3)
+        if (!fog)
             return;
 
         if (fog)
@@ -177,10 +175,7 @@ public class ScreenWaterRippleFx : MonoBehaviour
 
     void ScheduleNextAutoDrop()
     {
-        bool rain = ChapterUtil.IsChapter1 && StatusContant.levelIndex == 3;
-        float min = rain ? RainAutoIntervalMin : AutoIntervalMin;
-        float max = rain ? RainAutoIntervalMax : AutoIntervalMax;
-        nextAutoDropAt = Time.unscaledTime + Random.Range(min, max);
+        nextAutoDropAt = Time.unscaledTime + Random.Range(AutoIntervalMin, AutoIntervalMax);
     }
 
     public static void TriggerRandomDrop()
@@ -243,12 +238,11 @@ public class ScreenWaterRippleFx : MonoBehaviour
         if (drumClip == null)
             return;
 
-        // 第一章第 3 关：水波必带音阶鼓；其它关若有水波则轻带一层
-        bool emphasize = ChapterUtil.IsChapter1 && StatusContant.levelIndex == 3;
+        // 雾林水波：轻带一层音阶鼓
         float hz = ScaleHz[Mathf.Clamp(scaleStep, 0, ScaleHz.Length - 1)];
         float pitch = Mathf.Clamp(hz / DrumBaseHz, 0.55f, 2.4f);
         drumSource.pitch = pitch;
-        float vol = emphasize ? Random.Range(0.72f, 0.92f) : Random.Range(0.35f, 0.5f);
+        float vol = Random.Range(0.35f, 0.5f);
         drumSource.PlayOneShot(drumClip, vol);
 
         // 音阶上下来回走，听起来像缓缓爬坡的鼓点
