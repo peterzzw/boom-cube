@@ -27,13 +27,13 @@ public static class GameUtils
     };
 
     /// <summary>
-    /// 第一章第 3 关 / 第三章：Cube0；其余第一章 / 第二章：Cube1 / Cube2 另有分支。
+    /// 第三章：Cube0；第二章：Cube2；其余第一章（含第 3 关）：Cube1。
     /// </summary>
     public static string BlockVisualNodeName
     {
         get
         {
-            if (StatusContant.levelIndex == 3 || ChapterUtil.IsChapter3)
+            if (ChapterUtil.IsChapter3)
                 return Chapter1Level3BlockVisualNodeName;
             if (ChapterUtil.IsChapter2)
                 return Chapter2BlockVisualNodeName;
@@ -1689,12 +1689,12 @@ public static class GameUtils
             StatusContant.cubeColor = playColor;
         float playEmis = ForceGrayBlocks ? -1f : 0f;
 
-        // 第一章第 3 关 / 第三章：Cube0 预制体默认材质
+        // 第三章：Cube0 预制体默认材质
         if (Cube0GlossyStyle.KeepPrefabMaterial)
         {
             Cube0GlossyStyle.ApplyDefaultVisualOnly(block, colorType, castShadows);
-            // 第 3 关刷玩法色；第三章仅在连消/多消锁定主题色后刷色
-            if (!ChapterUtil.IsChapter3 || ForceGrayBlocks)
+            // 第三章仅在连消/多消锁定主题色后刷色
+            if (ForceGrayBlocks)
                 ForceSetBlockVisualColor(block.transform, playColor, playEmis);
             return;
         }
