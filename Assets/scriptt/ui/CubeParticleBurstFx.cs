@@ -9,6 +9,7 @@ using UnityEngine.Rendering.Universal;
 /// 严格对齐 demos/cube-particle-burst.html 的 ParticleBurst：
 /// 体内采样、球面飞散、重力 8.5、阻力 e^(-2.2dt)、落地反弹；
 /// 软圆点 Additive；定稿参数：Count20 / Force80 / Size0.386 / Halo2.95 / Bloom0.34·2·1。
+/// 粒子外形已改为软边正方形（其它物理/Bloom 不变）。
 /// </summary>
 public class CubeParticleBurstFx : MonoBehaviour
 {
@@ -96,7 +97,7 @@ public class CubeParticleBurstFx : MonoBehaviour
         // 根节点必须在世界里，不能挂相机/cMain
         DetachFromCameraRig();
 
-        softTex = MakeCircleParticleTexture(64);
+        softTex = MakeSquareParticleTexture(64);
         mat = MakeAdditiveMat(softTex);
 
         var go = new GameObject("DemoPoints");
@@ -166,10 +167,10 @@ public class CubeParticleBurstFx : MonoBehaviour
     }
 
     /// <summary>
-    /// 圆心软点贴图。Additive(One/One) 几乎不读 alpha，
-    /// 圆形衰减必须写在 RGB 上，否则会整片发亮变成方块。
+    /// 软边正方形贴图（切比雪夫距离）。Additive(One/One) 几乎不读 alpha，
+    /// 衰减写在 RGB 上，边缘才不会整片发亮。
     /// </summary>
-    static Texture2D MakeCircleParticleTexture(int size)
+    static Texture2D MakeSquareParticleTexture(int size)
     {
         var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
         tex.wrapMode = TextureWrapMode.Clamp;
@@ -179,18 +180,21 @@ public class CubeParticleBurstFx : MonoBehaviour
         for (int y = 0; y < size; y++)
         for (int x = 0; x < size; x++)
         {
-            float t = Mathf.Clamp01(Mathf.Sqrt((x - cx) * (x - cx) + (y - cx) * (y - cx)) / maxR);
+            // 正方形距离：max(|dx|,|dy|)
+            float t = Mathf.Clamp01(Mathf.Max(Mathf.Abs(x - cx), Mathf.Abs(y - cx)) / maxR);
             float a;
-            // 核心更饱满，边缘仍软衰减 → Additive 更亮
+            // 与原先圆形同一套软边曲线，只改外形
             if (t < 0.22f) a = Mathf.Lerp(1f, 0.95f, t / 0.22f);
             else if (t < 0.5f) a = Mathf.Lerp(0.95f, 0.35f, (t - 0.22f) / 0.28f);
             else a = Mathf.Lerp(0.35f, 0f, (t - 0.5f) / 0.5f);
-            // RGB 和 A 都按圆形衰减，Additive 才会看见圆
             tex.SetPixel(x, y, new Color(a, a, a, a));
         }
         tex.Apply(false, true);
         return tex;
     }
+
+    /// <summary>兼容旧名：现为正方形软边粒子。</summary>
+    static Texture2D MakeCircleParticleTexture(int size) => MakeSquareParticleTexture(size);
 
     /// <summary>避免被挂到 MainCamera / cMain 下，镜头一动粒子就跟着跑。</summary>
     void DetachFromCameraRig()
