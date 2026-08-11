@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 boom-cube contributors
 using System.Collections;
+using System.Collections.Generic;
 using DG.Tweening;
 using UnityEngine;
 using UnityEngine.UI;
@@ -62,6 +63,8 @@ public class FakeLoadingBarManager : MonoBehaviour
     bool fillWasEnabled = true;
 
     bool tipAdvanceStarted;
+    readonly Dictionary<LocalizedText, string> tipKeySnapshot = new Dictionary<LocalizedText, string>();
+    readonly Dictionary<GameObject, bool> tipActiveSnapshot = new Dictionary<GameObject, bool>();
 
     Transform stageRoot;
     Camera cubeCam;
@@ -140,6 +143,14 @@ public class FakeLoadingBarManager : MonoBehaviour
             overlayCanvas.gameObject.SetActive(false);
     }
 
+    /// <summary>第 1 / 第 3 关：进关前全屏说明页（场景 redme，非弹窗）。</summary>
+    static bool NeedsPreLoadingTipPage()
+    {
+        if (EndlessMode.Active) return false;
+        int lv = StatusContant.levelIndex;
+        return lv == 1 || lv == 3;
+    }
+
     /// <summary>
     /// tip 面板：关掉 TMP 射线阻挡、按钮置顶，并绑到 Instance.goon。
     /// </summary>
@@ -147,6 +158,8 @@ public class FakeLoadingBarManager : MonoBehaviour
     {
         GameObject tip = redme != null ? redme : (Instance != null ? Instance.redme : null);
         if (tip == null) return;
+
+        ApplyTipContentForCurrentLevel();
 
         var graphics = tip.GetComponentsInChildren<UnityEngine.UI.Graphic>(true);
         for (int i = 0; i < graphics.Length; i++)
@@ -168,6 +181,62 @@ public class FakeLoadingBarManager : MonoBehaviour
             btn.interactable = true;
             btn.onClick.RemoveAllListeners();
             btn.onClick.AddListener(OnTipNextClicked);
+        }
+    }
+
+    /// <summary>
+    /// 复用第 1 关全屏 tip：按关卡切换 LocalizedText 文案（第 3 关介绍不可消除块）。
+    /// </summary>
+    void ApplyTipContentForCurrentLevel()
+    {
+        GameObject tip = redme != null ? redme : (Instance != null ? Instance.redme : null);
+        if (tip == null) return;
+
+        bool level3 = StatusContant.levelIndex == 3 && !EndlessMode.Active;
+        var locals = tip.GetComponentsInChildren<LocalizedText>(true);
+        for (int i = 0; i < locals.Length; i++)
+        {
+            LocalizedText lt = locals[i];
+            if (lt == null) continue;
+
+            if (!tipKeySnapshot.ContainsKey(lt))
+                tipKeySnapshot[lt] = lt.localizationKey ?? "";
+            if (!tipActiveSnapshot.ContainsKey(lt.gameObject))
+                tipActiveSnapshot[lt.gameObject] = lt.gameObject.activeSelf;
+
+            string original = tipKeySnapshot[lt];
+            if (level3)
+            {
+                switch (original)
+                {
+                    case "Info_Newbie_2":
+                        lt.localizationKey = "Info_Indestructible_2";
+                        break;
+                    case "Info_Newbie_3":
+                        lt.localizationKey = "Info_Indestructible_3";
+                        break;
+                    case "Info_Newbie_4":
+                        lt.localizationKey = "Info_Indestructible_4";
+                        break;
+                    case "Info_Newbie_5":
+                        lt.gameObject.SetActive(false);
+                        continue;
+                    case "Button_Nextup":
+                        lt.localizationKey = "Intro_Indestructible_Confirm";
+                        break;
+                    default:
+                        lt.localizationKey = original;
+                        break;
+                }
+            }
+            else
+            {
+                lt.localizationKey = original;
+                if (tipActiveSnapshot.TryGetValue(lt.gameObject, out bool wasActive))
+                    lt.gameObject.SetActive(wasActive);
+            }
+
+            lt.RefreshText();
         }
     }
 
@@ -236,26 +305,14 @@ public class FakeLoadingBarManager : MonoBehaviour
         tipAdvanceStarted = false;
         // 贴图预读挪进 goonRoutine（方块动画出现之后），避免点按钮当帧卡
 
-        if (StatusContant.levelIndex == 1 && !EndlessMode.Active)
-        {
-            if (redme != null)
-                redme.SetActive(true);
-            PrepareTipPanel();
-            return;
-        }
-
-        // 第 3 关：先介绍不可消除块，点确定后再播方块 loading
-        if (IndestructibleIntroUi.ShouldShowForCurrentLevel())
+        // 第 1 / 第 3 关：先全屏说明页（与第 1 关同一套 redme），点按钮后再进关 / loading
+        if (NeedsPreLoadingTipPage())
         {
             splashMode = false;
             splashComplete = null;
-            IndestructibleIntroUi.ShowThen(() =>
-            {
-                if (Instance != null)
-                    Instance.goon();
-                else
-                    goon();
-            });
+            if (redme != null)
+                redme.SetActive(true);
+            PrepareTipPanel();
             return;
         }
 

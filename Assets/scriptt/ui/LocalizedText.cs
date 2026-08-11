@@ -20,6 +20,14 @@ public class LocalizedText : MonoBehaviour
         LocalizationManager.OnLanguageChanged -= UpdateText;
     }
 
+    /// <summary>改 localizationKey 后立刻刷新（不依赖重新 Enable）。</summary>
+    public void RefreshText()
+    {
+        if (textComponent == null)
+            textComponent = GetComponent<TextMeshProUGUI>();
+        UpdateText();
+    }
+
     private void UpdateText()
     {
         if (textComponent == null)
