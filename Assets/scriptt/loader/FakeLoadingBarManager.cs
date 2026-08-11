@@ -243,6 +243,22 @@ public class FakeLoadingBarManager : MonoBehaviour
             PrepareTipPanel();
             return;
         }
+
+        // 第 3 关：先介绍不可消除块，点确定后再播方块 loading
+        if (IndestructibleIntroUi.ShouldShowForCurrentLevel())
+        {
+            splashMode = false;
+            splashComplete = null;
+            IndestructibleIntroUi.ShowThen(() =>
+            {
+                if (Instance != null)
+                    Instance.goon();
+                else
+                    goon();
+            });
+            return;
+        }
+
         splashMode = false;
         splashComplete = null;
         goon();
