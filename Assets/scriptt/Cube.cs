@@ -9,6 +9,12 @@ public class Cube : MonoBehaviour
     public int type = 1;//1是普通，2是技能
     public int skillType = 0;//0是震动，1是四周碰撞
 
+    /// <summary>不可消除、不下落的静态障碍块（仍占格，可凑满行/列）。</summary>
+    public bool isIndestructible;
+
+    /// <summary>标成障碍前缓存的 sharedMaterial，回池时还原。</summary>
+    public Material indestructibleRestoreMat;
+
     public Color originalColor;
     public BlockColorType ColorType;//1是普通，2是技能
 

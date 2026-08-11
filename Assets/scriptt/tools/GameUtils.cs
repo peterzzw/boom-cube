@@ -43,6 +43,156 @@ public static class GameUtils
 
     public static string GetBlockVisualNodeName() => BlockVisualNodeName;
 
+    const string IndestructibleTexPath = "Blocks/indestructible_block";
+    const int Level3IndestructibleCount = 4;
+    static Texture2D indestructibleTex;
+
+    public static bool IsIndestructible(GameObject block)
+    {
+        if (block == null) return false;
+        Cube cube = block.GetComponent<Cube>();
+        return cube != null && cube.isIndestructible;
+    }
+
+    public static bool IsIndestructible(Transform blockRoot)
+    {
+        return blockRoot != null && IsIndestructible(blockRoot.gameObject);
+    }
+
+    /// <summary>第 3 关：从初始块里挑若干个标成不可消除静态障碍。</summary>
+    public static void MarkRandomIndestructibleBlocks(IList<GameObject> blocks, int count = Level3IndestructibleCount)
+    {
+        if (blocks == null || count <= 0) return;
+        var candidates = new List<GameObject>();
+        for (int i = 0; i < blocks.Count; i++)
+        {
+            GameObject b = blocks[i];
+            if (b == null || IsIndestructible(b)) continue;
+            candidates.Add(b);
+        }
+        if (candidates.Count == 0) return;
+
+        // 优先底层，当障碍更明显
+        candidates.Sort((a, b) =>
+            a.transform.position.y.CompareTo(b.transform.position.y));
+        int poolSize = Mathf.Max(count, Mathf.Min(candidates.Count, candidates.Count / 2 + count));
+        poolSize = Mathf.Min(poolSize, candidates.Count);
+        var pool = candidates.GetRange(0, poolSize);
+
+        int n = Mathf.Min(count, pool.Count);
+        for (int i = 0; i < n; i++)
+        {
+            int idx = Random.Range(0, pool.Count);
+            SetIndestructible(pool[idx], true);
+            pool.RemoveAt(idx);
+        }
+    }
+
+    public static void SetIndestructible(GameObject block, bool on)
+    {
+        if (block == null) return;
+        Cube cube = block.GetComponent<Cube>();
+        if (cube == null)
+            cube = block.AddComponent<Cube>();
+        cube.isIndestructible = on;
+        if (on)
+            ApplyIndestructibleVisual(block);
+        else
+            ClearIndestructibleVisual(block);
+    }
+
+    public static void ClearIndestructibleState(GameObject block)
+    {
+        if (block == null) return;
+        Cube cube = block.GetComponent<Cube>();
+        if (cube != null)
+            cube.isIndestructible = false;
+        ClearIndestructibleVisual(block);
+    }
+
+    static Texture2D GetIndestructibleTexture()
+    {
+        if (indestructibleTex == null)
+            indestructibleTex = Resources.Load<Texture2D>(IndestructibleTexPath);
+        return indestructibleTex;
+    }
+
+    static Material indestructibleSharedMat;
+
+    static Material GetOrCreateIndestructibleMaterial()
+    {
+        if (indestructibleSharedMat != null) return indestructibleSharedMat;
+        Shader sh = Shader.Find("Universal Render Pipeline/Lit");
+        if (sh == null) sh = Shader.Find("Universal Render Pipeline/Unlit");
+        if (sh == null) sh = Shader.Find("Unlit/Texture");
+        if (sh == null) sh = Shader.Find("Sprites/Default");
+        indestructibleSharedMat = new Material(sh);
+        indestructibleSharedMat.name = "IndestructibleBlockMat";
+        Texture2D tex = GetIndestructibleTexture();
+        if (tex != null)
+        {
+            if (indestructibleSharedMat.HasProperty("_BaseMap"))
+                indestructibleSharedMat.SetTexture("_BaseMap", tex);
+            if (indestructibleSharedMat.HasProperty("_MainTex"))
+                indestructibleSharedMat.SetTexture("_MainTex", tex);
+        }
+        if (indestructibleSharedMat.HasProperty("_BaseColor"))
+            indestructibleSharedMat.SetColor("_BaseColor", Color.white);
+        if (indestructibleSharedMat.HasProperty("_Color"))
+            indestructibleSharedMat.SetColor("_Color", Color.white);
+        if (indestructibleSharedMat.HasProperty("_Metallic"))
+            indestructibleSharedMat.SetFloat("_Metallic", 0.05f);
+        if (indestructibleSharedMat.HasProperty("_Smoothness"))
+            indestructibleSharedMat.SetFloat("_Smoothness", 0.25f);
+        if (indestructibleSharedMat.HasProperty("_EmissionColor"))
+        {
+            indestructibleSharedMat.SetColor("_EmissionColor", Color.black);
+            indestructibleSharedMat.DisableKeyword("_EMISSION");
+        }
+        return indestructibleSharedMat;
+    }
+
+    public static void ApplyIndestructibleVisual(GameObject block)
+    {
+        if (block == null) return;
+        try { ShowBlockVisual(block.transform); } catch { /* ignore */ }
+
+        Material mat = GetOrCreateIndestructibleMaterial();
+        Cube cube = block.GetComponent<Cube>();
+        foreach (Renderer renderer in GetBlockVisualRenderers(block.transform))
+        {
+            if (renderer == null) continue;
+            renderer.enabled = true;
+            renderer.SetPropertyBlock(null);
+            if (cube != null && cube.indestructibleRestoreMat == null)
+                cube.indestructibleRestoreMat = renderer.sharedMaterial;
+            renderer.sharedMaterial = mat;
+        }
+
+        if (cube != null)
+        {
+            cube.setBlockColorType(new Color(0.15f, 0.15f, 0.16f, 1f));
+            cube.hasPrefabRestColor = true;
+            cube.prefabRestColor = new Color(0.15f, 0.15f, 0.16f, 1f);
+        }
+    }
+
+    static void ClearIndestructibleVisual(GameObject block)
+    {
+        if (block == null) return;
+        Cube cube = block.GetComponent<Cube>();
+        Material restore = cube != null ? cube.indestructibleRestoreMat : null;
+        foreach (Renderer renderer in GetBlockVisualRenderers(block.transform))
+        {
+            if (renderer == null) continue;
+            renderer.SetPropertyBlock(null);
+            if (restore != null)
+                renderer.sharedMaterial = restore;
+        }
+        if (cube != null)
+            cube.indestructibleRestoreMat = null;
+    }
+
     public static List<Vector3> points = new List<Vector3>();
     private class VertexData
     {
@@ -466,6 +616,10 @@ public static class GameUtils
 
         foreach (GameObject block in blocks)
         {
+            if (block == null) continue;
+            // 静态不可消块：永不悬空下落
+            if (IsIndestructible(block)) continue;
+
             Vector3 pos = block.transform.position;
 
             // 跳过低于 yMin 的方块
@@ -763,6 +917,8 @@ public static class GameUtils
     {
         if (blockRoot == null)
             return;
+        if (IsIndestructible(blockRoot))
+            return;
 
         // 强制主题色时不跳过：多排消除 / 统一玩法色必须可见
         if (!ForceGrayBlocks
@@ -832,6 +988,8 @@ public static class GameUtils
     public static void ForceSetBlockVisualColor(Transform blockRoot, Color color, float emissionScale = -1f)
     {
         if (blockRoot == null) return;
+        // 不可消除障碍：保持禁止符贴图，不参与主题色
+        if (IsIndestructible(blockRoot)) return;
 
         // 第三章开局：Cube0 默认材质不改色；连消/多消锁定主题色后仍要刷色
         if (ChapterUtil.IsChapter3 && !ForceGrayBlocks)
@@ -1408,6 +1566,7 @@ public static class GameUtils
             return;
 
         KillBlockColorTweens(blockRoot);
+        ClearIndestructibleState(blockRoot.gameObject);
 
         // 回池 / 恢复
         if (IsLevel1)

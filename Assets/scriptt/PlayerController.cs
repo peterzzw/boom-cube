@@ -2239,55 +2239,38 @@ public class PlayerController : MonoBehaviour
                     y = -1f;
             }
            
-            for(var i=0;i<objectsTop.Count;i++){
+            float supportY = y;
+            for (var i = 0; i < objectsTop.Count; i++)
+            {
                 var obj = objectsTop[i];
-                    // if(mangDownType==1){
-                    if(false){
-                        
-                        Vector3 currentPosition = obj.transform.position;
-                        Transform cubeTransform = obj.transform.Find("Cube");  
-                        Renderer renderer = cubeTransform.GetComponent<Renderer>();
-                        Color color =renderer.material.color;
-                        renderer.material.color = new Color(0,0,0);
-                        
-                        sequence.Append(
-                            obj.transform.DOMoveY(y + i + 1, .1f).SetEase(Ease.OutBounce).OnStart(() => 
-                            {
-                               
-                            }).OnComplete(() =>
-                            {
-                                Vector3 pos = obj.transform.position;
-                                pos.x = Mathf.Round(pos.x);
-                                pos.y = Mathf.Max(0f, Mathf.Round(pos.y));
-                                pos.z = Mathf.Round(pos.z);
-                                obj.transform.position = pos;
-                            })
-                        ).Join(
-                            renderer.material.DOColor(color, .1f).OnStart(() => Debug.Log("1111111")) // 调试信息
-                        );
-                    }
-                    if(true){
-                        float targetY = Mathf.Max(0f, y + i + 1);
-                        GameObject landed = obj;
-                        float fromY = landed.transform.position.y;
-                        if (Mathf.Abs(fromY - targetY) > 0.01f)
-                            anyFell = true;
-                        sequence.Join(landed.transform.DOMoveY(targetY, .5f).SetEase(Ease.OutBounce).OnStart(() => {
-                            Debug.Log("Move Tween Started!");
-                        }).OnComplete(() =>
-                        {
-                            Vector3 pos = landed.transform.position;
-                            pos.x = Mathf.Round(pos.x);
-                            pos.y = Mathf.Max(0f, Mathf.Round(pos.y));
-                            pos.z = Mathf.Round(pos.z);
-                            landed.transform.position = pos;
-                            // 消除后列下落：真正下移的块在接触面喷尘
-                            if (Mathf.Abs(fromY - targetY) > 0.01f)
-                                LandingDustFx.BurstAtContact(landed.transform);
-                        }));
-                        // var key = elvels[elvelIndex];
-                        // musicManager.PlayMoveMusic(key);
-                    }
+                if (obj == null) continue;
+
+                // 不可消静态块：留在原位，并成为上方块的支撑面
+                if (GameUtils.IsIndestructible(obj))
+                {
+                    supportY = Mathf.Max(supportY, obj.transform.position.y);
+                    continue;
+                }
+
+                float targetY = Mathf.Max(0f, supportY + 1f);
+                GameObject landed = obj;
+                float fromY = landed.transform.position.y;
+                if (Mathf.Abs(fromY - targetY) > 0.01f)
+                    anyFell = true;
+                sequence.Join(landed.transform.DOMoveY(targetY, .5f).SetEase(Ease.OutBounce).OnStart(() => {
+                    Debug.Log("Move Tween Started!");
+                }).OnComplete(() =>
+                {
+                    Vector3 pos = landed.transform.position;
+                    pos.x = Mathf.Round(pos.x);
+                    pos.y = Mathf.Max(0f, Mathf.Round(pos.y));
+                    pos.z = Mathf.Round(pos.z);
+                    landed.transform.position = pos;
+                    // 消除后列下落：真正下移的块在接触面喷尘
+                    if (Mathf.Abs(fromY - targetY) > 0.01f)
+                        LandingDustFx.BurstAtContact(landed.transform);
+                }));
+                supportY = targetY;
             }
            
         }  
@@ -2644,6 +2627,7 @@ public class PlayerController : MonoBehaviour
             foreach (var b in blocks)
             {
                 if (b == null) continue;
+                if (GameUtils.IsIndestructible(b)) continue;
 
                 Transform t = b.transform;
 

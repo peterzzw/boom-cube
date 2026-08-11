@@ -75,6 +75,9 @@ public class TetrisChecker
         foreach (GameObject block in blocks)
         {
             if (block == null) continue;
+            // 占格凑满，但本身不进消除列表
+            if (GameUtils.IsIndestructible(block)) continue;
+
             Vector3 blockPosition = block.transform.position;
             int bx = Mathf.RoundToInt(blockPosition.x);
             int by = Mathf.RoundToInt(blockPosition.y);

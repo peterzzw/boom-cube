@@ -377,6 +377,9 @@ public class Level1:MonoBehaviour,LevelInterface{
         {
             if (sequence != null)
                 sequence.Kill(false);
+            // 第一章第 3 关：初始盘面种若干不可消除静态障碍
+            if (StatusContant.levelIndex == 3 && playerController != null)
+                GameUtils.MarkRandomIndestructibleBlocks(playerController.blocks, 4);
             BeginPlayAfterReady();
             return;
         }

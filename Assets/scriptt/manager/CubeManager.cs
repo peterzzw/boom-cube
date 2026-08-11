@@ -72,6 +72,7 @@ public class CubeManager : MonoBehaviour
         cube.transform.position = position;
         cube.transform.rotation = rotation;
         cube.SetActive(true);
+        GameUtils.ClearIndestructibleState(cube);
         GameUtils.ShowBlockVisual(cube.transform);
         // 第一关不要在取池时刷 DepthLook/主题灰，交给 InitializeBlockVisual 统一银白
         // 第三章：清掉对象池残留 MPB，保留 Cube0 默认材质色
@@ -105,6 +106,7 @@ public class CubeManager : MonoBehaviour
 
         DOTween.Kill(cube.transform);
         GameUtils.KillBlockColorTweens(cube.transform);
+        GameUtils.ClearIndestructibleState(cube);
         GameUtils.RestoreBlockVisualAppearance(cube.transform);
         GameUtils.ShowBlockVisual(cube.transform);
         cube.SetActive(false);
