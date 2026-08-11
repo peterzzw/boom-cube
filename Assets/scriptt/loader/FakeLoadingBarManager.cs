@@ -65,6 +65,17 @@ public class FakeLoadingBarManager : MonoBehaviour
     bool tipAdvanceStarted;
     readonly Dictionary<LocalizedText, string> tipKeySnapshot = new Dictionary<LocalizedText, string>();
     readonly Dictionary<GameObject, bool> tipActiveSnapshot = new Dictionary<GameObject, bool>();
+    readonly Dictionary<RectTransform, Vector2> tipPosSnapshot = new Dictionary<RectTransform, Vector2>();
+    readonly Dictionary<RectTransform, Vector2> tipSizeSnapshot = new Dictionary<RectTransform, Vector2>();
+    Image tipPreviewImage;
+    Sprite tipPreviewSprite;
+
+    const string TipPreviewName = "IndestructibleTipPreview";
+    const string TipPreviewResource = "Blocks/indestructible_block";
+    // redme 根节点 scale=0.5，坐标按未缩放本地值写
+    const float TipPreviewSize = 320f;
+    const float TipPreviewTopY = -70f;
+    const float TipLineExtraDown = 280f;
 
     Transform stageRoot;
     Camera cubeCam;
@@ -237,7 +248,115 @@ public class FakeLoadingBarManager : MonoBehaviour
             }
 
             lt.RefreshText();
+            ApplyTipLineLayout(lt, original, level3);
         }
+
+        ApplyIndestructibleTipPreview(tip, level3);
+    }
+
+    void ApplyTipLineLayout(LocalizedText lt, string originalKey, bool level3)
+    {
+        if (lt == null) return;
+        var rt = lt.GetComponent<RectTransform>();
+        if (rt == null) return;
+
+        if (!tipPosSnapshot.ContainsKey(rt))
+            tipPosSnapshot[rt] = rt.anchoredPosition;
+        if (!tipSizeSnapshot.ContainsKey(rt))
+            tipSizeSnapshot[rt] = rt.sizeDelta;
+
+        bool tipLine = originalKey == "Info_Newbie_2"
+            || originalKey == "Info_Newbie_3"
+            || originalKey == "Info_Newbie_4";
+
+        if (level3 && tipLine)
+        {
+            Vector2 pos = tipPosSnapshot[rt];
+            pos.y -= TipLineExtraDown;
+            rt.anchoredPosition = pos;
+            // 英文稍长，加宽以免挤成一团
+            Vector2 size = tipSizeSnapshot[rt];
+            size.x = Mathf.Max(size.x, 900f);
+            size.y = Mathf.Max(size.y, 80f);
+            rt.sizeDelta = size;
+        }
+        else
+        {
+            rt.anchoredPosition = tipPosSnapshot[rt];
+            rt.sizeDelta = tipSizeSnapshot[rt];
+        }
+    }
+
+    void ApplyIndestructibleTipPreview(GameObject tipRoot, bool show)
+    {
+        if (tipRoot == null) return;
+
+        if (!show)
+        {
+            if (tipPreviewImage != null)
+                tipPreviewImage.gameObject.SetActive(false);
+            Transform leftover = tipRoot.transform.Find(TipPreviewName);
+            if (leftover != null)
+                leftover.gameObject.SetActive(false);
+            return;
+        }
+
+        if (tipPreviewImage == null)
+        {
+            Transform existing = tipRoot.transform.Find(TipPreviewName);
+            GameObject go;
+            if (existing != null)
+            {
+                go = existing.gameObject;
+            }
+            else
+            {
+                go = new GameObject(TipPreviewName, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+                go.transform.SetParent(tipRoot.transform, false);
+            }
+
+            tipPreviewImage = go.GetComponent<Image>();
+            tipPreviewImage.raycastTarget = false;
+            tipPreviewImage.preserveAspect = true;
+            tipPreviewImage.color = Color.white;
+
+            var rt = tipPreviewImage.rectTransform;
+            rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 1f);
+            rt.pivot = new Vector2(0.5f, 1f);
+            rt.anchoredPosition = new Vector2(0f, TipPreviewTopY);
+            rt.sizeDelta = new Vector2(TipPreviewSize, TipPreviewSize);
+            rt.localScale = Vector3.one;
+        }
+
+        tipPreviewImage.gameObject.SetActive(true);
+        tipPreviewImage.transform.SetAsFirstSibling();
+
+        if (tipPreviewImage.sprite == null)
+            tipPreviewImage.sprite = LoadIndestructibleTipSprite();
+    }
+
+    Sprite LoadIndestructibleTipSprite()
+    {
+        if (tipPreviewSprite != null)
+            return tipPreviewSprite;
+
+        tipPreviewSprite = Resources.Load<Sprite>(TipPreviewResource);
+        if (tipPreviewSprite != null)
+            return tipPreviewSprite;
+
+        var tex = Resources.Load<Texture2D>(TipPreviewResource);
+        if (tex != null)
+        {
+            tipPreviewSprite = Sprite.Create(
+                tex,
+                new Rect(0f, 0f, tex.width, tex.height),
+                new Vector2(0.5f, 0.5f),
+                100f);
+            return tipPreviewSprite;
+        }
+
+        Debug.LogWarning($"[FakeLoadingBarManager] 找不到不可消除预览图 Resources/{TipPreviewResource}");
+        return null;
     }
 
     void OnTipNextClicked()
