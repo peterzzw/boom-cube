@@ -791,6 +791,10 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         levelTipTmp = Tmp(detailRt, "Tip", "", 16f, Muted, false, TextAlignmentOptions.TopLeft);
         PlaceDetail(levelTipTmp.rectTransform, ref dy, 70f);
         levelTipTmp.enableWordWrapping = true;
+        levelTipTmp.richText = true;
+        levelTipTmp.raycastTarget = true;
+        var tipLink = levelTipTmp.gameObject.AddComponent<TMPLinkOpener>();
+        tipLink.text = levelTipTmp;
 
         // 立体黄按钮：阴影层 + 渐变层
         playShadow = Img(detailRt, "PlayShadow", chipSprite, new Color(0.56f, 0.47f, 0f, 1f), false);
@@ -1331,12 +1335,13 @@ public class HtmlStyleLevelSelect : MonoBehaviour
 
         int id = chapterIndex * 10 + levelIndex + 1;
         string st = GetStatus(id);
-        if (st == "locked" || st == "full")
+        if (st == "full" || DemoGate.IsFullGameOnlyLevel(id))
         {
-            if (st == "full")
-                DemoGate.OpenSteamPage();
+            DemoGate.OpenSteamPage();
             return;
         }
+        if (st == "locked")
+            return;
 
         // 锁定本关，防止同帧主菜单「开始游戏」→ startGame() 把关卡号改掉
         LockLevelStart(id);
@@ -1660,7 +1665,9 @@ public class HtmlStyleLevelSelect : MonoBehaviour
             case FocusZone.Level:
             {
                 int id = chapterIndex * 10 + levelIndex + 1;
-                if (GetStatus(id) != "locked")
+                string st = GetStatus(id);
+                // 完整版关 / 可开局关：确认即开玩或跳 Steam；进度锁关只移到开始键
+                if (st == "full" || st == "open" || st == "done")
                     OnPlay();
                 else
                 {
