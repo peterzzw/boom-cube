@@ -4,23 +4,22 @@ using UnityEngine;
 using UnityEngine.Rendering;
 
 /// <summary>
-/// 第三章：只用 Cube0 网格，材质保持预制体默认（不再运行时覆写）。
-/// 第一章第 3 关已与第 2 关同走 Cube1 + 普通材质。
+/// 第二/三章：只用对应外观节点（Cube2 / Cube0），材质保持预制体默认（不再运行时覆写）。
 /// </summary>
 public static class Cube0GlossyStyle
 {
     /// <summary>已停用：不再套 Lit/AO，避免改坏默认材质。</summary>
     public static bool ShouldApply => false;
 
-    /// <summary>第三章保留 Cube0 自身材质，不换「普通」。</summary>
-    public static bool KeepPrefabMaterial => ChapterUtil.IsChapter3;
+    /// <summary>第二/三章保留预制体外观节点自身材质，不换「普通」。</summary>
+    public static bool KeepPrefabMaterial => ChapterUtil.IsChapter2 || ChapterUtil.IsChapter3;
 
     public static bool TryApplyToBlock(GameObject block, BlockColorType colorType, bool castShadows)
     {
         return false;
     }
 
-    /// <summary>仅激活 Cube0 并设阴影，不改材质。</summary>
+    /// <summary>仅激活当前关外观节点并设阴影，不改材质。</summary>
     public static void ApplyDefaultVisualOnly(GameObject block, BlockColorType colorType, bool castShadows)
     {
         if (block == null || !KeepPrefabMaterial)

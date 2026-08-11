@@ -5,8 +5,7 @@ using UnityEngine;
 using UnityEngine.Rendering;
 
 /// <summary>
-/// 第二章方块：只用 URP Lit（自定义 SoftCube 多次导致方块消失，禁止再用）。
-/// 参数对齐 glossy-shapes 的金属度/光滑度/主色。
+/// 第二章方块样式（已停用）：改用 Cube2 预制体自带材质，不再运行时换 Lit。
 /// </summary>
 [Serializable]
 public class Chapter2BlockStyleData
@@ -34,7 +33,7 @@ public static class Chapter2BlockStyle
     static Texture2D faceAoTex;
     static bool loadAttempted;
 
-    public static bool ShouldApply => ChapterUtil.IsChapter2;
+    public static bool ShouldApply => false;
 
     public static Color GetActiveBaseColor()
     {

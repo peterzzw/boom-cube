@@ -956,8 +956,8 @@ public static class GameUtils
         // 不可消除障碍：保持禁止符贴图，不参与主题色
         if (IsIndestructible(blockRoot)) return;
 
-        // 第三章开局：Cube0 默认材质不改色；连消/多消锁定主题色后仍要刷色
-        if (ChapterUtil.IsChapter3 && !ForceGrayBlocks)
+        // 第二/三章开局：预制体默认材质不改色；连消/多消锁定主题色后仍要刷色
+        if (Cube0GlossyStyle.KeepPrefabMaterial && !ForceGrayBlocks)
         {
             Cube cubeKeep = blockRoot.GetComponent<Cube>();
             if (cubeKeep != null)
@@ -1654,17 +1654,17 @@ public static class GameUtils
             StatusContant.cubeColor = playColor;
         float playEmis = ForceGrayBlocks ? -1f : 0f;
 
-        // 第三章：Cube0 预制体默认材质
+        // 第二/三章：Cube2 / Cube0 预制体默认材质
         if (Cube0GlossyStyle.KeepPrefabMaterial)
         {
             Cube0GlossyStyle.ApplyDefaultVisualOnly(block, colorType, castShadows);
-            // 第三章仅在连消/多消锁定主题色后刷色
+            // 仅在连消/多消锁定主题色后刷色
             if (ForceGrayBlocks)
                 ForceSetBlockVisualColor(block.transform, playColor, playEmis);
             return;
         }
 
-        // 第二章：glossy Lit 样式
+        // 第二章 Lit 样式（已停用，保留分支以防旧调用）
         if (Chapter2BlockStyle.TryApplyToBlock(block, colorType, castShadows))
         {
             ForceSetBlockVisualColor(block.transform, playColor, playEmis);

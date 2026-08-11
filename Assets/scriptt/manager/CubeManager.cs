@@ -75,13 +75,13 @@ public class CubeManager : MonoBehaviour
         GameUtils.ClearIndestructibleState(cube);
         GameUtils.ShowBlockVisual(cube.transform);
         // 第一关不要在取池时刷 DepthLook/主题灰，交给 InitializeBlockVisual 统一银白
-        // 第三章：清掉对象池残留 MPB，保留 Cube0 默认材质色
+        // 第二/三章：清掉对象池残留 MPB，保留 Cube2 / Cube0 默认材质色
         if (!ChapterUtil.KeepsPrefabBlockMaterial && !GameUtils.IsLevel1)
         {
             foreach (Renderer renderer in GameUtils.GetBlockVisualRenderers(cube.transform))
                 GameUtils.ApplyBlockDepthLook(renderer.material);
         }
-        else if (GameUtils.IsLevel1 || ChapterUtil.IsChapter3)
+        else if (GameUtils.IsLevel1 || ChapterUtil.KeepsPrefabBlockMaterial)
         {
             foreach (Renderer renderer in GameUtils.GetBlockVisualRenderers(cube.transform))
             {
