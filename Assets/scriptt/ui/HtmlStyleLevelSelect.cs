@@ -1539,6 +1539,12 @@ public class HtmlStyleLevelSelect : MonoBehaviour
             RefreshDetail();
             RefreshDemoOverlay();
         }
+        if (index < chapterCells.Count && chapterCells[index]?.btn != null)
+            focusIndex = IndexOfFocusButton(chapterCells[index].btn);
+        ApplyFocusSelection();
+    }
+
+    void SetFocusLevel(int index)
     {
         index = Mathf.Clamp(index, 0, 9);
         focusZone = FocusZone.Level;
