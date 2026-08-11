@@ -58,6 +58,13 @@ public class HtmlStyleLevelSelect : MonoBehaviour
     TextMeshProUGUI levelNoTmp, levelChapterTmp, levelStatusTmp, levelTipTmp, playLabelTmp;
     TextMeshProUGUI footHintTmp, footEscTmp;
     Button playBtn;
+
+    // 试玩：未开放章节蒙层
+    GameObject demoMaskGo;
+    TextMeshProUGUI demoTitleTmp;
+    TextMeshProUGUI demoBodyTmp;
+    Button demoSteamBtn;
+    TextMeshProUGUI demoSteamLabel;
     class ChapterCell
     {
         public GameObject go;
@@ -173,6 +180,7 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         RefreshChapterVisuals();
         RefreshLevelVisuals();
         RefreshDetail();
+        RefreshDemoOverlay();
     }
 
     static string L(string key, params object[] args) => LocalizationManager.GetText(key, args);
@@ -374,6 +382,7 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         RefreshChapterVisuals();
         RefreshLevelVisuals();
         RefreshDetail();
+        RefreshDemoOverlay();
         SetupKeyboardFocus(preferLevel: true);
         // 首页用 Enter 打开本页时，同帧 GetKeyDown 仍为 true，不能立刻当「开第一关」
         ignoreConfirmUntilFrame = Time.frameCount + 1;
@@ -386,13 +395,30 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         chapterIndex = index;
         theme = ChapterTint[index];
         int first = 0;
-        for (int n = 0; n < 10; n++)
-            if (GetStatus(index * 10 + n + 1) != "locked") { first = n; break; }
+        if (!DemoGate.IsChapterComingSoon(index))
+        {
+            bool found = false;
+            for (int n = 0; n < 10; n++)
+            {
+                string st = GetStatus(index * 10 + n + 1);
+                if (st == "open") { first = n; found = true; break; }
+            }
+            if (!found)
+            {
+                for (int n = 0; n < 10; n++)
+                {
+                    string st = GetStatus(index * 10 + n + 1);
+                    if (st == "done") { first = n; found = true; break; }
+                }
+            }
+            if (!found) first = 0;
+        }
         levelIndex = first;
         ApplyThemeColors();
         RefreshChapterVisuals();
         RefreshLevelVisuals();
         RefreshDetail();
+        RefreshDemoOverlay();
     }
 
     void HideOld(Transform levelRoot)
@@ -592,6 +618,74 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         chaptersHost = go.GetComponent<RectTransform>();
     }
 
+    void BuildDemoChapterMask(RectTransform board)
+    {
+        var go = new GameObject("DemoChapterMask", typeof(RectTransform), typeof(Image));
+        go.transform.SetParent(board, false);
+        demoMaskGo = go;
+        var rt = go.GetComponent<RectTransform>();
+        StretchFull(rt);
+        rt.offsetMin = new Vector2(8f, 8f);
+        rt.offsetMax = new Vector2(-8f, -8f);
+        var img = go.GetComponent<Image>();
+        img.sprite = whiteSprite;
+        img.color = new Color(0.02f, 0.04f, 0.07f, 0.92f);
+        img.raycastTarget = true;
+
+        demoTitleTmp = Tmp(go.transform, "Title", "", 28f, Hot, true, TextAlignmentOptions.Center);
+        var tRt = demoTitleTmp.rectTransform;
+        tRt.anchorMin = new Vector2(0.08f, 0.58f);
+        tRt.anchorMax = new Vector2(0.92f, 0.78f);
+        tRt.offsetMin = tRt.offsetMax = Vector2.zero;
+        demoTitleTmp.enableWordWrapping = true;
+
+        demoBodyTmp = Tmp(go.transform, "Body", "", 18f, Ink, false, TextAlignmentOptions.Center);
+        var bRt = demoBodyTmp.rectTransform;
+        bRt.anchorMin = new Vector2(0.1f, 0.36f);
+        bRt.anchorMax = new Vector2(0.9f, 0.58f);
+        bRt.offsetMin = bRt.offsetMax = Vector2.zero;
+        demoBodyTmp.enableWordWrapping = true;
+        demoBodyTmp.richText = true;
+        demoBodyTmp.raycastTarget = true;
+        var link = demoBodyTmp.gameObject.AddComponent<TMPLinkOpener>();
+        link.text = demoBodyTmp;
+
+        Sprite btnSp = playGrad != null ? playGrad : whiteSprite;
+        demoSteamBtn = Btn(go.transform, "SteamBtn", btnSp, Color.white);
+        var sRt = demoSteamBtn.GetComponent<RectTransform>();
+        sRt.anchorMin = sRt.anchorMax = new Vector2(0.5f, 0.22f);
+        sRt.pivot = new Vector2(0.5f, 0.5f);
+        sRt.sizeDelta = new Vector2(280f, 52f);
+        StyleSelectableButton(demoSteamBtn);
+        demoSteamBtn.onClick.AddListener(DemoGate.OpenSteamPage);
+
+        demoSteamLabel = Tmp(demoSteamBtn.transform, "Label", "", 20f, new Color(0.04f, 0.05f, 0.06f), true, TextAlignmentOptions.Center);
+        StretchFull(demoSteamLabel.rectTransform);
+        demoSteamLabel.raycastTarget = false;
+
+        go.SetActive(false);
+    }
+
+    void RefreshDemoOverlay()
+    {
+        bool coming = DemoGate.IsChapterComingSoon(chapterIndex);
+        if (demoMaskGo != null)
+            demoMaskGo.SetActive(coming);
+
+        if (gridHost != null)
+            gridHost.gameObject.SetActive(!coming);
+
+        if (!coming) return;
+
+        var font = LocalizationManager.GetCurrentFont() ?? uiFont;
+        if (demoTitleTmp != null)
+            LocalizationManager.SafeSetText(demoTitleTmp, L("Select_DemoLockedTitle"), font);
+        if (demoBodyTmp != null)
+            LocalizationManager.SafeSetText(demoBodyTmp, L("Info_MengCeng_1"), font);
+        if (demoSteamLabel != null)
+            LocalizationManager.SafeSetText(demoSteamLabel, L("Select_DemoGoSteam"), font);
+    }
+
     void BuildBody()
     {
         var body = new GameObject("Body", typeof(RectTransform));
@@ -648,6 +742,8 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         gridHost.anchorMax = new Vector2(1f, 1f);
         gridHost.offsetMin = new Vector2(18f, 16f);
         gridHost.offsetMax = new Vector2(-18f, -78f);
+
+        BuildDemoChapterMask(boardRt);
 
         detailRt = new GameObject("Detail", typeof(RectTransform), typeof(Image)).GetComponent<RectTransform>();
         detailRt.SetParent(body.transform, false);
@@ -964,6 +1060,22 @@ public class HtmlStyleLevelSelect : MonoBehaviour
             if (cell.fillImg != null)
                 cell.fillImg.color = Color.Lerp(tint, Cube, 0.35f);
 
+            bool comingSoon = DemoGate.IsChapterComingSoon(i);
+            if (comingSoon)
+            {
+                cell.bg.color = new Color(0.07f, 0.08f, 0.1f, 0.95f);
+                if (cell.outline != null)
+                    cell.outline.effectColor = new Color(0.35f, 0.38f, 0.42f, 0.55f);
+                if (cell.glow != null)
+                    cell.glow.gameObject.SetActive(false);
+                if (cell.no != null)
+                    cell.no.color = Locked;
+                if (cell.name != null)
+                    cell.name.color = Locked;
+                if (cell.fillRt != null)
+                    cell.fillRt.anchorMax = new Vector2(0f, 1f);
+            }
+
             // 保证文字在最上层
             if (cell.no != null) cell.no.transform.SetAsLastSibling();
             if (cell.name != null) cell.name.transform.SetAsLastSibling();
@@ -1117,6 +1229,7 @@ public class HtmlStyleLevelSelect : MonoBehaviour
 
             Color numCol = st == "done" ? new Color(0.784f, 1f, 0.831f)
                 : st == "open" ? new Color(0.784f, 0.984f, 1f)
+                : st == "full" ? new Color(0.55f, 0.62f, 0.72f)
                 : Locked;
             if (selected) numCol = Hot;
 
@@ -1166,29 +1279,49 @@ public class HtmlStyleLevelSelect : MonoBehaviour
                 ol.effectColor = st == "done" ? Cube : st == "open" ? Boom : Locked;
         }
 
-        bool can = st != "locked";
-        if (playBtn != null) playBtn.interactable = can;
+        bool coming = DemoGate.IsChapterComingSoon(chapterIndex);
+        bool can = !coming && st != "locked" && st != "full";
+        if (playBtn != null) playBtn.interactable = can || coming;
         if (playLabelTmp != null)
         {
-            playLabelTmp.text = st == "locked" ? L("Info_Togame_1")
-                : st == "done" ? L("Select_Replay")
-                : L("Select_Play");
-            playLabelTmp.color = can ? new Color(0.04f, 0.05f, 0.06f) : new Color(0.54f, 0.57f, 0.61f);
+            if (coming)
+                playLabelTmp.text = L("Select_DemoGoSteam");
+            else if (st == "full")
+                playLabelTmp.text = L("Select_DemoFullOnly");
+            else
+                playLabelTmp.text = st == "locked" ? L("Info_Togame_1")
+                    : st == "done" ? L("Select_Replay")
+                    : L("Select_Play");
+            playLabelTmp.color = (can || coming) ? new Color(0.04f, 0.05f, 0.06f) : new Color(0.54f, 0.57f, 0.61f);
         }
         if (playImg != null)
         {
-            playImg.sprite = can ? playGrad : playDisabled;
+            playImg.sprite = (can || coming) ? playGrad : playDisabled;
             playImg.color = Color.white;
         }
         if (playShadow != null)
-            playShadow.color = can ? new Color(0.56f, 0.47f, 0f, 1f) : new Color(0.15f, 0.16f, 0.18f, 0.5f);
+            playShadow.color = (can || coming) ? new Color(0.56f, 0.47f, 0f, 1f) : new Color(0.15f, 0.16f, 0.18f, 0.5f);
+
+        RefreshDemoOverlay();
     }
 
     void OnPlay()
     {
         EndlessMode.End();
+        if (DemoGate.IsChapterComingSoon(chapterIndex))
+        {
+            DemoGate.OpenSteamPage();
+            return;
+        }
+
         int id = chapterIndex * 10 + levelIndex + 1;
-        if (GetStatus(id) == "locked") return;
+        string st = GetStatus(id);
+        if (st == "locked" || st == "full")
+        {
+            if (st == "full")
+                DemoGate.OpenSteamPage();
+            return;
+        }
 
         // 锁定本关，防止同帧主菜单「开始游戏」→ startGame() 把关卡号改掉
         LockLevelStart(id);
@@ -1404,13 +1537,8 @@ public class HtmlStyleLevelSelect : MonoBehaviour
             RefreshChapterVisuals();
             RefreshLevelVisuals();
             RefreshDetail();
+            RefreshDemoOverlay();
         }
-        if (index < chapterCells.Count && chapterCells[index]?.btn != null)
-            focusIndex = IndexOfFocusButton(chapterCells[index].btn);
-        ApplyFocusSelection();
-    }
-
-    void SetFocusLevel(int index)
     {
         index = Mathf.Clamp(index, 0, 9);
         focusZone = FocusZone.Level;
@@ -1535,15 +1663,41 @@ public class HtmlStyleLevelSelect : MonoBehaviour
 
     static string GetStatus(int levelId)
     {
+        if (DemoGate.IsDemo)
+        {
+            int ch = (levelId - 1) / ChapterUtil.LevelsPerChapter;
+            if (!DemoGate.IsChapterOpen(ch))
+                return "locked";
+            if (DemoGate.IsFullGameOnlyLevel(levelId))
+                return "full";
+        }
+
         int cleared = SaveManager.GetMaxUnlockedLevel();
+        if (DemoGate.IsDemo)
+        {
+            if (DemoGate.IsLevelInDemo(levelId) && levelId <= cleared)
+                return "done";
+            int next = DemoGate.GetNextPlayableLevelId(cleared);
+            if (next == levelId)
+                return "open";
+            if (cleared <= 0 && levelId == 1)
+                return "open";
+            return "locked";
+        }
+
         if (levelId <= cleared) return "done";
         if (cleared <= 0 && levelId == 1) return "open";
         if (levelId == cleared + 1) return "open";
         return "locked";
     }
 
-    static string StatusLabel(string st) =>
-        st == "done" ? L("Info_Togame_3") : st == "open" ? L("Info_Togame_2") : L("Info_Togame_1");
+    static string StatusLabel(string st)
+    {
+        if (st == "done") return L("Info_Togame_3");
+        if (st == "open") return L("Info_Togame_2");
+        if (st == "full") return L("Select_DemoFullOnly");
+        return L("Info_Togame_1");
+    }
 
     // ——— helpers ———
 
