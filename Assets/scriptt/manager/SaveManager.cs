@@ -131,4 +131,41 @@ public static class SaveManager
     {
         return CurrentData.levels.Find(l => l.levelIndex == levelIndex);
     }
+
+    public static int GetEndlessBestScore()
+    {
+        if (CurrentData == null) return 0;
+        return Mathf.Max(0, CurrentData.endlessBestScore);
+    }
+
+    /// <summary>提交无限模式得分：刷新最高分与本地排行榜。</summary>
+    public static void SubmitEndlessScore(int score)
+    {
+        if (CurrentData == null)
+            CurrentData = new SaveData();
+        if (CurrentData.endlessLeaderboard == null)
+            CurrentData.endlessLeaderboard = new List<int>();
+
+        score = Mathf.Max(0, score);
+        if (score > CurrentData.endlessBestScore)
+            CurrentData.endlessBestScore = score;
+
+        if (score > 0)
+        {
+            CurrentData.endlessLeaderboard.Add(score);
+            CurrentData.endlessLeaderboard.Sort((a, b) => b.CompareTo(a));
+            const int maxEntries = 10;
+            if (CurrentData.endlessLeaderboard.Count > maxEntries)
+                CurrentData.endlessLeaderboard.RemoveRange(maxEntries, CurrentData.endlessLeaderboard.Count - maxEntries);
+        }
+
+        Save();
+    }
+
+    public static IReadOnlyList<int> GetEndlessLeaderboard()
+    {
+        if (CurrentData?.endlessLeaderboard == null)
+            return System.Array.Empty<int>();
+        return CurrentData.endlessLeaderboard;
+    }
 }

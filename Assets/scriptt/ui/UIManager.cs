@@ -424,13 +424,31 @@ public class UIManager : MonoBehaviour
     }
     public void OnStartButtonClicked()
     {
-        // 主菜单「开始」= 无限模式（独立环境拷贝，不污染章节）
-        StartEndlessMode();
+        // 主菜单「无限模式」→ 子页，不直接开打
+        OpenEndlessLobby();
+    }
+
+    /// <summary>主页内嵌无限模式大厅（背景不变，只换按钮）。</summary>
+    public void OpenEndlessLobby()
+    {
+        var main = GetPanel("main");
+        if (main == null || !main.activeInHierarchy)
+            ShowOnly("main");
+        HtmlStyleHomeMenu.Instance?.ShowEndlessLobby();
+    }
+
+    public void OpenLeaderboard()
+    {
+        var main = GetPanel("main");
+        if (main == null || !main.activeInHierarchy)
+            ShowOnly("main");
+        HtmlStyleHomeMenu.Instance?.ShowLeaderboard();
     }
 
     /// <summary>进入无限模式：第三章整体气氛（无限不限时）+ 第 21 关玩法。</summary>
     public void StartEndlessMode()
     {
+        HtmlStyleHomeMenu.Instance?.ShowMainMenuButtons();
         EndlessMode.Begin();
         StatusContant.levelIndex = EndlessMode.ProxyLevelId;
         UIManager.Instance.ShowOnly("ready");

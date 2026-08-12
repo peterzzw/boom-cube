@@ -69,9 +69,9 @@ public class NodeController : MonoBehaviour
             return;
         }
 
-        // 主菜单「开始」→ 无限模式
+        // 主菜单「无限模式」→ 同背景子页（最佳成绩 / 开始 / 返回）
         if (UIManager.Instance != null)
-            UIManager.Instance.StartEndlessMode();
+            UIManager.Instance.OpenEndlessLobby();
     }
     public void nextGame()
     {
