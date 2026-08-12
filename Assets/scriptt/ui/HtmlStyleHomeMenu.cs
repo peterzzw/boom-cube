@@ -23,7 +23,7 @@ public class HtmlStyleHomeMenu : MonoBehaviour
     TextMeshProUGUI subBestTmp;
     TextMeshProUGUI subBodyTmp;
     readonly List<Button> subButtons = new List<Button>();
-    bool guidedRewired;
+    bool leaderboardButtonEnsured;
 
     // 无限模式子页：复用场景按钮槽位，返回时还原
     struct MenuButtonSnapshot
@@ -81,7 +81,7 @@ public class HtmlStyleHomeMenu : MonoBehaviour
         SetSceneMenuButtonsVisible(true);
         if (subpageRoot != null)
             subpageRoot.gameObject.SetActive(false);
-        RewireGuidedToLeaderboard();
+        EnsureLeaderboardBelowSettings();
         SetMainMenuButtonsInteractableSafe(true);
         RegisterKeyboardNav();
     }
@@ -147,6 +147,7 @@ public class HtmlStyleHomeMenu : MonoBehaviour
         "Button_LevelSelect",
         "Button_Tutorial",
         "Button_Settings",
+        "Button_Leaderboard",
         "Button_PracticeMode",
         "Button_GuidedMode",
         "Button_ExitGame",
@@ -237,6 +238,7 @@ public class HtmlStyleHomeMenu : MonoBehaviour
         DestroyIfExists(main.transform, "HtmlEndlessLobby");
         DestroyIfExists(main.transform, "HtmlLeaderboard");
         DestroyIfExists(main.transform, "HtmlBtn_Leaderboard");
+        // LeaderboardButton 由 EnsureLeaderboardBelowSettings 管理，这里不删
         DestroyIfExists(main.transform, "HtmlHomeSubpage");
         DestroyIfExists(main.transform, "HtmlEndlessBest");
         subpageRoot = null;
@@ -412,38 +414,112 @@ public class HtmlStyleHomeMenu : MonoBehaviour
         }
     }
 
-    /// <summary>用「关卡学习」槽位改成排行榜，不新增坐标、不重叠。</summary>
-    void RewireGuidedToLeaderboard()
+    /// <summary>在「语言设置」下方插入排行榜按钮，并把其后的菜单项下移一格。</summary>
+    void EnsureLeaderboardBelowSettings()
     {
         if (endlessLobbyUsingSceneButtons) return;
         var main = UIManager.Instance != null ? UIManager.Instance.GetPanel("main") : null;
         if (main == null) return;
-        Button guided = null;
-        foreach (var btn in CollectMainMenuButtons(main.transform))
-        {
-            var loc = btn.GetComponentInChildren<LocalizedButtonText>(true);
-            if (loc != null && (loc.localizationKey == "Button_GuidedMode" || loc.localizationKey == "Button_Leaderboard"))
-            {
-                guided = btn;
-                break;
-            }
-        }
-        if (guided == null) return;
 
-        var locText = guided.GetComponentInChildren<LocalizedButtonText>(true);
-        if (locText != null)
-            locText.localizationKey = "Button_Leaderboard";
-        var tmp = guided.GetComponentInChildren<TextMeshProUGUI>(true);
+        var existing = main.transform.Find("LeaderboardButton");
+        if (existing != null)
+        {
+            existing.gameObject.SetActive(true);
+            StyleMenuButton(existing.GetComponent<Button>());
+            return;
+        }
+
+        Button settings = FindMenuButtonByKey(main.transform, "Button_Settings");
+        if (settings == null) return;
+        var settingsRt = settings.transform as RectTransform;
+        if (settingsRt == null) return;
+
+        // 用设置与下一项的间距；没有则按按钮高度估算
+        Button below = FindMenuButtonByKey(main.transform, "Button_PracticeMode");
+        if (below == null)
+            below = FindMenuButtonByKey(main.transform, "Button_GuidedMode");
+        if (below == null)
+            below = FindMenuButtonByKey(main.transform, "Button_ExitGame");
+
+        float spacing = Mathf.Max(56f, settingsRt.rect.height + 16f);
+        if (below != null)
+        {
+            var belowRt = below.transform as RectTransform;
+            float d = settingsRt.anchoredPosition.y - belowRt.anchoredPosition.y;
+            if (d > 20f) spacing = d;
+        }
+
+        if (!leaderboardButtonEnsured)
+        {
+            // 设置下方的原按钮整体下移，腾出一格
+            foreach (var btn in CollectMainMenuButtons(main.transform))
+            {
+                if (btn == null || btn == settings) continue;
+                var rt = btn.transform as RectTransform;
+                if (rt == null) continue;
+                if (rt.anchoredPosition.y < settingsRt.anchoredPosition.y - 1f)
+                    rt.anchoredPosition += new Vector2(0f, -spacing);
+            }
+            leaderboardButtonEnsured = true;
+        }
+
+        var clone = Object.Instantiate(settings.gameObject, settings.transform.parent);
+        clone.name = "LeaderboardButton";
+        clone.SetActive(true);
+        var cloneRt = clone.transform as RectTransform;
+        if (cloneRt != null)
+        {
+            cloneRt.anchorMin = settingsRt.anchorMin;
+            cloneRt.anchorMax = settingsRt.anchorMax;
+            cloneRt.pivot = settingsRt.pivot;
+            cloneRt.sizeDelta = settingsRt.sizeDelta;
+            cloneRt.localScale = settingsRt.localScale;
+            cloneRt.anchoredPosition = settingsRt.anchoredPosition + new Vector2(0f, -spacing);
+            cloneRt.SetSiblingIndex(settingsRt.GetSiblingIndex() + 1);
+        }
+
+        // 去掉 StartBu 等旧组件干扰
+        foreach (var c in clone.GetComponents<StartBu>())
+            Object.Destroy(c);
+
+        var loc = clone.GetComponentInChildren<LocalizedButtonText>(true);
+        if (loc != null)
+            loc.localizationKey = "Button_Leaderboard";
+
+        var tmp = clone.GetComponentInChildren<TextMeshProUGUI>(true);
         if (tmp != null)
             LocalizationManager.SafeSetText(tmp, Loc("Button_Leaderboard", "排行榜"), LocalizationManager.GetCurrentFont());
 
-        if (!guidedRewired)
+        var btnNew = clone.GetComponent<Button>();
+        if (btnNew != null)
         {
-            guided.onClick = new Button.ButtonClickedEvent();
-            guided.onClick.AddListener(() => UIManager.Instance?.OpenLeaderboard());
-            guidedRewired = true;
+            btnNew.onClick = new Button.ButtonClickedEvent();
+            btnNew.onClick.AddListener(() =>
+            {
+                if (MusicManager.Instance != null)
+                    MusicManager.Instance.ButtonChioseMusic();
+                UIManager.Instance?.OpenLeaderboard();
+            });
+            var vis = btnNew.GetComponent<HtmlMenuButtonVisual>();
+            if (vis != null) Object.Destroy(vis);
+            StyleMenuButton(btnNew);
         }
-        StyleMenuButton(guided);
+    }
+
+    static Button FindMenuButtonByKey(Transform main, string key)
+    {
+        if (main == null || string.IsNullOrEmpty(key)) return null;
+        foreach (var btn in main.GetComponentsInChildren<Button>(true))
+        {
+            if (btn == null) continue;
+            string n = btn.gameObject.name;
+            if (n.Contains("HtmlSolid") || n.Contains("HtmlWorld") || n.Contains("HtmlCube"))
+                continue;
+            var loc = btn.GetComponentInChildren<LocalizedButtonText>(true);
+            if (loc != null && loc.localizationKey == key)
+                return btn;
+        }
+        return null;
     }
 
     /// <summary>
@@ -577,7 +653,6 @@ public class HtmlStyleHomeMenu : MonoBehaviour
         }
         endlessSnapshots.Clear();
         endlessLobbyUsingSceneButtons = false;
-        guidedRewired = false; // 允许重新挂排行榜
     }
 
     void BuildSubpage(RectTransform mainRt, SubpageKind kind)
