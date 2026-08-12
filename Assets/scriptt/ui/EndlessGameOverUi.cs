@@ -16,7 +16,9 @@ public class EndlessGameOverUi : MonoBehaviour
 
     const string FontResourcePath = "Fonts/AlibabaPuHuiTi-3-55-Regular SDF";
     const int CanvasSort = 5600;
-    static readonly Color ButtonTextYellow = new Color(1f, 0.922f, 0.016f, 1f);
+    // 关卡页「再次挑战」同款：黄底黑字，对比最稳
+    static readonly Color ButtonYellow = new Color(1f, 0.922f, 0.016f, 1f);
+    static readonly Color ButtonTextBlack = new Color(0.08f, 0.08f, 0.08f, 1f);
 
     Canvas canvas;
     CanvasGroup group;
@@ -25,8 +27,8 @@ public class EndlessGameOverUi : MonoBehaviour
     TextMeshProUGUI scoreValueTmp;
     TextMeshProUGUI timeLabelTmp;
     TextMeshProUGUI timeValueTmp;
-    TextMeshProUGUI retryLabelTmp;
-    TextMeshProUGUI homeLabelTmp;
+    Text retryLabel;
+    Text homeLabel;
     Button retryBtn;
     Button homeBtn;
     bool built;
@@ -80,8 +82,8 @@ public class EndlessGameOverUi : MonoBehaviour
             canvas = null;
             group = null;
             built = false;
-            retryLabelTmp = null;
-            homeLabelTmp = null;
+            retryLabel = null;
+            homeLabel = null;
         }
 
         BuildIfNeeded();
@@ -115,36 +117,46 @@ public class EndlessGameOverUi : MonoBehaviour
         LocalizationManager.SafeSetText(scoreValueTmp, totalScore.ToString(), font);
         LocalizationManager.SafeSetText(timeValueTmp, FormatDuration(durationSeconds), font);
 
+        // 按钮不用 TMP：系统动态字体保证中文/英文一定画得出来
         string retry = L("Endless_GameOver_Retry");
         if (string.IsNullOrEmpty(retry) || retry == "Endless_GameOver_Retry")
             retry = "再来一局";
         string home = L("Endless_GameOver_Home");
         if (string.IsNullOrEmpty(home) || home == "Endless_GameOver_Home")
-            home = "返回主页";
+            home = "主页";
 
-        PaintButtonLabel(retryLabelTmp, retry, font);
-        PaintButtonLabel(homeLabelTmp, home, font);
+        PaintUiLabel(retryLabel, retry);
+        PaintUiLabel(homeLabel, home);
     }
 
-    static void PaintButtonLabel(TextMeshProUGUI tmp, string text, TMP_FontAsset font)
+    static void PaintUiLabel(Text label, string text)
     {
-        if (tmp == null) return;
-        tmp.gameObject.SetActive(true);
-        tmp.enabled = true;
-        LocalizationManager.SafeSetText(tmp, text, font);
-        tmp.text = text ?? "";
-        tmp.color = ButtonTextYellow;
-        tmp.fontSize = 30f;
-        tmp.fontStyle = FontStyles.Bold;
-        tmp.alignment = TextAlignmentOptions.Center;
-        tmp.verticalAlignment = VerticalAlignmentOptions.Middle;
-        tmp.enableWordWrapping = false;
-        tmp.overflowMode = TextOverflowModes.Overflow;
-        tmp.characterSpacing = 0f;
-        tmp.margin = Vector4.zero;
-        tmp.outlineWidth = 0.22f;
-        tmp.outlineColor = new Color(0f, 0f, 0f, 1f);
-        tmp.ForceMeshUpdate(true);
+        if (label == null) return;
+        label.gameObject.SetActive(true);
+        label.enabled = true;
+        label.font = ResolveOsFont();
+        label.text = text ?? "";
+        label.color = ButtonTextBlack;
+        label.fontSize = 34;
+        label.fontStyle = FontStyle.Bold;
+        label.alignment = TextAnchor.MiddleCenter;
+        label.horizontalOverflow = HorizontalWrapMode.Overflow;
+        label.verticalOverflow = VerticalWrapMode.Overflow;
+        label.resizeTextForBestFit = false;
+        label.raycastTarget = false;
+    }
+
+    static Font ResolveOsFont()
+    {
+        return Font.CreateDynamicFontFromOSFont(new[]
+        {
+            "Microsoft YaHei UI",
+            "Microsoft YaHei",
+            "PingFang SC",
+            "Noto Sans CJK SC",
+            "SimHei",
+            "Arial"
+        }, 36);
     }
 
     static string FormatDuration(float seconds)
@@ -244,12 +256,12 @@ public class EndlessGameOverUi : MonoBehaviour
         timeValueTmp.alignment = TextAlignmentOptions.Center;
         timeValueTmp.color = new Color(1f, 0.85f, 0.25f);
 
-        // 按钮：文字做子节点，铺满按钮；Transition.None，避免 Tint 把字冲掉
-        retryBtn = CreateLabeledButton(card.transform, "Retry", new Color(0.55f, 0.12f, 0.08f, 1f), out retryLabelTmp);
+        // 黄底黑字 + 系统 UI.Text（不用 TMP），避免右侧缺字形/描边把字吃掉
+        retryBtn = CreateLabeledButton(card.transform, "BtnRetry", out retryLabel);
         PlaceButton(retryBtn.GetComponent<RectTransform>(), 0.28f, 0.12f);
         retryBtn.onClick.AddListener(OnRetry);
 
-        homeBtn = CreateLabeledButton(card.transform, "Home", new Color(0.06f, 0.35f, 0.48f, 1f), out homeLabelTmp);
+        homeBtn = CreateLabeledButton(card.transform, "BtnHome", out homeLabel);
         PlaceButton(homeBtn.GetComponent<RectTransform>(), 0.72f, 0.12f);
         homeBtn.onClick.AddListener(OnHome);
 
@@ -348,12 +360,12 @@ public class EndlessGameOverUi : MonoBehaviour
         return img;
     }
 
-    static Button CreateLabeledButton(Transform parent, string name, Color bg, out TextMeshProUGUI label)
+    static Button CreateLabeledButton(Transform parent, string name, out Text label)
     {
         var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
         go.transform.SetParent(parent, false);
         var img = go.GetComponent<Image>();
-        img.color = bg;
+        img.color = ButtonYellow;
         var btn = go.GetComponent<Button>();
         var nav = btn.navigation;
         nav.mode = Navigation.Mode.None;
@@ -361,13 +373,18 @@ public class EndlessGameOverUi : MonoBehaviour
         btn.targetGraphic = img;
         btn.transition = Selectable.Transition.None;
 
-        label = CreateTmp(go.transform, "Label", 30f, ButtonTextYellow, FontStyles.Bold);
+        var labelGo = new GameObject("Label", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
+        labelGo.transform.SetParent(go.transform, false);
+        label = labelGo.GetComponent<Text>();
         Stretch(label.rectTransform);
-        label.alignment = TextAlignmentOptions.Center;
-        label.verticalAlignment = VerticalAlignmentOptions.Middle;
+        label.font = ResolveOsFont();
+        label.color = ButtonTextBlack;
+        label.fontSize = 34;
+        label.fontStyle = FontStyle.Bold;
+        label.alignment = TextAnchor.MiddleCenter;
+        label.horizontalOverflow = HorizontalWrapMode.Overflow;
+        label.verticalOverflow = VerticalWrapMode.Overflow;
         label.raycastTarget = false;
-        label.outlineWidth = 0.22f;
-        label.outlineColor = Color.black;
         return btn;
     }
 
