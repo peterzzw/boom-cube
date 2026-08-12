@@ -125,13 +125,10 @@ public class PlayerController : MonoBehaviour
     Vector3 hitPos = new Vector3(0, 5, -45);
     Vector3  normalPos = new Vector3(0, 10, -70);
     const string CamClearMoveId = "CamClearMove";
-    const string CamClearShakeId = "CamClearShake";
     /// <summary>消除推近 / 回位：OutBack 先冲过再回弹，带刹车感。</summary>
     const float CamClearMoveDuration = 0.42f;
     const float CamClearReturnDuration = 0.5f;
     const float CamClearOvershoot = 1.45f;
-    /// <summary>拉近时轻微晃动幅度（挂在父节点，不跟 DOLocalMove 抢同一 Transform）。</summary>
-    const float CamClearShakeStrength = 0.11f;
     public Image kill3Bar;
     public Image kill4Bar;
     public Image killtotalBar;
@@ -2939,7 +2936,7 @@ public class PlayerController : MonoBehaviour
     /// <summary>
     /// 消除后镜头推近 / 回位：非线性减速刹车，并轻微过冲回弹。
     /// </summary>
-    void TweenCameraLocal(Vector3 targetLocalPos, float duration, bool withShake = false)
+    void TweenCameraLocal(Vector3 targetLocalPos, float duration)
     {
         Camera cam = Camera.main;
         if (cam == null) return;
@@ -2949,53 +2946,6 @@ public class PlayerController : MonoBehaviour
             .SetEase(Ease.OutBack, CamClearOvershoot)
             .SetId(CamClearMoveId)
             .SetUpdate(true);
-
-        if (withShake)
-            PlayClearPullInShake(cam, duration);
-    }
-
-    /// <summary>拉近途中轻晃：位移打在父节点，旋转打在相机，结束后归零旋转。</summary>
-    void PlayClearPullInShake(Camera cam, float moveDuration)
-    {
-        if (cam == null) return;
-
-        Transform camT = cam.transform;
-        Transform rig = camT.parent != null ? camT.parent : camT;
-        float shakeDur = Mathf.Max(0.18f, moveDuration * 0.9f);
-
-        DOTween.Kill(CamClearShakeId);
-
-        // 父节点晃动：避免和相机自身的 DOLocalMove 互相覆盖
-        if (rig != camT)
-        {
-            rig.DOShakePosition(shakeDur, CamClearShakeStrength, 18, 90f, false, true)
-                .SetEase(Ease.OutQuad)
-                .SetId(CamClearShakeId)
-                .SetUpdate(true);
-        }
-        else
-        {
-            // 无父节点时只做旋转晃，不抢位置 tween
-        }
-
-        camT.DOShakeRotation(
-                shakeDur,
-                new Vector3(CamClearShakeStrength * 5f, CamClearShakeStrength * 5f, CamClearShakeStrength * 1.2f),
-                16,
-                90f,
-                true)
-            .SetId(CamClearShakeId)
-            .SetUpdate(true)
-            .OnComplete(() =>
-            {
-                if (camT != null)
-                    camT.localRotation = Quaternion.identity;
-            })
-            .OnKill(() =>
-            {
-                if (camT != null)
-                    camT.localRotation = Quaternion.identity;
-            });
     }
 
     BlockExplosion EnsureExplosionController()
@@ -3016,7 +2966,7 @@ public class PlayerController : MonoBehaviour
     }
     void PlayLineClearPresentation(List<GameObject> desList, int lineCount = 1)
     {
-        TweenCameraLocal(hitPos, CamClearMoveDuration, withShake: true);
+        TweenCameraLocal(hitPos, CamClearMoveDuration);
         isBoomCombe = true;
         ScheduleBoomFallback();
 
