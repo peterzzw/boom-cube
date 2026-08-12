@@ -16,6 +16,12 @@ public static class AtmosphereProxy
 
     public static void LoadLevelTracks(int index)
     {
+        // 无限模式全程无 BGM，避免加载后被消除升档拉响
+        if (EndlessMode.Active)
+        {
+            HardSilence();
+            return;
+        }
         if(current != null)
             current.LoadLevelTracks(index);
         else
@@ -23,6 +29,8 @@ public static class AtmosphereProxy
     }
     public static void SetMusicLevel(int level)
     {
+        if (EndlessMode.Active)
+            return;
         if (current != null)
             current.SetMusicLevel(level);
         else
@@ -82,7 +90,8 @@ public static class AtmosphereProxy
     /// <summary>单排 / 多排 / 连消步进 → BGM 反应。</summary>
     public static void OnClearReact(int lineCount, int comboStep)
     {
-        if (current != null)
+        // 无限模式不要第一章/分轨消除升档 BGM，只保留视觉特效
+        if (!EndlessMode.Active && current != null)
             current.OnClearReact(lineCount, comboStep);
         ClearBackgroundFx.React(lineCount, comboStep);
 
@@ -119,7 +128,7 @@ public static class AtmosphereProxy
     /// <summary>连消链结束 → BGM 收尾。</summary>
     public static void OnClearComboEnd(int totalCombo)
     {
-        if (current != null)
+        if (!EndlessMode.Active && current != null)
             current.OnClearComboEnd(totalCombo);
         ClearBackgroundFx.ComboEnd(totalCombo);
     }

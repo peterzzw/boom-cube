@@ -515,8 +515,7 @@ public class UIManager : MonoBehaviour
         if (EndlessMode.Active)
         {
             LevelAtmosphereGate.ApplyForCurrentLevel();
-            if (StatusContant.levelConfig != null)
-                AtmosphereProxy.LoadLevelTracks(StatusContant.levelConfig.music);
+            try { AtmosphereProxy.HardSilence(); } catch { /* ignore */ }
             return;
         }
 

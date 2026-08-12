@@ -201,7 +201,6 @@ public static class EndlessMode
 
         MistyForestAmbientBgm.MuteOriginalBgm = false;
         MistyForestAmbientBgm.NotifyGameplayEnded();
-        try { AtmosphereProxy.RestoreMasterVolume(0.35f); } catch { /* ignore */ }
 
         HousePanelClearPressure.StopAndRestore();
         Chapter3CurveBackdrop.Apply();
@@ -210,8 +209,8 @@ public static class EndlessMode
 
         GameUtils.ApplyPlayColorForCurrentLevel();
 
-        if (reloadMusic && StatusContant.levelConfig != null)
-            AtmosphereProxy.LoadLevelTracks(StatusContant.levelConfig.music);
+        // 无限模式全程无 BGM：不加载分轨，也不走消除升档
+        try { AtmosphereProxy.HardSilence(); } catch { /* ignore */ }
     }
 
     static void DeactivateEndlessRoots()
