@@ -51,23 +51,29 @@ public class HtmlStyleHomeMenu : MonoBehaviour
     public void OnMainPanelShown()
     {
         ApplyMainStyle();
-        EnsureLeaderboardButton();
-        // 关闭 Unity 自动导航/Submit，只走 ButtonTabNavigator，避免 Enter 点到「开始游戏」
+        // 关闭 Unity 自动导航/Submit，只走 ButtonTabNavigator
         if (EventSystem.current != null)
             EventSystem.current.sendNavigationEvents = false;
         ShowMainMenuButtons();
-        SetMainMenuButtonsInteractableSafe(true);
-        RegisterKeyboardNav();
     }
 
     /// <summary>恢复主菜单按钮列表（从子页返回）。</summary>
     public void ShowMainMenuButtons()
     {
         currentView = HomeView.Main;
-        SetSceneMenuButtonsVisible(true);
+        var main = UIManager.Instance != null ? UIManager.Instance.GetPanel("main") : null;
+        if (main != null)
+            EnsureHomeColumn(main.transform as RectTransform);
+
+        SetSceneMenuButtonsVisible(false);
         if (endlessLobbyRoot != null) endlessLobbyRoot.gameObject.SetActive(false);
         if (leaderboardRoot != null) leaderboardRoot.gameObject.SetActive(false);
-        RegisterKeyboardNav();
+        if (homeColumnRoot != null)
+        {
+            homeColumnRoot.gameObject.SetActive(true);
+            RegisterSubpageNav(homeColumnRoot);
+        }
+        SetMainMenuButtonsInteractableSafe(true);
     }
 
     /// <summary>无限模式子页：最佳成绩 + 开始 + 返回（背景不变）。</summary>
@@ -77,9 +83,12 @@ public class HtmlStyleHomeMenu : MonoBehaviour
         if (main == null) return;
 
         ApplyMainStyle();
-        EnsureEndlessLobby(main.transform as RectTransform);
+        EnsureHomeColumn(main.transform as RectTransform);
+        RebuildEndlessLobby(main.transform as RectTransform);
         currentView = HomeView.EndlessLobby;
+
         SetSceneMenuButtonsVisible(false);
+        if (homeColumnRoot != null) homeColumnRoot.gameObject.SetActive(false);
         if (leaderboardRoot != null) leaderboardRoot.gameObject.SetActive(false);
         if (endlessLobbyRoot != null)
         {
@@ -96,9 +105,12 @@ public class HtmlStyleHomeMenu : MonoBehaviour
         if (main == null) return;
 
         ApplyMainStyle();
-        EnsureLeaderboardPage(main.transform as RectTransform);
+        EnsureHomeColumn(main.transform as RectTransform);
+        RebuildLeaderboardPage(main.transform as RectTransform);
         currentView = HomeView.Leaderboard;
+
         SetSceneMenuButtonsVisible(false);
+        if (homeColumnRoot != null) homeColumnRoot.gameObject.SetActive(false);
         if (endlessLobbyRoot != null) endlessLobbyRoot.gameObject.SetActive(false);
         if (leaderboardRoot != null)
         {
@@ -144,11 +156,17 @@ public class HtmlStyleHomeMenu : MonoBehaviour
 
     enum HomeView { Main, EndlessLobby, Leaderboard }
     HomeView currentView = HomeView.Main;
+    RectTransform homeColumnRoot;
     RectTransform endlessLobbyRoot;
     RectTransform leaderboardRoot;
     TextMeshProUGUI endlessBestTmp;
     TextMeshProUGUI leaderboardBodyTmp;
-    bool leaderboardButtonEnsured;
+
+    // 主菜单 / 子页统一竖排：居中、等距、不叠场景按钮
+    const float ColWidth = 460f;
+    const float ItemHeight = 52f;
+    const float ItemSpacing = 10f;
+    const float SubpageSpacing = 14f;
 
     static List<Button> CollectMainMenuButtons(Transform main)
     {
@@ -461,10 +479,9 @@ public class HtmlStyleHomeMenu : MonoBehaviour
         {
             if (btn == null) continue;
             string n = btn.gameObject.name;
-            if (n.StartsWith("HtmlEndless") || n.StartsWith("HtmlBoard") || n.Contains("HtmlSolid") ||
-                n.Contains("HtmlWorld") || n.Contains("HtmlCube"))
+            if (n.StartsWith("Html") || n.Contains("HtmlSolid") || n.Contains("HtmlWorld") || n.Contains("HtmlCube"))
                 continue;
-            // 子页根下的按钮不走这里
+            if (homeColumnRoot != null && btn.transform.IsChildOf(homeColumnRoot)) continue;
             if (endlessLobbyRoot != null && btn.transform.IsChildOf(endlessLobbyRoot)) continue;
             if (leaderboardRoot != null && btn.transform.IsChildOf(leaderboardRoot)) continue;
 
@@ -473,64 +490,10 @@ public class HtmlStyleHomeMenu : MonoBehaviour
             if (!loc.localizationKey.StartsWith("Button_")) continue;
             btn.gameObject.SetActive(on);
         }
-    }
 
-    void EnsureLeaderboardButton()
-    {
-        if (leaderboardButtonEnsured) return;
-        var main = UIManager.Instance != null ? UIManager.Instance.GetPanel("main") : null;
-        if (main == null) return;
-        if (main.transform.Find("HtmlBtn_Leaderboard") != null)
-        {
-            leaderboardButtonEnsured = true;
-            return;
-        }
-
-        Button template = FindMenuButtonByKey(main.transform, "Button_ExitGame");
-        if (template == null)
-            template = FindMenuButtonByKey(main.transform, "Button_Tutorial");
-        if (template == null)
-            template = FindMenuButtonByKey(main.transform, "Button_Settings");
-        if (template == null) return;
-
-        var clone = Object.Instantiate(template.gameObject, template.transform.parent);
-        clone.name = "HtmlBtn_Leaderboard";
-        var cloneRt = clone.transform as RectTransform;
-        var srcRt = template.transform as RectTransform;
-        if (cloneRt != null && srcRt != null)
-        {
-            // 放在「退出」上方，避免叠在成就/设置上
-            cloneRt.anchoredPosition = srcRt.anchoredPosition + new Vector2(0f, 72f);
-            cloneRt.sizeDelta = srcRt.sizeDelta;
-            cloneRt.anchorMin = srcRt.anchorMin;
-            cloneRt.anchorMax = srcRt.anchorMax;
-            cloneRt.pivot = srcRt.pivot;
-            cloneRt.localScale = srcRt.localScale;
-        }
-
-        var loc = clone.GetComponentInChildren<LocalizedButtonText>(true);
-        if (loc != null)
-            loc.localizationKey = "Button_Leaderboard";
-
-        var btn = clone.GetComponent<Button>();
-        if (btn != null)
-        {
-            btn.onClick = new Button.ButtonClickedEvent();
-            btn.onClick.AddListener(() =>
-            {
-                if (MusicManager.Instance != null)
-                    MusicManager.Instance.ButtonChioseMusic();
-                UIManager.Instance?.OpenLeaderboard();
-            });
-            StyleMenuButton(btn);
-        }
-
-        var tmp = clone.GetComponentInChildren<TextMeshProUGUI>(true);
-        if (tmp != null)
-            LocalizationManager.SafeSetText(tmp, LocalizationManager.GetText("Button_Leaderboard"),
-                LocalizationManager.GetCurrentFont());
-
-        leaderboardButtonEnsured = true;
+        var legacy = main.transform.Find("HtmlBtn_Leaderboard");
+        if (legacy != null)
+            legacy.gameObject.SetActive(false);
     }
 
     static Button FindMenuButtonByKey(Transform main, string key)
@@ -538,6 +501,8 @@ public class HtmlStyleHomeMenu : MonoBehaviour
         if (main == null || string.IsNullOrEmpty(key)) return null;
         foreach (var btn in main.GetComponentsInChildren<Button>(true))
         {
+            if (btn == null) continue;
+            if (btn.gameObject.name.StartsWith("Html")) continue;
             var loc = btn.GetComponentInChildren<LocalizedButtonText>(true);
             if (loc != null && loc.localizationKey == key)
                 return btn;
@@ -545,67 +510,235 @@ public class HtmlStyleHomeMenu : MonoBehaviour
         return null;
     }
 
-    void EnsureEndlessLobby(RectTransform mainRt)
+    void EnsureHomeColumn(RectTransform mainRt)
     {
         if (mainRt == null) return;
-        if (endlessLobbyRoot != null) return;
+        if (homeColumnRoot != null) return;
 
-        var rootGo = new GameObject("HtmlEndlessLobby", typeof(RectTransform));
-        rootGo.transform.SetParent(mainRt, false);
-        endlessLobbyRoot = rootGo.GetComponent<RectTransform>();
-        StretchFull(endlessLobbyRoot);
-        endlessLobbyRoot.gameObject.SetActive(false);
+        homeColumnRoot = CreateStackRoot(mainRt, "HtmlHomeColumn", 0.40f, 0.52f);
+        var layout = homeColumnRoot.GetComponent<VerticalLayoutGroup>();
+        layout.spacing = ItemSpacing;
+        layout.childAlignment = TextAnchor.MiddleCenter;
 
-        var title = CreateMenuLabel(endlessLobbyRoot, "Title", 52f, BoomCyan);
-        PlaceLabel(title.rectTransform, 0.5f, 0.72f, 720f, 70f);
-        LocalizationManager.SafeSetText(title, LocalizationManager.GetText("Endless_Lobby_Title"),
-            LocalizationManager.GetCurrentFont());
-
-        endlessBestTmp = CreateMenuLabel(endlessLobbyRoot, "Best", 36f, SelectedYellow);
-        PlaceLabel(endlessBestTmp.rectTransform, 0.5f, 0.58f, 720f, 56f);
-
-        var startBtn = CreateTextButton(endlessLobbyRoot, "HtmlEndless_Start", "Endless_Lobby_Start", OnEndlessStartClicked);
-        PlaceButtonLikeMenu(startBtn.GetComponent<RectTransform>(), 0.5f, 0.42f);
-
-        var backBtn = CreateTextButton(endlessLobbyRoot, "HtmlEndless_Back", "Button_Back", ShowMainMenuButtons);
-        PlaceButtonLikeMenu(backBtn.GetComponent<RectTransform>(), 0.5f, 0.30f);
+        for (int i = 0; i < MainMenuKeyOrder.Length; i++)
+        {
+            string key = MainMenuKeyOrder[i];
+            string captured = key;
+            CreateColumnButton(homeColumnRoot, "HtmlMain_" + key, key, () => OnMainColumnClicked(captured));
+        }
     }
 
-    void EnsureLeaderboardPage(RectTransform mainRt)
+    void OnMainColumnClicked(string key)
+    {
+        switch (key)
+        {
+            case "Button_StartGame":
+                UIManager.Instance?.OpenEndlessLobby();
+                return;
+            case "Button_Leaderboard":
+                UIManager.Instance?.OpenLeaderboard();
+                return;
+            case "Button_LevelSelect":
+                UIManager.Instance?.LevelIndexButtonClicked();
+                return;
+            case "Button_Tutorial":
+                UIManager.Instance?.OnachievementClicked();
+                return;
+            case "Button_Settings":
+                UIManager.Instance?.OnChangeLanguageClicked();
+                return;
+            case "Button_GuidedMode":
+                UIManager.Instance?.OnGuidedModeClicked();
+                return;
+            case "Button_ExitGame":
+                UIManager.Instance?.OnQuitButtonClicked();
+                return;
+            default:
+                var main = UIManager.Instance != null ? UIManager.Instance.GetPanel("main") : null;
+                var src = FindMenuButtonByKey(main != null ? main.transform : null, key);
+                if (src != null)
+                    src.onClick.Invoke();
+                break;
+        }
+    }
+
+    void RebuildEndlessLobby(RectTransform mainRt)
     {
         if (mainRt == null) return;
-        if (leaderboardRoot != null) return;
+        if (endlessLobbyRoot != null)
+        {
+            Destroy(endlessLobbyRoot.gameObject);
+            endlessLobbyRoot = null;
+            endlessBestTmp = null;
+        }
 
-        var rootGo = new GameObject("HtmlLeaderboard", typeof(RectTransform));
-        rootGo.transform.SetParent(mainRt, false);
-        leaderboardRoot = rootGo.GetComponent<RectTransform>();
-        StretchFull(leaderboardRoot);
-        leaderboardRoot.gameObject.SetActive(false);
+        endlessLobbyRoot = CreateStackRoot(mainRt, "HtmlEndlessLobby", 0.42f, 0.28f);
+        var layout = endlessLobbyRoot.GetComponent<VerticalLayoutGroup>();
+        layout.spacing = 12f;
+        layout.padding = new RectOffset(0, 0, 4, 4);
+        layout.childAlignment = TextAnchor.MiddleCenter;
 
-        var title = CreateMenuLabel(leaderboardRoot, "Title", 52f, BoomCyan);
-        PlaceLabel(title.rectTransform, 0.5f, 0.78f, 720f, 70f);
-        LocalizationManager.SafeSetText(title, LocalizationManager.GetText("Button_Leaderboard"),
+        var title = CreateStackLabel(endlessLobbyRoot, "Title", 44f, BoomCyan, 52f);
+        LocalizationManager.SafeSetText(title, LocOr("Endless_Lobby_Title", "无限模式"),
             LocalizationManager.GetCurrentFont());
 
-        leaderboardBodyTmp = CreateMenuLabel(leaderboardRoot, "Body", 30f, Color.white);
-        PlaceLabel(leaderboardBodyTmp.rectTransform, 0.5f, 0.48f, 760f, 360f);
-        leaderboardBodyTmp.alignment = TextAlignmentOptions.Top;
-        leaderboardBodyTmp.enableWordWrapping = true;
+        endlessBestTmp = CreateStackLabel(endlessLobbyRoot, "Best", 28f, SelectedYellow, 36f);
 
-        var backBtn = CreateTextButton(leaderboardRoot, "HtmlBoard_Back", "Button_Back", ShowMainMenuButtons);
-        PlaceButtonLikeMenu(backBtn.GetComponent<RectTransform>(), 0.5f, 0.16f);
+        CreateColumnButton(endlessLobbyRoot, "HtmlEndless_Start", "Endless_Lobby_Start", OnEndlessStartClicked);
+        CreateColumnButton(endlessLobbyRoot, "HtmlEndless_Back", "Button_Back", ShowMainMenuButtons);
+    }
+
+    void RebuildLeaderboardPage(RectTransform mainRt)
+    {
+        if (mainRt == null) return;
+        if (leaderboardRoot != null)
+        {
+            Destroy(leaderboardRoot.gameObject);
+            leaderboardRoot = null;
+            leaderboardBodyTmp = null;
+        }
+
+        leaderboardRoot = CreateStackRoot(mainRt, "HtmlLeaderboard", 0.40f, 0.46f);
+        var layout = leaderboardRoot.GetComponent<VerticalLayoutGroup>();
+        layout.spacing = 12f;
+        layout.padding = new RectOffset(8, 8, 6, 6);
+        layout.childAlignment = TextAnchor.MiddleCenter;
+
+        var title = CreateStackLabel(leaderboardRoot, "Title", 44f, BoomCyan, 52f);
+        LocalizationManager.SafeSetText(title, LocOr("Button_Leaderboard", "排行榜"),
+            LocalizationManager.GetCurrentFont());
+
+        leaderboardBodyTmp = CreateStackLabel(leaderboardRoot, "Body", 26f, Color.white, 260f);
+        leaderboardBodyTmp.enableWordWrapping = true;
+        leaderboardBodyTmp.alignment = TextAlignmentOptions.Center;
+        leaderboardBodyTmp.verticalAlignment = VerticalAlignmentOptions.Middle;
+
+        CreateColumnButton(leaderboardRoot, "HtmlBoard_Back", "Button_Back", ShowMainMenuButtons);
+    }
+
+    RectTransform CreateStackRoot(RectTransform parent, string name, float anchorY, float heightFrac)
+    {
+        var existing = parent.Find(name);
+        if (existing != null)
+            Destroy(existing.gameObject);
+
+        var go = new GameObject(name, typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(ContentSizeFitter));
+        go.transform.SetParent(parent, false);
+        var rt = go.GetComponent<RectTransform>();
+        rt.anchorMin = new Vector2(0.5f, anchorY);
+        rt.anchorMax = new Vector2(0.5f, anchorY);
+        rt.pivot = new Vector2(0.5f, 0.5f);
+        rt.anchoredPosition = Vector2.zero;
+        rt.sizeDelta = new Vector2(ColWidth, Mathf.Max(180f, 1080f * heightFrac));
+
+        var layout = go.GetComponent<VerticalLayoutGroup>();
+        layout.childControlWidth = true;
+        layout.childControlHeight = true;
+        layout.childForceExpandWidth = true;
+        layout.childForceExpandHeight = false;
+        layout.spacing = ItemSpacing;
+        layout.childAlignment = TextAnchor.MiddleCenter;
+
+        var fitter = go.GetComponent<ContentSizeFitter>();
+        fitter.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
+        fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+        return rt;
+    }
+
+    TextMeshProUGUI CreateStackLabel(Transform parent, string name, float fontSize, Color color, float preferredHeight)
+    {
+        var go = new GameObject(name, typeof(RectTransform), typeof(TextMeshProUGUI), typeof(LayoutElement));
+        go.transform.SetParent(parent, false);
+        var le = go.GetComponent<LayoutElement>();
+        le.preferredHeight = preferredHeight;
+        le.minHeight = preferredHeight * 0.75f;
+        le.flexibleWidth = 1f;
+
+        var tmp = go.GetComponent<TextMeshProUGUI>();
+        tmp.fontSize = fontSize;
+        tmp.color = color;
+        tmp.alignment = TextAlignmentOptions.Center;
+        tmp.verticalAlignment = VerticalAlignmentOptions.Middle;
+        tmp.raycastTarget = false;
+        tmp.enableWordWrapping = false;
+        tmp.overflowMode = TextOverflowModes.Overflow;
+        var font = LocalizationManager.GetCurrentFont();
+        if (font != null)
+            LocalizationManager.ApplyFont(tmp, font);
+        return tmp;
+    }
+
+    Button CreateColumnButton(Transform parent, string name, string locKey, UnityEngine.Events.UnityAction onClick)
+    {
+        var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button), typeof(LayoutElement));
+        go.transform.SetParent(parent, false);
+
+        var le = go.GetComponent<LayoutElement>();
+        le.preferredHeight = ItemHeight;
+        le.minHeight = ItemHeight;
+        le.flexibleWidth = 1f;
+
+        var img = go.GetComponent<Image>();
+        img.color = new Color(1f, 1f, 1f, 0f);
+        var btn = go.GetComponent<Button>();
+        var nav = btn.navigation;
+        nav.mode = Navigation.Mode.None;
+        btn.navigation = nav;
+        btn.targetGraphic = img;
+        btn.onClick.AddListener(() =>
+        {
+            if (MusicManager.Instance != null)
+                MusicManager.Instance.ButtonChioseMusic();
+            onClick?.Invoke();
+        });
+
+        var labelGo = new GameObject("Label", typeof(RectTransform), typeof(TextMeshProUGUI));
+        labelGo.transform.SetParent(go.transform, false);
+        var tmp = labelGo.GetComponent<TextMeshProUGUI>();
+        StretchFull(tmp.rectTransform);
+        tmp.alignment = TextAlignmentOptions.Center;
+        tmp.verticalAlignment = VerticalAlignmentOptions.Middle;
+        tmp.fontSize = 36f;
+        tmp.color = Color.white;
+        tmp.raycastTarget = false;
+        LocalizationManager.SafeSetText(tmp, LocOr(locKey, FallbackLabel(locKey)), LocalizationManager.GetCurrentFont());
+
+        var loc = go.AddComponent<LocalizedButtonText>();
+        loc.localizationKey = locKey;
+
+        var vis = go.AddComponent<HtmlMenuButtonVisual>();
+        vis.Bind(tmp, SelectedYellow, Color.white);
+        StyleMenuButton(btn);
+        return btn;
+    }
+
+    static string FallbackLabel(string key)
+    {
+        switch (key)
+        {
+            case "Endless_Lobby_Start": return "开始游戏";
+            case "Button_Back": return "返回";
+            case "Button_Leaderboard": return "排行榜";
+            default: return key;
+        }
+    }
+
+    static string LocOr(string key, string fallback)
+    {
+        string t = LocalizationManager.GetText(key);
+        if (string.IsNullOrEmpty(t) || t == key) return fallback;
+        return t;
     }
 
     void RefreshEndlessBestScore()
     {
         if (endlessBestTmp == null) return;
         int best = SaveManager.GetEndlessBestScore();
-        string fmt = LocalizationManager.GetText("Endless_Lobby_Best");
-        if (string.IsNullOrEmpty(fmt) || fmt == "Endless_Lobby_Best")
-            fmt = "最好成绩：{0}";
+        string fmt = LocOr("Endless_Lobby_Best", "最好成绩：{0}");
         LocalizationManager.SafeSetText(endlessBestTmp, string.Format(fmt, best),
             LocalizationManager.GetCurrentFont());
         endlessBestTmp.color = SelectedYellow;
+        endlessBestTmp.fontSize = 28f;
     }
 
     void RefreshLeaderboardBody()
@@ -615,23 +748,23 @@ public class HtmlStyleHomeMenu : MonoBehaviour
         var sb = new System.Text.StringBuilder();
         if (list == null || list.Count == 0)
         {
-            string empty = LocalizationManager.GetText("Leaderboard_Empty");
-            if (string.IsNullOrEmpty(empty) || empty == "Leaderboard_Empty")
-                empty = "暂无记录，去无限模式冲一局吧";
-            sb.Append(empty);
+            sb.Append(LocOr("Leaderboard_Empty", "暂无记录，去无限模式冲一局吧"));
         }
         else
         {
-            string rowFmt = LocalizationManager.GetText("Leaderboard_Row");
-            if (string.IsNullOrEmpty(rowFmt) || rowFmt == "Leaderboard_Row")
-                rowFmt = "#{0}    {1}";
-            for (int i = 0; i < list.Count; i++)
-                sb.AppendLine(string.Format(rowFmt, i + 1, list[i]));
+            string rowFmt = LocOr("Leaderboard_Row", "#{0}    {1}");
+            int n = Mathf.Min(list.Count, 8);
+            for (int i = 0; i < n; i++)
+            {
+                if (i > 0) sb.Append('\n');
+                sb.AppendFormat(rowFmt, i + 1, list[i]);
+            }
         }
-        LocalizationManager.SafeSetText(leaderboardBodyTmp, sb.ToString().TrimEnd(),
+        LocalizationManager.SafeSetText(leaderboardBodyTmp, sb.ToString(),
             LocalizationManager.GetCurrentFont());
-        leaderboardBodyTmp.color = Color.white;
+        leaderboardBodyTmp.color = new Color(0.92f, 0.95f, 1f, 1f);
         leaderboardBodyTmp.alignment = TextAlignmentOptions.Center;
+        leaderboardBodyTmp.lineSpacing = 6f;
     }
 
     void OnEndlessStartClicked()
@@ -660,81 +793,6 @@ public class HtmlStyleHomeMenu : MonoBehaviour
         rt.offsetMin = Vector2.zero;
         rt.offsetMax = Vector2.zero;
         rt.localScale = Vector3.one;
-    }
-
-    static void PlaceLabel(RectTransform rt, float ax, float ay, float w, float h)
-    {
-        rt.anchorMin = rt.anchorMax = new Vector2(ax, ay);
-        rt.pivot = new Vector2(0.5f, 0.5f);
-        rt.anchoredPosition = Vector2.zero;
-        rt.sizeDelta = new Vector2(w, h);
-    }
-
-    static void PlaceButtonLikeMenu(RectTransform rt, float ax, float ay)
-    {
-        rt.anchorMin = rt.anchorMax = new Vector2(ax, ay);
-        rt.pivot = new Vector2(0.5f, 0.5f);
-        rt.anchoredPosition = Vector2.zero;
-        rt.sizeDelta = new Vector2(420f, 64f);
-    }
-
-    TextMeshProUGUI CreateMenuLabel(Transform parent, string name, float size, Color color)
-    {
-        var go = new GameObject(name, typeof(RectTransform), typeof(TextMeshProUGUI));
-        go.transform.SetParent(parent, false);
-        var tmp = go.GetComponent<TextMeshProUGUI>();
-        tmp.fontSize = size;
-        tmp.color = color;
-        tmp.alignment = TextAlignmentOptions.Center;
-        tmp.raycastTarget = false;
-        tmp.enableWordWrapping = false;
-        var font = LocalizationManager.GetCurrentFont();
-        if (font != null)
-            LocalizationManager.ApplyFont(tmp, font);
-        return tmp;
-    }
-
-    Button CreateTextButton(Transform parent, string name, string locKey, UnityEngine.Events.UnityAction onClick)
-    {
-        var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
-        go.transform.SetParent(parent, false);
-        var img = go.GetComponent<Image>();
-        img.color = new Color(1f, 1f, 1f, 0f);
-        var btn = go.GetComponent<Button>();
-        var nav = btn.navigation;
-        nav.mode = Navigation.Mode.None;
-        btn.navigation = nav;
-        btn.targetGraphic = img;
-        btn.onClick.AddListener(() =>
-        {
-            if (MusicManager.Instance != null)
-                MusicManager.Instance.ButtonChioseMusic();
-            onClick?.Invoke();
-        });
-
-        var labelGo = new GameObject("Label", typeof(RectTransform), typeof(TextMeshProUGUI));
-        labelGo.transform.SetParent(go.transform, false);
-        var tmp = labelGo.GetComponent<TextMeshProUGUI>();
-        StretchFull(tmp.rectTransform);
-        tmp.alignment = TextAlignmentOptions.Center;
-        tmp.fontSize = 42f;
-        tmp.color = Color.white;
-        tmp.raycastTarget = false;
-        string text = LocalizationManager.GetText(locKey);
-        if (string.IsNullOrEmpty(text) || text == locKey)
-        {
-            if (locKey == "Endless_Lobby_Start") text = "开始游戏";
-            else if (locKey == "Button_Back") text = "返回";
-        }
-        LocalizationManager.SafeSetText(tmp, text, LocalizationManager.GetCurrentFont());
-
-        var loc = go.AddComponent<LocalizedButtonText>();
-        loc.localizationKey = locKey;
-
-        var vis = go.AddComponent<HtmlMenuButtonVisual>();
-        vis.Bind(tmp, SelectedYellow, Color.white);
-        StyleMenuButton(btn);
-        return btn;
     }
 }
 
