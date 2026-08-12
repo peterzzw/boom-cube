@@ -478,11 +478,13 @@ public class HtmlStyleHomeMenu : MonoBehaviour
 
         Button startSlot = all[0];
         Button backSlot = all.Count > 1 ? all[1] : all[0];
+        var startRt = startSlot.transform as RectTransform;
+        Vector2 startOrigPos = startRt != null ? startRt.anchoredPosition : Vector2.zero;
 
         for (int i = 0; i < all.Count; i++)
             all[i].gameObject.SetActive(i <= 1);
 
-        // 两个操作按钮整体下移，给「最好成绩」留空
+        // 两个操作按钮下移；最好成绩仍按原「无限模式」槽位上方摆，拉开间距
         const float buttonsDown = 70f;
         ShiftButton(startSlot, 0f, -buttonsDown);
         if (backSlot != startSlot)
@@ -492,10 +494,8 @@ public class HtmlStyleHomeMenu : MonoBehaviour
             () => UIManager.Instance?.StartEndlessMode());
         ApplySlot(backSlot, "Button_Back", Loc("Button_Back", "返回"), ShowMainMenuButtons);
 
-        // 最好成绩：贴在「开始」正上方，字号略小、同列居中
         if (endlessBestOverlay != null)
             Destroy(endlessBestOverlay.gameObject);
-        var startRt = startSlot.transform as RectTransform;
         var bestGo = new GameObject("HtmlEndlessBest", typeof(RectTransform), typeof(TextMeshProUGUI));
         bestGo.transform.SetParent(main, false);
         endlessBestOverlay = bestGo.GetComponent<TextMeshProUGUI>();
@@ -503,9 +503,8 @@ public class HtmlStyleHomeMenu : MonoBehaviour
         bestRt.anchorMin = startRt.anchorMin;
         bestRt.anchorMax = startRt.anchorMax;
         bestRt.pivot = startRt.pivot;
-        // 最好成绩与下方「开始/返回」拉开间距，避免贴在一起
-        float gap = Mathf.Max(110f, startRt.rect.height * 1.85f);
-        bestRt.anchoredPosition = startRt.anchoredPosition + new Vector2(0f, gap);
+        float gap = Mathf.Max(40f, startRt.rect.height * 0.9f);
+        bestRt.anchoredPosition = startOrigPos + new Vector2(0f, gap);
         bestRt.sizeDelta = new Vector2(Mathf.Max(320f, startRt.sizeDelta.x), 44f);
         endlessBestOverlay.fontSize = 30f;
         endlessBestOverlay.color = SelectedYellow;
