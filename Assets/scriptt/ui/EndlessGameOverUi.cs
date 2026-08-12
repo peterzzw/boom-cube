@@ -74,17 +74,19 @@ public class EndlessGameOverUi : MonoBehaviour
 
     void ShowInternal(int totalScore, float durationSeconds)
     {
-        // 热重载 / 旧实例缺标签时重建
-        if (built && (homeLabelTmp == null || retryLabelTmp == null))
+        // 每次重建，避免旧实例标签丢失 / 颜色异常
+        if (canvas != null)
         {
-            if (canvas != null)
-                Destroy(canvas.gameObject);
+            Destroy(canvas.gameObject);
             canvas = null;
             group = null;
             built = false;
+            retryLabelTmp = null;
+            homeLabelTmp = null;
         }
 
         BuildIfNeeded();
+        SilenceBackgroundMusic();
         ApplyTexts(totalScore, durationSeconds);
         SetVisible(true);
 
@@ -112,20 +114,21 @@ public class EndlessGameOverUi : MonoBehaviour
         if (string.IsNullOrEmpty(home) || home == "Endless_GameOver_Home")
             home = "返回主页";
 
-        LocalizationManager.SafeSetText(retryLabelTmp, retry, font);
-        LocalizationManager.SafeSetText(homeLabelTmp, home, font);
+        SetWhiteButtonText(retryLabelTmp, retry, font);
+        SetWhiteButtonText(homeLabelTmp, home, font);
+    }
 
-        if (retryLabelTmp != null)
-        {
-            retryLabelTmp.color = new Color(0.06f, 0.07f, 0.09f, 1f);
-            retryLabelTmp.alignment = TextAlignmentOptions.Center;
-        }
-        if (homeLabelTmp != null)
-        {
-            // 深色字：避免 Button ColorTint 把白字乘淡后看不见
-            homeLabelTmp.color = new Color(0.04f, 0.08f, 0.12f, 1f);
-            homeLabelTmp.alignment = TextAlignmentOptions.Center;
-        }
+    static void SetWhiteButtonText(TextMeshProUGUI tmp, string text, TMP_FontAsset font)
+    {
+        if (tmp == null) return;
+        LocalizationManager.SafeSetText(tmp, text, font);
+        tmp.color = Color.white;
+        tmp.alignment = TextAlignmentOptions.Center;
+        tmp.verticalAlignment = VerticalAlignmentOptions.Middle;
+        tmp.fontStyle = FontStyles.Bold;
+        tmp.enableWordWrapping = false;
+        tmp.overflowMode = TextOverflowModes.Overflow;
+        tmp.ForceMeshUpdate(true);
     }
 
     static string FormatDuration(float seconds)
@@ -230,22 +233,22 @@ public class EndlessGameOverUi : MonoBehaviour
         timeValueTmp.alignment = TextAlignmentOptions.Center;
         timeValueTmp.color = new Color(1f, 0.85f, 0.25f);
 
-        // 按钮行
-        retryBtn = CreateButton(card.transform, "Retry", new Color(1f, 0.92f, 0.12f, 1f));
+        // 按钮行：按钮本体 + 同级白字标签（不挂在 Button 下，彻底避开 Tint）
+        retryBtn = CreateButton(card.transform, "Retry", new Color(0.75f, 0.55f, 0.05f, 1f));
         var rRt = retryBtn.GetComponent<RectTransform>();
         rRt.anchorMin = rRt.anchorMax = new Vector2(0.28f, 0.12f);
         rRt.pivot = new Vector2(0.5f, 0.5f);
         rRt.sizeDelta = new Vector2(200f, 56f);
-        retryLabelTmp = CreateButtonLabel(retryBtn.transform, new Color(0.06f, 0.07f, 0.09f, 1f));
         retryBtn.onClick.AddListener(OnRetry);
+        retryLabelTmp = CreateOverlayLabel(card.transform, rRt, "RetryLabel");
 
-        homeBtn = CreateButton(card.transform, "Home", new Color(0.35f, 0.92f, 1f, 1f));
+        homeBtn = CreateButton(card.transform, "Home", new Color(0.08f, 0.45f, 0.58f, 1f));
         var hRt = homeBtn.GetComponent<RectTransform>();
         hRt.anchorMin = hRt.anchorMax = new Vector2(0.72f, 0.12f);
         hRt.pivot = new Vector2(0.5f, 0.5f);
         hRt.sizeDelta = new Vector2(200f, 56f);
-        homeLabelTmp = CreateButtonLabel(homeBtn.transform, new Color(0.04f, 0.08f, 0.12f, 1f));
         homeBtn.onClick.AddListener(OnHome);
+        homeLabelTmp = CreateOverlayLabel(card.transform, hRt, "HomeLabel");
 
         built = true;
         SetVisible(false);
@@ -253,10 +256,10 @@ public class EndlessGameOverUi : MonoBehaviour
 
     void OnRetry()
     {
+        StopDefeatAndUiAudio();
         SetVisible(false);
         if (UIManager.Instance != null)
         {
-            // 保持无限模式，重开一局
             Score2Manager.Instance?.resetScore();
             UIManager.Instance.StartEndlessMode();
             return;
@@ -269,11 +272,54 @@ public class EndlessGameOverUi : MonoBehaviour
 
     void OnHome()
     {
+        StopDefeatAndUiAudio();
         SetVisible(false);
         if (UIManager.Instance != null)
             UIManager.Instance.OnMainMenuButtonClicked();
         else
             EndlessMode.End();
+    }
+
+    /// <summary>结算页关掉 BGM；失败音效保留到点按钮再停。</summary>
+    static void SilenceBackgroundMusic()
+    {
+        try { MistyForestAmbientBgm.NotifyGameplayEnded(); } catch { /* ignore */ }
+
+        var stems4 = Object.FindObjectsOfType<FourStemMusicController4>(true);
+        for (int i = 0; i < stems4.Length; i++)
+        {
+            var m = stems4[i];
+            if (m == null || m.tracks == null) continue;
+            for (int t = 0; t < m.tracks.Length; t++)
+            {
+                if (m.tracks[t] == null) continue;
+                m.tracks[t].Stop();
+                m.tracks[t].volume = 0f;
+            }
+        }
+
+        var stems = Object.FindObjectsOfType<FourStemMusicController>(true);
+        for (int i = 0; i < stems.Length; i++)
+        {
+            var m = stems[i];
+            if (m == null || m.tracks == null) continue;
+            for (int t = 0; t < m.tracks.Length; t++)
+            {
+                if (m.tracks[t] == null) continue;
+                m.tracks[t].Stop();
+                m.tracks[t].volume = 0f;
+            }
+        }
+    }
+
+    static void StopDefeatAndUiAudio()
+    {
+        try
+        {
+            if (MusicManager.Instance != null)
+                MusicManager.Instance.StopAll();
+        }
+        catch { /* ignore */ }
     }
 
     void SetVisible(bool on)
@@ -317,21 +363,32 @@ public class EndlessGameOverUi : MonoBehaviour
         nav.mode = Navigation.Mode.None;
         btn.navigation = nav;
         btn.targetGraphic = img;
-        // None：避免 ColorTint 把子 TMP 颜色乘没（右侧白字尤甚）
         btn.transition = Selectable.Transition.None;
         return btn;
     }
 
-    static TextMeshProUGUI CreateButtonLabel(Transform button, Color color)
+    /// <summary>与按钮同位置的白字标签，挂在卡片上（不是 Button 子节点）。</summary>
+    static TextMeshProUGUI CreateOverlayLabel(Transform card, RectTransform buttonRt, string name)
     {
-        var tmp = CreateTmp(button, "Label", 26f, color, FontStyles.Bold);
+        var tmp = CreateTmp(card, name, 28f, Color.white, FontStyles.Bold);
+        var rt = tmp.rectTransform;
+        rt.anchorMin = buttonRt.anchorMin;
+        rt.anchorMax = buttonRt.anchorMax;
+        rt.pivot = buttonRt.pivot;
+        rt.anchoredPosition = buttonRt.anchoredPosition;
+        rt.sizeDelta = buttonRt.sizeDelta;
+        rt.localScale = Vector3.one;
         tmp.alignment = TextAlignmentOptions.Center;
         tmp.verticalAlignment = VerticalAlignmentOptions.Middle;
         tmp.raycastTarget = false;
-        // 不参与 Button 颜色叠加：关掉 Graphic 的 CanvasRenderer 以外…TMP 仍会被 Tint。
-        // 用独立 CanvasGroup 隔离不现实；改为深色字 + 只 Tint Image。
-        Stretch(tmp.rectTransform);
-        tmp.text = " ";
+        tmp.text = "";
+
+        var outline = tmp.gameObject.AddComponent<Outline>();
+        outline.effectColor = new Color(0f, 0f, 0f, 0.9f);
+        outline.effectDistance = new Vector2(1.5f, -1.5f);
+
+        // 盖在按钮之上
+        tmp.transform.SetAsLastSibling();
         return tmp;
     }
 
