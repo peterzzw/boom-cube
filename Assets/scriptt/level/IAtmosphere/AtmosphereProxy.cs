@@ -70,6 +70,15 @@ public static class AtmosphereProxy
             current.RestoreMasterVolume(duration);
     }
 
+    /// <summary>结算等场景：打断消除脉冲并硬静音当前气氛 BGM。</summary>
+    public static void HardSilence()
+    {
+        DOTween.Kill(AtmosphereClearReact.TweenId);
+        DOTween.Kill("AtmosphereMasterVolume");
+        if (current != null)
+            current.HardSilence();
+    }
+
     /// <summary>单排 / 多排 / 连消步进 → BGM 反应。</summary>
     public static void OnClearReact(int lineCount, int comboStep)
     {

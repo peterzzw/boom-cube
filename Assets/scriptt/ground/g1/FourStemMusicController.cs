@@ -89,6 +89,27 @@ public class FourStemMusicController : MonoBehaviour,IAtmosphereController
         FadeMasterVolume(1f, duration);
     }
 
+    public void HardSilence()
+    {
+        volumeScaleTween?.Kill();
+        DOTween.Kill(AtmosphereClearReact.TweenId);
+        DOTween.Kill("AtmosphereMasterVolume");
+        musicLevel = 0;
+        volumeScale = 0f;
+        for (int i = 0; i < 4; i++)
+        {
+            if (fadeRoutines[i] != null)
+            {
+                StopCoroutine(fadeRoutines[i]);
+                fadeRoutines[i] = null;
+            }
+            if (tracks == null || i >= tracks.Length || tracks[i] == null) continue;
+            tracks[i].Stop();
+            tracks[i].volume = 0f;
+            tracks[i].pitch = 1f;
+        }
+    }
+
     void ApplyLevelVolumesNow()
     {
         float scale = MistyForestAmbientBgm.MuteOriginalBgm ? 0f : volumeScale;

@@ -13,6 +13,9 @@ public interface IAtmosphereController
     void FadeMasterVolume(float targetScale, float duration);
     void RestoreMasterVolume(float duration = 0.35f);
 
+    /// <summary>立刻停轨并静音，打断淡入/消除脉冲（结算页用）。</summary>
+    void HardSilence();
+
     /// <summary>
     /// 消行联动 BGM。lineCount=同帧满行数；comboStep=本次连消第几步（从 1 起）。
     /// </summary>
