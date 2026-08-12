@@ -414,7 +414,7 @@ public class HtmlStyleHomeMenu : MonoBehaviour
         }
     }
 
-    /// <summary>在「语言设置」下方插入排行榜按钮，并把其后的菜单项下移一格。</summary>
+    /// <summary>在「语言设置」正下方插入排行榜，间距与主菜单其它按钮一致。</summary>
     void EnsureLeaderboardBelowSettings()
     {
         if (endlessLobbyUsingSceneButtons) return;
@@ -422,48 +422,31 @@ public class HtmlStyleHomeMenu : MonoBehaviour
         if (main == null) return;
 
         var existing = main.transform.Find("LeaderboardButton");
-        if (existing != null)
-        {
-            existing.gameObject.SetActive(true);
-            StyleMenuButton(existing.GetComponent<Button>());
-            return;
-        }
-
         Button settings = FindMenuButtonByKey(main.transform, "Button_Settings");
         if (settings == null) return;
         var settingsRt = settings.transform as RectTransform;
         if (settingsRt == null) return;
 
-        // 用设置与下一项的间距；没有则按按钮高度估算
-        Button below = FindMenuButtonByKey(main.transform, "Button_PracticeMode");
-        if (below == null)
-            below = FindMenuButtonByKey(main.transform, "Button_GuidedMode");
-        if (below == null)
-            below = FindMenuButtonByKey(main.transform, "Button_ExitGame");
+        float spacing = MeasureSiblingMenuSpacing(settingsRt);
+        if (spacing < 20f)
+            spacing = 88f;
 
-        float spacing = Mathf.Max(56f, settingsRt.rect.height + 16f);
-        if (below != null)
+        if (existing != null)
         {
-            var belowRt = below.transform as RectTransform;
-            float d = settingsRt.anchoredPosition.y - belowRt.anchoredPosition.y;
-            if (d > 20f) spacing = d;
-        }
-
-        if (!leaderboardButtonEnsured)
-        {
-            // 设置下方的原按钮整体下移，腾出一格
-            foreach (var btn in CollectMainMenuButtons(main.transform))
+            var existingRt = existing as RectTransform;
+            if (existingRt != null)
             {
-                if (btn == null || btn == settings) continue;
-                var rt = btn.transform as RectTransform;
-                if (rt == null) continue;
-                if (rt.anchoredPosition.y < settingsRt.anchoredPosition.y - 1f)
-                    rt.anchoredPosition += new Vector2(0f, -spacing);
+                existingRt.anchoredPosition = new Vector2(
+                    settingsRt.anchoredPosition.x,
+                    settingsRt.anchoredPosition.y - spacing);
             }
-            leaderboardButtonEnsured = true;
+            existing.gameObject.SetActive(true);
+            var existingBtn = existing.GetComponent<Button>();
+            if (existingBtn != null) StyleMenuButton(existingBtn);
+            return;
         }
 
-        var clone = Object.Instantiate(settings.gameObject, settings.transform.parent);
+        var clone = Object.Instantiate(settings.gameObject, settingsRt.parent);
         clone.name = "LeaderboardButton";
         clone.SetActive(true);
         var cloneRt = clone.transform as RectTransform;
@@ -474,11 +457,10 @@ public class HtmlStyleHomeMenu : MonoBehaviour
             cloneRt.pivot = settingsRt.pivot;
             cloneRt.sizeDelta = settingsRt.sizeDelta;
             cloneRt.localScale = settingsRt.localScale;
-            cloneRt.anchoredPosition = settingsRt.anchoredPosition + new Vector2(0f, -spacing);
+            cloneRt.anchoredPosition = new Vector2(settingsRt.anchoredPosition.x, settingsRt.anchoredPosition.y - spacing);
             cloneRt.SetSiblingIndex(settingsRt.GetSiblingIndex() + 1);
         }
 
-        // 去掉 StartBu 等旧组件干扰
         foreach (var c in clone.GetComponents<StartBu>())
             Object.Destroy(c);
 
@@ -504,6 +486,38 @@ public class HtmlStyleHomeMenu : MonoBehaviour
             if (vis != null) Object.Destroy(vis);
             StyleMenuButton(btnNew);
         }
+
+        leaderboardButtonEnsured = true;
+    }
+
+    /// <summary>统计与设置按钮同父节点的菜单按钮纵向间距（中位数）。</summary>
+    static float MeasureSiblingMenuSpacing(RectTransform settingsRt)
+    {
+        if (settingsRt == null || settingsRt.parent == null) return 0f;
+        var ys = new List<float>();
+        for (int i = 0; i < settingsRt.parent.childCount; i++)
+        {
+            var child = settingsRt.parent.GetChild(i);
+            if (child == null || child.name == "LeaderboardButton") continue;
+            var btn = child.GetComponent<Button>();
+            if (btn == null) continue;
+            var loc = btn.GetComponentInChildren<LocalizedButtonText>(true);
+            if (loc == null || string.IsNullOrEmpty(loc.localizationKey)) continue;
+            if (!loc.localizationKey.StartsWith("Button_")) continue;
+            var rt = child as RectTransform;
+            if (rt != null) ys.Add(rt.anchoredPosition.y);
+        }
+        if (ys.Count < 2) return 0f;
+        ys.Sort((a, b) => b.CompareTo(a)); // 从上到下
+        var gaps = new List<float>();
+        for (int i = 0; i < ys.Count - 1; i++)
+        {
+            float g = ys[i] - ys[i + 1];
+            if (g > 20f) gaps.Add(g);
+        }
+        if (gaps.Count == 0) return 0f;
+        gaps.Sort();
+        return gaps[gaps.Count / 2];
     }
 
     static Button FindMenuButtonByKey(Transform main, string key)
