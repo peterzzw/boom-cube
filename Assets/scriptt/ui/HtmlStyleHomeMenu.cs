@@ -25,6 +25,19 @@ public class HtmlStyleHomeMenu : MonoBehaviour
     readonly List<Button> subButtons = new List<Button>();
     bool guidedRewired;
 
+    // 无限模式子页：复用场景按钮槽位，返回时还原
+    struct MenuButtonSnapshot
+    {
+        public Button button;
+        public string locKey;
+        public string text;
+        public Button.ButtonClickedEvent onClick;
+        public bool wasActive;
+    }
+    readonly List<MenuButtonSnapshot> endlessSnapshots = new List<MenuButtonSnapshot>();
+    TextMeshProUGUI endlessBestOverlay;
+    bool endlessLobbyUsingSceneButtons;
+
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Bootstrap()
     {
@@ -63,6 +76,7 @@ public class HtmlStyleHomeMenu : MonoBehaviour
 
     public void ShowMainMenuButtons()
     {
+        RestoreEndlessSceneButtons();
         SetSceneMenuButtonsVisible(true);
         if (subpageRoot != null)
             subpageRoot.gameObject.SetActive(false);
@@ -76,14 +90,9 @@ public class HtmlStyleHomeMenu : MonoBehaviour
         var main = UIManager.Instance != null ? UIManager.Instance.GetPanel("main") : null;
         if (main == null) return;
         ApplyMainStyle();
-        BuildSubpage(main.transform as RectTransform, SubpageKind.Endless);
-        SetSceneMenuButtonsVisible(false);
         if (subpageRoot != null)
-        {
-            subpageRoot.gameObject.SetActive(true);
-            RefreshEndlessBest();
-            RegisterSubNav();
-        }
+            subpageRoot.gameObject.SetActive(false);
+        EnterEndlessLobbyOnSceneButtons(main.transform);
     }
 
     public void ShowLeaderboard()
@@ -91,6 +100,7 @@ public class HtmlStyleHomeMenu : MonoBehaviour
         var main = UIManager.Instance != null ? UIManager.Instance.GetPanel("main") : null;
         if (main == null) return;
         ApplyMainStyle();
+        RestoreEndlessSceneButtons();
         BuildSubpage(main.transform as RectTransform, SubpageKind.Leaderboard);
         SetSceneMenuButtonsVisible(false);
         if (subpageRoot != null)
@@ -227,7 +237,9 @@ public class HtmlStyleHomeMenu : MonoBehaviour
         DestroyIfExists(main.transform, "HtmlLeaderboard");
         DestroyIfExists(main.transform, "HtmlBtn_Leaderboard");
         DestroyIfExists(main.transform, "HtmlHomeSubpage");
+        DestroyIfExists(main.transform, "HtmlEndlessBest");
         subpageRoot = null;
+        endlessBestOverlay = null;
         styledMain = true;
     }
 
@@ -402,13 +414,14 @@ public class HtmlStyleHomeMenu : MonoBehaviour
     /// <summary>用「关卡学习」槽位改成排行榜，不新增坐标、不重叠。</summary>
     void RewireGuidedToLeaderboard()
     {
+        if (endlessLobbyUsingSceneButtons) return;
         var main = UIManager.Instance != null ? UIManager.Instance.GetPanel("main") : null;
         if (main == null) return;
         Button guided = null;
         foreach (var btn in CollectMainMenuButtons(main.transform))
         {
             var loc = btn.GetComponentInChildren<LocalizedButtonText>(true);
-            if (loc != null && loc.localizationKey == "Button_GuidedMode")
+            if (loc != null && (loc.localizationKey == "Button_GuidedMode" || loc.localizationKey == "Button_Leaderboard"))
             {
                 guided = btn;
                 break;
@@ -432,27 +445,140 @@ public class HtmlStyleHomeMenu : MonoBehaviour
         StyleMenuButton(guided);
     }
 
+    /// <summary>
+    /// 无限模式页：直接占用主菜单前两格按钮位置（开始 / 返回），
+    /// 最好成绩叠在第一格上方，间距与主菜单完全一致。
+    /// </summary>
+    void EnterEndlessLobbyOnSceneButtons(Transform main)
+    {
+        RestoreEndlessSceneButtons();
+
+        var all = CollectMainMenuButtons(main);
+        if (all.Count == 0) return;
+
+        // 按主菜单顺序取槽：0=开始游戏，1=返回；其余隐藏
+        endlessSnapshots.Clear();
+        for (int i = 0; i < all.Count; i++)
+        {
+            var btn = all[i];
+            var loc = btn.GetComponentInChildren<LocalizedButtonText>(true);
+            var tmp = btn.GetComponentInChildren<TextMeshProUGUI>(true);
+            endlessSnapshots.Add(new MenuButtonSnapshot
+            {
+                button = btn,
+                locKey = loc != null ? loc.localizationKey : "",
+                text = tmp != null ? tmp.text : "",
+                onClick = btn.onClick,
+                wasActive = btn.gameObject.activeSelf
+            });
+        }
+
+        Button startSlot = all[0];
+        Button backSlot = all.Count > 1 ? all[1] : all[0];
+
+        for (int i = 0; i < all.Count; i++)
+            all[i].gameObject.SetActive(i <= 1);
+
+        ApplySlot(startSlot, "Endless_Lobby_Start", Loc("Endless_Lobby_Start", "开始游戏"),
+            () => UIManager.Instance?.StartEndlessMode());
+        ApplySlot(backSlot, "Button_Back", Loc("Button_Back", "返回"), ShowMainMenuButtons);
+
+        // 最好成绩：贴在「开始」正上方，字号略小、同列居中
+        if (endlessBestOverlay != null)
+            Destroy(endlessBestOverlay.gameObject);
+        var startRt = startSlot.transform as RectTransform;
+        var bestGo = new GameObject("HtmlEndlessBest", typeof(RectTransform), typeof(TextMeshProUGUI));
+        bestGo.transform.SetParent(main, false);
+        endlessBestOverlay = bestGo.GetComponent<TextMeshProUGUI>();
+        var bestRt = endlessBestOverlay.rectTransform;
+        bestRt.anchorMin = startRt.anchorMin;
+        bestRt.anchorMax = startRt.anchorMax;
+        bestRt.pivot = startRt.pivot;
+        float gap = Mathf.Max(56f, startRt.rect.height * 1.05f);
+        bestRt.anchoredPosition = startRt.anchoredPosition + new Vector2(0f, gap);
+        bestRt.sizeDelta = new Vector2(Mathf.Max(320f, startRt.sizeDelta.x), 40f);
+        endlessBestOverlay.fontSize = 30f;
+        endlessBestOverlay.color = SelectedYellow;
+        endlessBestOverlay.alignment = TextAlignmentOptions.Center;
+        endlessBestOverlay.verticalAlignment = VerticalAlignmentOptions.Middle;
+        endlessBestOverlay.raycastTarget = false;
+        RefreshEndlessBest();
+
+        endlessLobbyUsingSceneButtons = true;
+        subButtons.Clear();
+        subButtons.Add(startSlot);
+        if (backSlot != startSlot) subButtons.Add(backSlot);
+        RegisterSubNav();
+    }
+
+    void ApplySlot(Button btn, string locKey, string text, UnityEngine.Events.UnityAction action)
+    {
+        if (btn == null) return;
+        var loc = btn.GetComponentInChildren<LocalizedButtonText>(true);
+        if (loc != null) loc.localizationKey = locKey;
+        var tmp = btn.GetComponentInChildren<TextMeshProUGUI>(true);
+        if (tmp != null)
+            LocalizationManager.SafeSetText(tmp, text, LocalizationManager.GetCurrentFont());
+        btn.onClick = new Button.ButtonClickedEvent();
+        btn.onClick.AddListener(() =>
+        {
+            if (MusicManager.Instance != null) MusicManager.Instance.ButtonChioseMusic();
+            action?.Invoke();
+        });
+        StyleMenuButton(btn);
+    }
+
+    void RestoreEndlessSceneButtons()
+    {
+        if (endlessBestOverlay != null)
+        {
+            Destroy(endlessBestOverlay.gameObject);
+            endlessBestOverlay = null;
+        }
+        subBestTmp = null;
+
+        if (!endlessLobbyUsingSceneButtons && endlessSnapshots.Count == 0)
+            return;
+
+        for (int i = 0; i < endlessSnapshots.Count; i++)
+        {
+            var snap = endlessSnapshots[i];
+            if (snap.button == null) continue;
+            snap.button.gameObject.SetActive(snap.wasActive);
+            var loc = snap.button.GetComponentInChildren<LocalizedButtonText>(true);
+            if (loc != null && !string.IsNullOrEmpty(snap.locKey))
+                loc.localizationKey = snap.locKey;
+            var tmp = snap.button.GetComponentInChildren<TextMeshProUGUI>(true);
+            if (tmp != null && !string.IsNullOrEmpty(snap.text))
+                LocalizationManager.SafeSetText(tmp, snap.text, LocalizationManager.GetCurrentFont());
+            if (snap.onClick != null)
+                snap.button.onClick = snap.onClick;
+            StyleMenuButton(snap.button);
+        }
+        endlessSnapshots.Clear();
+        endlessLobbyUsingSceneButtons = false;
+        guidedRewired = false; // 允许重新挂排行榜
+    }
+
     void BuildSubpage(RectTransform mainRt, SubpageKind kind)
     {
         if (mainRt == null) return;
+        if (kind != SubpageKind.Leaderboard) return;
+
         if (subpageRoot != null)
         {
             Destroy(subpageRoot.gameObject);
             subpageRoot = null;
         }
         subButtons.Clear();
-        subBestTmp = null;
         subBodyTmp = null;
 
-        // 子页锚在场景菜单按钮簇的中心，避免飘到屏幕上方
         RectTransform cluster = EstimateMenuCluster(mainRt);
-
         var go = new GameObject("HtmlHomeSubpage", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(ContentSizeFitter));
         go.transform.SetParent(mainRt, false);
         subpageRoot = go.GetComponent<RectTransform>();
         if (cluster != null)
         {
-            // 与「无限模式」按钮同列，顶对齐向下排，避免整块飘到屏幕上方
             subpageRoot.anchorMin = cluster.anchorMin;
             subpageRoot.anchorMax = cluster.anchorMax;
             subpageRoot.pivot = new Vector2(0.5f, 1f);
@@ -469,8 +595,7 @@ public class HtmlStyleHomeMenu : MonoBehaviour
         }
 
         var layout = go.GetComponent<VerticalLayoutGroup>();
-        layout.spacing = 10f;
-        layout.padding = new RectOffset(0, 0, 0, 0);
+        layout.spacing = 12f;
         layout.childAlignment = TextAnchor.MiddleCenter;
         layout.childControlWidth = true;
         layout.childControlHeight = true;
@@ -480,20 +605,10 @@ public class HtmlStyleHomeMenu : MonoBehaviour
         fitter.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
         fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
 
-        if (kind == SubpageKind.Endless)
-        {
-            AddLabel(subpageRoot, Loc("Endless_Lobby_Title", "无限模式"), 42f, BoomCyan, 48f);
-            subBestTmp = AddLabel(subpageRoot, "", 28f, SelectedYellow, 36f);
-            subButtons.Add(AddButton(subpageRoot, Loc("Endless_Lobby_Start", "开始游戏"), () => UIManager.Instance?.StartEndlessMode()));
-            subButtons.Add(AddButton(subpageRoot, Loc("Button_Back", "返回"), ShowMainMenuButtons));
-        }
-        else
-        {
-            AddLabel(subpageRoot, Loc("Button_Leaderboard", "排行榜"), 42f, BoomCyan, 48f);
-            subBodyTmp = AddLabel(subpageRoot, "", 26f, Color.white, 220f);
-            subBodyTmp.enableWordWrapping = true;
-            subButtons.Add(AddButton(subpageRoot, Loc("Button_Back", "返回"), ShowMainMenuButtons));
-        }
+        AddLabel(subpageRoot, Loc("Button_Leaderboard", "排行榜"), 42f, BoomCyan, 48f);
+        subBodyTmp = AddLabel(subpageRoot, "", 26f, Color.white, 220f);
+        subBodyTmp.enableWordWrapping = true;
+        subButtons.Add(AddButton(subpageRoot, Loc("Button_Back", "返回"), ShowMainMenuButtons));
     }
 
     RectTransform EstimateMenuCluster(RectTransform mainRt)
@@ -577,11 +692,13 @@ public class HtmlStyleHomeMenu : MonoBehaviour
 
     void RefreshEndlessBest()
     {
-        if (subBestTmp == null) return;
+        var tmp = endlessBestOverlay != null ? endlessBestOverlay : subBestTmp;
+        if (tmp == null) return;
         string fmt = Loc("Endless_Lobby_Best", "最好成绩：{0}");
-        LocalizationManager.SafeSetText(subBestTmp, string.Format(fmt, SaveManager.GetEndlessBestScore()),
+        LocalizationManager.SafeSetText(tmp, string.Format(fmt, SaveManager.GetEndlessBestScore()),
             LocalizationManager.GetCurrentFont());
-        subBestTmp.color = SelectedYellow;
+        tmp.color = SelectedYellow;
+        tmp.fontSize = 30f;
     }
 
     void RefreshLeaderboard()
