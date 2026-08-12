@@ -124,6 +124,11 @@ public class PlayerController : MonoBehaviour
     private int block4Nums = 0;
     Vector3 hitPos = new Vector3(0, 5, -45);
     Vector3  normalPos = new Vector3(0, 10, -70);
+    const string CamClearMoveId = "CamClearMove";
+    /// <summary>消除推近 / 回位：OutBack 先冲过再回弹，带刹车感。</summary>
+    const float CamClearMoveDuration = 0.42f;
+    const float CamClearReturnDuration = 0.5f;
+    const float CamClearOvershoot = 1.45f;
     public Image kill3Bar;
     public Image kill4Bar;
     public Image killtotalBar;
@@ -628,8 +633,7 @@ public class PlayerController : MonoBehaviour
         if (StatusContant.isAutogenerate == 0)
         {
             goonCreate();
-            if (Camera.main != null)
-                Camera.main.transform.DOLocalMove(normalPos, 0.35f).SetEase(Ease.OutCubic);
+            TweenCameraLocal(normalPos, CamClearReturnDuration);
         }
         else
         {
@@ -2929,6 +2933,21 @@ public class PlayerController : MonoBehaviour
             });
                 
     }
+    /// <summary>
+    /// 消除后镜头推近 / 回位：非线性减速刹车，并轻微过冲回弹。
+    /// </summary>
+    void TweenCameraLocal(Vector3 targetLocalPos, float duration)
+    {
+        Camera cam = Camera.main;
+        if (cam == null) return;
+
+        DOTween.Kill(CamClearMoveId);
+        cam.transform.DOLocalMove(targetLocalPos, duration)
+            .SetEase(Ease.OutBack, CamClearOvershoot)
+            .SetId(CamClearMoveId)
+            .SetUpdate(true);
+    }
+
     BlockExplosion EnsureExplosionController()
     {
         if (explosionController != null)
@@ -2947,9 +2966,7 @@ public class PlayerController : MonoBehaviour
     }
     void PlayLineClearPresentation(List<GameObject> desList, int lineCount = 1)
     {
-        Camera cam = Camera.main;
-        if (cam != null)
-            cam.transform.DOLocalMove(hitPos, 0.25f).SetEase(Ease.OutQuad);
+        TweenCameraLocal(hitPos, CamClearMoveDuration);
         isBoomCombe = true;
         ScheduleBoomFallback();
 
