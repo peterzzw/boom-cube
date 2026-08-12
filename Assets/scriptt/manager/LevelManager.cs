@@ -160,6 +160,7 @@ public class LevelManager : MonoBehaviour
         StatusContant.UPDATEFLAG=2;
         StatusContant.FLAG=2;
         UIManager.Instance.ShowOnly("defeat");
+        EndlessDefeatScoreUi.Sync();
         LevelManager.Instance.close();
         MainManager.StopAll();
         MainManager.DefeatMusic();

@@ -24,6 +24,7 @@
     "Info_Indestructible_3": "They can complete rows/cols, but cannot be cleared",
     "Info_Indestructible_4": "They won't fall — plan your drops around them",
     "Intro_Indestructible_Confirm": "OK",
+    "Endless_TotalScore": "Total Score {0}",
     "Select_DemoLockedTitle": "Not in Demo",
     "Select_DemoGoSteam": "Open Steam Page",
     "Select_DemoFullOnly": "Full Game",

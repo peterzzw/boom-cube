@@ -23,6 +23,10 @@ public static class LevelGoalUtil
 
     public static int GetTargetScore()
     {
+        // 无限模式：无过关分，只累计得分
+        if (EndlessMode.Active)
+            return 0;
+
         // 第三章限时消除关：不通关看总分，避免误触得分胜利
         if (Chapter3TimedClearMode.BlocksScoreVictory)
             return 0;

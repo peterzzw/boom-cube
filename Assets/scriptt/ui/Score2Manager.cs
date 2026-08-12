@@ -52,6 +52,16 @@ public class Score2Manager : MonoBehaviour
         if (Level1.IsTutorialFlowActive || Level1.IsClearTutorialRunning)
             return;
 
+        // 无限模式：只累加，不封顶、不通关
+        if (EndlessMode.Active)
+        {
+            targetScore += value;
+            AnimateDisplayTo(targetScore);
+            ClearFogScatterVideo.SyncFromScore(targetScore);
+            GameUtils.ApplyLandingBounceFromScore(PlayerController.Instance);
+            return;
+        }
+
         int goal = LevelGoalUtil.GetTargetScore();
         targetScore += value;
 
@@ -61,20 +71,27 @@ public class Score2Manager : MonoBehaviour
 
         ClearFogScatterVideo.SyncFromScore(targetScore);
 
+        if (reachedGoal)
+        {
+            displayScore = goal;
+            UpdateScoreUI();
+            PulseScoreText();
+            GameUtils.ApplyLandingBounceFromScore(PlayerController.Instance);
+            TriggerGoalVictory(goal);
+            return;
+        }
+
+        AnimateDisplayTo(targetScore);
+        GameUtils.ApplyLandingBounceFromScore(PlayerController.Instance);
+    }
+
+    void AnimateDisplayTo(int endScore)
+    {
         if (scoreTween != null && scoreTween.IsActive())
             scoreTween.Kill();
 
-        if (reachedGoal)
-        {
-            // 立刻显示为过关分
-            displayScore = goal;
-            UpdateScoreUI();
-        }
-        else
-        {
-            int startScore = displayScore;
-            int endScore = targetScore;
-            scoreTween = DOTween.To(() => startScore, x =>
+        int startScore = displayScore;
+        scoreTween = DOTween.To(() => startScore, x =>
             {
                 displayScore = x;
                 UpdateScoreUI();
@@ -85,23 +102,20 @@ public class Score2Manager : MonoBehaviour
                 displayScore = endScore;
                 UpdateScoreUI();
             });
-        }
 
-        if (HasScoreText())
-        {
-            scoreText.transform
-                .DOScale(1.2f, 0.1f)
-                .OnComplete(() =>
-                {
-                    if (HasScoreText())
-                        scoreText.transform.DOScale(1f, 0.1f);
-                });
-        }
+        PulseScoreText();
+    }
 
-        GameUtils.ApplyLandingBounceFromScore(PlayerController.Instance);
-
-        if (reachedGoal)
-            TriggerGoalVictory(goal);
+    void PulseScoreText()
+    {
+        if (!HasScoreText()) return;
+        scoreText.transform
+            .DOScale(1.2f, 0.1f)
+            .OnComplete(() =>
+            {
+                if (HasScoreText())
+                    scoreText.transform.DOScale(1f, 0.1f);
+            });
     }
 
     void TriggerGoalVictory(int goal)
@@ -139,7 +153,7 @@ public class Score2Manager : MonoBehaviour
     {
         int goal = LevelGoalUtil.GetTargetScore();
         int shown = displayScore;
-        if (goal > 0 && shown > goal)
+        if (!EndlessMode.Active && goal > 0 && shown > goal)
             shown = goal;
 
         if (HasScoreText())

@@ -372,6 +372,13 @@ public class LevelScorePanel : MonoBehaviour
         else if (PowerUI.Instance != null)
             earnedScore = PowerUI.Instance.GetEliminatedBlockScore();
 
+        // 无限模式：只显示累计总分
+        if (EndlessMode.Active)
+        {
+            scoreLabel.text = earnedScore.ToString();
+            return;
+        }
+
         if (goalScore > 0 && earnedScore > goalScore)
             earnedScore = goalScore;
 

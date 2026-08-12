@@ -427,6 +427,18 @@ public class Level1:MonoBehaviour,LevelInterface{
         {
             Chapter3TimedClearMode.End();
         }
+
+        // 无限模式：只保留累计得分，藏能量条
+        if (EndlessMode.Active)
+        {
+            GameUtils.SetUIProgressVisible(false);
+            if (PowerUI.Instance != null)
+            {
+                PowerUI.Instance.reset();
+                PowerUI.Instance.gameObject.SetActive(false);
+            }
+            LevelScorePanel.EnsureVisible();
+        }
     }
     public void startGame(){
         if (StatusContant.levelIndex==1)

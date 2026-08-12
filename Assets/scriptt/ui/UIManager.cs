@@ -569,6 +569,14 @@ public class UIManager : MonoBehaviour
     }
     public void OnRetryButtonClicked()
     {
+        // 无限模式重试：分数归零再开一局
+        if (EndlessMode.Active)
+        {
+            Score2Manager.Instance?.resetScore();
+            StartEndlessMode();
+            return;
+        }
+
         UIManager.Instance.ShowOnly("ready");
         MusicManager.Instance.musicMain.stopAllAudio();
         MusicManager.Instance.musicMain.PlayAllAudio();
@@ -584,6 +592,7 @@ public class UIManager : MonoBehaviour
     }
     public void OnMainMenuButtonClicked()
     {
+        EndlessMode.End();
         UIManager.Instance.ShowOnly("main");
         MusicManager.Instance.musicMain.stopAllAudio();
         MainManager.OverGame();
@@ -613,6 +622,7 @@ public class UIManager : MonoBehaviour
 
         if (key == "defeat") // 失败面板：从上方掉落
         {
+            EndlessDefeatScoreUi.Sync();
             Transform firstChild = panel.transform.GetChild(0);
             UnityEngine.UI.Image img = firstChild.GetComponent<UnityEngine.UI.Image>();
 

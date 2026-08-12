@@ -114,6 +114,7 @@ public static class EndlessMode
         SkinIndex = 0;
         EndlessSceneBootstrap.EnsureClones();
         DeactivateEndlessRoots();
+        Score2Manager.Instance?.resetScore();
         Debug.Log("[EndlessMode] Begin chapter3 presentation (no timed clear)");
     }
 
