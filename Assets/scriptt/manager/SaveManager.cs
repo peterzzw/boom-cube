@@ -1,4 +1,5 @@
 using System.IO;
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -141,31 +142,20 @@ public static class SaveManager
     /// <summary>提交无限模式得分：刷新最高分与本地排行榜。</summary>
     public static void SubmitEndlessScore(int score)
     {
-        if (CurrentData == null)
-            CurrentData = new SaveData();
-        if (CurrentData.endlessLeaderboard == null)
-            CurrentData.endlessLeaderboard = new List<int>();
-
-        score = Mathf.Max(0, score);
-        if (score > CurrentData.endlessBestScore)
-            CurrentData.endlessBestScore = score;
-
-        if (score > 0)
-        {
-            CurrentData.endlessLeaderboard.Add(score);
-            CurrentData.endlessLeaderboard.Sort((a, b) => b.CompareTo(a));
-            const int maxEntries = 10;
-            if (CurrentData.endlessLeaderboard.Count > maxEntries)
-                CurrentData.endlessLeaderboard.RemoveRange(maxEntries, CurrentData.endlessLeaderboard.Count - maxEntries);
-        }
-
-        Save();
+        EndlessLeaderboardService.Submit(score);
     }
 
     public static IReadOnlyList<int> GetEndlessLeaderboard()
     {
-        if (CurrentData?.endlessLeaderboard == null)
-            return System.Array.Empty<int>();
-        return CurrentData.endlessLeaderboard;
+        var entries = EndlessLeaderboardService.GetEntries();
+        if (entries == null || entries.Count == 0)
+            return Array.Empty<int>();
+        var list = new List<int>(entries.Count);
+        for (int i = 0; i < entries.Count; i++)
+        {
+            if (entries[i] != null)
+                list.Add(entries[i].score);
+        }
+        return list;
     }
 }

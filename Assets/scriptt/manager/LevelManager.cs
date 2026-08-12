@@ -169,7 +169,7 @@ public class LevelManager : MonoBehaviour
         {
             int score = Score2Manager.Instance != null ? Score2Manager.Instance.LogicalScore : 0;
             float duration = EndlessMode.GetPlayDurationSeconds();
-            SaveManager.SubmitEndlessScore(score);
+            EndlessLeaderboardService.TouchBestScore(score);
             UIManager.Instance?.HideAllRegisteredPanels();
             EndlessGameOverUi.Show(score, duration);
             Debug.Log($"[LevelManager] Endless Game Over score={score} time={duration:0.0}s");

@@ -813,7 +813,7 @@ public class HtmlStyleHomeMenu : MonoBehaviour
     void RefreshLeaderboard()
     {
         if (subBodyTmp == null) return;
-        var list = SaveManager.GetEndlessLeaderboard();
+        var list = EndlessLeaderboardService.GetEntries();
         if (list == null || list.Count == 0)
         {
             LocalizationManager.SafeSetText(subBodyTmp, Loc("Leaderboard_Empty", "暂无记录"), LocalizationManager.GetCurrentFont());
@@ -821,12 +821,15 @@ public class HtmlStyleHomeMenu : MonoBehaviour
         else
         {
             var sb = new System.Text.StringBuilder();
-            string row = Loc("Leaderboard_Row", "#{0}    {1}");
+            string row = Loc("Leaderboard_Row", "#{0}  {1}  {2}");
             int n = Mathf.Min(8, list.Count);
             for (int i = 0; i < n; i++)
             {
-                if (i > 0) sb.Append('\n');
-                sb.AppendFormat(row, i + 1, list[i]);
+                var e = list[i];
+                if (e == null) continue;
+                if (sb.Length > 0) sb.Append('\n');
+                string name = string.IsNullOrEmpty(e.playerName) ? Loc("Leaderboard_DefaultName", "玩家") : e.playerName;
+                sb.AppendFormat(row, i + 1, name, e.score);
             }
             LocalizationManager.SafeSetText(subBodyTmp, sb.ToString(), LocalizationManager.GetCurrentFont());
         }

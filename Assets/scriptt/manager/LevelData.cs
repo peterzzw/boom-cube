@@ -16,6 +16,8 @@ public class SaveData
     public List<LevelData> levels = new List<LevelData>();
     /// <summary>无限模式历史最高分。</summary>
     public int endlessBestScore;
-    /// <summary>无限模式本地排行（降序，最多 10 条）。</summary>
+    /// <summary>无限模式本地排行（降序分数，兼容旧存档）。</summary>
     public List<int> endlessLeaderboard = new List<int>();
+    /// <summary>无限模式排行榜条目（含昵称/时间）。</summary>
+    public List<EndlessScoreEntry> endlessEntries = new List<EndlessScoreEntry>();
 }

@@ -29,9 +29,14 @@ public class EndlessGameOverUi : MonoBehaviour
     TextMeshProUGUI timeValueTmp;
     Text retryLabel;
     Text homeLabel;
+    Text uploadLabel;
+    TextMeshProUGUI uploadStatusTmp;
     Button retryBtn;
     Button homeBtn;
+    Button uploadBtn;
     bool built;
+    int pendingScore;
+    bool uploadedThisRun;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Bootstrap()
@@ -84,11 +89,16 @@ public class EndlessGameOverUi : MonoBehaviour
             built = false;
             retryLabel = null;
             homeLabel = null;
+            uploadLabel = null;
+            uploadStatusTmp = null;
         }
 
+        pendingScore = totalScore;
+        uploadedThisRun = false;
         BuildIfNeeded();
         SilenceBackgroundMusic();
         ApplyTexts(totalScore, durationSeconds);
+        ResetUploadUi();
         SetVisible(true);
 
         // 再补一帧硬静音：消除脉冲 / Fade 协程可能同帧晚一步又抬音量
@@ -127,6 +137,41 @@ public class EndlessGameOverUi : MonoBehaviour
 
         PaintUiLabel(retryLabel, retry);
         PaintUiLabel(homeLabel, home);
+
+        string upload = L("Endless_GameOver_Upload");
+        if (string.IsNullOrEmpty(upload) || upload == "Endless_GameOver_Upload")
+            upload = "上传排行榜";
+        PaintUiLabel(uploadLabel, upload);
+    }
+
+    void ResetUploadUi()
+    {
+        if (uploadBtn != null)
+        {
+            uploadBtn.interactable = pendingScore > 0;
+            uploadBtn.gameObject.SetActive(true);
+        }
+        if (uploadStatusTmp != null)
+        {
+            uploadStatusTmp.gameObject.SetActive(pendingScore <= 0);
+            if (pendingScore <= 0)
+            {
+                LocalizationManager.SafeSetText(uploadStatusTmp,
+                    LocStatus("Endless_GameOver_UploadZero", "本局无得分，无法上传"),
+                    ResolveFont());
+                uploadStatusTmp.color = new Color(0.7f, 0.75f, 0.8f);
+            }
+            else
+            {
+                uploadStatusTmp.text = "";
+            }
+        }
+    }
+
+    static string LocStatus(string key, string fallback)
+    {
+        string t = LocalizationManager.GetText(key);
+        return string.IsNullOrEmpty(t) || t == key ? fallback : t;
     }
 
     static void PaintUiLabel(Text label, string text)
@@ -194,7 +239,7 @@ public class EndlessGameOverUi : MonoBehaviour
         var cardRt = card.rectTransform;
         cardRt.anchorMin = cardRt.anchorMax = new Vector2(0.5f, 0.5f);
         cardRt.pivot = new Vector2(0.5f, 0.5f);
-        cardRt.sizeDelta = new Vector2(640f, 520f);
+        cardRt.sizeDelta = new Vector2(640f, 580f);
         var cardOutline = card.gameObject.AddComponent<Outline>();
         cardOutline.effectColor = new Color(0f, 0.9f, 1f, 0.55f);
         cardOutline.effectDistance = new Vector2(2f, -2f);
@@ -237,8 +282,8 @@ public class EndlessGameOverUi : MonoBehaviour
 
         var timeBlock = CreateImage(card.transform, "TimeBlock", new Color(0.04f, 0.06f, 0.1f, 0.92f));
         var tbRt = timeBlock.rectTransform;
-        tbRt.anchorMin = new Vector2(0.1f, 0.28f);
-        tbRt.anchorMax = new Vector2(0.9f, 0.46f);
+        tbRt.anchorMin = new Vector2(0.1f, 0.34f);
+        tbRt.anchorMax = new Vector2(0.9f, 0.50f);
         tbRt.offsetMin = tbRt.offsetMax = Vector2.zero;
 
         timeLabelTmp = CreateTmp(timeBlock.transform, "TimeLabel", 22f, new Color(0.65f, 0.75f, 0.85f), FontStyles.Normal);
@@ -256,13 +301,26 @@ public class EndlessGameOverUi : MonoBehaviour
         timeValueTmp.alignment = TextAlignmentOptions.Center;
         timeValueTmp.color = new Color(1f, 0.85f, 0.25f);
 
+        uploadStatusTmp = CreateTmp(card.transform, "UploadStatus", 22f, new Color(0.5f, 0.95f, 0.7f), FontStyles.Normal);
+        var usRt = uploadStatusTmp.rectTransform;
+        usRt.anchorMin = new Vector2(0.1f, 0.26f);
+        usRt.anchorMax = new Vector2(0.9f, 0.33f);
+        usRt.offsetMin = usRt.offsetMax = Vector2.zero;
+        uploadStatusTmp.alignment = TextAlignmentOptions.Center;
+        uploadStatusTmp.text = "";
+
+        uploadBtn = CreateLabeledButton(card.transform, "BtnUpload", out uploadLabel);
+        PlaceButton(uploadBtn.GetComponent<RectTransform>(), 0.5f, 0.20f);
+        uploadBtn.GetComponent<RectTransform>().sizeDelta = new Vector2(280f, 56f);
+        uploadBtn.onClick.AddListener(OnUpload);
+
         // 黄底黑字 + 系统 UI.Text（不用 TMP），避免右侧缺字形/描边把字吃掉
         retryBtn = CreateLabeledButton(card.transform, "BtnRetry", out retryLabel);
-        PlaceButton(retryBtn.GetComponent<RectTransform>(), 0.28f, 0.12f);
+        PlaceButton(retryBtn.GetComponent<RectTransform>(), 0.28f, 0.09f);
         retryBtn.onClick.AddListener(OnRetry);
 
         homeBtn = CreateLabeledButton(card.transform, "BtnHome", out homeLabel);
-        PlaceButton(homeBtn.GetComponent<RectTransform>(), 0.72f, 0.12f);
+        PlaceButton(homeBtn.GetComponent<RectTransform>(), 0.72f, 0.09f);
         homeBtn.onClick.AddListener(OnHome);
 
         built = true;
@@ -275,6 +333,42 @@ public class EndlessGameOverUi : MonoBehaviour
         rt.pivot = new Vector2(0.5f, 0.5f);
         rt.anchoredPosition = Vector2.zero;
         rt.sizeDelta = new Vector2(230f, 64f);
+    }
+
+    void OnUpload()
+    {
+        if (uploadedThisRun || pendingScore <= 0) return;
+
+        int rank = EndlessLeaderboardService.Submit(pendingScore);
+        uploadedThisRun = true;
+        if (uploadBtn != null)
+            uploadBtn.interactable = false;
+
+        string fmt = LocStatus("Endless_GameOver_UploadOk", "已上传 · 第 {0} 名");
+        if (uploadStatusTmp != null)
+        {
+            uploadStatusTmp.gameObject.SetActive(true);
+            LocalizationManager.SafeSetText(uploadStatusTmp,
+                string.Format(fmt, Mathf.Max(1, rank)),
+                ResolveFont());
+            uploadStatusTmp.color = new Color(0.45f, 1f, 0.7f);
+        }
+
+        // 可选远程；未配置 URL 时立刻回调成功
+        StartCoroutine(EndlessLeaderboardService.UploadRemoteCoroutine(
+            pendingScore,
+            EndlessLeaderboardService.GetPlayerName(),
+            (ok, msg) =>
+            {
+                if (uploadStatusTmp == null || !uploadedThisRun) return;
+                if (!ok)
+                {
+                    LocalizationManager.SafeSetText(uploadStatusTmp,
+                        LocStatus("Endless_GameOver_UploadRemoteFail", "已记入本地榜（云端暂不可用）"),
+                        ResolveFont());
+                    uploadStatusTmp.color = new Color(1f, 0.85f, 0.4f);
+                }
+            }));
     }
 
     void OnRetry()
