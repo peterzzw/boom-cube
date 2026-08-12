@@ -33,6 +33,7 @@ public class HtmlStyleHomeMenu : MonoBehaviour
         public string text;
         public Button.ButtonClickedEvent onClick;
         public bool wasActive;
+        public Vector2 anchoredPos;
     }
     readonly List<MenuButtonSnapshot> endlessSnapshots = new List<MenuButtonSnapshot>();
     TextMeshProUGUI endlessBestOverlay;
@@ -463,13 +464,15 @@ public class HtmlStyleHomeMenu : MonoBehaviour
             var btn = all[i];
             var loc = btn.GetComponentInChildren<LocalizedButtonText>(true);
             var tmp = btn.GetComponentInChildren<TextMeshProUGUI>(true);
+            var rt = btn.transform as RectTransform;
             endlessSnapshots.Add(new MenuButtonSnapshot
             {
                 button = btn,
                 locKey = loc != null ? loc.localizationKey : "",
                 text = tmp != null ? tmp.text : "",
                 onClick = btn.onClick,
-                wasActive = btn.gameObject.activeSelf
+                wasActive = btn.gameObject.activeSelf,
+                anchoredPos = rt != null ? rt.anchoredPosition : Vector2.zero
             });
         }
 
@@ -478,6 +481,12 @@ public class HtmlStyleHomeMenu : MonoBehaviour
 
         for (int i = 0; i < all.Count; i++)
             all[i].gameObject.SetActive(i <= 1);
+
+        // 两个操作按钮整体下移，给「最好成绩」留空
+        const float buttonsDown = 70f;
+        ShiftButton(startSlot, 0f, -buttonsDown);
+        if (backSlot != startSlot)
+            ShiftButton(backSlot, 0f, -buttonsDown);
 
         ApplySlot(startSlot, "Endless_Lobby_Start", Loc("Endless_Lobby_Start", "开始游戏"),
             () => UIManager.Instance?.StartEndlessMode());
@@ -510,6 +519,14 @@ public class HtmlStyleHomeMenu : MonoBehaviour
         subButtons.Add(startSlot);
         if (backSlot != startSlot) subButtons.Add(backSlot);
         RegisterSubNav();
+    }
+
+    static void ShiftButton(Button btn, float dx, float dy)
+    {
+        if (btn == null) return;
+        var rt = btn.transform as RectTransform;
+        if (rt == null) return;
+        rt.anchoredPosition += new Vector2(dx, dy);
     }
 
     void ApplySlot(Button btn, string locKey, string text, UnityEngine.Events.UnityAction action)
@@ -554,6 +571,9 @@ public class HtmlStyleHomeMenu : MonoBehaviour
                 LocalizationManager.SafeSetText(tmp, snap.text, LocalizationManager.GetCurrentFont());
             if (snap.onClick != null)
                 snap.button.onClick = snap.onClick;
+            var rt = snap.button.transform as RectTransform;
+            if (rt != null)
+                rt.anchoredPosition = snap.anchoredPos;
             StyleMenuButton(snap.button);
         }
         endlessSnapshots.Clear();
