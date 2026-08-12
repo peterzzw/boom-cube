@@ -285,7 +285,7 @@ public class EndlessGameOverUi : MonoBehaviour
     {
         try { MistyForestAmbientBgm.NotifyGameplayEnded(); } catch { /* ignore */ }
 
-        var stems4 = Object.FindObjectsOfType<FourStemMusicController4>(true);
+        var stems4 = UnityEngine.Object.FindObjectsOfType<FourStemMusicController4>(true);
         for (int i = 0; i < stems4.Length; i++)
         {
             var m = stems4[i];
@@ -298,7 +298,7 @@ public class EndlessGameOverUi : MonoBehaviour
             }
         }
 
-        var stems = Object.FindObjectsOfType<FourStemMusicController>(true);
+        var stems = UnityEngine.Object.FindObjectsOfType<FourStemMusicController>(true);
         for (int i = 0; i < stems.Length; i++)
         {
             var m = stems[i];
