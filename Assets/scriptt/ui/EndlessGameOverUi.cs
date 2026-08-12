@@ -25,6 +25,8 @@ public class EndlessGameOverUi : MonoBehaviour
     TextMeshProUGUI scoreValueTmp;
     TextMeshProUGUI timeLabelTmp;
     TextMeshProUGUI timeValueTmp;
+    TextMeshProUGUI retryLabelTmp;
+    TextMeshProUGUI homeLabelTmp;
     Button retryBtn;
     Button homeBtn;
     bool built;
@@ -72,6 +74,16 @@ public class EndlessGameOverUi : MonoBehaviour
 
     void ShowInternal(int totalScore, float durationSeconds)
     {
+        // 热重载 / 旧实例缺标签时重建
+        if (built && (homeLabelTmp == null || retryLabelTmp == null))
+        {
+            if (canvas != null)
+                Destroy(canvas.gameObject);
+            canvas = null;
+            group = null;
+            built = false;
+        }
+
         BuildIfNeeded();
         ApplyTexts(totalScore, durationSeconds);
         SetVisible(true);
@@ -93,10 +105,27 @@ public class EndlessGameOverUi : MonoBehaviour
         LocalizationManager.SafeSetText(scoreValueTmp, totalScore.ToString(), font);
         LocalizationManager.SafeSetText(timeValueTmp, FormatDuration(durationSeconds), font);
 
-        var retryLabel = retryBtn != null ? retryBtn.GetComponentInChildren<TextMeshProUGUI>(true) : null;
-        var homeLabel = homeBtn != null ? homeBtn.GetComponentInChildren<TextMeshProUGUI>(true) : null;
-        LocalizationManager.SafeSetText(retryLabel, L("Endless_GameOver_Retry"), font);
-        LocalizationManager.SafeSetText(homeLabel, L("Endless_GameOver_Home"), font);
+        string retry = L("Endless_GameOver_Retry");
+        if (string.IsNullOrEmpty(retry) || retry == "Endless_GameOver_Retry")
+            retry = "再来一局";
+        string home = L("Endless_GameOver_Home");
+        if (string.IsNullOrEmpty(home) || home == "Endless_GameOver_Home")
+            home = "返回主页";
+
+        LocalizationManager.SafeSetText(retryLabelTmp, retry, font);
+        LocalizationManager.SafeSetText(homeLabelTmp, home, font);
+
+        if (retryLabelTmp != null)
+        {
+            retryLabelTmp.color = new Color(0.06f, 0.07f, 0.09f, 1f);
+            retryLabelTmp.alignment = TextAlignmentOptions.Center;
+        }
+        if (homeLabelTmp != null)
+        {
+            // 深色字：避免 Button ColorTint 把白字乘淡后看不见
+            homeLabelTmp.color = new Color(0.04f, 0.08f, 0.12f, 1f);
+            homeLabelTmp.alignment = TextAlignmentOptions.Center;
+        }
     }
 
     static string FormatDuration(float seconds)
@@ -207,17 +236,15 @@ public class EndlessGameOverUi : MonoBehaviour
         rRt.anchorMin = rRt.anchorMax = new Vector2(0.28f, 0.12f);
         rRt.pivot = new Vector2(0.5f, 0.5f);
         rRt.sizeDelta = new Vector2(200f, 56f);
-        CreateTmp(retryBtn.transform, "Label", 24f, new Color(0.06f, 0.07f, 0.09f), FontStyles.Bold).alignment = TextAlignmentOptions.Center;
-        Stretch(retryBtn.transform.Find("Label").GetComponent<RectTransform>());
+        retryLabelTmp = CreateButtonLabel(retryBtn.transform, new Color(0.06f, 0.07f, 0.09f, 1f));
         retryBtn.onClick.AddListener(OnRetry);
 
-        homeBtn = CreateButton(card.transform, "Home", new Color(0.12f, 0.55f, 0.72f, 1f));
+        homeBtn = CreateButton(card.transform, "Home", new Color(0.35f, 0.92f, 1f, 1f));
         var hRt = homeBtn.GetComponent<RectTransform>();
         hRt.anchorMin = hRt.anchorMax = new Vector2(0.72f, 0.12f);
         hRt.pivot = new Vector2(0.5f, 0.5f);
         hRt.sizeDelta = new Vector2(200f, 56f);
-        CreateTmp(homeBtn.transform, "Label", 24f, Color.white, FontStyles.Bold).alignment = TextAlignmentOptions.Center;
-        Stretch(homeBtn.transform.Find("Label").GetComponent<RectTransform>());
+        homeLabelTmp = CreateButtonLabel(homeBtn.transform, new Color(0.04f, 0.08f, 0.12f, 1f));
         homeBtn.onClick.AddListener(OnHome);
 
         built = true;
@@ -289,11 +316,23 @@ public class EndlessGameOverUi : MonoBehaviour
         var nav = btn.navigation;
         nav.mode = Navigation.Mode.None;
         btn.navigation = nav;
-        var colors = btn.colors;
-        colors.highlightedColor = Color.Lerp(color, Color.white, 0.18f);
-        colors.pressedColor = Color.Lerp(color, Color.black, 0.2f);
-        btn.colors = colors;
+        btn.targetGraphic = img;
+        // None：避免 ColorTint 把子 TMP 颜色乘没（右侧白字尤甚）
+        btn.transition = Selectable.Transition.None;
         return btn;
+    }
+
+    static TextMeshProUGUI CreateButtonLabel(Transform button, Color color)
+    {
+        var tmp = CreateTmp(button, "Label", 26f, color, FontStyles.Bold);
+        tmp.alignment = TextAlignmentOptions.Center;
+        tmp.verticalAlignment = VerticalAlignmentOptions.Middle;
+        tmp.raycastTarget = false;
+        // 不参与 Button 颜色叠加：关掉 Graphic 的 CanvasRenderer 以外…TMP 仍会被 Tint。
+        // 用独立 CanvasGroup 隔离不现实；改为深色字 + 只 Tint Image。
+        Stretch(tmp.rectTransform);
+        tmp.text = " ";
+        return tmp;
     }
 
     static TextMeshProUGUI CreateTmp(Transform parent, string name, float size, Color color, FontStyles style)
@@ -316,5 +355,6 @@ public class EndlessGameOverUi : MonoBehaviour
         rt.anchorMax = Vector2.one;
         rt.offsetMin = Vector2.zero;
         rt.offsetMax = Vector2.zero;
+        rt.localScale = Vector3.one;
     }
 }
