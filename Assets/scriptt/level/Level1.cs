@@ -431,6 +431,7 @@ public class Level1:MonoBehaviour,LevelInterface{
         // 无限模式：只保留累计得分，藏能量条
         if (EndlessMode.Active)
         {
+            EndlessMode.MarkPlayStarted();
             GameUtils.SetUIProgressVisible(false);
             if (PowerUI.Instance != null)
             {

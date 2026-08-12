@@ -108,14 +108,32 @@ public static class EndlessMode
     public static bool IsFogSkin => false;
     public static bool IsChapter2Skin => false;
 
+    /// <summary>本局开始时刻（unscaled），用于 Game Over 时长。</summary>
+    static float playStartUnscaled = -1f;
+
     public static void Begin()
     {
         Active = true;
         SkinIndex = 0;
+        playStartUnscaled = -1f;
         EndlessSceneBootstrap.EnsureClones();
         DeactivateEndlessRoots();
         Score2Manager.Instance?.resetScore();
+        EndlessGameOverUi.Hide();
         Debug.Log("[EndlessMode] Begin chapter3 presentation (no timed clear)");
+    }
+
+    /// <summary>玩法真正开打时调用（3-2-1 / loading 之后）。</summary>
+    public static void MarkPlayStarted()
+    {
+        if (!Active) return;
+        playStartUnscaled = Time.unscaledTime;
+    }
+
+    public static float GetPlayDurationSeconds()
+    {
+        if (playStartUnscaled < 0f) return 0f;
+        return Mathf.Max(0f, Time.unscaledTime - playStartUnscaled);
     }
 
     public static void End()
@@ -124,13 +142,16 @@ public static class EndlessMode
         {
             Chapter3TimedClearMode.End();
             Chapter3CurveBackdrop.Clear();
+            EndlessGameOverUi.Hide();
             return;
         }
 
         Active = false;
         SkinIndex = 0;
+        playStartUnscaled = -1f;
         Chapter3TimedClearMode.End();
         Chapter3CurveBackdrop.Clear();
+        EndlessGameOverUi.Hide();
         MistyForestAmbientBgm.MuteOriginalBgm = false;
         MistyForestAmbientBgm.NotifyGameplayEnded();
         ClearFogScatterVideo.SetPackageActive(false);

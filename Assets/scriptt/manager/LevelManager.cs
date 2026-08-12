@@ -154,17 +154,28 @@ public class LevelManager : MonoBehaviour
         Debug.Log("时间结束，游戏失败！");
     }
     public void Defeat(){
-        // Victory();
         Chapter3TimedClearMode.End();
-        PowerUI.Instance.reset();
+        if (PowerUI.Instance != null)
+            PowerUI.Instance.reset();
         StatusContant.UPDATEFLAG=2;
         StatusContant.FLAG=2;
-        UIManager.Instance.ShowOnly("defeat");
-        EndlessDefeatScoreUi.Sync();
         LevelManager.Instance.close();
         MainManager.StopAll();
         MainManager.DefeatMusic();
         gameComplate();
+
+        // 无限模式：独立 Game Over 页，不碰章节 defeat 面板
+        if (EndlessMode.Active)
+        {
+            int score = Score2Manager.Instance != null ? Score2Manager.Instance.LogicalScore : 0;
+            float duration = EndlessMode.GetPlayDurationSeconds();
+            UIManager.Instance?.HideAllRegisteredPanels();
+            EndlessGameOverUi.Show(score, duration);
+            Debug.Log($"[LevelManager] Endless Game Over score={score} time={duration:0.0}s");
+            return;
+        }
+
+        UIManager.Instance.ShowOnly("defeat");
         Debug.Log("时间结束，游戏失败！");
     }
     public void gameComplate()

@@ -214,6 +214,8 @@ public class UIManager : MonoBehaviour
         // 第三章限时条自有 Canvas，开局 Strip UI 时不能关掉
         if (n.Contains("Chapter3TimerBar"))
             return true;
+        if (n.Contains("EndlessGameOver"))
+            return true;
         return canvas.GetComponent("KeepAliveDuringGameplay") != null;
     }
 
@@ -286,6 +288,16 @@ public class UIManager : MonoBehaviour
 
         return buttons;
     }
+    /// <summary>关掉所有注册面板，不切气氛、不 End 无限模式（给 Endless Game Over 用）。</summary>
+    public void HideAllRegisteredPanels()
+    {
+        foreach (var panel in panelDict.Values)
+        {
+            if (panel != null)
+                panel.SetActive(false);
+        }
+    }
+
     public void ShowOnly(string key)
     {
         if (key == "main" || key == "level")
@@ -622,7 +634,6 @@ public class UIManager : MonoBehaviour
 
         if (key == "defeat") // 失败面板：从上方掉落
         {
-            EndlessDefeatScoreUi.Sync();
             Transform firstChild = panel.transform.GetChild(0);
             UnityEngine.UI.Image img = firstChild.GetComponent<UnityEngine.UI.Image>();
 
