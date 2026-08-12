@@ -77,12 +77,12 @@ public static class AtmosphereProxy
             current.OnClearReact(lineCount, comboStep);
         ClearBackgroundFx.React(lineCount, comboStep);
 
-        // 第三章 Quad3：每次消除追加一条汇中曲线
+        // 第三章 Quad3：每次消除追加一条汇中曲线（无限模式同用第三章气氛）
         if (ChapterUtil.IsChapter3)
             Chapter3CurveBackdrop.OnClear(lineCount, comboStep);
 
-        // 第三章限时：累计消除次数
-        if (ChapterUtil.IsChapter3)
+        // 第三章限时：累计消除次数（无限模式不开）
+        if (ChapterUtil.IsChapter3 && !EndlessMode.Active)
             Chapter3TimedClearMode.OnClearEvent();
 
         // 第 11 关（原第 5 关静图轮换）：每次消除切一张背景图

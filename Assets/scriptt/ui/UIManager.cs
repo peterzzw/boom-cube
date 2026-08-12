@@ -416,7 +416,7 @@ public class UIManager : MonoBehaviour
         StartEndlessMode();
     }
 
-    /// <summary>进入无限模式：独立场景拷贝 + 第一章第 2 关玩法（无引导）。</summary>
+    /// <summary>进入无限模式：第三章整体气氛（无限不限时）+ 第 21 关玩法。</summary>
     public void StartEndlessMode()
     {
         EndlessMode.Begin();
@@ -439,7 +439,7 @@ public class UIManager : MonoBehaviour
             Score2Manager.Instance?.resetScore();
             FakeLoadingBarManager.Instance?.StartLoading();
         }
-        Debug.Log("[UIManager] Endless Mode");
+        Debug.Log("[UIManager] Endless Mode (chapter3 look, no timer)");
     }
     
     public void OnChangeLanguageClicked()

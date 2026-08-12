@@ -19,10 +19,10 @@ public static class Chapter3TimedClearMode
     static bool timedOut;
     static Chapter3TimedClearRunner runner;
 
-    public static bool Active => running && ChapterUtil.IsChapter3;
+    public static bool Active => running && ChapterUtil.IsChapter3 && !EndlessMode.Active;
 
     public static bool BlocksScoreVictory =>
-        ChapterUtil.IsChapter3 && GetConfiguredClearTarget() > 0;
+        ChapterUtil.IsChapter3 && !EndlessMode.Active && GetConfiguredClearTarget() > 0;
 
     public static int ClearCount => clearCount;
     public static int ClearTarget => clearTarget;
@@ -31,7 +31,7 @@ public static class Chapter3TimedClearMode
 
     public static void BeginForCurrentLevel()
     {
-        if (!ChapterUtil.IsChapter3)
+        if (!ChapterUtil.IsChapter3 || EndlessMode.Active)
         {
             End();
             return;

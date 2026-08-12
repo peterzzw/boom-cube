@@ -417,8 +417,8 @@ public class Level1:MonoBehaviour,LevelInterface{
         playerController.go();
         Debug.Log($"[Level1] BeginPlay level={StatusContant.levelIndex} clones={playerController.clones?.Count} speed={StatusContant.down1_speed} FLAG={StatusContant.FLAG} GS={StatusContant.GAMESTATUS} move={StatusContant.moveType}");
 
-        // 第三章：进关开打后再启动 200s（3-2-1 结束后）
-        if (ChapterUtil.IsChapter3)
+        // 第三章限时：进关开打后再启动（无限模式用第三章气氛但不限时）
+        if (ChapterUtil.IsChapter3 && !EndlessMode.Active)
         {
             GameUtils.SetUIProgressVisible(true);
             Chapter3TimedClearMode.BeginForCurrentLevel();
