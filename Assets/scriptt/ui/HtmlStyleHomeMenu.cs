@@ -494,9 +494,10 @@ public class HtmlStyleHomeMenu : MonoBehaviour
         bestRt.anchorMin = startRt.anchorMin;
         bestRt.anchorMax = startRt.anchorMax;
         bestRt.pivot = startRt.pivot;
-        float gap = Mathf.Max(56f, startRt.rect.height * 1.05f);
+        // 最好成绩与下方「开始/返回」拉开间距，避免贴在一起
+        float gap = Mathf.Max(110f, startRt.rect.height * 1.85f);
         bestRt.anchoredPosition = startRt.anchoredPosition + new Vector2(0f, gap);
-        bestRt.sizeDelta = new Vector2(Mathf.Max(320f, startRt.sizeDelta.x), 40f);
+        bestRt.sizeDelta = new Vector2(Mathf.Max(320f, startRt.sizeDelta.x), 44f);
         endlessBestOverlay.fontSize = 30f;
         endlessBestOverlay.color = SelectedYellow;
         endlessBestOverlay.alignment = TextAlignmentOptions.Center;
