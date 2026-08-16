@@ -510,7 +510,7 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         if (w < 10f) w = Mathf.Min(1240f, Screen.width - 48f);
 
         float topH = Mathf.Clamp(h * 0.09f, 56f, 72f);
-        float chH = Mathf.Clamp(h * 0.13f, 82f, 100f);
+        float chH = Mathf.Clamp(h * 0.145f, 92f, 112f);
         float footH = 32f;
         float gap = 16f;
         float bodyH = h - topH - chH - footH - gap * 3f;
@@ -600,6 +600,7 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         backLabelTmp.characterSpacing = 12f;
         back.onClick.AddListener(() =>
         {
+            UiButtonClickSfx.PlayClick();
             focusZone = FocusZone.Back;
             ApplyFocusVisual();
             ClearLevelLock();
@@ -712,36 +713,48 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         chapterTitleTmp = Tmp(boardRt, "ChapterTitle", "第一章:冷启动", 24f, Ink, true, TextAlignmentOptions.TopLeft);
         var ct = chapterTitleTmp.rectTransform;
         ct.anchorMin = new Vector2(0f, 1f);
-        ct.anchorMax = new Vector2(0.7f, 1f);
+        ct.anchorMax = new Vector2(0.62f, 1f);
         ct.pivot = new Vector2(0f, 1f);
-        ct.anchoredPosition = new Vector2(22f, -18f);
-        ct.sizeDelta = new Vector2(0f, 32f);
-        chapterTitleTmp.characterSpacing = 8f;
+        ct.anchoredPosition = new Vector2(22f, -14f);
+        ct.sizeDelta = new Vector2(0f, 36f);
+        chapterTitleTmp.characterSpacing = 2f;
+        chapterTitleTmp.enableWordWrapping = true;
+        chapterTitleTmp.overflowMode = TextOverflowModes.Ellipsis;
 
-        chapterDisTmp = Tmp(boardRt, "ChapterDis", "", 16f, Muted, false, TextAlignmentOptions.TopLeft);
+        chapterDisTmp = Tmp(boardRt, "ChapterDis", "", 15f, Muted, false, TextAlignmentOptions.TopLeft);
         var cd = chapterDisTmp.rectTransform;
         cd.anchorMin = new Vector2(0f, 1f);
-        cd.anchorMax = new Vector2(0.75f, 1f);
+        cd.anchorMax = new Vector2(0.62f, 1f);
         cd.pivot = new Vector2(0f, 1f);
-        cd.anchoredPosition = new Vector2(22f, -48f);
-        cd.sizeDelta = new Vector2(0f, 28f);
+        cd.anchoredPosition = new Vector2(22f, -50f);
+        cd.sizeDelta = new Vector2(0f, 48f);
+        chapterDisTmp.enableWordWrapping = true;
+        chapterDisTmp.overflowMode = TextOverflowModes.Ellipsis;
+        chapterDisTmp.enableAutoSizing = true;
+        chapterDisTmp.fontSizeMin = 12f;
+        chapterDisTmp.fontSizeMax = 15f;
 
-        legendTmp = Tmp(boardRt, "Legend", "", 13f, Muted, true, TextAlignmentOptions.TopRight);
+        legendTmp = Tmp(boardRt, "Legend", "", 12f, Muted, true, TextAlignmentOptions.TopRight);
         var lg = legendTmp.rectTransform;
-        lg.anchorMin = new Vector2(0.45f, 1f);
+        lg.anchorMin = new Vector2(0.58f, 1f);
         lg.anchorMax = new Vector2(1f, 1f);
         lg.pivot = new Vector2(1f, 1f);
-        lg.anchoredPosition = new Vector2(-18f, -22f);
-        lg.sizeDelta = new Vector2(0f, 24f);
+        lg.anchoredPosition = new Vector2(-14f, -14f);
+        lg.sizeDelta = new Vector2(0f, 52f);
         legendTmp.richText = true;
-        legendTmp.characterSpacing = 4f;
+        legendTmp.characterSpacing = 1f;
+        legendTmp.enableWordWrapping = true;
+        legendTmp.overflowMode = TextOverflowModes.Ellipsis;
+        legendTmp.enableAutoSizing = true;
+        legendTmp.fontSizeMin = 10f;
+        legendTmp.fontSizeMax = 12f;
 
         gridHost = new GameObject("Grid", typeof(RectTransform)).GetComponent<RectTransform>();
         gridHost.SetParent(boardRt, false);
         gridHost.anchorMin = new Vector2(0f, 0f);
         gridHost.anchorMax = new Vector2(1f, 1f);
         gridHost.offsetMin = new Vector2(18f, 16f);
-        gridHost.offsetMax = new Vector2(-18f, -78f);
+        gridHost.offsetMax = new Vector2(-18f, -104f);
 
         BuildDemoChapterMask(boardRt);
 
@@ -777,20 +790,30 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         stBgRt.anchorMin = stBgRt.anchorMax = new Vector2(0f, 1f);
         stBgRt.pivot = new Vector2(0f, 1f);
         stBgRt.anchoredPosition = new Vector2(18f, dy);
-        stBgRt.sizeDelta = new Vector2(118f, 32f);
+        stBgRt.sizeDelta = new Vector2(148f, 32f);
         var stOl = statusBg.gameObject.AddComponent<Outline>();
         stOl.effectColor = Boom;
         stOl.effectDistance = new Vector2(1.2f, -1.2f);
 
-        levelStatusTmp = Tmp(detailRt, "Status", "可挑战", 15f, Boom, true, TextAlignmentOptions.Center);
+        levelStatusTmp = Tmp(detailRt, "Status", "可挑战", 14f, Boom, true, TextAlignmentOptions.Center);
         StretchFull(levelStatusTmp.rectTransform);
         levelStatusTmp.transform.SetParent(statusBg.transform, false);
         StretchFull(levelStatusTmp.rectTransform);
+        levelStatusTmp.enableAutoSizing = true;
+        levelStatusTmp.fontSizeMin = 10f;
+        levelStatusTmp.fontSizeMax = 14f;
+        levelStatusTmp.enableWordWrapping = false;
+        levelStatusTmp.overflowMode = TextOverflowModes.Ellipsis;
         dy -= 42f;
 
-        levelTipTmp = Tmp(detailRt, "Tip", "", 16f, Muted, false, TextAlignmentOptions.TopLeft);
-        PlaceDetail(levelTipTmp.rectTransform, ref dy, 70f);
+        levelTipTmp = Tmp(detailRt, "Tip", "", 15f, Muted, false, TextAlignmentOptions.TopLeft);
+        PlaceDetail(levelTipTmp.rectTransform, ref dy, 88f);
         levelTipTmp.enableWordWrapping = true;
+        levelTipTmp.enableAutoSizing = true;
+        levelTipTmp.fontSizeMin = 11f;
+        levelTipTmp.fontSizeMax = 15f;
+        levelTipTmp.overflowMode = TextOverflowModes.Ellipsis;
+        levelTipTmp.margin = new Vector4(0f, 0f, 6f, 0f);
         levelTipTmp.richText = true;
         levelTipTmp.raycastTarget = true;
         var tipLink = levelTipTmp.gameObject.AddComponent<TMPLinkOpener>();
@@ -888,9 +911,10 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         if (backLabelTmp != null) backLabelTmp.text = L("Button_Back");
         if (legendTmp != null)
         {
+            // 俄语等较长文案：竖排三行，避免顶穿章节介绍
             legendTmp.text =
-                $"<color=#{ColorUtility.ToHtmlStringRGB(Cube)}>◆ {L("Info_Togame_3")}</color>   " +
-                $"<color=#{ColorUtility.ToHtmlStringRGB(Boom)}>◆ {L("Info_Togame_2")}</color>   " +
+                $"<color=#{ColorUtility.ToHtmlStringRGB(Cube)}>◆ {L("Info_Togame_3")}</color>\n" +
+                $"<color=#{ColorUtility.ToHtmlStringRGB(Boom)}>◆ {L("Info_Togame_2")}</color>\n" +
                 $"<color=#{ColorUtility.ToHtmlStringRGB(Locked)}>◆ {L("Info_Togame_1")}</color>";
         }
         if (detailLabelTmp != null) detailLabelTmp.text = L("Select_LevelInfo");
@@ -948,44 +972,56 @@ public class HtmlStyleLevelSelect : MonoBehaviour
             gRt.anchorMin = gRt.anchorMax = new Vector2(0.5f, 0.5f);
             cell.glow.gameObject.SetActive(false);
 
-            // 章节号 + 短名：避免过大字距 + Ellipsis 把字裁没
-            cell.no = Tmp(go.transform, "No", ChapterNoLabel(i), 13f, tint, true, TextAlignmentOptions.TopLeft);
+            // 章节号 + 短名：左移避开斜切边；俄语等允许两行 + 自动缩字
+            cell.no = Tmp(go.transform, "No", ChapterNoLabel(i), 12f, tint, true, TextAlignmentOptions.TopLeft);
             var noRt = cell.no.rectTransform;
             noRt.anchorMin = new Vector2(0f, 1f);
             noRt.anchorMax = new Vector2(1f, 1f);
             noRt.pivot = new Vector2(0f, 1f);
-            noRt.anchoredPosition = new Vector2(16f, -12f);
-            noRt.sizeDelta = new Vector2(-28f, 20f);
-            cell.no.characterSpacing = 2f;
+            noRt.anchoredPosition = new Vector2(24f, -8f); // 相对斜切左边再右移约 10px
+            noRt.sizeDelta = new Vector2(-44f, 18f);
+            cell.no.characterSpacing = 1f;
             cell.no.fontStyle = FontStyles.Normal;
             cell.no.enableWordWrapping = false;
-            cell.no.overflowMode = TextOverflowModes.Overflow;
+            cell.no.overflowMode = TextOverflowModes.Ellipsis;
+            cell.no.enableAutoSizing = true;
+            cell.no.fontSizeMin = 9f;
+            cell.no.fontSizeMax = 12f;
             cell.no.raycastTarget = false;
+            cell.no.margin = new Vector4(2f, 0f, 12f, 0f);
 
-            cell.name = Tmp(go.transform, "Name", ChapterShort(i), 22f, Ink, true, TextAlignmentOptions.TopLeft);
+            cell.name = Tmp(go.transform, "Name", ChapterShort(i), 18f, Ink, true, TextAlignmentOptions.TopLeft);
             var nRt = cell.name.rectTransform;
             nRt.anchorMin = new Vector2(0f, 1f);
             nRt.anchorMax = new Vector2(1f, 1f);
             nRt.pivot = new Vector2(0f, 1f);
-            nRt.anchoredPosition = new Vector2(16f, -34f);
-            nRt.sizeDelta = new Vector2(-28f, 30f);
-            cell.name.characterSpacing = 1f;
+            nRt.anchoredPosition = new Vector2(24f, -28f);
+            nRt.sizeDelta = new Vector2(-44f, 42f);
+            cell.name.characterSpacing = 0f;
             cell.name.fontStyle = FontStyles.Bold;
-            cell.name.enableWordWrapping = false;
-            cell.name.overflowMode = TextOverflowModes.Overflow;
+            cell.name.enableWordWrapping = true;
+            cell.name.overflowMode = TextOverflowModes.Ellipsis;
+            cell.name.enableAutoSizing = true;
+            cell.name.fontSizeMin = 11f;
+            cell.name.fontSizeMax = 18f;
             cell.name.raycastTarget = false;
+            cell.name.margin = new Vector4(2f, 0f, 14f, 0f);
+            cell.name.lineSpacing = -8f;
 
             // 文字置顶，避免被 glow / 进度条盖住
             cell.no.transform.SetAsLastSibling();
             cell.name.transform.SetAsLastSibling();
 
+            // 进度条：斜切卡片右侧更窄，右侧多缩进避免穿出边框
             var barBg = Img(go.transform, "BarBg", whiteSprite, new Color(1f, 1f, 1f, 0.08f), false);
             var bb = barBg.rectTransform;
             bb.anchorMin = new Vector2(0f, 0f);
             bb.anchorMax = new Vector2(1f, 0f);
             bb.pivot = new Vector2(0.5f, 0f);
-            bb.anchoredPosition = new Vector2(0f, 12f);
-            bb.sizeDelta = new Vector2(-28f, 3f);
+            bb.anchoredPosition = Vector2.zero;
+            bb.sizeDelta = Vector2.zero;
+            bb.offsetMin = new Vector2(18f, 12f);
+            bb.offsetMax = new Vector2(-38f, 15f);
             cell.fillImg = Img(barBg.transform, "Fill", whiteSprite, Color.Lerp(tint, Cube, 0.35f), false);
             cell.fillRt = cell.fillImg.rectTransform;
             cell.fillRt.anchorMin = Vector2.zero;
@@ -1012,8 +1048,9 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         if (chaptersHost == null || chapterCells.Count == 0) return;
         float w = chaptersHost.rect.width;
         if (w < 10f) w = 1200f;
-        float gap = 10f;
-        float itemW = Mathf.Min(168f, (w - gap * 4f) / 5f);
+        float gap = 8f;
+        // 俄语短名较长：尽量吃满章节条宽度，不再死卡 168
+        float itemW = (w - gap * 4f) / 5f;
         float itemH = chaptersHost.rect.height;
         if (itemH < 10f) itemH = 86f;
         int cleared = SaveManager.GetMaxUnlockedLevel();
@@ -1049,14 +1086,19 @@ public class HtmlStyleLevelSelect : MonoBehaviour
             {
                 cell.no.gameObject.SetActive(true);
                 cell.no.color = active ? Hot : tint;
-                cell.no.overflowMode = TextOverflowModes.Overflow;
+                cell.no.enableAutoSizing = true;
+                cell.no.overflowMode = TextOverflowModes.Ellipsis;
                 LocalizationManager.SafeSetText(cell.no, ChapterNoLabel(i), LocalizationManager.GetCurrentFont() ?? uiFont);
             }
             if (cell.name != null)
             {
                 cell.name.gameObject.SetActive(true);
                 cell.name.color = active ? Color.white : Ink;
-                cell.name.overflowMode = TextOverflowModes.Overflow;
+                cell.name.enableWordWrapping = true;
+                cell.name.enableAutoSizing = true;
+                cell.name.fontSizeMin = 11f;
+                cell.name.fontSizeMax = 18f;
+                cell.name.overflowMode = TextOverflowModes.Ellipsis;
                 LocalizationManager.SafeSetText(cell.name, ChapterShort(i), LocalizationManager.GetCurrentFont() ?? uiFont);
             }
             if (cell.fillRt != null)
@@ -1143,9 +1185,14 @@ public class HtmlStyleLevelSelect : MonoBehaviour
 
             cell.badge = Tmp(go.transform, "Badge", "未解锁", 12f, Locked, false, TextAlignmentOptions.BottomLeft);
             var bRt = cell.badge.rectTransform;
-            bRt.anchorMin = new Vector2(0.1f, 0.06f);
-            bRt.anchorMax = new Vector2(0.92f, 0.28f);
+            bRt.anchorMin = new Vector2(0.08f, 0.04f);
+            bRt.anchorMax = new Vector2(0.94f, 0.30f);
             bRt.offsetMin = bRt.offsetMax = Vector2.zero;
+            cell.badge.enableWordWrapping = true;
+            cell.badge.enableAutoSizing = true;
+            cell.badge.fontSizeMin = 8f;
+            cell.badge.fontSizeMax = 12f;
+            cell.badge.overflowMode = TextOverflowModes.Ellipsis;
 
             var btn = go.GetComponent<Button>();
             cell.btn = btn;
@@ -1271,8 +1318,10 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         int id = chapterIndex * 10 + levelIndex + 1;
         string st = GetStatus(id);
 
-        if (chapterTitleTmp != null) chapterTitleTmp.text = ChapterTitle(chapterIndex);
-        if (chapterDisTmp != null) chapterDisTmp.text = ChapterDis(chapterIndex);
+        if (chapterTitleTmp != null)
+            LocalizationManager.SafeSetText(chapterTitleTmp, ChapterTitle(chapterIndex), LocalizationManager.GetCurrentFont() ?? uiFont);
+        if (chapterDisTmp != null)
+            LocalizationManager.SafeSetText(chapterDisTmp, ChapterDis(chapterIndex), LocalizationManager.GetCurrentFont() ?? uiFont);
         if (levelNoTmp != null) levelNoTmp.text = L("Info_LevelNo", id);
         if (levelChapterTmp != null) levelChapterTmp.text = ChapterTitle(chapterIndex);
         if (levelTipTmp != null)
@@ -1685,8 +1734,9 @@ public class HtmlStyleLevelSelect : MonoBehaviour
 
     void PlayFocusSfx()
     {
+        // 关卡页：仅键盘/手柄切换焦点播选中音，鼠标悬停不播
         if (MusicManager.Instance != null)
-            MusicManager.Instance.ButtonChioseMusic();
+            MusicManager.Instance.ButtonHoverMusic();
     }
 
     static string GetStatus(int levelId)
@@ -1768,9 +1818,9 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         var go = new GameObject(name, typeof(RectTransform), typeof(TextMeshProUGUI));
         go.transform.SetParent(parent, false);
         var tmp = go.GetComponent<TextMeshProUGUI>();
-        var font = LocalizationManager.IsUsableTmpFont(uiFont)
-            ? uiFont
-            : LocalizationManager.GetChineseUiFont();
+        var font = LocalizationManager.GetCurrentFont();
+        if (!LocalizationManager.IsUsableTmpFont(font))
+            font = LocalizationManager.IsUsableTmpFont(uiFont) ? uiFont : LocalizationManager.GetChineseUiFont();
         LocalizationManager.SafeSetText(tmp, text ?? "", font);
         tmp.fontSize = size;
         tmp.color = color;

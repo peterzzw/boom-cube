@@ -4,6 +4,8 @@ using DG.Tweening;
 
 /// <summary>
 /// 连消夸奖动效：停留 2 秒；有新的则立刻顶掉旧的。
+/// 文案固定英文（NICE / GOOD 等），不走多语言。
+/// 必须用「主字体自身带齐拉丁字母」的 SDF，避免缺字时掉进 TMP 全局 fallback（日语 NotoSansJP 第一位），造成乱码。
 /// </summary>
 public class ComboPraiseText : MonoBehaviour
 {
@@ -11,11 +13,10 @@ public class ComboPraiseText : MonoBehaviour
     const float HoldDuration = 2f;
     const float FadeDuration = 0.35f;
     const float MoveUpDistance = 48f;
-    const string AlibabaFontResourcePath = "Fonts/AlibabaPuHuiTi-3-55-Regular SDF";
-
+    const string NeededChars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ!";
     static Canvas cachedCanvas;
-    static TMP_FontAsset cachedFont;
     static ComboPraiseText current;
+    static TMP_FontAsset s_praiseFont;
 
     TextMeshProUGUI tmp;
     RectTransform rt;
@@ -50,19 +51,22 @@ public class ComboPraiseText : MonoBehaviour
         rect.anchorMin = new Vector2(0.5f, 1f);
         rect.anchorMax = new Vector2(0.5f, 1f);
         rect.pivot = new Vector2(0.5f, 0.5f);
-        rect.sizeDelta = new Vector2(520f, 120f);
+        rect.sizeDelta = new Vector2(760f, 120f);
         rect.anchoredPosition = new Vector2(0f, -120f);
 
         TextMeshProUGUI label = go.AddComponent<TextMeshProUGUI>();
-        label.text = word;
         label.alignment = TextAlignmentOptions.Center;
         label.raycastTarget = false;
         label.fontSize = fontSize;
         label.fontStyle = FontStyles.Bold;
         label.color = color;
-        label.outlineWidth = 0.28f;
-        label.outlineColor = new Color(0.04f, 0.06f, 0.12f, 0.9f);
-        ApplyFont(label, ResolveFont());
+        label.outlineWidth = 0f;
+        label.enableWordWrapping = false;
+        label.overflowMode = TextOverflowModes.Overflow;
+        label.richText = false;
+        label.characterSpacing = 6f;
+        ApplyPraiseFont(label);
+        label.text = word;
 
         var popup = go.AddComponent<ComboPraiseText>();
         popup.rt = rect;
@@ -80,6 +84,54 @@ public class ComboPraiseText : MonoBehaviour
         if (current == this)
             current = null;
         Destroy(gameObject);
+    }
+
+    static void ApplyPraiseFont(TextMeshProUGUI tmp)
+    {
+        var font = ResolvePraiseFont();
+        if (font == null) return;
+        tmp.font = font;
+        if (font.material != null)
+            tmp.fontSharedMaterial = font.material;
+    }
+
+    static TMP_FontAsset ResolvePraiseFont()
+    {
+        if (s_praiseFont != null) return s_praiseFont;
+
+        // Roboto Condensed：英文展示体，比 CJK 默认字体好看；LiberationSans 图集静态且含 !，作保底。
+        // 不要用 Orbitron：图集缺 ! / D / W / Z，缺字会落到 TMP 全局 fallback 的日语字体上。
+        TMP_FontAsset[] candidates =
+        {
+            Resources.Load<TMP_FontAsset>("Fonts/Roboto_Condensed-Medium SDF"),
+            Resources.Load<TMP_FontAsset>("Fonts & Materials/LiberationSans SDF"),
+        };
+        for (int i = 0; i < candidates.Length; i++)
+        {
+            if (FontHasAllChars(candidates[i], NeededChars))
+            {
+                s_praiseFont = candidates[i];
+                return s_praiseFont;
+            }
+        }
+
+        s_praiseFont = Resources.Load<TMP_FontAsset>("Fonts & Materials/LiberationSans SDF");
+        return s_praiseFont;
+    }
+
+    static bool FontHasAllChars(TMP_FontAsset font, string chars)
+    {
+        if (font == null || string.IsNullOrEmpty(chars)) return false;
+        if (font.atlasPopulationMode == AtlasPopulationMode.Dynamic)
+            font.TryAddCharacters(chars);
+
+        for (int i = 0; i < chars.Length; i++)
+        {
+            // searchFallbacks=false：不能把「日语 fallback 里碰巧有这个字」当成主字体可用
+            if (!font.HasCharacter(chars[i], false, true))
+                return false;
+        }
+        return true;
     }
 
     static string ResolveWord(int combo)
@@ -151,26 +203,6 @@ public class ComboPraiseText : MonoBehaviour
         }
 
         return null;
-    }
-
-    static TMP_FontAsset ResolveFont()
-    {
-        if (cachedFont != null)
-            return cachedFont;
-
-        cachedFont = Resources.Load<TMP_FontAsset>(AlibabaFontResourcePath);
-        if (cachedFont != null)
-            return cachedFont;
-
-        return TMP_Settings.defaultFontAsset;
-    }
-
-    static void ApplyFont(TextMeshProUGUI label, TMP_FontAsset font)
-    {
-        if (font == null || label == null)
-            return;
-        label.font = font;
-        label.fontSharedMaterial = font.material;
     }
 
     void Play(Color color)
