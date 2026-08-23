@@ -1,0 +1,587 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>如何制作帧动画 · 序列帧图片</title>
+  <style>
+    :root {
+      --bg: #f3efe6;
+      --paper: #fffdf8;
+      --ink: #1c1915;
+      --muted: #6b645a;
+      --line: #d9d0c2;
+      --accent: #c45c26;
+      --accent-soft: #f0dcc8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", "Songti SC", "SimSun", serif;
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.55;
+    }
+    .wrap {
+      max-width: 880px;
+      margin: 0 auto;
+      padding: 40px 20px 80px;
+    }
+    h1 {
+      font-size: 1.75rem;
+      font-weight: 700;
+      margin: 0 0 8px;
+      letter-spacing: 0.02em;
+    }
+    .lead {
+      color: var(--muted);
+      font-size: 1.05rem;
+      margin: 0 0 36px;
+      max-width: 38em;
+    }
+    h2 {
+      font-size: 1.2rem;
+      margin: 40px 0 12px;
+      padding-bottom: 6px;
+      border-bottom: 1px solid var(--line);
+    }
+    h3 {
+      font-size: 1rem;
+      margin: 22px 0 8px;
+    }
+    p, li { font-size: 0.98rem; }
+    ul, ol { padding-left: 1.25em; }
+    li { margin: 0.35em 0; }
+    code {
+      font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+      font-size: 0.88em;
+      background: var(--accent-soft);
+      padding: 0.1em 0.35em;
+      border-radius: 3px;
+    }
+    .card {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 16px 18px;
+      margin: 14px 0;
+    }
+    .note {
+      border-left: 3px solid var(--accent);
+      padding-left: 12px;
+      color: var(--muted);
+      margin: 12px 0;
+    }
+
+    /* 序列帧条：演示「一张张图」长什么样 */
+    .strip {
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      padding: 8px 0 4px;
+      margin: 10px 0;
+    }
+    .frame {
+      flex: 0 0 auto;
+      width: 96px;
+      text-align: center;
+    }
+    .frame canvas {
+      width: 96px;
+      height: 96px;
+      display: block;
+      background: #e8e2d6;
+      border: 1px solid var(--line);
+      border-radius: 4px;
+      image-rendering: pixelated;
+    }
+    .frame span {
+      display: block;
+      margin-top: 4px;
+      font-size: 0.72rem;
+      color: var(--muted);
+      font-family: ui-monospace, Consolas, monospace;
+    }
+    .frame.active canvas {
+      outline: 2px solid var(--accent);
+      outline-offset: 1px;
+    }
+
+    .player {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      flex-wrap: wrap;
+      margin: 12px 0;
+    }
+    .player canvas#preview {
+      width: 192px;
+      height: 192px;
+      background: #e8e2d6;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      image-rendering: pixelated;
+    }
+    .player-meta { color: var(--muted); font-size: 0.9rem; }
+    button {
+      font: inherit;
+      border: 1px solid var(--line);
+      background: var(--paper);
+      padding: 6px 12px;
+      border-radius: 5px;
+      cursor: pointer;
+    }
+    button:hover { border-color: var(--accent); }
+    button.on {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+    }
+    label.range {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.9rem;
+      color: var(--muted);
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.92rem;
+      margin: 10px 0;
+    }
+    th, td {
+      border: 1px solid var(--line);
+      padding: 8px 10px;
+      text-align: left;
+      vertical-align: top;
+    }
+    th { background: var(--accent-soft); }
+    .grid2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+    @media (max-width: 640px) {
+      .grid2 { grid-template-columns: 1fr; }
+    }
+    .onion {
+      position: relative;
+      width: 160px;
+      height: 160px;
+      background: #e8e2d6;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+    }
+    .onion canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      image-rendering: pixelated;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>如何制作帧动画的「序列帧」图片</h1>
+    <p class="lead">
+      这里不讲游戏里怎么触发，只讲：一套能播起来的 PNG 序列，该怎么想、怎么画、怎么导出。
+      下面用「小猫抬头」举一个最短例子。
+    </p>
+
+    <h2>1. 序列帧是什么</h2>
+    <p>
+      帧动画 = <strong>多张尺寸相同的图，按固定顺序、固定间隔轮流显示</strong>。
+      每一张图叫一「帧」。不像骨骼动画那样拖关节，而是整图画好一张换一张。
+    </p>
+    <div class="card">
+      <strong>最小可用例子</strong>（抬头 4 帧）：
+      <div class="strip" id="strip-wake"></div>
+      <div class="player">
+        <canvas id="preview" width="64" height="64"></canvas>
+        <div>
+          <div class="player-meta">播放预览 · 当前 <span id="frameIdx">0</span> / fps <span id="fpsVal">8</span></div>
+          <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <button type="button" id="btnPlay" class="on">播放</button>
+            <button type="button" id="btnPrev">上一帧</button>
+            <button type="button" id="btnNext">下一帧</button>
+            <label class="range">速度
+              <input type="range" id="fps" min="2" max="16" value="8" />
+            </label>
+          </div>
+        </div>
+      </div>
+      <p class="note" style="margin-bottom:0">
+        真素材就是把这 4 格分别存成 <code>wake_00.png</code> … <code>wake_03.png</code>。
+        引擎/工具只负责按时间换图；「像不像动画」完全取决于你这几张图画得是否连续。
+      </p>
+    </div>
+
+    <h2>2. 制作顺序（比软件重要）</h2>
+    <ol>
+      <li><strong>定画幅</strong>：所有帧同一分辨率、同一构图框（例如 256×256 或 1920×1080）。位置乱跳 = 播起来会闪。</li>
+      <li><strong>先画关键帧</strong>：只画动作的起点、终点、最夸张的那一帧（见下表）。</li>
+      <li><strong>再补中间帧</strong>：在关键帧之间插入过渡，让动作「走过去」而不是瞬移。</li>
+      <li><strong>统一线稿/上色</strong>：线宽、颜色、阴影方向全程一致。</li>
+      <li><strong>按序号导出 PNG</strong>：透明底或统一底色二选一，整套统一。</li>
+    </ol>
+
+    <table>
+      <thead>
+        <tr>
+          <th>动作</th>
+          <th>建议关键帧</th>
+          <th>再补中间帧后大约</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>打盹循环</td>
+          <td>肚子扁 / 肚子鼓（2 张）</td>
+          <td>4～8 帧循环</td>
+        </tr>
+        <tr>
+          <td>抬头</td>
+          <td>趴着 → 半抬 → 看向目标（3 张）</td>
+          <td>4～6 帧播一次</td>
+        </tr>
+        <tr>
+          <td>震惊升级</td>
+          <td>每档 1 张夸张定格即可</td>
+          <td>每档 3～4 帧（含预备/回收）</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h2>3. 关键帧怎么「连」起来（核心手感）</h2>
+    <div class="grid2">
+      <div class="card">
+        <h3 style="margin-top:0">只改该动的部位</h3>
+        <p style="margin-bottom:0">
+          身体、地面接触点尽量锁死；主要动头、眼、耳、尾巴。
+          全身每帧都挪一点，播起来会「滑」或「抖」。
+        </p>
+      </div>
+      <div class="card">
+        <h3 style="margin-top:0">用洋葱皮（Onion Skin）</h3>
+        <p>
+          画当前帧时，半透明显示上一帧/下一帧轮廓，对齐重心。
+        </p>
+        <div class="onion" id="onion"></div>
+        <p class="note" style="margin-bottom:0">上图：当前帧实线 + 上一帧淡影叠在一起。</p>
+      </div>
+    </div>
+
+    <h3>缓入缓出（可选但好看）</h3>
+    <p>
+      动作开始和结束时，相邻两帧变化小一点；中间某一帧变化大一点（极端姿势）。
+      同样 4 帧，带缓动会比「均匀转头」更有生命力。
+    </p>
+    <div class="strip" id="strip-ease"></div>
+    <p class="note">上排：均匀转头。下排：头两帧几乎不动，第三帧猛抬头，第四帧微回收。</p>
+    <div class="strip" id="strip-ease2"></div>
+
+    <h2>4. 用什么软件做（任选其一）</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>工具</th>
+          <th>适合</th>
+          <th>怎么导出序列帧</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Aseprite</strong></td>
+          <td>像素风 / 短循环；洋葱皮最好用</td>
+          <td>File → Export Sprite Sheet 或 Export As → 勾选序列</td>
+        </tr>
+        <tr>
+          <td><strong>Photoshop</strong></td>
+          <td>你已有手绘习惯</td>
+          <td>时间轴做成帧动画 → 文件 → 导出 → 渲染视频… 选「图像序列」PNG；或每层一帧手动导出</td>
+        </tr>
+        <tr>
+          <td><strong>Procreate</strong>（iPad）</td>
+          <td>手绘感强</td>
+          <td>动画辅助 → 导出「动画帧」/ PNG 序列</td>
+        </tr>
+        <tr>
+          <td><strong>Clip Studio</strong></td>
+          <td>动画セル习惯</td>
+          <td>文件 → 动画导出 → 图像序列</td>
+        </tr>
+        <tr>
+          <td>AI 出图 + 手工修</td>
+          <td>快速出关键姿势</td>
+          <td>同一提示词锁构图，出 5 个姿势后<strong>必须人工对齐、统一线色</strong>，再当关键帧补中间帧</td>
+        </tr>
+      </tbody>
+    </table>
+    <p class="note">
+      没有「唯一正确软件」。关键是：固定画布、洋葱皮、序号导出。Aseprite 入门成本最低。
+    </p>
+
+    <h2>5. 文件规范（导出时一次定死）</h2>
+    <div class="card">
+      <ul style="margin:0">
+        <li>命名：<code>动作名_两位序号.png</code>，如 <code>nap_00.png</code> <code>nap_01.png</code> … 从 0 或 1 开始均可，但<strong>不要断号</strong>。</li>
+        <li>尺寸：整套完全一致（含透明边）。</li>
+        <li>色彩：PNG-24 + Alpha；不要有的帧带黑底、有的透明。</li>
+        <li>循环动作：首尾两帧要能接上（或最后一帧几乎等于第一帧）。</li>
+        <li>一次性动作（抬头、震惊）：最后一帧做成「可定格」的姿势，方便停住。</li>
+      </ul>
+    </div>
+
+    <h2>6. 建议你实际动手的最小练习</h2>
+    <ol>
+      <li>新建 <strong>128×128</strong>（或 256×256）画布。</li>
+      <li>只画一只侧卧猫的头+身体剪影（颜色块即可）。</li>
+      <li>复制画布 4 次，只把头从低头转到抬头（身体不动）。</li>
+      <li>导出 <code>look_00.png</code>～<code>look_03.png</code>。</li>
+      <li>任意看图软件连着翻页，或拖进本页思路里的播放器概念：能感到「在抬头」就算成功。</li>
+    </ol>
+    <p>
+      练会「锁身体、动头部、4 帧抬头」之后，再做打盹循环、震惊档位，只是同一方法换关键姿势。
+    </p>
+
+    <h2>7. 和「整段视频」的差别（避免走弯路）</h2>
+    <div class="grid2">
+      <div class="card">
+        <h3 style="margin-top:0">序列帧</h3>
+        <ul style="margin-bottom:0">
+          <li>可精确跳到某一情绪</li>
+          <li>循环打盹很干净</li>
+          <li>改一帧就能改表演</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3 style="margin-top:0">视频</h3>
+        <ul style="margin-bottom:0">
+          <li>适合连续镜头、气氛底</li>
+          <li>难精准卡「连消第 3 下」</li>
+          <li>循环接口容易露馅</li>
+        </ul>
+      </div>
+    </div>
+
+    <p style="margin-top:36px;color:var(--muted);font-size:0.9rem">
+      文件位置：<code>demos/how-to-make-sprite-frames.html</code> · 仅说明制作，不涉及游戏逻辑。
+    </p>
+  </div>
+
+  <script>
+    /** 极简像素猫：用程序画「假序列帧」，演示制作概念，不是成品美术 */
+    function drawCat(ctx, headAngle, eyeOpen, stretchY) {
+      const s = ctx.canvas.width;
+      ctx.clearRect(0, 0, s, s);
+      ctx.fillStyle = "#e8e2d6";
+      ctx.fillRect(0, 0, s, s);
+
+      const cx = s * 0.5;
+      const bodyY = s * 0.62;
+      const scale = s / 64;
+
+      ctx.save();
+      ctx.translate(cx, bodyY);
+      ctx.scale(scale, scale);
+
+      // 身体（尽量不动）
+      ctx.fillStyle = "#c4a484";
+      ctx.beginPath();
+      ctx.ellipse(0, 4 + (stretchY || 0), 18, 9 - (stretchY || 0) * 0.3, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 尾巴
+      ctx.strokeStyle = "#c4a484";
+      ctx.lineWidth = 4;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(14, 2);
+      ctx.quadraticCurveTo(26, -4, 28, -14);
+      ctx.stroke();
+
+      // 头（主要动这里）
+      ctx.save();
+      ctx.translate(-8, -6);
+      ctx.rotate(headAngle);
+      ctx.fillStyle = "#c4a484";
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 10, 9, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // 耳
+      ctx.beginPath();
+      ctx.moveTo(-7, -6);
+      ctx.lineTo(-9, -16);
+      ctx.lineTo(-2, -8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(2, -8);
+      ctx.lineTo(6, -16);
+      ctx.lineTo(8, -6);
+      ctx.closePath();
+      ctx.fill();
+      // 眼
+      ctx.fillStyle = "#1c1915";
+      if (eyeOpen > 0.5) {
+        ctx.beginPath();
+        ctx.arc(-3.5, 0, 1.6, 0, Math.PI * 2);
+        ctx.arc(3.5, 0, 1.6, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.strokeStyle = "#1c1915";
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(-5, 0);
+        ctx.quadraticCurveTo(-3.5, 1.2, -2, 0);
+        ctx.moveTo(2, 0);
+        ctx.quadraticCurveTo(3.5, 1.2, 5, 0);
+        ctx.stroke();
+      }
+      ctx.restore();
+      ctx.restore();
+    }
+
+    function makeFrames(count, mapper) {
+      const frames = [];
+      for (let i = 0; i < count; i++) {
+        const c = document.createElement("canvas");
+        c.width = 64;
+        c.height = 64;
+        const ctx = c.getContext("2d");
+        mapper(ctx, i, count);
+        frames.push(c);
+      }
+      return frames;
+    }
+
+    // 抬头 4 帧：头角从低到高
+    const wakeFrames = makeFrames(4, (ctx, i) => {
+      const t = i / 3;
+      drawCat(ctx, -0.55 + t * 0.75, t > 0.3 ? 1 : 0, 0);
+    });
+
+    // 均匀 vs 缓动对比
+    const easeUniform = makeFrames(4, (ctx, i) => {
+      const t = i / 3;
+      drawCat(ctx, -0.5 + t * 0.7, 1, 0);
+    });
+    const easeSmooth = makeFrames(4, (ctx, i) => {
+      // 慢起、中间猛、微回收
+      const keys = [-0.5, -0.45, 0.35, 0.22];
+      drawCat(ctx, keys[i], 1, 0);
+    });
+
+    function fillStrip(el, frames, names) {
+      el.innerHTML = "";
+      frames.forEach((c, i) => {
+        const wrap = document.createElement("div");
+        wrap.className = "frame";
+        const canvas = document.createElement("canvas");
+        canvas.width = 64;
+        canvas.height = 64;
+        canvas.getContext("2d").drawImage(c, 0, 0);
+        wrap.appendChild(canvas);
+        const span = document.createElement("span");
+        span.textContent = names ? names[i] : String(i).padStart(2, "0");
+        wrap.appendChild(span);
+        el.appendChild(wrap);
+      });
+    }
+
+    fillStrip(document.getElementById("strip-wake"), wakeFrames, [
+      "wake_00", "wake_01", "wake_02", "wake_03"
+    ]);
+    fillStrip(document.getElementById("strip-ease"), easeUniform, [
+      "匀_0", "匀_1", "匀_2", "匀_3"
+    ]);
+    fillStrip(document.getElementById("strip-ease2"), easeSmooth, [
+      "缓_0", "缓_1", "缓_2", "缓_3"
+    ]);
+
+    // 洋葱皮示意
+    (function () {
+      const host = document.getElementById("onion");
+      const back = document.createElement("canvas");
+      const fore = document.createElement("canvas");
+      back.width = fore.width = 64;
+      back.height = fore.height = 64;
+      host.appendChild(back);
+      host.appendChild(fore);
+      const bctx = back.getContext("2d");
+      const fctx = fore.getContext("2d");
+      drawCat(bctx, -0.45, 0, 0);
+      // 淡化上一帧
+      bctx.fillStyle = "rgba(232,226,214,0.55)";
+      bctx.fillRect(0, 0, 64, 64);
+      drawCat(bctx, -0.45, 0, 0);
+      bctx.globalAlpha = 0.35;
+      // 重画淡影：更简单做法 — 用 wake 0 淡、wake 2 实
+      bctx.clearRect(0, 0, 64, 64);
+      drawCat(bctx, -0.5, 0, 0);
+      back.style.opacity = "0.35";
+      drawCat(fctx, 0.15, 1, 0);
+    })();
+
+    // 播放器
+    const preview = document.getElementById("preview");
+    const pctx = preview.getContext("2d");
+    let idx = 0;
+    let playing = true;
+    let fps = 8;
+    let acc = 0;
+    let last = performance.now();
+
+    function show(i) {
+      idx = (i + wakeFrames.length) % wakeFrames.length;
+      pctx.clearRect(0, 0, 64, 64);
+      pctx.drawImage(wakeFrames[idx], 0, 0);
+      document.getElementById("frameIdx").textContent = String(idx).padStart(2, "0");
+      document.querySelectorAll("#strip-wake .frame").forEach((el, n) => {
+        el.classList.toggle("active", n === idx);
+      });
+    }
+
+    function tick(now) {
+      const dt = (now - last) / 1000;
+      last = now;
+      if (playing) {
+        acc += dt;
+        const step = 1 / fps;
+        while (acc >= step) {
+          acc -= step;
+          show(idx + 1);
+        }
+      }
+      requestAnimationFrame(tick);
+    }
+
+    document.getElementById("btnPlay").addEventListener("click", (e) => {
+      playing = !playing;
+      e.target.classList.toggle("on", playing);
+      e.target.textContent = playing ? "播放" : "暂停";
+    });
+    document.getElementById("btnPrev").addEventListener("click", () => {
+      playing = false;
+      document.getElementById("btnPlay").classList.remove("on");
+      document.getElementById("btnPlay").textContent = "播放";
+      show(idx - 1);
+    });
+    document.getElementById("btnNext").addEventListener("click", () => {
+      playing = false;
+      document.getElementById("btnPlay").classList.remove("on");
+      document.getElementById("btnPlay").textContent = "播放";
+      show(idx + 1);
+    });
+    document.getElementById("fps").addEventListener("input", (e) => {
+      fps = Number(e.target.value);
+      document.getElementById("fpsVal").textContent = String(fps);
+    });
+
+    show(0);
+    requestAnimationFrame(tick);
+  </script>
+</body>
+</html>

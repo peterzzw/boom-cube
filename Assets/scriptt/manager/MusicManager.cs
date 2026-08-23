@@ -114,8 +114,19 @@ public class MusicManager : MonoBehaviour
         musicMain.NoWayMusic();
     }
     public void ButtonChioseMusic(){
-        musicMain.ButtonChioseMusic();
+        ButtonHoverMusic();
     }
+
+    public void ButtonHoverMusic()
+    {
+        if (musicMain != null) musicMain.ButtonHoverMusic();
+    }
+
+    public void ButtonClickMusic()
+    {
+        if (musicMain != null) musicMain.ButtonClickMusic();
+    }
+
     public void ShakeMusic(){
         musicMain.ShakeMusic();
     }

@@ -318,6 +318,7 @@ public class PowerUI : MonoBehaviour
         isFinish = true;
         StatusContant.UPDATEFLAG = 2;
         StatusContant.FLAG = 2;
+        try { ScreenWaterRippleFx.StopAll(); } catch { /* ignore */ }
         Debug.Log($"通关 ⚡ {reason}");
 
         // 立刻停掉下落件 / 加速落 / 落地回调，避免通关演出中还有块在掉

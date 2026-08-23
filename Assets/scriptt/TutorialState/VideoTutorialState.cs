@@ -55,11 +55,12 @@ public class VideoTutorialState : ITutorialState
 
             // 设置新视频
             videoPlayer.clip = videoClip;
-
-            // 注册播放完成事件
-            //videoPlayer.loopPointReached += OnVideoFinished;
-
-            // 播放视频
+            if (videoClip == null)
+            {
+                Debug.LogError("[VideoTutorialState] VideoClip 为空，跳过播放");
+                finished = true;
+                return;
+            }
             videoPlayer.Stop();
             videoPlayer.Play();
         }

@@ -28,14 +28,24 @@ public static class MainManager
     }
     public static void ChengeLeve(){
     }
-    public static void PlayBoom(List<GameObject> list, int combo = 1, int lineCount = 1){
+    public static void PlayBoom(List<GameObject> list, int combo = 1, int lineCount = 0, int heightBase = -1){
+        PlayBoom(list, combo, lineCount, heightBase < 0 ? null : new List<int> { heightBase });
+    }
+
+    public static void PlayBoom(List<GameObject> list, int combo, int lineCount, List<int> lineHeightBases)
+    {
         bool inLevel1Tutorial = Level1.IsClearTutorialRunning || Level1.IsTutorialFlowActive;
         if (!inLevel1Tutorial)
         {
-            int gained = CalcClearScore(combo, lineCount);
-            GetClearScoreParts(combo, lineCount, out int n, out int m, out _);
-            GameUtils.ShowBlockClearScore(gained, 1, combo, lineCount);
-            LevelScorePanel.ShowClearFormula(n, m, gained);
+            if (lineHeightBases == null || lineHeightBases.Count == 0)
+            {
+                int fallback = TetrisChecker.SumUniqueBlockHeightBases(list);
+                lineHeightBases = fallback > 0 ? new List<int> { fallback } : new List<int>();
+            }
+            int gained = CalcClearScore(lineHeightBases, combo);
+            GetClearScoreParts(lineHeightBases, combo, out int unit, out int mult, out _);
+            GameUtils.ShowBlockClearScore(gained, 1, combo, lineCount > 0 ? lineCount : lineHeightBases.Count);
+            LevelScorePanel.ShowClearFormula(lineHeightBases, unit, mult, gained);
             if (gained > 0)
             {
                 if (Score2Manager.Instance != null)
@@ -51,22 +61,39 @@ public static class MainManager
     }
 
     /// <summary>
-    /// 消分行计分：得分 = n×m；n=排数，m=单排基数（含连消翻倍；多排时每排基数为 2×连消倍数）。
+    /// 单排：该排基数×10；多排：每排(基数×20)再相加；再乘连消倍数 2^(combo-1)。
     /// </summary>
-    public static int CalcClearScore(int combo, int lineCount)
+    public static int CalcClearScore(List<int> lineHeightBases, int combo = 1)
     {
-        GetClearScoreParts(combo, lineCount, out _, out _, out int score);
+        GetClearScoreParts(lineHeightBases, combo, out _, out _, out int score);
         return score;
     }
 
-    /// <summary>n=消除排数，m=当前单排得分基数，score=n×m。</summary>
-    public static void GetClearScoreParts(int combo, int lineCount, out int n, out int m, out int score)
+    /// <summary>
+    /// unit=单排10/多排20；mult=连消倍数；score=Σ(每排基数×unit)×mult。
+    /// </summary>
+    public static void GetClearScoreParts(
+        List<int> lineHeightBases,
+        int combo,
+        out int unit,
+        out int mult,
+        out int score)
     {
         combo = Mathf.Max(1, combo);
-        n = Mathf.Max(1, lineCount);
-        int mult = 1 << Mathf.Min(combo - 1, 20);
-        m = (n <= 1 ? 1 : 2) * mult;
-        score = n * m;
+        int lineCount = lineHeightBases != null ? lineHeightBases.Count : 0;
+        unit = lineCount >= 2 ? 20 : 10;
+        mult = 1 << Mathf.Min(combo - 1, 20);
+
+        int sum = 0;
+        if (lineHeightBases != null)
+        {
+            for (int i = 0; i < lineHeightBases.Count; i++)
+            {
+                int b = Mathf.Max(0, lineHeightBases[i]);
+                sum += b * unit;
+            }
+        }
+        score = sum * mult;
     }
     public static void PlayDownMusic1(){
         if (PlayerController.Instance != null && PlayerController.Instance.IsInClearFallChain)
@@ -120,6 +147,7 @@ public static class MainManager
     public static void StopAll(){
         MusicManager.Instance.StopAll();
         MistyForestAmbientBgm.NotifyGameplayEnded();
+        try { AtmosphereProxy.HardSilenceAll(); } catch { /* ignore */ }
     }
     
     public static void FlyMusic(){

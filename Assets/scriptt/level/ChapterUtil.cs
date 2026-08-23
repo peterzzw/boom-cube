@@ -14,8 +14,17 @@ public static class ChapterUtil
     /// <summary>第二章第 2 关（levelId=12）。</summary>
     public const int Chapter2SecondLevelId = 12;
 
-    /// <summary>第三章第 1 关（levelId=21），暂与第一章第 2 关完全同款。</summary>
+    /// <summary>第二章第 3 关（levelId=13）。</summary>
+    public const int Chapter2ThirdLevelId = 13;
+
+    /// <summary>第三章第 1 关（levelId=21）。</summary>
     public const int Chapter3FirstLevelId = 21;
+
+    /// <summary>第三章第 2 关（levelId=22）。</summary>
+    public const int Chapter3SecondLevelId = 22;
+
+    /// <summary>第三章第 3 关（levelId=23）。</summary>
+    public const int Chapter3ThirdLevelId = 23;
 
     public static int GetChapter(int levelIndex)
     {
@@ -35,25 +44,36 @@ public static class ChapterUtil
     public static bool IsChapter3 => IsChapter(3);
 
     /// <summary>
+    /// 第二章前三关（11–13）：与第 11 关同一套方块 / 气氛 / 玩法，仅过关分不同。
+    /// </summary>
+    public static bool PlaysLikeChapter2First => PlaysLikeChapter2FirstLevel(StatusContant.levelIndex);
+
+    public static bool PlaysLikeChapter2FirstLevel(int levelIndex)
+    {
+        return levelIndex == Chapter2FirstLevelId
+            || levelIndex == Chapter2SecondLevelId
+            || levelIndex == Chapter2ThirdLevelId;
+    }
+
+    /// <summary>
     /// 玩法是否按第一章第 2 关那套跑（颜色/下落等）。
-    /// 含 level 2、11、12、21；气氛由 LevelAtmosphereGate 另行分支。
+    /// 含 level 2、第二章前三关、整章第三章；气氛由 LevelAtmosphereGate 另行分支。
     /// </summary>
     public static bool PlaysLikeChapter1Level2 =>
         StatusContant.levelIndex == 2
-        || StatusContant.levelIndex == Chapter2FirstLevelId
-        || StatusContant.levelIndex == Chapter2SecondLevelId
-        || StatusContant.levelIndex == Chapter3FirstLevelId;
+        || PlaysLikeChapter2First
+        || IsChapter3;
 
     /// <summary>第二章已改为纯黑背景，不再启用能量林地。</summary>
     public static bool UsesEnergyGroveAtmosphere => false;
 
-    /// <summary>纯黑相机背景：第 1 关 + 第二章（第 11 关静图轮换除外）。</summary>
+    /// <summary>纯黑相机背景：第 1 关 + 第二章（前三关静图轮换除外）。</summary>
     public static bool UsesBlackVoidBackdrop =>
         StatusContant.levelIndex == 1
-        || (IsChapter2 && StatusContant.levelIndex != Chapter2FirstLevelId);
+        || (IsChapter2 && !PlaysLikeChapter2First);
 
     /// <summary>
-    /// 第二/三章不换「普通」材质，直接用 Cube2 / Cube0 预制体自带材质。
+    /// 第二章 Cube0：不换「普通」材质。第三章跟第一章一样：Cube1 +「普通」。
     /// </summary>
-    public static bool KeepsPrefabBlockMaterial => IsChapter2 || IsChapter3;
+    public static bool KeepsPrefabBlockMaterial => IsChapter2;
 }

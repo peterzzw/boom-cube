@@ -8,11 +8,11 @@
       "num": "1",
       "difficultyObject": {
         "id": "D4",
-        "description": "限时消除：200秒内消除30次",
+        "description": "5分钟内达到800分",
         "paramsData": {
-          "targetScore": 0,
-          "clearTarget": 30,
-          "timeLimitSeconds": 200,
+          "targetScore": 800,
+          "clearTarget": 0,
+          "timeLimitSeconds": 300,
           "highCountdownDuration": [30, 30, 30, 10],
           "energyGainMultiplier": [0.08, 0.30, 0.2, 0.2],
           "shapeProbability": [0, 1, 1],
@@ -23,6 +23,58 @@
           "comboWindow": 0.7,
           "colorTypes": ["Red", "Blue", "Green", "Yellow"],
           "colorProbabilities": [0.6, 0.3, 0.1, 0.01]
+        }
+      }
+    },
+    {
+      "levelId": 22,
+      "scene": 0,
+      "music": 2,
+      "name": "Info_LevelRemark_0",
+      "num": "2",
+      "difficultyObject": {
+        "id": "D4",
+        "description": "200秒内达到1000分，躺地组合更多",
+        "paramsData": {
+          "targetScore": 1000,
+          "clearTarget": 0,
+          "timeLimitSeconds": 200,
+          "highCountdownDuration": [30, 30, 30, 10],
+          "energyGainMultiplier": [0.08, 0.30, 0.2, 0.2],
+          "shapeProbability": [0.5, 0.25, 0.25],
+          "segmentCounts": [2, 8, 10, 2],
+          "downSpeed1": [0.02, 0.02, 0.02, 0.02],
+          "downSpeed2": [40, 40, 40, 40],
+          "energyDecayMultiplier": [0.1, 0.1, 0.1, 1],
+          "comboWindow": 0.7,
+          "colorTypes": ["Red", "Blue", "Green", "Yellow"],
+          "colorProbabilities": [0.6, 0.3, 0.1, 0.01]
+        }
+      }
+    },
+    {
+      "levelId": 23,
+      "scene": 0,
+      "music": 2,
+      "name": "Info_LevelRemark_0",
+      "num": "3",
+      "difficultyObject": {
+        "id": "D4",
+        "description": "5分钟内达到1500分，过半加速",
+        "paramsData": {
+          "targetScore": 1500,
+          "clearTarget": 0,
+          "timeLimitSeconds": 300,
+          "highCountdownDuration": [30, 30, 30, 10],
+          "energyGainMultiplier": [0.08, 0.30, 0.2, 0.2],
+          "shapeProbability": [1, 1, 1],
+          "segmentCounts": [2, 8, 10, 2],
+          "downSpeed1": [0.02, 0.02, 0.02, 0.02],
+          "downSpeed2": [40, 40, 40, 40],
+          "energyDecayMultiplier": [0.1, 0.1, 0.1, 1],
+          "comboWindow": 0.7,
+          "colorTypes": ["Blue"],
+          "colorProbabilities": [1]
         }
       }
     }

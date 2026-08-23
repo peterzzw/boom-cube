@@ -43,21 +43,32 @@ public class LevelStartCountdown : MonoBehaviour
         HideImmediate();
     }
 
-    /// <summary>播放倒计时，结束后调用 onDone。若已在倒计时中则忽略重复请求。</summary>
+    /// <summary>播放倒计时，结束后调用 onDone。</summary>
     public static void PlayThen(Action onDone)
     {
         if (Instance == null) Bootstrap();
-        Instance.PlayInternal(onDone);
+        Instance.PlayInternal(onDone, forceRestart: false);
     }
 
-    void PlayInternal(Action onDone)
+    /// <summary>若已有倒计时在跑，打断并改播新的（引导进挑战不能丢回调）。</summary>
+    public static void PlayThenForced(Action onDone)
     {
-        if (busy)
+        if (Instance == null) Bootstrap();
+        Instance.PlayInternal(onDone, forceRestart: true);
+    }
+
+    void PlayInternal(Action onDone, bool forceRestart)
+    {
+        if (busy && !forceRestart)
             return;
 
         EnsureUi();
         if (running != null)
+        {
             StopCoroutine(running);
+            running = null;
+        }
+        busy = false;
         running = StartCoroutine(CountdownRoutine(onDone));
     }
 

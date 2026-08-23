@@ -3,8 +3,8 @@
 using UnityEngine;
 
 /// <summary>
-/// 第三章玩法：固定时间内完成指定消除次数，否则失败。
-/// 自带计时驱动（不依赖场景 TimerManager 是否存在/是否在跑）。
+/// 第三章倒计时：顶部进度条走限时；超时失败。
+/// 通关可以是目标分，也可以是消除次数（未配 targetScore 时）。
 /// </summary>
 public static class Chapter3TimedClearMode
 {
@@ -13,36 +13,78 @@ public static class Chapter3TimedClearMode
 
     static bool running;
     static int clearCount;
-    static int clearTarget = DefaultClearTarget;
+    static int clearTarget;
     static float timeLimit = DefaultTimeLimitSeconds;
     static float timeLeft;
     static bool timedOut;
     static Chapter3TimedClearRunner runner;
 
+    static bool frozenForGuide;
+
     public static bool Active => running && ChapterUtil.IsChapter3 && !EndlessMode.Active;
 
-    public static bool BlocksScoreVictory =>
-        ChapterUtil.IsChapter3 && !EndlessMode.Active && GetConfiguredClearTarget() > 0;
+    /// <summary>本关是否显示倒计时条并在超时失败。</summary>
+    public static bool UsesTimer
+    {
+        get
+        {
+            if (!ChapterUtil.IsChapter3 || EndlessMode.Active)
+                return false;
+            return GetConfiguredTimeLimit() > 0.01f;
+        }
+    }
+
+    /// <summary>是否靠消除次数通关（配了 targetScore 则改走得分）。</summary>
+    public static bool UsesClearCountVictory
+    {
+        get
+        {
+            if (!ChapterUtil.IsChapter3 || EndlessMode.Active)
+                return false;
+            var p = StatusContant.levelConfig?.difficultyObject?.paramsData;
+            if (p != null && p.targetScore > 0)
+                return false;
+            return GetConfiguredClearTarget() > 0;
+        }
+    }
+
+    /// <summary>兼容旧名：有倒计时就要开第三章时钟。</summary>
+    public static bool UsesTimedClear => UsesTimer || UsesClearCountVictory;
+
+    public static bool BlocksScoreVictory => UsesClearCountVictory;
 
     public static int ClearCount => clearCount;
     public static int ClearTarget => clearTarget;
     public static float TimeLimit => timeLimit;
     public static float TimeLeft => timeLeft;
 
+    /// <summary>第 23 关：倒计时过半后自然下落速度 ×2。</summary>
+    public static float FallSpeedMultiplier
+    {
+        get
+        {
+            if (!Active || StatusContant.levelIndex != ChapterUtil.Chapter3ThirdLevelId)
+                return 1f;
+            if (timeLimit <= 0.01f)
+                return 1f;
+            return timeLeft <= timeLimit * 0.5f ? 2f : 1f;
+        }
+    }
+
     public static void BeginForCurrentLevel()
     {
-        if (!ChapterUtil.IsChapter3 || EndlessMode.Active)
+        if (!UsesTimer && !UsesClearCountVictory)
         {
             End();
             return;
         }
 
-        clearTarget = GetConfiguredClearTarget();
-        if (clearTarget <= 0)
+        clearTarget = UsesClearCountVictory ? GetConfiguredClearTarget() : 0;
+        if (UsesClearCountVictory && clearTarget <= 0)
             clearTarget = DefaultClearTarget;
 
         timeLimit = GetConfiguredTimeLimit();
-        if (timeLimit <= 0.01f)
+        if (UsesTimer && timeLimit <= 0.01f)
             timeLimit = DefaultTimeLimitSeconds;
 
         clearCount = 0;
@@ -60,9 +102,12 @@ public static class Chapter3TimedClearMode
             TimerManager.Instance.StopTimer();
         }
 
-        Chapter3TimerBar.Show();
+        if (UsesTimer)
+            Chapter3TimerBar.Show();
+        else
+            Chapter3TimerBar.Hide();
         RefreshProgressUi();
-        Debug.Log($"[Chapter3TimedClearMode] begin time={timeLimit}s clears={clearTarget}");
+        Debug.Log($"[Chapter3TimedClearMode] begin time={timeLimit}s scoreWin={!UsesClearCountVictory} clears={clearTarget}");
     }
 
     public static void OnClearEvent()
@@ -73,7 +118,7 @@ public static class Chapter3TimedClearMode
         clearCount++;
         RefreshProgressUi();
 
-        if (clearCount >= clearTarget)
+        if (clearTarget > 0 && clearCount >= clearTarget)
             TriggerVictory();
     }
 
@@ -81,6 +126,7 @@ public static class Chapter3TimedClearMode
     {
         running = false;
         timedOut = false;
+        frozenForGuide = false;
         if (TimerManager.Instance != null)
             TimerManager.Instance.SetClassicTimerTextVisible(true);
         Chapter3TimerBar.Hide();
@@ -90,9 +136,12 @@ public static class Chapter3TimedClearMode
     public static void Tick(float dt)
     {
         if (!Active || timedOut) return;
+        if (frozenForGuide) return;
         if (StatusContant.FLAG == 2 || StatusContant.UPDATEFLAG == 2) return;
 
+        float before = timeLeft;
         timeLeft -= dt;
+        RefreshHalfwayFallSpeed(before);
         if (timeLeft > 0f) return;
 
         timeLeft = 0f;
@@ -132,6 +181,23 @@ public static class Chapter3TimedClearMode
         runner = go.AddComponent<Chapter3TimedClearRunner>();
     }
 
+    /// <summary>引导蒙层期间暂停倒计时。</summary>
+    public static void SetFrozenForGuide(bool frozen)
+    {
+        frozenForGuide = frozen;
+    }
+
+    static void RefreshHalfwayFallSpeed(float timeLeftBeforeTick)
+    {
+        if (StatusContant.levelIndex != ChapterUtil.Chapter3ThirdLevelId)
+            return;
+        if (timeLimit <= 0.01f)
+            return;
+        float half = timeLimit * 0.5f;
+        if (timeLeftBeforeTick > half && timeLeft <= half)
+            GameUtils.ApplyLevelDownSpeed(0f, PlayerController.Instance);
+    }
+
     static void RefreshProgressUi()
     {
         if (ProgressUI.Instance == null) return;
@@ -144,6 +210,8 @@ public static class Chapter3TimedClearMode
         var p = StatusContant.levelConfig?.difficultyObject?.paramsData;
         if (p != null && p.clearTarget > 0)
             return p.clearTarget;
+        if (p != null && p.targetScore > 0)
+            return 0;
         if (StatusContant.levelIndex == ChapterUtil.Chapter3FirstLevelId)
             return DefaultClearTarget;
         return p != null ? p.clearTarget : DefaultClearTarget;
@@ -154,7 +222,7 @@ public static class Chapter3TimedClearMode
         var p = StatusContant.levelConfig?.difficultyObject?.paramsData;
         if (p != null && p.timeLimitSeconds > 0.01f)
             return p.timeLimitSeconds;
-        if (StatusContant.levelIndex == ChapterUtil.Chapter3FirstLevelId)
+        if (ChapterUtil.IsChapter3)
             return DefaultTimeLimitSeconds;
         return p != null ? p.timeLimitSeconds : DefaultTimeLimitSeconds;
     }

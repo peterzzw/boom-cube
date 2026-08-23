@@ -4,7 +4,7 @@ using TMPro;
 using UnityEngine;
 
 /// <summary>
-/// 开场：黑底上播与进关相同的 loading 方块动画，再进主菜单。
+/// 开场：尽快进主菜单（启动白屏由 HomeLaunchCover 盖住卡顿）。
 /// </summary>
 [DefaultExecutionOrder(-50)]
 public class TitleAnimation : MonoBehaviour
@@ -69,23 +69,8 @@ public class TitleAnimation : MonoBehaviour
             yield return null;
         }
 
-        bool done = false;
-        var loader = FakeLoadingBarManager.EnsureInstance();
-        if (loader != null)
-        {
-            loader.PlaySplash(() => done = true);
-            float timeout = 0f;
-            while (!done && timeout < 5f)
-            {
-                timeout += Time.unscaledDeltaTime;
-                yield return null;
-            }
-        }
-        else
-        {
-            yield return new WaitForSecondsRealtime(0.5f);
-        }
-
+        // 白屏盖板在底下准备首页；不再播开场方块，避免启动再卡一截
+        yield return null;
         FinishToMain();
     }
 

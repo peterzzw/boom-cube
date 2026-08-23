@@ -372,9 +372,40 @@ public class MusicMain : MonoBehaviour,MusicInterface
             audioSources[10].Play();
     }
     public void ButtonChioseMusic(){
-        MitBitSfxRuntime.EnsureLoaded();
-        // 菜单焦点专用：略轻、略亮，避免吵
-        PlaySfx(MitBitSfxRuntime.Ui != null ? MitBitSfxRuntime.Ui : MitBitSfxRuntime.Move, 0.85f);
+        // 悬停 / 键盘选中：noway
+        ButtonHoverMusic();
+    }
+
+    /// <summary>鼠标移入或键盘选中按钮（noway）。</summary>
+    public void ButtonHoverMusic()
+    {
+        EnsureUiMenuClips();
+        if (uiHoverClip != null)
+            PlaySfx(uiHoverClip, 0.95f);
+        else
+        {
+            MitBitSfxRuntime.EnsureLoaded();
+            PlaySfx(MitBitSfxRuntime.Ui != null ? MitBitSfxRuntime.Ui : MitBitSfxRuntime.Move, 0.85f);
+        }
+    }
+
+    /// <summary>鼠标/键盘确认点击按钮（downMAIN）。</summary>
+    public void ButtonClickMusic()
+    {
+        EnsureUiMenuClips();
+        if (uiClickClip != null)
+            PlaySfx(uiClickClip, 0.95f);
+    }
+
+    AudioClip uiHoverClip;
+    AudioClip uiClickClip;
+
+    void EnsureUiMenuClips()
+    {
+        if (uiHoverClip == null)
+            uiHoverClip = Resources.Load<AudioClip>("Sfx/ui/noway");
+        if (uiClickClip == null)
+            uiClickClip = Resources.Load<AudioClip>("Sfx/ui/downMAIN");
     }
     public void ShakeMusic(){
         MitBitSfxRuntime.EnsureLoaded();

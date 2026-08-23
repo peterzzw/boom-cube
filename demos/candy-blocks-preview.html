@@ -1,0 +1,1042 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Boom Cube — 糖果方块 Demo</title>
+  <style>
+    :root {
+      --bg: #1a0f18;
+      --panel: rgba(28, 16, 26, 0.92);
+      --text: #fff5f8;
+      --muted: #c9a8b4;
+      --accent: #ff8ec8;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; height: 100%;
+      background: var(--bg); color: var(--text);
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      overflow: hidden;
+    }
+    canvas { display: block; }
+    #hud {
+      position: fixed; left: 16px; top: 16px;
+      width: min(360px, calc(100vw - 32px));
+      max-height: calc(100vh - 32px);
+      overflow-y: auto;
+      padding: 14px 16px 16px; border-radius: 14px;
+      background: var(--panel);
+      border: 1px solid rgba(255, 160, 200, 0.18);
+      backdrop-filter: blur(12px); z-index: 2; line-height: 1.45;
+    }
+    #hud h1 { margin: 0 0 6px; font-size: 15px; font-weight: 650; letter-spacing: 0.02em; }
+    #hud p { margin: 0 0 10px; font-size: 12px; color: var(--muted); }
+    label {
+      display: flex; justify-content: space-between; align-items: center;
+      gap: 12px; font-size: 12px; margin: 8px 0 4px; color: var(--muted);
+    }
+    label span.val {
+      color: var(--accent); font-variant-numeric: tabular-nums;
+      min-width: 48px; text-align: right;
+    }
+    input[type="range"] { width: 100%; accent-color: var(--accent); }
+    input[type="color"] {
+      width: 44px; height: 28px; padding: 0; border: none;
+      background: transparent; cursor: pointer;
+    }
+    input[type="text"].hex {
+      width: 88px; height: 28px; border-radius: 6px;
+      border: 1px solid rgba(255,255,255,0.14);
+      background: rgba(0,0,0,0.35); color: var(--text);
+      font-size: 12px; padding: 0 8px; font-family: ui-monospace, Consolas, monospace;
+    }
+    .color-row { display: flex; align-items: center; gap: 10px; margin-top: 4px; }
+    .swatches { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .swatch {
+      width: 22px; height: 22px; border-radius: 50%; padding: 0;
+      border: 2px solid rgba(255,255,255,0.22); cursor: pointer;
+    }
+    .swatch.active { border-color: #fff; box-shadow: 0 0 0 2px rgba(255,142,200,0.55); }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+    button {
+      appearance: none; border: 1px solid rgba(255,255,255,0.12);
+      background: rgba(255,255,255,0.06); color: var(--text);
+      border-radius: 999px; padding: 7px 12px; font-size: 12px; cursor: pointer;
+    }
+    button.active {
+      border-color: rgba(255, 142, 200, 0.65);
+      background: rgba(255, 142, 200, 0.2); color: #ffe8f3;
+    }
+    button:hover { background: rgba(255,255,255,0.12); }
+    #hint {
+      position: fixed; right: 16px; bottom: 14px;
+      font-size: 11px; color: var(--muted); z-index: 2; pointer-events: none;
+    }
+  </style>
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <div id="hud">
+    <h1>糖果方块 · Candy Cube</h1>
+    <p>果冻透光 + 糖衣高光 + 软边圆角。调参后可对照进 Unity 材质。</p>
+
+    <label>主色 <span class="val" id="colorVal">#FF6BA8</span></label>
+    <div class="color-row">
+      <input id="colorPick" type="color" value="#ff6ba8" title="选色" />
+      <input id="colorHex" class="hex" type="text" value="#FF6BA8" maxlength="7" spellcheck="false" />
+    </div>
+    <div class="swatches" id="swatches"></div>
+
+    <label>边角圆润 <span class="val" id="roundVal">0.22</span></label>
+    <input id="round" type="range" min="0.08" max="0.36" step="0.01" value="0.22" />
+
+    <label>果冻透光 <span class="val" id="jellyVal">0.72</span></label>
+    <input id="jelly" type="range" min="0" max="1" step="0.01" value="0.72" />
+
+    <label>糖衣高光 <span class="val" id="glossVal">0.85</span></label>
+    <input id="gloss" type="range" min="0" max="1" step="0.01" value="0.85" />
+
+    <label>内散射 SSS <span class="val" id="sssVal">0.55</span></label>
+    <input id="sss" type="range" min="0" max="1" step="0.01" value="0.55" />
+
+    <label>糖霜闪点 <span class="val" id="sparkleVal">0.35</span></label>
+    <input id="sparkle" type="range" min="0" max="1" step="0.01" value="0.35" />
+
+    <label>边缘包边 <span class="val" id="rimVal">0.6</span></label>
+    <input id="rim" type="range" min="0" max="1" step="0.01" value="0.6" />
+
+    <div class="row">
+      <button type="button" data-layout="stack" class="active">糖果堆</button>
+      <button type="button" data-layout="grid">九宫格</button>
+      <button type="button" data-layout="single">单块特写</button>
+    </div>
+    <div class="row">
+      <button type="button" id="toggleRotate">暂停旋转</button>
+      <button type="button" id="rainbow">彩虹拼盘</button>
+      <button type="button" id="mono">单色模式</button>
+    </div>
+    <div class="row">
+      <button type="button" id="exportTex">导出贴图 PNG</button>
+      <button type="button" id="exportFbx">导出模型 FBX</button>
+      <button type="button" id="exportAll" class="active">一键导出贴图+FBX</button>
+    </div>
+    <p style="margin-top:10px;margin-bottom:0;font-size:11px;color:var(--muted)">
+      导出当前主色与滑杆参数（请先单色）。FBX 可直接拖进 Unity；PNG 与 FBX 放同目录即可关联贴图名。
+    </p>
+  </div>
+  <div id="hint">拖拽旋转 · 滚轮缩放 · 可导出贴图/模型</div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+    import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+
+    const PRESETS = [
+      { name: '草莓', hex: '#FF6BA8' },
+      { name: '柠檬', hex: '#FFE066' },
+      { name: '薄荷', hex: '#5EF0C8' },
+      { name: '蓝莓', hex: '#6BB6FF' },
+      { name: '葡萄', hex: '#C08CFF' },
+      { name: '橘子', hex: '#FF9A4D' },
+      { name: '西瓜', hex: '#FF5C7A' },
+      { name: '牛奶', hex: '#FFF0F5' },
+    ];
+
+    const RAINBOW = PRESETS.map(p => p.hex);
+
+    const params = {
+      baseColor: new THREE.Color('#FF6BA8'),
+      round: 0.22,
+      jelly: 0.72,
+      gloss: 0.85,
+      sss: 0.55,
+      sparkle: 0.35,
+      rim: 0.6,
+      layout: 'stack',
+      rainbow: true,
+      autoRotate: true,
+    };
+
+    const vertexShader = /* glsl */`
+      varying vec2 vUv;
+      varying vec3 vNormal;
+      varying vec3 vViewDir;
+      varying vec3 vLocalPos;
+      varying vec3 vWorldNormal;
+      varying vec3 vWorldPos;
+
+      void main() {
+        vUv = uv;
+        vLocalPos = position;
+        vec4 world = modelMatrix * vec4(position, 1.0);
+        vWorldPos = world.xyz;
+        vNormal = normalize(normalMatrix * normal);
+        vWorldNormal = normalize(mat3(modelMatrix) * normal);
+        vViewDir = normalize(cameraPosition - world.xyz);
+        gl_Position = projectionMatrix * viewMatrix * world;
+      }
+    `;
+
+    const fragmentShader = /* glsl */`
+      uniform vec3 uBase;
+      uniform float uJelly;
+      uniform float uGloss;
+      uniform float uSss;
+      uniform float uSparkle;
+      uniform float uRim;
+      uniform float uStackY;
+      uniform float uTime;
+      uniform vec3 uLightDir;
+      uniform vec3 uFillDir;
+
+      varying vec2 vUv;
+      varying vec3 vNormal;
+      varying vec3 vViewDir;
+      varying vec3 vLocalPos;
+      varying vec3 vWorldNormal;
+      varying vec3 vWorldPos;
+
+      float hash21(vec2 p) {
+        p = fract(p * vec2(123.34, 456.21));
+        p += dot(p, p + 45.32);
+        return fract(p.x * p.y);
+      }
+
+      void main() {
+        vec3 N = normalize(vWorldNormal);
+        vec3 V = normalize(vViewDir);
+        vec3 L = normalize(uLightDir);
+        vec3 F = normalize(uFillDir);
+
+        // 糖果渐变：顶亮底略深 + 堆叠压暗
+        float gy = 1.0 - vUv.y;
+        vec3 sugar = mix(uBase, vec3(1.0), 0.38);
+        vec3 core = uBase * 0.72;
+        vec3 albedo = mix(sugar, core, gy * 0.55);
+        albedo = mix(albedo, core * 0.85, uStackY * 0.28);
+
+        // 果冻：面心更透、更亮
+        float edgeX = min(vUv.x, 1.0 - vUv.x);
+        float edgeY = min(vUv.y, 1.0 - vUv.y);
+        float edge = min(edgeX, edgeY);
+        float centerGlow = smoothstep(0.0, 0.42, edge);
+        albedo = mix(albedo, mix(albedo, vec3(1.0), 0.35), centerGlow * uJelly * 0.55);
+
+        // 包边：边缘略深，像糖衣描边
+        float rimDark = 1.0 - smoothstep(0.0, 0.14, edge);
+        albedo *= 1.0 - rimDark * uRim * 0.22;
+
+        // 漫反射 + wrap 软光
+        float ndl = max(dot(N, L), 0.0);
+        float wrap = ndl * 0.55 + 0.45;
+        float fill = max(dot(N, F), 0.0) * 0.35;
+        vec3 lit = albedo * (wrap + fill);
+
+        // 假 SSS：背光透出糖果色
+        float back = max(dot(-N, L), 0.0);
+        float thickness = centerGlow * 0.65 + 0.35;
+        vec3 sssCol = mix(uBase * 1.35, sugar, 0.4);
+        lit += sssCol * back * thickness * uSss * 0.85;
+        lit += sssCol * (1.0 - ndl) * 0.12 * uSss;
+
+        // 糖衣高光（小而亮）
+        vec3 H = normalize(L + V);
+        float spec = pow(max(dot(N, H), 0.0), mix(24.0, 140.0, uGloss));
+        lit += vec3(1.0) * spec * (0.25 + 0.95 * uGloss);
+
+        // Fresnel 果冻壳
+        float fres = pow(1.0 - max(dot(N, V), 0.0), 2.4);
+        lit += mix(uBase, vec3(1.0), 0.55) * fres * (0.18 + 0.45 * uJelly);
+
+        // 顶部糖霜高光条
+        float topBand = smoothstep(0.78, 0.98, vUv.y) * smoothstep(0.04, 0.3, edgeX);
+        lit += vec3(1.0) * topBand * 0.42 * uGloss;
+
+        // 糖霜闪点
+        float spark = hash21(floor(vLocalPos.xy * 28.0 + vLocalPos.z * 11.0));
+        float twinkle = step(0.92 - uSparkle * 0.12, spark);
+        float sparkMask = smoothstep(0.15, 0.45, edge) * (0.55 + 0.45 * sin(uTime * 3.0 + spark * 40.0));
+        lit += vec3(1.0) * twinkle * sparkMask * uSparkle * 0.55;
+
+        // 圆角棱线微亮
+        vec3 ap = abs(vLocalPos);
+        float faceDist = min(min(ap.x, ap.y), ap.z);
+        float crest = 1.0 - smoothstep(0.28, 0.48, faceDist);
+        lit += mix(albedo, vec3(1.0), 0.5) * crest * 0.18 * uGloss;
+
+        lit *= 1.0 - uStackY * 0.08;
+        lit = max(lit, vec3(0.0));
+        gl_FragColor = vec4(lit, 1.0);
+      }
+    `;
+
+    let renderer, scene, camera, controls, keyLight;
+    let ground, stackRoot, sharedGeo;
+    const materials = [];
+    const lightDir = new THREE.Vector3(0.55, 0.9, 0.3).normalize();
+    const fillDir = new THREE.Vector3(-0.6, 0.25, -0.4).normalize();
+
+    init();
+
+    function rebuildGeometry() {
+      if (sharedGeo) sharedGeo.dispose();
+      const r = Math.min(params.round, 0.36);
+      sharedGeo = new RoundedBoxGeometry(0.96, 0.96, 0.96, 6, r);
+    }
+
+    function createMaterial(stackY, colorHex) {
+      const col = new THREE.Color(colorHex || params.baseColor);
+      const mat = new THREE.ShaderMaterial({
+        uniforms: {
+          uBase: { value: col },
+          uJelly: { value: params.jelly },
+          uGloss: { value: params.gloss },
+          uSss: { value: params.sss },
+          uSparkle: { value: params.sparkle },
+          uRim: { value: params.rim },
+          uStackY: { value: stackY },
+          uTime: { value: 0 },
+          uLightDir: { value: lightDir.clone() },
+          uFillDir: { value: fillDir.clone() },
+        },
+        vertexShader,
+        fragmentShader,
+      });
+      materials.push(mat);
+      return mat;
+    }
+
+    function init() {
+      renderer = new THREE.WebGLRenderer({ antialias: true });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.12;
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      document.body.appendChild(renderer.domElement);
+
+      scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x1a0f18);
+      scene.fog = new THREE.Fog(0x1a0f18, 10, 28);
+      camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 80);
+
+      controls = new OrbitControls(camera, renderer.domElement);
+      controls.enableDamping = true;
+      controls.autoRotate = true;
+      controls.autoRotateSpeed = 0.55;
+
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+      scene.environmentIntensity = 0.45;
+
+      scene.add(new THREE.AmbientLight(0xffd0e8, 0.22));
+      scene.add(new THREE.HemisphereLight(0xffe8f4, 0x2a1020, 0.35));
+
+      keyLight = new THREE.DirectionalLight(0xfff2e8, 1.55);
+      keyLight.position.set(5.2, 9.0, 4.2);
+      keyLight.castShadow = true;
+      keyLight.shadow.mapSize.set(2048, 2048);
+      keyLight.shadow.camera.near = 0.5;
+      keyLight.shadow.camera.far = 40;
+      const s = 12;
+      keyLight.shadow.camera.left = -s;
+      keyLight.shadow.camera.right = s;
+      keyLight.shadow.camera.top = s;
+      keyLight.shadow.camera.bottom = -s;
+      keyLight.shadow.bias = -0.003;
+      keyLight.shadow.radius = 3.2;
+      scene.add(keyLight);
+
+      const fill = new THREE.DirectionalLight(0xa8e8ff, 0.42);
+      fill.position.set(-4.5, 2.8, -2.2);
+      scene.add(fill);
+      const rim = new THREE.DirectionalLight(0xff9ad4, 0.35);
+      rim.position.set(1.5, 2.0, -5.0);
+      scene.add(rim);
+
+      ground = new THREE.Mesh(
+        new THREE.CylinderGeometry(7.5, 7.5, 0.18, 64),
+        new THREE.MeshStandardMaterial({
+          color: 0x2a1524,
+          roughness: 0.88,
+          metalness: 0.05,
+        })
+      );
+      ground.position.y = -0.09;
+      ground.receiveShadow = true;
+      scene.add(ground);
+
+      const plate = new THREE.Mesh(
+        new THREE.CylinderGeometry(4.2, 4.2, 0.08, 64),
+        new THREE.MeshStandardMaterial({
+          color: 0xfff0f6,
+          roughness: 0.35,
+          metalness: 0.05,
+        })
+      );
+      plate.position.y = 0.02;
+      plate.receiveShadow = true;
+      scene.add(plate);
+
+      stackRoot = new THREE.Group();
+      scene.add(stackRoot);
+
+      rebuildGeometry();
+      rebuildLayout();
+      frameCamera();
+      bindUi();
+      animate();
+      window.addEventListener('resize', onResize);
+    }
+
+    function clearStack() {
+      while (stackRoot.children.length) {
+        const c = stackRoot.children.pop();
+        c.geometry = null;
+        if (c.material) {
+          const idx = materials.indexOf(c.material);
+          if (idx >= 0) materials.splice(idx, 1);
+          c.material.dispose();
+        }
+        stackRoot.remove(c);
+      }
+    }
+
+    function colorAt(i) {
+      if (params.rainbow) return RAINBOW[i % RAINBOW.length];
+      return '#' + params.baseColor.getHexString();
+    }
+
+    function addCube(x, y, z, stackY, colorHex) {
+      const mesh = new THREE.Mesh(sharedGeo, createMaterial(stackY, colorHex));
+      mesh.position.set(x, y, z);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      stackRoot.add(mesh);
+    }
+
+    function rebuildLayout() {
+      clearStack();
+      rebuildGeometry();
+
+      if (params.layout === 'single') {
+        addCube(0, 0.48, 0, 0, colorAt(0));
+      } else if (params.layout === 'grid') {
+        let i = 0;
+        for (let z = -1; z <= 1; z++) {
+          for (let x = -1; x <= 1; x++) {
+            addCube(x * 1.08, 0.48, z * 1.08, 0, colorAt(i++));
+          }
+        }
+      } else {
+        // 糖果堆：错落三层
+        const layers = [
+          [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1]],
+          [[0, 0], [0.9, 0.2], [-0.85, -0.15], [0.2, -0.9]],
+          [[0, 0], [0.55, 0.35], [-0.4, -0.5]],
+        ];
+        let i = 0;
+        for (let ly = 0; ly < layers.length; ly++) {
+          const stackY = ly / Math.max(layers.length - 1, 1);
+          for (const [x, z] of layers[ly]) {
+            addCube(x * 1.05, 0.48 + ly * 0.98, z * 1.05, stackY, colorAt(i++));
+          }
+        }
+      }
+    }
+
+    function frameCamera() {
+      if (params.layout === 'single') {
+        camera.position.set(2.6, 1.8, 3.2);
+        controls.target.set(0, 0.55, 0);
+      } else if (params.layout === 'grid') {
+        camera.position.set(4.2, 3.4, 4.8);
+        controls.target.set(0, 0.6, 0);
+      } else {
+        camera.position.set(5.2, 4.0, 5.6);
+        controls.target.set(0, 1.2, 0);
+      }
+      controls.update();
+    }
+
+    function syncMaterials() {
+      for (const mat of materials) {
+        mat.uniforms.uJelly.value = params.jelly;
+        mat.uniforms.uGloss.value = params.gloss;
+        mat.uniforms.uSss.value = params.sss;
+        mat.uniforms.uSparkle.value = params.sparkle;
+        mat.uniforms.uRim.value = params.rim;
+        if (!params.rainbow) mat.uniforms.uBase.value.copy(params.baseColor);
+      }
+    }
+
+    function setColor(hex) {
+      params.baseColor.set(hex);
+      document.getElementById('colorVal').textContent = hex.toUpperCase();
+      document.getElementById('colorPick').value = hex;
+      document.getElementById('colorHex').value = hex.toUpperCase();
+      document.querySelectorAll('.swatch').forEach(el => {
+        el.classList.toggle('active', el.dataset.hex.toLowerCase() === hex.toLowerCase());
+      });
+      if (!params.rainbow) rebuildLayout();
+      else syncMaterials();
+    }
+
+    function bindUi() {
+      const sw = document.getElementById('swatches');
+      PRESETS.forEach(p => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'swatch' + (p.hex.toLowerCase() === '#ff6ba8' ? ' active' : '');
+        b.style.background = p.hex;
+        b.title = p.name;
+        b.dataset.hex = p.hex;
+        b.addEventListener('click', () => {
+          params.rainbow = false;
+          setColor(p.hex);
+        });
+        sw.appendChild(b);
+      });
+
+      const bindRange = (id, key, labelId, fmt = v => v.toFixed(2)) => {
+        const el = document.getElementById(id);
+        const lab = document.getElementById(labelId);
+        el.addEventListener('input', () => {
+          params[key] = parseFloat(el.value);
+          lab.textContent = fmt(params[key]);
+          if (key === 'round') rebuildLayout();
+          else syncMaterials();
+        });
+      };
+      bindRange('round', 'round', 'roundVal');
+      bindRange('jelly', 'jelly', 'jellyVal');
+      bindRange('gloss', 'gloss', 'glossVal');
+      bindRange('sss', 'sss', 'sssVal');
+      bindRange('sparkle', 'sparkle', 'sparkleVal');
+      bindRange('rim', 'rim', 'rimVal');
+
+      document.getElementById('colorPick').addEventListener('input', e => {
+        params.rainbow = false;
+        setColor(e.target.value);
+      });
+      document.getElementById('colorHex').addEventListener('change', e => {
+        let v = e.target.value.trim();
+        if (!v.startsWith('#')) v = '#' + v;
+        if (/^#[0-9a-fA-F]{6}$/.test(v)) {
+          params.rainbow = false;
+          setColor(v);
+        }
+      });
+
+      document.querySelectorAll('[data-layout]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('[data-layout]').forEach(b => b.classList.remove('active'));
+          btn.classList.add('active');
+          params.layout = btn.dataset.layout;
+          rebuildLayout();
+          frameCamera();
+        });
+      });
+
+      document.getElementById('toggleRotate').addEventListener('click', e => {
+        params.autoRotate = !params.autoRotate;
+        controls.autoRotate = params.autoRotate;
+        e.target.textContent = params.autoRotate ? '暂停旋转' : '继续旋转';
+      });
+
+      document.getElementById('rainbow').addEventListener('click', () => {
+        params.rainbow = true;
+        rebuildLayout();
+      });
+      document.getElementById('mono').addEventListener('click', () => {
+        params.rainbow = false;
+        setColor('#' + params.baseColor.getHexString());
+        rebuildLayout();
+      });
+
+      document.getElementById('exportTex').addEventListener('click', () => exportCandyTexture());
+      document.getElementById('exportFbx').addEventListener('click', () => exportCandyFbx(true));
+      document.getElementById('exportAll').addEventListener('click', () => exportCandyAll());
+    }
+
+    function downloadBlob(filename, blob) {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = filename;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    }
+
+    function downloadText(filename, text) {
+      downloadBlob(filename, new Blob([text], { type: 'text/plain;charset=utf-8' }));
+    }
+
+    function downloadDataUrl(filename, dataUrl) {
+      const a = document.createElement('a');
+      a.href = dataUrl;
+      a.download = filename;
+      a.click();
+    }
+
+    /** UV 空间烘焙糖果 Albedo（每面 0–1 UV 共用同一张包裹贴图）。 */
+    function bakeCandyAlbedoDataUrl(size = 1024) {
+      const rt = new THREE.WebGLRenderTarget(size, size, {
+        minFilter: THREE.LinearFilter,
+        magFilter: THREE.LinearFilter,
+        format: THREE.RGBAFormat,
+        type: THREE.UnsignedByteType,
+        colorSpace: THREE.SRGBColorSpace,
+      });
+
+      const bakeVert = /* glsl */`
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = vec4(position.xy, 0.0, 1.0);
+        }
+      `;
+
+      const bakeFrag = /* glsl */`
+        uniform vec3 uBase;
+        uniform float uJelly;
+        uniform float uGloss;
+        uniform float uSss;
+        uniform float uSparkle;
+        uniform float uRim;
+        uniform vec3 uLightDir;
+        uniform vec3 uFillDir;
+        varying vec2 vUv;
+
+        float hash21(vec2 p) {
+          p = fract(p * vec2(123.34, 456.21));
+          p += dot(p, p + 45.32);
+          return fract(p.x * p.y);
+        }
+
+        void main() {
+          vec2 uv = vUv;
+          // 假成立方体面：局部坐标 + 朝外法线
+          vec3 localPos = vec3(uv.x - 0.5, uv.y - 0.5, 0.48);
+          vec3 N = vec3(0.0, 0.0, 1.0);
+          vec3 V = normalize(vec3(0.15, 0.25, 1.0));
+          vec3 L = normalize(uLightDir);
+          vec3 F = normalize(uFillDir);
+
+          float gy = 1.0 - uv.y;
+          vec3 sugar = mix(uBase, vec3(1.0), 0.38);
+          vec3 core = uBase * 0.72;
+          vec3 albedo = mix(sugar, core, gy * 0.55);
+
+          float edgeX = min(uv.x, 1.0 - uv.x);
+          float edgeY = min(uv.y, 1.0 - uv.y);
+          float edge = min(edgeX, edgeY);
+          float centerGlow = smoothstep(0.0, 0.42, edge);
+          albedo = mix(albedo, mix(albedo, vec3(1.0), 0.35), centerGlow * uJelly * 0.55);
+
+          float rimDark = 1.0 - smoothstep(0.0, 0.14, edge);
+          albedo *= 1.0 - rimDark * uRim * 0.22;
+
+          float ndl = max(dot(N, L), 0.0);
+          float wrap = ndl * 0.55 + 0.45;
+          float fill = max(dot(N, F), 0.0) * 0.35;
+          vec3 lit = albedo * (wrap + fill);
+
+          float back = max(dot(-N, L), 0.0);
+          float thickness = centerGlow * 0.65 + 0.35;
+          vec3 sssCol = mix(uBase * 1.35, sugar, 0.4);
+          lit += sssCol * back * thickness * uSss * 0.85;
+          lit += sssCol * (1.0 - ndl) * 0.12 * uSss;
+
+          vec3 H = normalize(L + V);
+          float spec = pow(max(dot(N, H), 0.0), mix(24.0, 140.0, uGloss));
+          lit += vec3(1.0) * spec * (0.25 + 0.95 * uGloss);
+
+          float fres = pow(1.0 - max(dot(N, V), 0.0), 2.4);
+          lit += mix(uBase, vec3(1.0), 0.55) * fres * (0.18 + 0.45 * uJelly);
+
+          float topBand = smoothstep(0.78, 0.98, uv.y) * smoothstep(0.04, 0.3, edgeX);
+          lit += vec3(1.0) * topBand * 0.42 * uGloss;
+
+          float spark = hash21(floor(localPos.xy * 28.0 + localPos.z * 11.0));
+          float twinkle = step(0.92 - uSparkle * 0.12, spark);
+          float sparkMask = smoothstep(0.15, 0.45, edge);
+          lit += vec3(1.0) * twinkle * sparkMask * uSparkle * 0.55;
+
+          float crest = 1.0 - smoothstep(0.28, 0.48, abs(localPos.x));
+          crest = max(crest, 1.0 - smoothstep(0.28, 0.48, abs(localPos.y)));
+          lit += mix(albedo, vec3(1.0), 0.5) * crest * 0.12 * uGloss;
+
+          lit = max(lit, vec3(0.0));
+          gl_FragColor = vec4(lit, 1.0);
+        }
+      `;
+
+      const bakeMat = new THREE.ShaderMaterial({
+        uniforms: {
+          uBase: { value: params.baseColor.clone() },
+          uJelly: { value: params.jelly },
+          uGloss: { value: params.gloss },
+          uSss: { value: params.sss },
+          uSparkle: { value: params.sparkle },
+          uRim: { value: params.rim },
+          uLightDir: { value: lightDir.clone() },
+          uFillDir: { value: fillDir.clone() },
+        },
+        vertexShader: bakeVert,
+        fragmentShader: bakeFrag,
+      });
+
+      const bakeScene = new THREE.Scene();
+      const bakeCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+      const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), bakeMat);
+      bakeScene.add(quad);
+
+      const prevTarget = renderer.getRenderTarget();
+      const prevClear = new THREE.Color();
+      renderer.getClearColor(prevClear);
+      const prevAlpha = renderer.getClearAlpha();
+
+      renderer.setRenderTarget(rt);
+      renderer.setClearColor(0x000000, 1);
+      renderer.clear();
+      renderer.render(bakeScene, bakeCam);
+      renderer.setRenderTarget(prevTarget);
+      renderer.setClearColor(prevClear, prevAlpha);
+
+      const buf = new Uint8Array(size * size * 4);
+      renderer.readRenderTargetPixels(rt, 0, 0, size, size, buf);
+
+      // WebGL 读出来是底朝上，翻到 PNG
+      const canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext('2d');
+      const img = ctx.createImageData(size, size);
+      for (let y = 0; y < size; y++) {
+        const srcRow = (size - 1 - y) * size * 4;
+        const dstRow = y * size * 4;
+        img.data.set(buf.subarray(srcRow, srcRow + size * 4), dstRow);
+      }
+      ctx.putImageData(img, 0, 0);
+
+      bakeMat.dispose();
+      quad.geometry.dispose();
+      rt.dispose();
+
+      return canvas.toDataURL('image/png');
+    }
+
+    function exportCandyTexture() {
+      try {
+        const url = bakeCandyAlbedoDataUrl(1024);
+        downloadDataUrl('candy-cube-albedo.png', url);
+      } catch (err) {
+        alert('导出贴图失败：' + err);
+      }
+    }
+
+    /** 把 BufferGeometry 写成 Unity 可导入的 ASCII FBX 7.4。 */
+    function geometryToAsciiFbx(geometry, opts = {}) {
+      const geo = geometry.index ? geometry.toNonIndexed() : geometry.clone();
+      geo.computeVertexNormals();
+
+      const pos = geo.attributes.position;
+      const nrm = geo.attributes.normal;
+      const uv = geo.attributes.uv;
+      const vCount = pos.count;
+      if (vCount < 3 || vCount % 3 !== 0) {
+        geo.dispose();
+        throw new Error('几何体顶点无效');
+      }
+
+      const verts = [];
+      for (let i = 0; i < vCount; i++) {
+        // Unity / FBX：Y-up，这里与 Three 一致；X 取反常见于 FBX→Unity，但 ASCII 直接给 Three 坐标即可，Unity Import 可设
+        verts.push(pos.getX(i), pos.getY(i), pos.getZ(i));
+      }
+
+      const normals = [];
+      for (let i = 0; i < vCount; i++) {
+        normals.push(nrm.getX(i), nrm.getY(i), nrm.getZ(i));
+      }
+
+      const uvs = [];
+      if (uv) {
+        for (let i = 0; i < vCount; i++) {
+          uvs.push(uv.getX(i), uv.getY(i));
+        }
+      } else {
+        for (let i = 0; i < vCount; i++) uvs.push(0, 0);
+      }
+
+      // 三角面：每面三个索引，末顶点用补码表示结束（FBX 惯例）
+      const polyIdx = [];
+      for (let i = 0; i < vCount; i += 3) {
+        polyIdx.push(i, i + 1, ~(i + 2));
+      }
+
+      const meshName = opts.meshName || 'CandyRoundedCube';
+      const matName = opts.matName || 'CandyMaterial';
+      const texName = opts.texName || '';
+      const color = opts.color || { r: 1, g: 0.42, b: 0.66 };
+      const now = Date.now();
+
+      const idGeo = 1000001;
+      const idModel = 1000002;
+      const idMat = 1000003;
+      const idTex = 1000004;
+      const idVideo = 1000005;
+
+      const fmtArr = (arr, perLine = 12) => {
+        const parts = arr.map(n => {
+          if (Number.isInteger(n)) return String(n);
+          const s = n.toFixed(6);
+          return s;
+        });
+        let out = '';
+        for (let i = 0; i < parts.length; i += perLine) {
+          out += parts.slice(i, i + perLine).join(',') + (i + perLine < parts.length ? ',\n                ' : '\n');
+        }
+        return out;
+      };
+
+      let texBlock = '';
+      let texConn = '';
+      if (texName) {
+        texBlock = `
+    Texture: ${idTex}, "Texture::${texName}", "" {
+        Type: "TextureVideoClip"
+        Version: 202
+        TextureName: "Texture::${texName}"
+        Properties70:  {
+            P: "FileName", "KString", "", "", "${texName}"
+            P: "RelativeFilename", "KString", "", "", "${texName}"
+            P: "ModelUVTranslation", "Vector", "", "",0,0
+            P: "ModelUVScaling", "Vector", "", "",1,1
+        }
+        Media: "Video::${texName}"
+        FileName: "${texName}"
+        RelativeFilename: "${texName}"
+    }
+    Video: ${idVideo}, "Video::${texName}", "Clip" {
+        Type: "Clip"
+        Properties70:  {
+            P: "Path", "KString", "XRefUrl", "", "${texName}"
+            P: "RelPath", "KString", "XRefUrl", "", "${texName}"
+        }
+        UseMipMap: 0
+        Filename: "${texName}"
+        RelativeFilename: "${texName}"
+    }`;
+        texConn = `
+    ;Texture -> Material
+    C: "OP",${idTex},${idMat}, "DiffuseColor"
+    ;Video -> Texture
+    C: "OO",${idVideo},${idTex}`;
+      }
+
+      const fbx = `; FBX 7.4.0 project file
+; candy-blocks-preview export ${now}
+FBXHeaderExtension:  {
+    FBXHeaderVersion: 1003
+    FBXVersion: 7400
+    Creator: "boom-cube candy-blocks-preview"
+}
+GlobalSettings:  {
+    Version: 1000
+    Properties70:  {
+        P: "UpAxis", "int", "Integer", "",1
+        P: "UpAxisSign", "int", "Integer", "",1
+        P: "FrontAxis", "int", "Integer", "",2
+        P: "FrontAxisSign", "int", "Integer", "",1
+        P: "CoordAxis", "int", "Integer", "",0
+        P: "CoordAxisSign", "int", "Integer", "",1
+        P: "OriginalUpAxis", "int", "Integer", "",1
+        P: "OriginalUpAxisSign", "int", "Integer", "",1
+        P: "UnitScaleFactor", "double", "Number", "",1
+        P: "OriginalUnitScaleFactor", "double", "Number", "",1
+    }
+}
+Documents:  {
+    Count: 1
+    Document: 1234567890, "Scene", "Scene" {
+        Properties70:  {
+            P: "SourceObject", "object", "", ""
+            P: "ActiveAnimStackName", "KString", "", "", ""
+        }
+        RootNode: 0
+    }
+}
+Definitions:  {
+    Version: 100
+    Count: 4
+    ObjectType: "GlobalSettings" { Count: 1 }
+    ObjectType: "Model" { Count: 1 }
+    ObjectType: "Geometry" { Count: 1 }
+    ObjectType: "Material" { Count: 1 }
+}
+Objects:  {
+    Geometry: ${idGeo}, "Geometry::${meshName}", "Mesh" {
+        Vertices: *${verts.length} {
+            a: ${fmtArr(verts)}
+        }
+        PolygonVertexIndex: *${polyIdx.length} {
+            a: ${fmtArr(polyIdx, 24)}
+        }
+        GeometryVersion: 124
+        LayerElementNormal: 0 {
+            Version: 101
+            Name: ""
+            MappingInformationType: "ByVertice"
+            ReferenceInformationType: "Direct"
+            Normals: *${normals.length} {
+                a: ${fmtArr(normals)}
+            }
+        }
+        LayerElementUV: 0 {
+            Version: 101
+            Name: "UVMap"
+            MappingInformationType: "ByVertice"
+            ReferenceInformationType: "Direct"
+            UV: *${uvs.length} {
+                a: ${fmtArr(uvs)}
+            }
+        }
+        LayerElementMaterial: 0 {
+            Version: 101
+            Name: ""
+            MappingInformationType: "AllSame"
+            ReferenceInformationType: "IndexToDirect"
+            Materials: *1 {
+                a: 0
+            }
+        }
+        Layer: 0 {
+            Version: 100
+            LayerElement:  {
+                Type: "LayerElementNormal"
+                TypedIndex: 0
+            }
+            LayerElement:  {
+                Type: "LayerElementMaterial"
+                TypedIndex: 0
+            }
+            LayerElement:  {
+                Type: "LayerElementUV"
+                TypedIndex: 0
+            }
+        }
+    }
+    Model: ${idModel}, "Model::${meshName}", "Mesh" {
+        Version: 232
+        Properties70:  {
+            P: "RotationActive", "bool", "", "",1
+            P: "InheritType", "enum", "", "",1
+            P: "ScalingMax", "Vector3D", "Vector", "",0,0,0
+            P: "DefaultAttributeIndex", "int", "Integer", "",0
+            P: "Lcl Translation", "Lcl Translation", "", "A",0,0,0
+            P: "Lcl Rotation", "Lcl Rotation", "", "A",0,0,0
+            P: "Lcl Scaling", "Lcl Scaling", "", "A",1,1,1
+        }
+        Shading: Y
+        Culling: "CullingOff"
+    }
+    Material: ${idMat}, "Material::${matName}", "" {
+        Version: 102
+        ShadingModel: "phong"
+        MultiLayer: 0
+        Properties70:  {
+            P: "DiffuseColor", "Color", "", "A",${color.r},${color.g},${color.b}
+            P: "Diffuse", "Vector3D", "Vector", "",${color.r},${color.g},${color.b}
+            P: "SpecularColor", "Color", "", "A",0.35,0.35,0.35
+            P: "Shininess", "Number", "", "A",${(20 + (opts.gloss || 0.85) * 180).toFixed(3)}
+            P: "Opacity", "Number", "", "A",1
+        }
+    }${texBlock}
+}
+Connections:  {
+    ;Model -> Scene
+    C: "OO",${idModel},0
+    ;Geometry -> Model
+    C: "OO",${idGeo},${idModel}
+    ;Material -> Model
+    C: "OO",${idMat},${idModel}${texConn}
+}
+`;
+      geo.dispose();
+      return fbx;
+    }
+
+    function exportCandyFbx(withTextureRef = true) {
+      try {
+        const r = Math.min(params.round, 0.36);
+        const geo = new RoundedBoxGeometry(0.96, 0.96, 0.96, 6, r);
+        const texName = withTextureRef ? 'candy-cube-albedo.png' : '';
+        const hex = '#' + params.baseColor.getHexString().toUpperCase();
+        const fbx = geometryToAsciiFbx(geo, {
+          meshName: 'CandyRoundedCube',
+          matName: 'CandyMaterial',
+          texName,
+          color: { r: params.baseColor.r, g: params.baseColor.g, b: params.baseColor.b },
+          gloss: params.gloss,
+        });
+        geo.dispose();
+
+        downloadText('candy-rounded-cube.fbx', fbx);
+
+        const styleJson = JSON.stringify({
+          version: 1,
+          format: 'fbx-ascii-7.4',
+          baseColor: hex,
+          jelly: params.jelly,
+          gloss: params.gloss,
+          sss: params.sss,
+          sparkle: params.sparkle,
+          rim: params.rim,
+          round: params.round,
+          albedo: withTextureRef ? 'candy-cube-albedo.png' : null,
+          source: 'candy-blocks-preview.html',
+        }, null, 2);
+        downloadText('candy-rounded-cube-style.json', styleJson);
+      } catch (err) {
+        alert('导出 FBX 失败：' + err);
+      }
+    }
+
+    async function exportCandyAll() {
+      try {
+        const url = bakeCandyAlbedoDataUrl(1024);
+        downloadDataUrl('candy-cube-albedo.png', url);
+        await new Promise(r => setTimeout(r, 250));
+        exportCandyFbx(true);
+      } catch (err) {
+        alert('导出失败：' + err);
+      }
+    }
+
+    function onResize() {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    }
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const t = performance.now() * 0.001;
+      for (const mat of materials) mat.uniforms.uTime.value = t;
+      controls.update();
+      renderer.render(scene, camera);
+    }
+  </script>
+</body>
+</html>

@@ -48,6 +48,10 @@ public class Level1:MonoBehaviour,LevelInterface{
     private ShapeGuidePhase shapeGuidePhase = ShapeGuidePhase.None;
     private bool shapeGuideRunning;
     private bool scoreFillGuideRunning;
+    private bool chapter2PressureGuideRunning;
+    private bool chapter3TimerGuideRunning;
+    const string Chapter2PressureHintKey = "Info_yindi_Chapter2Pressure";
+    const string Chapter3TimerHintKey = "Info_yindi_Chapter3Timer";
     private PostClearKeyGuidePhase postClearKeyGuidePhase = PostClearKeyGuidePhase.None;
     private int hiobeindex = 0;
     const int KeyGuideRequiredPresses = 3;
@@ -93,7 +97,8 @@ public class Level1:MonoBehaviour,LevelInterface{
     private int clearTutorialStep = 0;
     string clearTutorialHintKey;
     Coroutine clearTutorialArrowBlink;
-    TextMeshProUGUI clearTutorialArrowTip;
+    Text clearTutorialArrowTip;
+    static Font clearTutorialArrowOsFont;
     const string ClearTutorialArrowTipName = "ClearTutorialArrowTip";
     const string ClearRowHintKey = "Info_yindi_ClearRow";
     const string ClearColHintKey = "Info_yindi_ClearCol";
@@ -183,7 +188,12 @@ public class Level1:MonoBehaviour,LevelInterface{
         int height = 5;
         // List<Vector3> randomPoints =GameUtils.GetRandomPoints(playerController.blocks,createNums,height); 
         List<BlockSpawnData> randomPoints =new List<BlockSpawnData>();
-        if (StatusContant.levelIndex==1)
+        // 无限模式：空场开局，不种初始盘面方块
+        if (EndlessMode.Active)
+        {
+            StatusContant.moveType = EndlessMode.UseClassicFall ? 2 : 1;
+        }
+        else if (StatusContant.levelIndex==1)
         {
             BlockColorType[] colors = new BlockColorType[]
             {
@@ -200,22 +210,61 @@ public class Level1:MonoBehaviour,LevelInterface{
             );
             StatusContant.moveType=1;
         }
+        else if (StatusContant.levelIndex == 2)
+        {
+            BlockColorType fixedColor = BlockColorType.Blue;
+            if (StatusContant.colorTypes != null && StatusContant.colorTypes.Length > 0)
+                fixedColor = StatusContant.colorTypes[0];
+            randomPoints = GameUtils.GenerateBlocks(
+                new BlockColorType[] { fixedColor },
+                1,
+                10,
+                1,
+                2
+            );
+            StatusContant.moveType = 1;
+        }
+        else if (StatusContant.levelIndex == ChapterUtil.Chapter2FirstLevelId)
+        {
+            BlockColorType fixedColor = BlockColorType.Blue;
+            if (StatusContant.colorTypes != null && StatusContant.colorTypes.Length > 0)
+                fixedColor = StatusContant.colorTypes[0];
+            randomPoints = GameUtils.GenerateBlocks(
+                new BlockColorType[] { fixedColor },
+                1,
+                40,
+                3,
+                3
+            );
+            StatusContant.moveType = 1;
+        }
+        else if (StatusContant.levelIndex == ChapterUtil.Chapter3FirstLevelId)
+        {
+            BlockColorType fixedColor = BlockColorType.Blue;
+            if (StatusContant.colorTypes != null && StatusContant.colorTypes.Length > 0)
+                fixedColor = StatusContant.colorTypes[0];
+            randomPoints = GameUtils.GenerateBlocks(
+                new BlockColorType[] { fixedColor },
+                1,
+                20,
+                1,
+                3
+            );
+            StatusContant.moveType = 1;
+        }
         else if (ChapterUtil.PlaysLikeChapter1Level2)
         {
-            BlockColorType[] colors = new BlockColorType[]
-            {
-                BlockColorType.Blue,
-                BlockColorType.Red,
-                BlockColorType.Green
-            };
-            randomPoints =  GameUtils.GenerateBlocks(
-                colors,
+            BlockColorType fixedColor = BlockColorType.Blue;
+            if (StatusContant.colorTypes != null && StatusContant.colorTypes.Length > 0)
+                fixedColor = StatusContant.colorTypes[0];
+            randomPoints = GameUtils.GenerateBlocks(
+                new BlockColorType[] { fixedColor },
                 4,
                 40,
                 3,
                 3
             );
-            StatusContant.moveType=1;
+            StatusContant.moveType = 1;
         }
         else if (StatusContant.levelIndex==3)
         {
@@ -258,7 +307,7 @@ public class Level1:MonoBehaviour,LevelInterface{
             Vector3 zposition = new Vector3(point.x,-1f,point.z);
             int randomValue = 1;
             if(randomValue==1){
-                GameObject clone = CubeManager.Instance.GetCube(zposition, Quaternion.identity);
+                GameObject clone = PlayBlockPool.GetCube(zposition, Quaternion.identity);
                 playerController.blocks.Add(clone);   
                     
                 clone.transform.localScale = new Vector3(1f, 1f, 1f);
@@ -410,17 +459,20 @@ public class Level1:MonoBehaviour,LevelInterface{
 
         GameUtils.RefreshPrefabStackDepth(playerController != null ? playerController.blocks : null);
 
-        if (StatusContant.down1_speed <= 0.0001f)
+        if (EndlessMode.Active)
+            EndlessMode.ApplyFallModeToStatus();
+        else if (StatusContant.down1_speed <= 0.0001f)
             StatusContant.down1_speed = 0.02f;
 
         InputStatus.SetAll(true);
         playerController.go();
         Debug.Log($"[Level1] BeginPlay level={StatusContant.levelIndex} clones={playerController.clones?.Count} speed={StatusContant.down1_speed} FLAG={StatusContant.FLAG} GS={StatusContant.GAMESTATUS} move={StatusContant.moveType}");
 
-        // 第三章限时：进关开打后再启动（无限模式用第三章气氛但不限时）
-        if (ChapterUtil.IsChapter3 && !EndlessMode.Active)
+        // 第三章：有倒计时就开条；配了过关分则仍走得分通关
+        if (ChapterUtil.IsChapter3 && !EndlessMode.Active && Chapter3TimedClearMode.UsesTimedClear)
         {
-            GameUtils.SetUIProgressVisible(true);
+            if (Chapter3TimedClearMode.UsesClearCountVictory)
+                GameUtils.SetUIProgressVisible(true);
             Chapter3TimedClearMode.BeginForCurrentLevel();
         }
         else
@@ -432,6 +484,7 @@ public class Level1:MonoBehaviour,LevelInterface{
         if (EndlessMode.Active)
         {
             EndlessMode.MarkPlayStarted();
+            EndlessMode.ApplyFallModeToStatus();
             GameUtils.SetUIProgressVisible(false);
             if (PowerUI.Instance != null)
             {
@@ -458,10 +511,19 @@ public class Level1:MonoBehaviour,LevelInterface{
             }
             if (UIManager.Instance != null)
                 UIManager.Instance.PrepareGuideUI();
+            if (yindao == null)
+            {
+                Debug.LogError("[Level1] yindao 未绑定，跳过引导直接开打");
+                gameGo();
+                return;
+            }
             yindao.SetActive(true);
             guideHighlight = yindao.GetComponent<GuideHighlight>();
             ApplyGuideUiBottomOffset();
-            guideHighlight.initSatr();
+            if (guideHighlight != null)
+                guideHighlight.initSatr();
+            else
+                Debug.LogError("[Level1] GuideHighlight 缺失");
         }
         else
         {
@@ -501,6 +563,10 @@ public class Level1:MonoBehaviour,LevelInterface{
         keyGuideRunning = false;
         shapeGuideRunning = false;
         scoreFillGuideRunning = false;
+        chapter2PressureGuideRunning = false;
+        chapter3TimerGuideRunning = false;
+        Chapter3TimedClearMode.SetFrozenForGuide(false);
+        Chapter3TimerBar.RestoreAfterGuide();
         shapeGuidePhase = ShapeGuidePhase.None;
         postClearKeyGuidePhase = PostClearKeyGuidePhase.None;
         clearTutorialHintKey = null;
@@ -830,6 +896,18 @@ public class Level1:MonoBehaviour,LevelInterface{
             return;
         }
 
+        if (chapter2PressureGuideRunning)
+        {
+            FinishChapter2PressureGuide();
+            return;
+        }
+
+        if (chapter3TimerGuideRunning)
+        {
+            FinishChapter3TimerGuide();
+            return;
+        }
+
         if (hiobeindex==2)
         {
             yindao.SetActive(false);
@@ -1090,6 +1168,133 @@ public class Level1:MonoBehaviour,LevelInterface{
             StartCoroutine(RefreshMaskGuideNextFrame(highlightTarget));
     }
 
+    IEnumerator CoStartChapter2PressureGuide()
+    {
+        yield return null;
+        yield return null;
+        StartChapter2PressureGuide();
+    }
+
+    void StartChapter2PressureGuide()
+    {
+        if (EndlessMode.Active || StatusContant.levelIndex != ChapterUtil.Chapter2FirstLevelId)
+            return;
+        if (yindao == null)
+            return;
+
+        if (UIManager.Instance != null)
+            UIManager.Instance.CollapseSettingKeyPanel(animated: false);
+
+        LevelScorePanel.EnsureVisible();
+        HousePanelClearPressure.SetFrozenForGuide(true);
+        RectTransform ring = HousePanelClearPressure.GetRingHighlightRect();
+        if (ring == null)
+        {
+            HousePanelClearPressure.SetFrozenForGuide(false);
+            return;
+        }
+
+        if (guideHighlight == null)
+            guideHighlight = yindao.GetComponent<GuideHighlight>();
+        if (guideHighlight == null)
+        {
+            HousePanelClearPressure.SetFrozenForGuide(false);
+            return;
+        }
+
+        if (LevelScorePanel.Instance != null)
+            LevelScorePanel.Instance.BringToGuideFront(yindao.transform);
+
+        if (playerController != null)
+            playerController.clearTutorialPauseAutoFall = true;
+
+        SetupMaskGuideIntro(ring, Chapter2PressureHintKey, ring);
+        chapter2PressureGuideRunning = true;
+    }
+
+    void FinishChapter2PressureGuide()
+    {
+        chapter2PressureGuideRunning = false;
+        if (yindao != null)
+            yindao.SetActive(false);
+        SetGuideOverlayVisible(false);
+
+        HousePanelClearPressure.SetFrozenForGuide(false);
+        HousePanelClearPressure.RestoreRingAfterGuide();
+        LevelScorePanel.Instance?.RestoreAfterGuide();
+
+        if (playerController != null)
+            playerController.clearTutorialPauseAutoFall = false;
+
+        if (UIManager.Instance != null)
+            UIManager.Instance.ScheduleSettingKeyExpandAfterStart(2f);
+    }
+
+    IEnumerator CoStartChapter3TimerGuide()
+    {
+        Chapter3TimedClearMode.SetFrozenForGuide(true);
+        yield return null;
+        yield return null;
+        StartChapter3TimerGuide();
+    }
+
+    void StartChapter3TimerGuide()
+    {
+        if (EndlessMode.Active || StatusContant.levelIndex != ChapterUtil.Chapter3FirstLevelId)
+        {
+            Chapter3TimedClearMode.SetFrozenForGuide(false);
+            return;
+        }
+        if (yindao == null)
+        {
+            Chapter3TimedClearMode.SetFrozenForGuide(false);
+            return;
+        }
+
+        if (UIManager.Instance != null)
+            UIManager.Instance.CollapseSettingKeyPanel(animated: false);
+
+        Chapter3TimerBar.Show();
+        RectTransform bar = Chapter3TimerBar.GetHighlightRect();
+        if (bar == null)
+        {
+            Chapter3TimedClearMode.SetFrozenForGuide(false);
+            return;
+        }
+
+        if (guideHighlight == null)
+            guideHighlight = yindao.GetComponent<GuideHighlight>();
+        if (guideHighlight == null)
+        {
+            Chapter3TimedClearMode.SetFrozenForGuide(false);
+            return;
+        }
+
+        if (playerController != null)
+            playerController.clearTutorialPauseAutoFall = true;
+
+        Chapter3TimerBar.BringToGuideFront(yindao.transform);
+        SetupMaskGuideIntro(bar, Chapter3TimerHintKey);
+        chapter3TimerGuideRunning = true;
+    }
+
+    void FinishChapter3TimerGuide()
+    {
+        chapter3TimerGuideRunning = false;
+        if (yindao != null)
+            yindao.SetActive(false);
+        SetGuideOverlayVisible(false);
+
+        Chapter3TimedClearMode.SetFrozenForGuide(false);
+        Chapter3TimerBar.RestoreAfterGuide();
+
+        if (playerController != null)
+            playerController.clearTutorialPauseAutoFall = false;
+
+        if (UIManager.Instance != null)
+            UIManager.Instance.ScheduleSettingKeyExpandAfterStart(2f);
+    }
+
     IEnumerator RefreshScoreFillGuideNextFrame(
         RectTransform highlightTarget,
         TextMeshProUGUI tip,
@@ -1236,27 +1441,34 @@ public class Level1:MonoBehaviour,LevelInterface{
         {
             Transform existing = parent.Find(ClearTutorialArrowTipName);
             if (existing != null)
-                clearTutorialArrowTip = existing.GetComponent<TextMeshProUGUI>();
+            {
+                // 旧版可能是 TMP，统一换成 UI.Text 才能稳定显示 ↓
+                var oldTmp = existing.GetComponent<TextMeshProUGUI>();
+                if (oldTmp != null)
+                    Destroy(oldTmp);
+                clearTutorialArrowTip = existing.GetComponent<Text>();
+                if (clearTutorialArrowTip == null)
+                    clearTutorialArrowTip = existing.gameObject.AddComponent<Text>();
+            }
             else
             {
                 GameObject go = new GameObject(ClearTutorialArrowTipName, typeof(RectTransform));
                 go.transform.SetParent(parent, false);
-                clearTutorialArrowTip = go.AddComponent<TextMeshProUGUI>();
+                clearTutorialArrowTip = go.AddComponent<Text>();
             }
         }
 
         ApplyFastDropKeyStyle(clearTutorialArrowTip);
-        EnsureSymbolFallback(clearTutorialArrowTip.font);
         clearTutorialArrowTip.fontSize = 52;
+        clearTutorialArrowTip.fontStyle = FontStyle.Bold;
         clearTutorialArrowTip.color = Color.white;
-        clearTutorialArrowTip.alignment = TextAlignmentOptions.Center;
-        clearTutorialArrowTip.horizontalAlignment = HorizontalAlignmentOptions.Center;
-        clearTutorialArrowTip.verticalAlignment = VerticalAlignmentOptions.Middle;
-        clearTutorialArrowTip.enableWordWrapping = false;
+        clearTutorialArrowTip.alignment = TextAnchor.MiddleCenter;
+        clearTutorialArrowTip.horizontalOverflow = HorizontalWrapMode.Overflow;
+        clearTutorialArrowTip.verticalOverflow = VerticalWrapMode.Overflow;
+        clearTutorialArrowTip.supportRichText = false;
         clearTutorialArrowTip.raycastTarget = false;
         clearTutorialArrowTip.gameObject.SetActive(true);
-        clearTutorialArrowTip.alpha = 1f;
-        SafeForceMeshUpdate(clearTutorialArrowTip);
+        SetArrowTipAlpha(1f);
     }
 
     void LayoutClearTutorialArrowTip(TextMeshProUGUI bodyTip)
@@ -1270,13 +1482,15 @@ public class Level1:MonoBehaviour,LevelInterface{
         if (parent != null && arrowRt.parent != parent)
             arrowRt.SetParent(parent, false);
 
-        arrowRt.anchorMin = arrowRt.anchorMax = new Vector2(0.5f, 0.5f);
-        arrowRt.pivot = new Vector2(0.5f, 0.5f);
+        // 与顶部提示同区域：紧贴提示文案下方
+        arrowRt.anchorMin = new Vector2(0.5f, 1f);
+        arrowRt.anchorMax = new Vector2(0.5f, 1f);
+        arrowRt.pivot = new Vector2(0.5f, 1f);
         arrowRt.sizeDelta = new Vector2(72f, 72f);
         arrowRt.localScale = Vector3.one;
 
-        float bodyHalfHeight = Mathf.Max(bodyRt.rect.height, bodyTip.preferredHeight) * 0.5f;
-        arrowRt.anchoredPosition = new Vector2(0f, bodyRt.anchoredPosition.y - bodyHalfHeight - 28f);
+        float tipBottomFromTop = KeyGuideTipTopOffset + Mathf.Max(bodyRt.sizeDelta.y, 72f);
+        arrowRt.anchoredPosition = new Vector2(0f, -(tipBottomFromTop + 8f));
     }
 
     void StopClearTutorialArrowBlink()
@@ -1286,21 +1500,29 @@ public class Level1:MonoBehaviour,LevelInterface{
             StopCoroutine(clearTutorialArrowBlink);
             clearTutorialArrowBlink = null;
         }
-        if (clearTutorialArrowTip != null)
-            clearTutorialArrowTip.alpha = 1f;
+        SetArrowTipAlpha(1f);
     }
 
     IEnumerator BlinkClearTutorialArrow()
     {
         while (clearTutorialArrowTip != null && !string.IsNullOrEmpty(clearTutorialHintKey))
         {
-            clearTutorialArrowTip.alpha = 1f;
+            SetArrowTipAlpha(1f);
             yield return new WaitForSeconds(0.45f);
             if (clearTutorialArrowTip == null)
                 break;
-            clearTutorialArrowTip.alpha = 0.12f;
+            SetArrowTipAlpha(0.12f);
             yield return new WaitForSeconds(0.45f);
         }
+    }
+
+    void SetArrowTipAlpha(float a)
+    {
+        if (clearTutorialArrowTip == null)
+            return;
+        Color c = clearTutorialArrowTip.color;
+        c.a = a;
+        clearTutorialArrowTip.color = c;
     }
 
     static TextMeshProUGUI fastDropKeyTextSource;
@@ -1327,66 +1549,67 @@ public class Level1:MonoBehaviour,LevelInterface{
     static string GetFastDropKeySymbol()
     {
         string savedKey = PlayerPrefs.GetString("KeyBind_fastdrop", "");
-        if (!string.IsNullOrEmpty(savedKey))
+        if (!string.IsNullOrEmpty(savedKey) && savedKey != "下")
             return savedKey;
 
-        return TextBlinkTMP.ToSymbol(KeyCode.DownArrow);
+        return TextBlinkTMP.ToSymbol(KeyCode.DownArrow); // ↓
     }
 
-    static void ApplyFastDropKeyStyle(TextMeshProUGUI tip)
+    static void ApplyFastDropKeyStyle(Text tip)
     {
         if (tip == null)
             return;
 
-        // 固定阿里巴巴普惠体；↓ 等符号若不在字形表里，用 LiberationSans 作 fallback
-        TMP_FontAsset alibaba = GetClearTutorialTipFont();
-        ApplyTipFont(tip, alibaba);
-        EnsureSymbolFallback(alibaba);
-        tip.fontStyle = FontStyles.Bold;
+        // TMP 普惠体图集没有 ↓，用系统字体画真正的向下箭头
+        tip.font = ResolveArrowOsFont();
         tip.text = GetFastDropKeySymbol();
+    }
+
+    static Font ResolveArrowOsFont()
+    {
+        if (clearTutorialArrowOsFont != null)
+            return clearTutorialArrowOsFont;
+
+        clearTutorialArrowOsFont = Font.CreateDynamicFontFromOSFont(new[]
+        {
+            "Segoe UI Symbol",
+            "Segoe UI",
+            "Microsoft YaHei UI",
+            "Microsoft YaHei",
+            "Arial Unicode MS",
+            "Arial"
+        }, 52);
+        return clearTutorialArrowOsFont;
     }
 
     /// <summary>给主字体补一个带箭头符号的 fallback，避免 ↓ 缺字乱码。</summary>
     static void EnsureSymbolFallback(TMP_FontAsset primary)
     {
-        if (primary == null)
-            return;
-
-        TMP_FontAsset symbolFont = Resources.Load<TMP_FontAsset>("Fonts & Materials/LiberationSans SDF");
-        if (!IsUsableTmpFont(symbolFont) || symbolFont == primary)
-            return;
-
-        if (primary.fallbackFontAssetTable == null)
-            primary.fallbackFontAssetTable = new List<TMP_FontAsset>();
-
-        if (!primary.fallbackFontAssetTable.Contains(symbolFont))
-            primary.fallbackFontAssetTable.Add(symbolFont);
+        LocalizationManager.EnsureSymbolFallback(primary);
     }
 
     static TMP_FontAsset GetClearTutorialTipFont()
     {
-        // 固定用项目内阿里巴巴普惠体 SDF（Resources/Fonts）
-        if (IsUsableTmpFont(clearTutorialTipFont)
-            && clearTutorialTipFont.name.Contains("AlibabaPuHuiTi"))
+        // 固定用项目内阿里巴巴普惠体 SDF（Resources/Fonts）；不要因 atlas 检测过严退回英文默认字体
+        if (clearTutorialTipFont != null && clearTutorialTipFont.name.Contains("AlibabaPuHuiTi"))
             return clearTutorialTipFont;
 
         clearTutorialTipFont = Resources.Load<TMP_FontAsset>(AlibabaFontResourcePath);
-        if (IsUsableTmpFont(clearTutorialTipFont))
+        if (clearTutorialTipFont != null)
             return clearTutorialTipFont;
 
         TMP_FontAsset[] fonts = Resources.FindObjectsOfTypeAll<TMP_FontAsset>();
         foreach (TMP_FontAsset font in fonts)
         {
-            if (font != null && font.name.Contains("AlibabaPuHuiTi") && IsUsableTmpFont(font))
+            if (font != null && font.name.Contains("AlibabaPuHuiTi"))
             {
                 clearTutorialTipFont = font;
                 return clearTutorialTipFont;
             }
         }
 
-        // 兜底：语言字体 / 默认
-        TMP_FontAsset langFont = LocalizationManager.GetCurrentFont();
-        if (IsUsableTmpFont(langFont))
+        TMP_FontAsset langFont = LocalizationManager.GetChineseUiFont();
+        if (langFont != null)
             return langFont;
 
         return TMP_Settings.defaultFontAsset;
@@ -1420,29 +1643,10 @@ public class Level1:MonoBehaviour,LevelInterface{
             tip.fontSharedMaterial = font.material;
     }
 
-    /// <summary>去掉 atlas 为空的 fallback，避免 TMP GetFallbackMaterial NRE。</summary>
+    /// <summary>去掉 null fallback；不要按 atlas 误判删掉中文字体。</summary>
     static void SanitizeFontFallbacks(TMP_FontAsset font)
     {
-        if (font == null)
-            return;
-
-        if (font.fallbackFontAssetTable != null)
-        {
-            for (int i = font.fallbackFontAssetTable.Count - 1; i >= 0; i--)
-            {
-                if (!IsUsableTmpFont(font.fallbackFontAssetTable[i]))
-                    font.fallbackFontAssetTable.RemoveAt(i);
-            }
-        }
-
-        if (TMP_Settings.fallbackFontAssets == null)
-            return;
-
-        for (int i = TMP_Settings.fallbackFontAssets.Count - 1; i >= 0; i--)
-        {
-            if (!IsUsableTmpFont(TMP_Settings.fallbackFontAssets[i]))
-                TMP_Settings.fallbackFontAssets.RemoveAt(i);
-        }
+        LocalizationManager.SanitizeFontFallbacks(font);
     }
 
     static void SafeForceMeshUpdate(TextMeshProUGUI tip)
@@ -1467,33 +1671,17 @@ public class Level1:MonoBehaviour,LevelInterface{
 
     static void ApplyClearTutorialTipLayout(TextMeshProUGUI tip, RectTransform nextButton)
     {
+        if (tip == null)
+            return;
+
+        // 与按键引导一致：文案放屏幕顶部，不再贴在下方 Next 按钮旁
         RectTransform rt = tip.rectTransform;
         rt.localScale = Vector3.one;
-        rt.pivot = new Vector2(0.5f, 0.5f);
-
-        RectTransform parent = nextButton != null
-            ? nextButton.parent as RectTransform
-            : rt.parent as RectTransform;
-
-        if (nextButton != null && parent != null)
-        {
-            if (rt.parent != parent)
-                rt.SetParent(parent, false);
-
-            rt.anchorMin = new Vector2(0f, 0.5f);
-            rt.anchorMax = new Vector2(1f, 0.5f);
-            rt.sizeDelta = new Vector2(0f, 72f);
-
-            Vector3 worldCenter = nextButton.TransformPoint(nextButton.rect.center);
-            float localY = parent.InverseTransformPoint(worldCenter).y;
-            rt.anchoredPosition = new Vector2(0f, localY);
-        }
-        else
-        {
-            rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
-            rt.sizeDelta = new Vector2(520f, 72f);
-            rt.anchoredPosition = new Vector2(0f, 114f + GuideUiBottomPadding);
-        }
+        rt.pivot = new Vector2(0.5f, 1f);
+        rt.anchorMin = new Vector2(0f, 1f);
+        rt.anchorMax = new Vector2(1f, 1f);
+        rt.sizeDelta = new Vector2(0f, 72f);
+        rt.anchoredPosition = new Vector2(0f, -KeyGuideTipTopOffset);
 
         tip.fontSize = 28f;
         tip.color = Color.white;
@@ -1696,6 +1884,10 @@ public class Level1:MonoBehaviour,LevelInterface{
         IsTutorialFlowActive = false;
         shapeGuideRunning = false;
         scoreFillGuideRunning = false;
+        chapter2PressureGuideRunning = false;
+        chapter3TimerGuideRunning = false;
+        Chapter3TimedClearMode.SetFrozenForGuide(false);
+        Chapter3TimerBar.RestoreAfterGuide();
         shapeGuidePhase = ShapeGuidePhase.None;
         postClearKeyGuidePhase = PostClearKeyGuidePhase.None;
         keyGuideRunning = false;
@@ -1743,6 +1935,11 @@ public class Level1:MonoBehaviour,LevelInterface{
             PowerUI.Instance.reset();
         }
         ready();
+
+        if (!EndlessMode.Active && StatusContant.levelIndex == ChapterUtil.Chapter2FirstLevelId)
+            StartCoroutine(CoStartChapter2PressureGuide());
+        else if (!EndlessMode.Active && StatusContant.levelIndex == ChapterUtil.Chapter3FirstLevelId)
+            StartCoroutine(CoStartChapter3TimerGuide());
     }
     public void PlayDownMusic1(){
         // EnergyLightingController.Instance.LoseEnergy();

@@ -87,6 +87,26 @@ public static class AtmosphereProxy
             current.HardSilence();
     }
 
+    /// <summary>
+    /// 通关 / 失败结算：停掉当前气氛，以及场景里所有四分轨。
+    /// 第二章 house 与 house4 可能同时有源，只静音 current 会漏。
+    /// </summary>
+    public static void HardSilenceAll()
+    {
+        HardSilence();
+        try
+        {
+            var stems4 = UnityEngine.Object.FindObjectsOfType<FourStemMusicController4>(true);
+            for (int i = 0; i < stems4.Length; i++)
+                stems4[i]?.HardSilence();
+
+            var stems = UnityEngine.Object.FindObjectsOfType<FourStemMusicController>(true);
+            for (int i = 0; i < stems.Length; i++)
+                stems[i]?.HardSilence();
+        }
+        catch { /* ignore */ }
+    }
+
     /// <summary>单排 / 多排 / 连消步进 → BGM 反应。</summary>
     public static void OnClearReact(int lineCount, int comboStep)
     {
@@ -95,8 +115,8 @@ public static class AtmosphereProxy
             current.OnClearReact(lineCount, comboStep);
         ClearBackgroundFx.React(lineCount, comboStep);
 
-        // 第三章 Quad3：每次消除追加一条汇中曲线（无限模式同用第三章气氛）
-        if (ChapterUtil.IsChapter3)
+        // 第三章 / 无限模式 Quad3：每次消除追加一条曲线
+        if (ChapterUtil.IsChapter3 || EndlessMode.Active)
             Chapter3CurveBackdrop.OnClear(lineCount, comboStep);
 
         // 第三章限时：累计消除次数（无限模式不开）

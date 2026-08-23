@@ -35,7 +35,7 @@ MonoBehaviour:
   - {fileID: 11400000, guid: 8f82e96254205c54b96cc61aa756b135, type: 2}
   - {fileID: 11400000, guid: da9baa52393c27e4087b7591c5c5882e, type: 2}
   - {fileID: 11400000, guid: 9daad48acb4a864469d137091887f647, type: 2}
-  m_matchMaterialPreset: 1
+  m_matchMaterialPreset: 0
   m_defaultSpriteAsset: {fileID: 11400000, guid: c41005c129ba4d66911b75229fd70b45, type: 2}
   m_defaultSpriteAssetPath: Sprite Assets/
   m_enableEmojiSupport: 1

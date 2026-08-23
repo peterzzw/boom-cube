@@ -5,8 +5,8 @@ using UnityEngine;
 /// <summary>
 /// 关卡气氛隔离。
 /// 第一章：第 1 关黑底 / 第 2、3 关雾林视频（同款场景）。
-/// 第二章第 1 关（11）：静图轮换 + 原第 5 关环境根 house（scenes[1]），藏 house4。
-/// 第二章其它关：纯黑背景并藏环境。
+/// 第二章前三关（11–13）：静图轮换 + 原第 5 关环境根 house（scenes[1]），藏 house4。
+/// 第二章其余关：纯黑背景并藏环境。
 /// </summary>
 public static class LevelAtmosphereGate
 {
@@ -46,9 +46,9 @@ public static class LevelAtmosphereGate
     /// <summary>雨滴玻璃已停用：第 3 关场景与第 2 关一致走雾林。</summary>
     public static bool UsesRainGlassAtmosphere => false;
 
-    /// <summary>第二章第 1 关（11）：背景静图轮换（原第 5 关效果）。</summary>
+    /// <summary>第二章前三关（11–13）：背景静图轮换（原第 5 关效果）。</summary>
     public static bool UsesLevel5PhotoAtmosphere =>
-        !EndlessMode.Active && StatusContant.levelIndex == ChapterUtil.Chapter2FirstLevelId;
+        !EndlessMode.Active && ChapterUtil.PlaysLikeChapter2First;
 
     /// <summary>进关 / 切关时同步整套气氛开关。</summary>
     public static void ApplyForCurrentLevel()

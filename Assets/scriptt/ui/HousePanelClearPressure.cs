@@ -34,6 +34,7 @@ public class HousePanelClearPressure : MonoBehaviour
     Color restBase = Color.white;
     bool restCaptured;
     bool failing;
+    bool frozenForGuide;
 
     int fadeStartMusicLevel;
     int lastSyncedMusicTier = -1;
@@ -102,6 +103,36 @@ public class HousePanelClearPressure : MonoBehaviour
         Instance.ArmCycle(resetPanelColor: true);
     }
 
+    public static RectTransform GetRingHighlightRect()
+    {
+        if (Instance == null) Bootstrap();
+        Instance.EnsureUi();
+        Instance.DockBesideScore();
+        if (Instance.ringRoot != null)
+            Instance.ringRoot.gameObject.SetActive(true);
+        return Instance.ringRoot;
+    }
+
+    /// <summary>引导蒙层期间：圆圈停在满进度，倒计时不走。</summary>
+    public static void SetFrozenForGuide(bool frozen)
+    {
+        if (Instance == null) Bootstrap();
+        Instance.frozenForGuide = frozen;
+        if (!frozen) return;
+        Instance.failing = false;
+        if (Instance.phase == Phase.Idle)
+            Instance.ArmCycle(resetPanelColor: false);
+        Instance.phase = Phase.Grace;
+        Instance.phaseElapsed = 0f;
+        Instance.ShowRingUi(fill: 1f, numberVisible: true, number: Mathf.CeilToInt(FadeSeconds));
+    }
+
+    public static void RestoreRingAfterGuide()
+    {
+        if (Instance == null) return;
+        Instance.DockBesideScore();
+    }
+
     public static void StopAndRestore()
     {
         if (Instance == null) return;
@@ -149,6 +180,7 @@ public class HousePanelClearPressure : MonoBehaviour
         phase = Phase.Idle;
         phaseElapsed = 0f;
         failing = false;
+        frozenForGuide = false;
         lastSyncedMusicTier = -1;
         fadeStartMusicLevel = 0;
         KillTweens();
@@ -161,7 +193,16 @@ public class HousePanelClearPressure : MonoBehaviour
 
     void LateUpdate()
     {
-        if (phase == Phase.Idle || failing)
+        if (failing)
+            return;
+
+        if (frozenForGuide)
+        {
+            ShowRingUi(fill: 1f, numberVisible: true, number: Mathf.CeilToInt(FadeSeconds));
+            return;
+        }
+
+        if (phase == Phase.Idle)
             return;
 
         if (!CanKeepPressure())
@@ -473,22 +514,16 @@ public class HousePanelClearPressure : MonoBehaviour
         var scoreRt = LevelScorePanel.Instance.transform as RectTransform;
         if (scoreRt == null) return;
 
-        // 与分数同级，贴在右侧
-        Transform wantParent = scoreRt.parent;
-        if (wantParent != null && ringRoot.parent != wantParent)
-            ringRoot.SetParent(wantParent, false);
+        // 与分数同级改为分数子节点：开局 Strip UI 不会把圆圈 Destroy 掉
+        if (ringRoot.parent != scoreRt)
+            ringRoot.SetParent(scoreRt, false);
 
-        // 提到分数前面一点，避免被盖住；公式条在分数下，圆圈在右侧
         ringRoot.SetAsLastSibling();
-        ringRoot.anchorMin = new Vector2(0f, 1f);
-        ringRoot.anchorMax = new Vector2(0f, 1f);
-        ringRoot.pivot = new Vector2(0f, 1f);
+        ringRoot.anchorMin = new Vector2(1f, 0.5f);
+        ringRoot.anchorMax = new Vector2(1f, 0.5f);
+        ringRoot.pivot = new Vector2(0f, 0.5f);
         ringRoot.sizeDelta = new Vector2(RingSize, RingSize);
-
-        float scoreH = scoreRt.sizeDelta.y;
-        float x = scoreRt.anchoredPosition.x + scoreRt.sizeDelta.x + RingGapFromScore;
-        float y = scoreRt.anchoredPosition.y - (scoreH - RingSize) * 0.5f;
-        ringRoot.anchoredPosition = new Vector2(x, y);
+        ringRoot.anchoredPosition = new Vector2(RingGapFromScore, 0f);
     }
 
     static Image MakeImage(Transform parent, string name, Sprite sprite, Color color, bool stretch)

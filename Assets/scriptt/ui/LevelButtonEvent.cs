@@ -14,10 +14,8 @@ public class LevelButtonEvent : MonoBehaviour, IPointerEnterHandler, IPointerCli
 
     public void OnPointerClick(PointerEventData eventData)
     {
-        int unlockedLevel = SaveManager.GetMaxUnlockedLevel();
-        if(unlockedLevel<levelIndex){
+        if (!DemoGate.CanEnterLevel(levelIndex + 1))
             return;
-        }
         StatusContant.levelIndex = levelIndex + 1;
         UIManager.Instance.ShowOnly("ready");
         loadingGame();

@@ -1,19 +1,28 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 boom-cube contributors
-using TMPro;
+using System;
+using System.Collections;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 /// <summary>
 /// 第 1 关引导结束后：「开启挑战」弹窗 → 屏幕破碎 → 加载第 2 关。
+/// 使用 UI.Text + 系统字体；碎屏/倒计时失败时强制开打，避免卡死。
 /// </summary>
 public class Level1ChallengeOffer : MonoBehaviour
 {
     static Level1ChallengeOffer instance;
+    // OS font via LocalizationManager.GetCurrentOsFont
+
     GameObject root;
+    Text titleLabel;
+    Text bodyLabel;
+    Text buttonLabel;
     bool busy;
     bool visible;
     float ignoreInputUntil;
+    Coroutine safetyStart;
 
     /// <summary>「准备就绪」弹窗是否正在显示。</summary>
     public static bool IsVisible =>
@@ -31,6 +40,16 @@ public class Level1ChallengeOffer : MonoBehaviour
         instance.BuildAndShow();
     }
 
+    void OnEnable()
+    {
+        LocalizationManager.OnLanguageChanged += ApplyLocalizedTexts;
+    }
+
+    void OnDisable()
+    {
+        LocalizationManager.OnLanguageChanged -= ApplyLocalizedTexts;
+    }
+
     void Update()
     {
         if (!visible || busy || root == null || !root.activeInHierarchy)
@@ -38,7 +57,9 @@ public class Level1ChallengeOffer : MonoBehaviour
         // 引导最后一步也是 Enter：同帧会误触「开启挑战」
         if (Time.unscaledTime < ignoreInputUntil)
             return;
-        if (!Input.GetKeyDown(KeyCode.Return) && !Input.GetKeyDown(KeyCode.KeypadEnter))
+        if (!Input.GetKeyDown(KeyCode.Return)
+            && !Input.GetKeyDown(KeyCode.KeypadEnter)
+            && !Input.GetKeyDown(KeyCode.Space))
             return;
 
         OnStartChallenge();
@@ -48,10 +69,13 @@ public class Level1ChallengeOffer : MonoBehaviour
     {
         if (busy) return;
         ignoreInputUntil = Time.unscaledTime + 0.35f;
+        EnsureEventSystem();
+
         if (root != null)
         {
             root.SetActive(true);
             visible = true;
+            ApplyLocalizedTexts();
             return;
         }
 
@@ -70,7 +94,6 @@ public class Level1ChallengeOffer : MonoBehaviour
         rt.offsetMin = Vector2.zero;
         rt.offsetMax = Vector2.zero;
 
-        // 半透明遮罩
         var dimGo = new GameObject("Dim", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
         dimGo.transform.SetParent(root.transform, false);
         var dimRt = dimGo.GetComponent<RectTransform>();
@@ -82,7 +105,6 @@ public class Level1ChallengeOffer : MonoBehaviour
         dimImg.color = new Color(0f, 0f, 0f, 0.72f);
         dimImg.raycastTarget = true;
 
-        // 面板
         var panelGo = new GameObject("Panel", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
         panelGo.transform.SetParent(root.transform, false);
         var panelRt = panelGo.GetComponent<RectTransform>();
@@ -95,41 +117,12 @@ public class Level1ChallengeOffer : MonoBehaviour
         panelImg.color = new Color(0.06f, 0.08f, 0.1f, 0.96f);
         panelImg.raycastTarget = true;
 
-        // 标题
-        var titleGo = new GameObject("Title", typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI));
-        titleGo.transform.SetParent(panelGo.transform, false);
-        var titleRt = titleGo.GetComponent<RectTransform>();
-        titleRt.anchorMin = new Vector2(0.5f, 1f);
-        titleRt.anchorMax = new Vector2(0.5f, 1f);
-        titleRt.pivot = new Vector2(0.5f, 1f);
-        titleRt.anchoredPosition = new Vector2(0f, -36f);
-        titleRt.sizeDelta = new Vector2(460f, 48f);
-        var title = titleGo.GetComponent<TextMeshProUGUI>();
-        ApplyFont(title);
-        title.text = "准备就绪";
-        title.fontSize = 36f;
-        title.alignment = TextAlignmentOptions.Center;
-        title.color = new Color(0.85f, 0.95f, 1f, 1f);
-        title.raycastTarget = false;
+        titleLabel = CreateLabel(panelGo.transform, "Title", 36, new Vector2(0f, -36f), new Vector2(460f, 48f),
+            new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Color(0.85f, 0.95f, 1f, 1f), FontStyle.Bold);
 
-        // 副文
-        var bodyGo = new GameObject("Body", typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI));
-        bodyGo.transform.SetParent(panelGo.transform, false);
-        var bodyRt = bodyGo.GetComponent<RectTransform>();
-        bodyRt.anchorMin = new Vector2(0.5f, 0.5f);
-        bodyRt.anchorMax = new Vector2(0.5f, 0.5f);
-        bodyRt.pivot = new Vector2(0.5f, 0.5f);
-        bodyRt.anchoredPosition = new Vector2(0f, 18f);
-        bodyRt.sizeDelta = new Vector2(440f, 60f);
-        var body = bodyGo.GetComponent<TextMeshProUGUI>();
-        ApplyFont(body);
-        body.text = "教程已完成，进入真正的挑战";
-        body.fontSize = 22f;
-        body.alignment = TextAlignmentOptions.Center;
-        body.color = new Color(1f, 1f, 1f, 0.7f);
-        body.raycastTarget = false;
+        bodyLabel = CreateLabel(panelGo.transform, "Body", 22, new Vector2(0f, 12f), new Vector2(460f, 80f),
+            new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Color(1f, 1f, 1f, 0.7f), FontStyle.Normal, wrap: true);
 
-        // 按钮
         var btnGo = new GameObject("StartBtn", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
         btnGo.transform.SetParent(panelGo.transform, false);
         var btnRt = btnGo.GetComponent<RectTransform>();
@@ -137,42 +130,102 @@ public class Level1ChallengeOffer : MonoBehaviour
         btnRt.anchorMax = new Vector2(0.5f, 0f);
         btnRt.pivot = new Vector2(0.5f, 0f);
         btnRt.anchoredPosition = new Vector2(0f, 36f);
-        btnRt.sizeDelta = new Vector2(280f, 64f);
+        btnRt.sizeDelta = new Vector2(360f, 64f);
         var btnImg = btnGo.GetComponent<Image>();
         btnImg.color = new Color(0f, 0.75f, 0.85f, 1f);
         var btn = btnGo.GetComponent<Button>();
         btn.targetGraphic = btnImg;
         btn.onClick.AddListener(OnStartChallenge);
 
-        var btnLabelGo = new GameObject("Label", typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI));
-        btnLabelGo.transform.SetParent(btnGo.transform, false);
-        var labelRt = btnLabelGo.GetComponent<RectTransform>();
-        labelRt.anchorMin = Vector2.zero;
-        labelRt.anchorMax = Vector2.one;
-        labelRt.offsetMin = Vector2.zero;
-        labelRt.offsetMax = Vector2.zero;
-        var label = btnLabelGo.GetComponent<TextMeshProUGUI>();
-        ApplyFont(label);
-        label.text = "开启挑战";
-        label.fontSize = 30f;
-        label.alignment = TextAlignmentOptions.Center;
-        label.color = Color.white;
-        label.raycastTarget = false;
+        buttonLabel = CreateLabel(btnGo.transform, "Label", 28, Vector2.zero, Vector2.zero,
+            Vector2.zero, Vector2.one, Color.white, FontStyle.Bold, stretch: true);
 
         visible = true;
+        ApplyLocalizedTexts();
     }
 
-    static void ApplyFont(TextMeshProUGUI tmp)
+    void ApplyLocalizedTexts()
     {
-        var font = Resources.Load<TMP_FontAsset>("Fonts/AlibabaPuHuiTi-3-55-Regular SDF");
-        if (font == null)
-            font = Resources.Load<TMP_FontAsset>("Fonts/NotoSansSC-Medium SDF");
-        if (font != null)
+        Font font = ResolveOsFont();
+        if (titleLabel != null)
         {
-            tmp.font = font;
-            if (font.material != null)
-                tmp.fontSharedMaterial = font.material;
+            titleLabel.font = font;
+            titleLabel.text = Loc("Info_ChallengeOffer_Title", "准备就绪");
         }
+        if (bodyLabel != null)
+        {
+            bodyLabel.font = font;
+            bodyLabel.text = Loc("Info_ChallengeOffer_Body", "教程已完成，进入真正的挑战");
+        }
+        if (buttonLabel != null)
+        {
+            buttonLabel.font = font;
+            buttonLabel.text = Loc("Info_ChallengeOffer_Button", "开启挑战");
+        }
+    }
+
+    static string Loc(string key, string fallback)
+    {
+        string t = LocalizationManager.GetText(key);
+        return string.IsNullOrEmpty(t) || t == key ? fallback : t;
+    }
+
+    static void EnsureEventSystem()
+    {
+        if (EventSystem.current != null)
+            return;
+        var es = new GameObject("EventSystem", typeof(EventSystem), typeof(StandaloneInputModule));
+        DontDestroyOnLoad(es);
+    }
+
+    static Text CreateLabel(
+        Transform parent,
+        string name,
+        int fontSize,
+        Vector2 anchoredPos,
+        Vector2 size,
+        Vector2 anchorMin,
+        Vector2 anchorMax,
+        Color color,
+        FontStyle style,
+        bool stretch = false,
+        bool wrap = false)
+    {
+        var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
+        go.transform.SetParent(parent, false);
+        var rt = go.GetComponent<RectTransform>();
+        if (stretch)
+        {
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.offsetMin = Vector2.zero;
+            rt.offsetMax = Vector2.zero;
+        }
+        else
+        {
+            rt.anchorMin = anchorMin;
+            rt.anchorMax = anchorMax;
+            rt.pivot = anchorMin;
+            rt.anchoredPosition = anchoredPos;
+            rt.sizeDelta = size;
+        }
+
+        var label = go.GetComponent<Text>();
+        label.font = ResolveOsFont();
+        label.fontSize = fontSize;
+        label.fontStyle = style;
+        label.alignment = TextAnchor.MiddleCenter;
+        label.color = color;
+        label.raycastTarget = false;
+        label.horizontalOverflow = wrap ? HorizontalWrapMode.Wrap : HorizontalWrapMode.Overflow;
+        label.verticalOverflow = VerticalWrapMode.Overflow;
+        label.supportRichText = false;
+        return label;
+    }
+
+    static Font ResolveOsFont()
+    {
+        return LocalizationManager.GetCurrentOsFont(36);
     }
 
     void OnStartChallenge()
@@ -184,76 +237,165 @@ public class Level1ChallengeOffer : MonoBehaviour
         if (root != null)
             root.SetActive(false);
 
-        // 先清掉引导残留 UI，再碎屏
         if (UIManager.Instance != null)
             UIManager.Instance.ShowOnly("no");
 
-        ScreenShatterFx.Play(BeginLevel2Load);
+        if (safetyStart != null)
+            StopCoroutine(safetyStart);
+        safetyStart = StartCoroutine(SafetyStartLevel2());
+
+        try
+        {
+            ScreenShatterFx.Play(BeginLevel2Load);
+        }
+        catch (Exception e)
+        {
+            Debug.LogWarning("[Level1ChallengeOffer] 碎屏失败，直接进第 2 关: " + e.Message);
+            BeginLevel2Load();
+        }
+    }
+
+    IEnumerator SafetyStartLevel2()
+    {
+        // 碎屏回调若异常中断，约 3 秒后强制开打
+        yield return new WaitForSecondsRealtime(3.2f);
+        if (busy)
+            BeginLevel2Load();
     }
 
     void BeginLevel2Load()
     {
-        // 记第 1 关引导流程完成（与星数分开，重进仍可按此跳过）
-        Level1.MarkLevel1TutorialFlowDone();
-        SaveManager.UpdateLevelData(1, 10f, 3, 20f);
-
-        StatusContant.levelIndex = 2;
-        StatusContant.FILDTYPE = 1;
-        LevelConfig config = LevelConfigLoader.Instance != null
-            ? LevelConfigLoader.Instance.GetLevel(2)
-            : null;
-        if (config != null)
-        {
-            StatusContant.levelConfig = config;
-            StatusContant.colorTypes = GameUtils.ConvertTypes(config.difficultyObject.paramsData.colorTypes);
-        }
-
-        if (LevelDataGenerator.LevelGenerators != null && LevelDataGenerator.LevelGenerators.Length > 0)
-        {
-            int index = GameConfig.GetLevelScriptSlot(StatusContant.levelIndex);
-            if (index >= 0 && index < LevelDataGenerator.LevelGenerators.Length)
-                LevelDataGenerator.LevelGenerators[index]();
-        }
-
-        StatusContant.cubeColor = GameUtils.UnifiedBlockColor;
-        StatusContant.isToFuck = 1;
-        StatusContant.isAutogenerate = 0;
-        StatusContant.UPDATEFLAG = 1;
-        StatusContant.FLAG = 1;
-        StatusContant.GAMESTATUS = 1;
-        Score2Manager.Instance?.resetScore();
-        AchievementManager.Instance?.ResetPerGameAchievements();
-
-        if (LevelManager.Instance != null && LevelManager.Instance.playerController != null)
-        {
-            LevelManager.Instance.playerController.clearTutorialPauseAutoFall = false;
-            LevelManager.Instance.playerController.InterceptBoomChainFinish = null;
-        }
-
-        Level1BlackBackdrop.Clear();
-        InputStatus.SetAll(true);
-        Time.timeScale = 1f;
-        Time.fixedDeltaTime = 0.02f;
-
-        if (UIManager.Instance != null)
-            UIManager.Instance.ShowOnly("ready");
-
-        if (SceneSwitcher.Instance != null && StatusContant.levelConfig != null)
-            ChapterSceneRouter.SwitchForCurrentLevel(StatusContant.levelConfig.scene);
-
-        LevelAtmosphereGate.ApplyForCurrentLevel();
-        GameUtils.ApplyLevelDownSpeed(0f, LevelManager.Instance != null ? LevelManager.Instance.playerController : null);
-        if (StatusContant.down1_speed <= 0.0001f)
-            StatusContant.down1_speed = 0.02f;
-        PowerUI.Instance?.setDownSpeed();
-
-        // 挑战过渡：跳过长加载条，直接开第 2 关，避免状态被拖死
-        if (UIManager.Instance != null)
-            UIManager.Instance.GoButtonClicked();
+        if (!busy && StatusContant.levelIndex == 2 && StatusContant.GAMESTATUS == 1)
+            return; // 已开打，防重复
 
         busy = false;
-        if (root != null)
-            Destroy(root);
-        root = null;
+        if (safetyStart != null)
+        {
+            StopCoroutine(safetyStart);
+            safetyStart = null;
+        }
+
+        try
+        {
+            Level1.MarkLevel1TutorialFlowDone();
+            SaveManager.UpdateLevelData(1, 10f, 3, 20f);
+
+            StatusContant.levelIndex = 2;
+            StatusContant.FILDTYPE = 1;
+            LevelConfig config = LevelConfigLoader.Instance != null
+                ? LevelConfigLoader.Instance.GetLevel(2)
+                : null;
+            if (config != null)
+            {
+                StatusContant.levelConfig = config;
+                StatusContant.colorTypes = GameUtils.ConvertTypes(config.difficultyObject.paramsData.colorTypes);
+            }
+
+            if (LevelDataGenerator.LevelGenerators != null && LevelDataGenerator.LevelGenerators.Length > 0)
+            {
+                int index = GameConfig.GetLevelScriptSlot(StatusContant.levelIndex);
+                if (index >= 0 && index < LevelDataGenerator.LevelGenerators.Length)
+                    LevelDataGenerator.LevelGenerators[index]();
+            }
+
+            StatusContant.cubeColor = GameUtils.UnifiedBlockColor;
+            StatusContant.isToFuck = 1;
+            StatusContant.isAutogenerate = 0;
+            StatusContant.UPDATEFLAG = 1;
+            StatusContant.FLAG = 1;
+            StatusContant.GAMESTATUS = 1;
+            StatusContant.moveType = 1;
+            Score2Manager.Instance?.resetScore();
+            AchievementManager.Instance?.ResetPerGameAchievements();
+
+            var pc = LevelManager.Instance != null
+                ? LevelManager.Instance.playerController
+                : PlayerController.Instance;
+            if (pc != null)
+            {
+                pc.clearTutorialPauseAutoFall = false;
+                pc.InterceptBoomChainFinish = null;
+                pc.downType = 1;
+            }
+
+            Level1BlackBackdrop.Clear();
+            InputStatus.SetAll(true);
+            Time.timeScale = 1f;
+            Time.fixedDeltaTime = 0.02f;
+
+            if (PowerUI.Instance != null)
+            {
+                PowerUI.Instance.reset();
+                PowerUI.Instance.gameObject.SetActive(true);
+                if (PowerUI.Instance.transform.root != null)
+                    PowerUI.Instance.transform.root.gameObject.SetActive(true);
+            }
+
+            LevelScorePanel.EnsureVisible();
+
+            if (UIManager.Instance != null)
+                UIManager.Instance.ShowOnly("ready");
+
+            if (SceneSwitcher.Instance != null && StatusContant.levelConfig != null)
+                ChapterSceneRouter.SwitchForCurrentLevel(StatusContant.levelConfig.scene);
+
+            LevelAtmosphereGate.ApplyForCurrentLevel();
+            GameUtils.ApplyLevelDownSpeed(0f, pc);
+            if (StatusContant.down1_speed <= 0.0001f)
+                StatusContant.down1_speed = 0.02f;
+            PowerUI.Instance?.setDownSpeed();
+
+            // 用 Forced：打断可能卡住的旧倒计时，保证一定会进 LoadLevel
+            LevelStartCountdown.PlayThenForced(() =>
+            {
+                try
+                {
+                    if (UIManager.Instance != null)
+                    {
+                        UIManager.Instance.ShowOnly("no");
+                        UIManager.Instance.PrepareSettingPanelForGameplay();
+                    }
+
+                    GameUtils.ResetPlayColorsForNewGame(
+                        LevelManager.Instance != null
+                            ? LevelManager.Instance.playerController
+                            : PlayerController.Instance);
+
+                    if (LevelManager.Instance != null)
+                        LevelManager.Instance.LoadLevel(StatusContant.levelIndex);
+                    else
+                        Debug.LogError("[Level1ChallengeOffer] LevelManager.Instance 为空，无法 LoadLevel(2)");
+
+                    LevelScorePanel.EnsureVisible();
+                    HousePanelClearPressure.NotifyGameplayStarted();
+                }
+                catch (Exception e)
+                {
+                    Debug.LogError("[Level1ChallengeOffer] LoadLevel 失败: " + e);
+                    StatusContant.GAMESTATUS = 1;
+                    InputStatus.SetAll(true);
+                }
+            });
+        }
+        catch (Exception e)
+        {
+            Debug.LogError("[Level1ChallengeOffer] BeginLevel2Load 失败: " + e);
+            StatusContant.GAMESTATUS = 1;
+            InputStatus.SetAll(true);
+            try
+            {
+                if (LevelManager.Instance != null)
+                    LevelManager.Instance.LoadLevel(2);
+            }
+            catch { /* ignore */ }
+        }
+        finally
+        {
+            if (root != null)
+            {
+                Destroy(root);
+                root = null;
+            }
+        }
     }
 }

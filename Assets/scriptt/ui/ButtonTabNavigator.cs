@@ -149,8 +149,9 @@ public class ButtonTabNavigator : MonoBehaviour
     void SetSelectedButton(Button button, bool playFocusSfx = true)
     {
         if (button == null || EventSystem.current == null) return;
-        if (playFocusSfx && MusicManager.Instance != null)
-            MusicManager.Instance.ButtonChioseMusic();
+        if (playFocusSfx && button.GetComponent<HtmlMenuButtonVisual>() != null
+            && MusicManager.Instance != null)
+            MusicManager.Instance.ButtonHoverMusic();
         EventSystem.current.SetSelectedGameObject(null);
         EventSystem.current.SetSelectedGameObject(button.gameObject);
     }

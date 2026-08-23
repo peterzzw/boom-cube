@@ -1,10 +1,11 @@
 using UnityEngine;
 using UnityEngine.UI;
-using TMPro;
 using DG.Tweening;
+using System.Collections.Generic;
 
 /// <summary>
 /// 游戏左上角：矩形分数面板，显示 已得分数/关卡目标分。
+/// 使用 UI.Text + 系统字体，避免 TMP Fallback 材质 NRE。
 /// </summary>
 public class LevelScorePanel : MonoBehaviour
 {
@@ -31,12 +32,13 @@ public class LevelScorePanel : MonoBehaviour
     static readonly Color FormulaTextColor = Color.white;
 
     static Sprite cachedSprite;
-    static TMP_FontAsset cachedFont;
+    // OS font via LocalizationManager.GetCurrentOsFont
 
-    TextMeshProUGUI scoreLabel;
+
+    Text scoreLabel;
     RectTransform formulaRoot;
     CanvasGroup formulaGroup;
-    TextMeshProUGUI formulaLabel;
+    Text formulaLabel;
     Sequence formulaSeq;
 
     static LevelScorePanel()
@@ -74,8 +76,8 @@ public class LevelScorePanel : MonoBehaviour
         Instance.Refresh();
     }
 
-    /// <summary>分数面板下方显示 n×m（高亮闪一下，2 秒后隐藏）。</summary>
-    public static void ShowClearFormula(int n, int m, int score)
+    /// <summary>分数面板下方显示「每排基数×单位」之和（高亮闪一下后隐藏）。</summary>
+    public static void ShowClearFormula(List<int> lineBases, int unit, int mult, int score)
     {
         if (Level1.IsClearTutorialRunning)
             return;
@@ -84,7 +86,13 @@ public class LevelScorePanel : MonoBehaviour
         if (Instance == null)
             return;
 
-        Instance.PlayFormulaAnim(n, m, score);
+        Instance.PlayFormulaAnim(lineBases, unit, mult, score);
+    }
+
+    /// <summary>兼容旧调用。</summary>
+    public static void ShowClearFormula(int baseSum, int unit, int mult, int score)
+    {
+        ShowClearFormula(new List<int> { baseSum }, unit, mult, score);
     }
 
     void BuildPanel()
@@ -126,15 +134,16 @@ public class LevelScorePanel : MonoBehaviour
         textRt.offsetMin = new Vector2(6f, 4f);
         textRt.offsetMax = new Vector2(-6f, -4f);
 
-        scoreLabel = textGo.AddComponent<TextMeshProUGUI>();
-        scoreLabel.alignment = TextAlignmentOptions.Center;
-        scoreLabel.fontSize = 32f;
+        scoreLabel = textGo.AddComponent<Text>();
+        scoreLabel.alignment = TextAnchor.MiddleCenter;
+        scoreLabel.fontSize = 32;
         scoreLabel.color = Color.white;
         scoreLabel.raycastTarget = false;
-        scoreLabel.enableWordWrapping = false;
-        scoreLabel.richText = false;
+        scoreLabel.horizontalOverflow = HorizontalWrapMode.Overflow;
+        scoreLabel.verticalOverflow = VerticalWrapMode.Overflow;
+        scoreLabel.supportRichText = false;
         scoreLabel.text = "0/0";
-        ApplyFont(scoreLabel);
+        ApplyOsFont(scoreLabel);
 
         BuildFormulaLabel();
     }
@@ -180,24 +189,22 @@ public class LevelScorePanel : MonoBehaviour
         textRt.offsetMin = new Vector2(6f, 4f);
         textRt.offsetMax = new Vector2(-6f, -4f);
 
-        formulaLabel = textGo.AddComponent<TextMeshProUGUI>();
-        formulaLabel.alignment = TextAlignmentOptions.Center;
-        formulaLabel.fontSize = FormulaFontSize;
-        formulaLabel.fontStyle = FontStyles.Bold;
-        formulaLabel.characterSpacing = 4f;
+        formulaLabel = textGo.AddComponent<Text>();
+        formulaLabel.alignment = TextAnchor.MiddleCenter;
+        formulaLabel.fontSize = Mathf.RoundToInt(FormulaFontSize);
+        formulaLabel.fontStyle = FontStyle.Bold;
         formulaLabel.color = FormulaTextColor;
         formulaLabel.raycastTarget = false;
-        formulaLabel.enableWordWrapping = false;
-        formulaLabel.richText = false;
-        formulaLabel.overflowMode = TextOverflowModes.Ellipsis;
+        formulaLabel.horizontalOverflow = HorizontalWrapMode.Overflow;
+        formulaLabel.verticalOverflow = VerticalWrapMode.Truncate;
+        formulaLabel.supportRichText = false;
         formulaLabel.text = "";
-        formulaLabel.outlineWidth = 0f;
-        ApplyFont(formulaLabel);
+        ApplyOsFont(formulaLabel);
 
         formulaRoot.gameObject.SetActive(false);
     }
 
-    void PlayFormulaAnim(int n, int m, int score)
+    void PlayFormulaAnim(List<int> lineBases, int unit, int mult, int score)
     {
         if (formulaRoot == null || formulaLabel == null || formulaGroup == null)
             BuildFormulaLabel();
@@ -212,10 +219,25 @@ public class LevelScorePanel : MonoBehaviour
 
         formulaRoot.gameObject.SetActive(true);
         formulaGroup.alpha = 1f;
-        formulaLabel.text = n + "×" + m;
-        formulaLabel.fontSize = FormulaFontSize * FormulaBright;
+        // 多排：3×20+5×20；单排：4×10；连消再 ×倍数
+        var sb = new System.Text.StringBuilder();
+        if (lineBases != null && lineBases.Count > 0)
+        {
+            for (int i = 0; i < lineBases.Count; i++)
+            {
+                if (i > 0) sb.Append('+');
+                sb.Append(lineBases[i]).Append('×').Append(unit);
+            }
+        }
+        else
+        {
+            sb.Append('0');
+        }
+        if (mult > 1)
+            sb.Append('×').Append(mult);
+        formulaLabel.text = sb.ToString();
+        formulaLabel.fontSize = Mathf.RoundToInt(FormulaFontSize * FormulaBright);
         formulaLabel.color = FormulaTextColor;
-        formulaLabel.alpha = 1f;
         // 仅左右放大，Y 不变；最大不超过背景（endScaleX≤1 + RectMask2D）
         formulaLabel.transform.localScale = new Vector3(startScaleX, 1f, 1f);
 
@@ -238,29 +260,15 @@ public class LevelScorePanel : MonoBehaviour
         });
     }
 
-    static void ApplyFont(TextMeshProUGUI label)
+    static void ApplyOsFont(Text label)
     {
-        LocalizationManager.ApplyFont(label, ResolveFont());
+        if (label == null) return;
+        label.font = ResolveOsFont();
     }
 
-    static TMP_FontAsset ResolveFont()
+    static Font ResolveOsFont()
     {
-        if (LocalizationManager.IsUsableTmpFont(cachedFont))
-            return cachedFont;
-
-        if (Score2Manager.Instance != null && Score2Manager.Instance.scoreText != null)
-        {
-            cachedFont = Score2Manager.Instance.scoreText.font;
-            if (LocalizationManager.IsUsableTmpFont(cachedFont))
-                return cachedFont;
-        }
-
-        cachedFont = LocalizationManager.GetChineseUiFont();
-        if (LocalizationManager.IsUsableTmpFont(cachedFont))
-            return cachedFont;
-
-        cachedFont = TMP_Settings.defaultFontAsset;
-        return cachedFont;
+        return LocalizationManager.GetCurrentOsFont(36);
     }
 
     public static RectTransform GetFillRect()
@@ -362,7 +370,7 @@ public class LevelScorePanel : MonoBehaviour
         if (scoreLabel == null) return;
 
         if (scoreLabel.font == null)
-            ApplyFont(scoreLabel);
+            ApplyOsFont(scoreLabel);
 
         int earnedScore = 0;
         int goalScore = LevelGoalUtil.GetTargetScore();

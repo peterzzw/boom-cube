@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>BOOM CUBE · 无限模式排行榜</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;800&family=Noto+Sans+SC:wght@300;500;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --void: #05070c;
+      --ink: #e8f7ff;
+      --muted: #6b8499;
+      --cyan: #00f0ff;
+      --yellow: #ffeb04;
+      --pink: #ff3d7f;
+      --line: rgba(0, 240, 255, 0.18);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      min-height: 100%;
+      background: var(--void);
+      color: var(--ink);
+      font-family: "Noto Sans SC", system-ui, sans-serif;
+      overflow-x: hidden;
+    }
+
+    .atmosphere {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+      background:
+        radial-gradient(ellipse 90% 55% at 50% -10%, rgba(0, 240, 255, 0.16), transparent 55%),
+        radial-gradient(ellipse 50% 40% at 85% 70%, rgba(255, 61, 127, 0.08), transparent 50%),
+        radial-gradient(ellipse 40% 35% at 10% 80%, rgba(255, 235, 4, 0.05), transparent 45%),
+        linear-gradient(180deg, #05070c 0%, #0a121a 45%, #05070c 100%);
+    }
+
+    .atmosphere::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background-image:
+        linear-gradient(rgba(0, 240, 255, 0.04) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(0, 240, 255, 0.04) 1px, transparent 1px);
+      background-size: 48px 48px;
+      mask-image: radial-gradient(ellipse 70% 60% at 50% 40%, #000 20%, transparent 75%);
+      animation: gridDrift 28s linear infinite;
+    }
+
+    .atmosphere::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      opacity: 0.35;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.45'/%3E%3C/svg%3E");
+      mix-blend-mode: soft-light;
+    }
+
+    @keyframes gridDrift {
+      from { transform: translateY(0); }
+      to { transform: translateY(48px); }
+    }
+
+    #cubes {
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+      pointer-events: none;
+    }
+
+    .page {
+      position: relative;
+      z-index: 2;
+      width: min(720px, 92vw);
+      margin: 0 auto;
+      padding: clamp(40px, 7vh, 80px) 0 64px;
+    }
+
+    .brand {
+      text-align: center;
+      margin-bottom: clamp(28px, 5vh, 48px);
+      animation: riseIn 0.9s cubic-bezier(0.16, 1, 0.3, 1) both;
+    }
+
+    .brand-mark {
+      display: inline-flex;
+      align-items: baseline;
+      gap: 0.35em;
+      font-family: Orbitron, sans-serif;
+      font-weight: 800;
+      font-size: clamp(2.2rem, 6.5vw, 3.8rem);
+      letter-spacing: 0.06em;
+      line-height: 1;
+      color: var(--cyan);
+      text-shadow:
+        0 0 24px rgba(0, 240, 255, 0.45),
+        0 0 60px rgba(0, 240, 255, 0.2);
+    }
+
+    .brand-mark span {
+      color: var(--yellow);
+      text-shadow:
+        0 0 18px rgba(255, 235, 4, 0.4),
+        0 0 40px rgba(255, 235, 4, 0.15);
+    }
+
+    .brand h1 {
+      margin-top: 16px;
+      font-family: Orbitron, sans-serif;
+      font-weight: 700;
+      font-size: clamp(0.9rem, 2.2vw, 1.05rem);
+      letter-spacing: 0.36em;
+      text-indent: 0.36em;
+      color: var(--ink);
+    }
+
+    .brand p {
+      margin-top: 10px;
+      font-weight: 300;
+      font-size: 0.9rem;
+      color: var(--muted);
+      letter-spacing: 0.08em;
+    }
+
+    .board {
+      position: relative;
+      border-top: 1px solid var(--line);
+      border-bottom: 1px solid var(--line);
+      background: linear-gradient(180deg, rgba(0, 240, 255, 0.03), transparent 28%);
+      animation: riseIn 1s 0.1s cubic-bezier(0.16, 1, 0.3, 1) both;
+    }
+
+    .board::before,
+    .board::after {
+      content: "";
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 1px;
+      background: linear-gradient(180deg, transparent, var(--cyan), transparent);
+      opacity: 0.35;
+    }
+    .board::before { left: 0; }
+    .board::after { right: 0; }
+
+    .board-title {
+      padding: 16px 22px 8px;
+      font-family: Orbitron, sans-serif;
+      font-size: 0.72rem;
+      letter-spacing: 0.28em;
+      color: var(--cyan);
+      text-align: center;
+    }
+
+    .col-head {
+      display: grid;
+      grid-template-columns: 72px 1fr 120px;
+      gap: 8px;
+      padding: 10px 22px 12px;
+      font-family: Orbitron, sans-serif;
+      font-size: 0.62rem;
+      letter-spacing: 0.22em;
+      color: var(--muted);
+      border-bottom: 1px solid rgba(0, 240, 255, 0.1);
+    }
+
+    .list-wrap {
+      max-height: min(50vh, 520px);
+      overflow-y: auto;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(0, 240, 255, 0.35) transparent;
+    }
+
+    .list-wrap::-webkit-scrollbar { width: 6px; }
+    .list-wrap::-webkit-scrollbar-thumb { background: rgba(0, 240, 255, 0.3); }
+
+    .row {
+      display: grid;
+      grid-template-columns: 72px 1fr 120px;
+      gap: 8px;
+      align-items: center;
+      padding: 14px 22px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+      transition: background 0.3s, transform 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+      animation: rowIn 0.65s cubic-bezier(0.16, 1, 0.3, 1) both;
+    }
+
+    .row:last-child { border-bottom: none; }
+
+    .row:hover {
+      background: rgba(0, 240, 255, 0.06);
+      transform: translateX(6px);
+    }
+
+    .row.top1 { background: linear-gradient(90deg, rgba(255, 235, 4, 0.1), transparent 55%); }
+    .row.top2 { background: linear-gradient(90deg, rgba(0, 240, 255, 0.08), transparent 50%); }
+    .row.top3 { background: linear-gradient(90deg, rgba(255, 61, 127, 0.07), transparent 50%); }
+    .row.me-in-list {
+      outline: 1px solid rgba(255, 235, 4, 0.35);
+      outline-offset: -1px;
+      background: rgba(255, 235, 4, 0.06);
+    }
+
+    .rank {
+      font-family: Orbitron, sans-serif;
+      font-weight: 700;
+      font-size: 1.2rem;
+      color: var(--muted);
+    }
+
+    .row.top1 .rank {
+      color: var(--yellow);
+      text-shadow: 0 0 16px rgba(255, 235, 4, 0.5);
+      animation: pulseGlow 2.4s ease-in-out infinite;
+    }
+    .row.top2 .rank { color: var(--cyan); }
+    .row.top3 .rank { color: var(--pink); }
+
+    .player {
+      font-weight: 700;
+      font-size: 1.02rem;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .score {
+      font-family: Orbitron, sans-serif;
+      font-weight: 700;
+      font-size: 1.1rem;
+      color: var(--cyan);
+      text-align: right;
+    }
+
+    .row.top1 .score { color: var(--yellow); }
+
+    .divider {
+      height: 1px;
+      margin: 0;
+      border: none;
+      background: linear-gradient(90deg, transparent, rgba(0, 240, 255, 0.45), transparent);
+    }
+
+    .me {
+      padding: 22px 22px 24px;
+      text-align: center;
+      animation: riseIn 1s 0.18s cubic-bezier(0.16, 1, 0.3, 1) both;
+    }
+
+    .me-line {
+      font-size: 1.08rem;
+      font-weight: 500;
+      letter-spacing: 0.06em;
+      line-height: 1.95;
+    }
+
+    .me-line strong {
+      font-family: Orbitron, sans-serif;
+      font-weight: 700;
+      margin-left: 0.4em;
+      color: var(--yellow);
+      text-shadow: 0 0 14px rgba(255, 235, 4, 0.35);
+    }
+
+    .me-line.score strong {
+      color: var(--cyan);
+      text-shadow: 0 0 14px rgba(0, 240, 255, 0.35);
+    }
+
+    .foot {
+      margin-top: 22px;
+      text-align: center;
+      font-size: 0.75rem;
+      color: var(--muted);
+      letter-spacing: 0.1em;
+    }
+
+    @keyframes riseIn {
+      from { opacity: 0; transform: translateY(28px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    @keyframes rowIn {
+      from { opacity: 0; transform: translateY(14px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    @keyframes pulseGlow {
+      0%, 100% { text-shadow: 0 0 12px rgba(255, 235, 4, 0.35); }
+      50% { text-shadow: 0 0 28px rgba(255, 235, 4, 0.75); }
+    }
+
+    @media (max-width: 520px) {
+      .col-head, .row { grid-template-columns: 56px 1fr 88px; padding-left: 14px; padding-right: 14px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="atmosphere" aria-hidden="true"></div>
+  <canvas id="cubes" aria-hidden="true"></canvas>
+
+  <main class="page">
+    <header class="brand">
+      <div class="brand-mark">BOOM <span>CUBE</span></div>
+      <h1>GLOBAL LEADERBOARD</h1>
+      <p>无限模式 · 全球前 20</p>
+    </header>
+
+    <section class="board" aria-label="全球排行榜">
+      <div class="board-title">全球排行榜</div>
+      <div class="col-head">
+        <div>RANK</div>
+        <div>PLAYER</div>
+        <div style="text-align:right">SCORE</div>
+      </div>
+      <div class="list-wrap">
+        <div id="rows"></div>
+      </div>
+      <hr class="divider" />
+      <div class="me">
+        <div class="me-line">我的排名：<strong id="myRank">#87</strong></div>
+        <div class="me-line score">我的分数：<strong id="myScore">985</strong></div>
+      </div>
+    </section>
+
+    <p class="foot">DEMO · 接入 Steam 后替换真实数据</p>
+  </main>
+
+  <script>
+    const NAMES = [
+      "AAA","BBB","CCC","DDD","EEE","FFF","GGG","HHH","III","JJJ",
+      "KKK","LLL","MMM","NNN","OOO","PPP","QQQ","RRR","SSS","TTT",
+    ];
+
+    const TOP20 = NAMES.map((name, i) => ({
+      rank: i + 1,
+      name,
+      score: Math.max(1234, 9999 - i * 380 - ((i * 41) % 70)),
+      isMe: false,
+    }));
+
+    const ME = { rank: 87, score: 985, name: "你自己" };
+
+    const rowsEl = document.getElementById("rows");
+
+    function escapeHtml(s) {
+      return String(s)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function render() {
+      rowsEl.innerHTML = TOP20.map((e, i) => {
+        const top = e.rank <= 3 ? ` top${e.rank}` : "";
+        const meCls = e.isMe ? " me-in-list" : "";
+        const rankStr = String(e.rank).padStart(2, "0");
+        return `
+          <article class="row${top}${meCls}" style="animation-delay:${0.04 + i * 0.035}s">
+            <div class="rank">#${rankStr}</div>
+            <div class="player">${escapeHtml(e.name)}</div>
+            <div class="score">${e.score.toLocaleString()}</div>
+          </article>`;
+      }).join("");
+
+      document.getElementById("myRank").textContent = "#" + ME.rank;
+      document.getElementById("myScore").textContent = ME.score.toLocaleString();
+    }
+
+    render();
+
+    (function () {
+      const canvas = document.getElementById("cubes");
+      const ctx = canvas.getContext("2d");
+      let w, h, dpr, cubes;
+
+      function resize() {
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        w = window.innerWidth;
+        h = window.innerHeight;
+        canvas.width = w * dpr;
+        canvas.height = h * dpr;
+        canvas.style.width = w + "px";
+        canvas.style.height = h + "px";
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+
+      function spawn() {
+        const n = Math.floor(Math.min(26, w / 42));
+        cubes = Array.from({ length: n }, () => ({
+          x: Math.random() * w,
+          y: Math.random() * h,
+          z: 0.3 + Math.random() * 0.7,
+          s: 6 + Math.random() * 18,
+          vx: (Math.random() - 0.5) * 0.25,
+          vy: -0.15 - Math.random() * 0.35,
+          rot: Math.random() * Math.PI,
+          vr: (Math.random() - 0.5) * 0.01,
+          c: Math.random() > 0.72 ? "#ffeb04" : Math.random() > 0.5 ? "#00f0ff" : "rgba(232,247,255,0.35)",
+        }));
+      }
+
+      function drawCube(c) {
+        const size = c.s * c.z;
+        ctx.save();
+        ctx.translate(c.x, c.y);
+        ctx.rotate(c.rot);
+        ctx.globalAlpha = 0.15 + c.z * 0.35;
+        ctx.strokeStyle = c.c;
+        ctx.lineWidth = 1.2;
+        ctx.strokeRect(-size / 2, -size / 2, size, size);
+        ctx.beginPath();
+        ctx.moveTo(-size / 2, -size / 2);
+        ctx.lineTo(-size / 2 + size * 0.28, -size / 2 - size * 0.22);
+        ctx.lineTo(size / 2 + size * 0.28, -size / 2 - size * 0.22);
+        ctx.lineTo(size / 2, -size / 2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(size / 2, -size / 2);
+        ctx.lineTo(size / 2 + size * 0.28, -size / 2 - size * 0.22);
+        ctx.lineTo(size / 2 + size * 0.28, size / 2 - size * 0.22);
+        ctx.lineTo(size / 2, size / 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      function tick() {
+        ctx.clearRect(0, 0, w, h);
+        for (const c of cubes) {
+          c.x += c.vx * c.z;
+          c.y += c.vy * c.z;
+          c.rot += c.vr;
+          if (c.y < -40) { c.y = h + 40; c.x = Math.random() * w; }
+          if (c.x < -40) c.x = w + 40;
+          if (c.x > w + 40) c.x = -40;
+          drawCube(c);
+        }
+        requestAnimationFrame(tick);
+      }
+
+      resize();
+      spawn();
+      tick();
+      window.addEventListener("resize", () => { resize(); spawn(); });
+    })();
+  </script>
+</body>
+</html>

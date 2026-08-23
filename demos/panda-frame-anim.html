@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>熊猫悠闲 · 帧动画（37 帧）</title>
+  <style>
+    :root {
+      --bg: #ebe6dc;
+      --ink: #1a1714;
+      --muted: #6a6258;
+      --card: #fffdf8;
+      --line: #d4cbc0;
+      --accent: #3d6b4f;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 20px 16px 48px;
+    }
+    h1 { margin: 0; font-size: 1.2rem; font-weight: 600; }
+    .sub {
+      margin: 6px 0 18px;
+      color: var(--muted);
+      font-size: 0.88rem;
+      text-align: center;
+    }
+    .player {
+      width: min(92vw, 720px);
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 14px;
+      box-shadow: 0 12px 40px rgba(0,0,0,0.08);
+    }
+    .stage {
+      width: 100%;
+      aspect-ratio: 1;
+      background: #f3efe6;
+      border-radius: 10px;
+      overflow: hidden;
+      display: grid;
+      place-items: center;
+    }
+    .stage img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      user-select: none;
+      pointer-events: none;
+    }
+    .meta {
+      display: flex;
+      justify-content: space-between;
+      margin-top: 10px;
+      font-size: 0.9rem;
+    }
+    .meta strong { color: var(--accent); }
+    .meta span { color: var(--muted); }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      justify-content: center;
+      margin-top: 12px;
+    }
+    button {
+      border: 1px solid var(--line);
+      background: var(--card);
+      color: var(--ink);
+      padding: 9px 14px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 0.9rem;
+    }
+    button:hover { border-color: var(--accent); }
+    button.primary {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+    }
+    label.row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--muted);
+      font-size: 0.88rem;
+      margin-top: 12px;
+      justify-content: center;
+    }
+    input[type="range"] { width: min(240px, 50vw); }
+    .strip-wrap {
+      width: min(96vw, 960px);
+      margin-top: 16px;
+      max-height: 280px;
+      overflow: auto;
+      padding: 4px;
+    }
+    .strip {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
+      gap: 4px;
+    }
+    .chip {
+      background: var(--card);
+      border: 2px solid transparent;
+      border-radius: 6px;
+      padding: 2px;
+      cursor: pointer;
+      text-align: center;
+    }
+    .chip.on { border-color: var(--accent); }
+    .chip.key { box-shadow: inset 0 0 0 1px rgba(61,107,79,0.4); }
+    .chip img {
+      width: 100%;
+      aspect-ratio: 1;
+      object-fit: contain;
+      background: #f3efe6;
+      border-radius: 3px;
+      display: block;
+    }
+    .chip span {
+      display: block;
+      font-size: 0.55rem;
+      color: var(--muted);
+      font-family: ui-monospace, Consolas, monospace;
+    }
+    .legend {
+      width: min(92vw, 720px);
+      margin-top: 12px;
+      color: var(--muted);
+      font-size: 0.82rem;
+      line-height: 1.55;
+    }
+    .load {
+      color: var(--muted);
+      font-size: 0.85rem;
+      margin-top: 8px;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <h1>熊猫悠闲 · 帧动画（37 帧）</h1>
+  <p class="sub">在 18 帧基础上又插了一层中间帧 · 打盹段加长呼吸</p>
+
+  <div class="player">
+    <div class="stage"><img id="frame" alt="frame" /></div>
+    <div class="meta">
+      <strong id="label">加载中…</strong>
+      <span id="info">—</span>
+    </div>
+    <div class="controls">
+      <button type="button" class="primary" id="btnPlay">暂停</button>
+      <button type="button" id="btnPrev">上一帧</button>
+      <button type="button" id="btnNext">下一帧</button>
+      <button type="button" id="btnReset">开头</button>
+    </div>
+    <label class="row">
+      速度 <span id="fpsVal">10</span> fps
+      <input type="range" id="fps" min="4" max="20" value="10" />
+    </label>
+    <div class="load" id="load">正在预加载帧…</div>
+  </div>
+
+  <div class="strip-wrap"><div class="strip" id="strip"></div></div>
+  <p class="legend">
+    共 37 帧循环。关键帧大约在：00 idle · 08 sway · 16 doze · 29 look。<br />
+    文件：<code>demos/panda-keyframes/play_00.png</code> … <code>play_36.png</code>
+  </p>
+
+  <script>
+    const FRAME_COUNT = 37;
+    const keyIdx = new Set([0, 8, 16, 29]);
+    const frames = [];
+    for (let i = 0; i < FRAME_COUNT; i++) {
+      const id = String(i).padStart(2, "0");
+      frames.push({
+        src: `panda-keyframes/play_${id}.png`,
+        name: `play_${id}`,
+      });
+    }
+
+    let i = 0;
+    let playing = true;
+    let fps = 10;
+    let acc = 0;
+    let last = performance.now();
+    let ready = false;
+
+    const img = document.getElementById("frame");
+    const label = document.getElementById("label");
+    const info = document.getElementById("info");
+    const strip = document.getElementById("strip");
+    const btnPlay = document.getElementById("btnPlay");
+    const loadEl = document.getElementById("load");
+
+    frames.forEach((f, idx) => {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "chip" + (keyIdx.has(idx) ? " key" : "");
+      chip.innerHTML = `<img src="${f.src}" alt="" loading="lazy" /><span>${String(idx).padStart(2, "0")}</span>`;
+      chip.addEventListener("click", () => {
+        playing = false;
+        btnPlay.textContent = "播放";
+        btnPlay.classList.remove("primary");
+        jump(idx);
+      });
+      strip.appendChild(chip);
+    });
+
+    function jump(n) {
+      i = (n + frames.length) % frames.length;
+      paint();
+    }
+
+    function paint() {
+      if (!ready) return;
+      img.src = frames[i].src;
+      label.textContent = frames[i].name;
+      info.textContent = `${i} / ${frames.length - 1}`;
+      strip.querySelectorAll(".chip").forEach((el, idx) => {
+        el.classList.toggle("on", idx === i);
+      });
+    }
+
+    function tick(now) {
+      const dt = (now - last) / 1000;
+      last = now;
+      if (ready && playing) {
+        acc += dt;
+        const step = 1 / fps;
+        while (acc >= step) {
+          acc -= step;
+          i = (i + 1) % frames.length;
+          paint();
+        }
+      }
+      requestAnimationFrame(tick);
+    }
+
+    btnPlay.addEventListener("click", () => {
+      playing = !playing;
+      btnPlay.textContent = playing ? "暂停" : "播放";
+      btnPlay.classList.toggle("primary", playing);
+    });
+    document.getElementById("btnPrev").addEventListener("click", () => {
+      playing = false;
+      btnPlay.textContent = "播放";
+      btnPlay.classList.remove("primary");
+      jump(i - 1);
+    });
+    document.getElementById("btnNext").addEventListener("click", () => {
+      playing = false;
+      btnPlay.textContent = "播放";
+      btnPlay.classList.remove("primary");
+      jump(i + 1);
+    });
+    document.getElementById("btnReset").addEventListener("click", () => jump(0));
+    document.getElementById("fps").addEventListener("input", (e) => {
+      fps = Number(e.target.value);
+      document.getElementById("fpsVal").textContent = String(fps);
+    });
+    window.addEventListener("keydown", (e) => {
+      if (e.code === "Space") {
+        e.preventDefault();
+        btnPlay.click();
+      } else if (e.key === "ArrowLeft") document.getElementById("btnPrev").click();
+      else if (e.key === "ArrowRight") document.getElementById("btnNext").click();
+    });
+
+    let loaded = 0;
+    frames.forEach((f) => {
+      const pre = new Image();
+      pre.onload = pre.onerror = () => {
+        loaded += 1;
+        loadEl.textContent = `预加载 ${loaded}/${FRAME_COUNT}`;
+        if (loaded >= FRAME_COUNT) {
+          ready = true;
+          loadEl.textContent = `已加载 ${FRAME_COUNT} 帧`;
+          paint();
+        }
+      };
+      pre.src = f.src;
+    });
+
+    requestAnimationFrame(tick);
+  </script>
+</body>
+</html>

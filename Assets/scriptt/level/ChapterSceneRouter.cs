@@ -4,7 +4,7 @@ using UnityEngine;
 
 /// <summary>
 /// 按章节解析环境场景索引。
-/// 第一章用 LevelConfig.scene；第二章第 1 关（11）与原第 5 关相同用 scenes[1]=house；
+/// 第一章用 LevelConfig.scene；第二章前三关（11–13）与原第 5 关相同用 scenes[1]=house；
 /// 其余第二章关仍走配置（随后气氛可藏 house4）。
 /// </summary>
 public static class ChapterSceneRouter
@@ -15,7 +15,7 @@ public static class ChapterSceneRouter
     public static int ResolveSceneIndex(int levelIndex, int configScene)
     {
         // 静图轮换关：强制与原第 5 关同一套 house 节点
-        if (levelIndex == ChapterUtil.Chapter2FirstLevelId)
+        if (ChapterUtil.PlaysLikeChapter2FirstLevel(levelIndex))
             return PhotoCycleSceneIndex;
         return configScene;
     }

@@ -12,6 +12,13 @@ public class BlockController : MonoBehaviour
 
         if (explosion == null)
         {
+            Transform boom = GameUtils.GetBoomVisualRoot(transform);
+            if (boom != null)
+                explosion = boom.GetComponent<CubeExplosion>();
+        }
+
+        if (explosion == null)
+        {
             for (int i = 0; i < 3; i++)
             {
                 string name = i == 0 ? GameUtils.Chapter1Level3BlockVisualNodeName
@@ -32,8 +39,6 @@ public class BlockController : MonoBehaviour
     {
         GameUtils.ShowBlockVisual(transform);
         if (explosion != null)
-        {
             explosion.Explode();
-        }
     }
 }

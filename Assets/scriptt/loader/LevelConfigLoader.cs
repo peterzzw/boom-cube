@@ -44,6 +44,34 @@ public class LevelConfigLoader : MonoBehaviour
             }
             Debug.Log($"[LevelConfigLoader] 加载 {pack.name}，累计关卡数={levelMap.Count}");
         }
+
+        EnsureChapter3Levels();
+    }
+
+    /// <summary>第三章 21–30 共用第 21 关模板；JSON 里已有的关（如第 22 关躺地 50%）不覆盖。</summary>
+    void EnsureChapter3Levels()
+    {
+        if (!levelMap.TryGetValue(ChapterUtil.Chapter3FirstLevelId, out LevelConfig template) || template == null)
+            return;
+
+        string json = JsonUtility.ToJson(template);
+        for (int id = ChapterUtil.Chapter3FirstLevelId; id <= 30; id++)
+        {
+            if (levelMap.TryGetValue(id, out LevelConfig existing)
+                && existing != null
+                && existing.difficultyObject != null
+                && existing.difficultyObject.paramsData != null
+                && existing.difficultyObject.paramsData.shapeProbability != null
+                && existing.difficultyObject.paramsData.shapeProbability.Length >= 3)
+                continue;
+            LevelConfig copy = JsonUtility.FromJson<LevelConfig>(json);
+            if (copy == null)
+                continue;
+            copy.levelId = id;
+            copy.num = ((id - 1) % ChapterUtil.LevelsPerChapter + 1).ToString();
+            levelMap[id] = copy;
+            Debug.Log($"[LevelConfigLoader] 补全第三章关卡 levelId={id}");
+        }
     }
 
     public LevelConfig GetLevel(int levelId)

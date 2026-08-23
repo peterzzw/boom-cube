@@ -10,7 +10,7 @@ public class LocalizedButtonText : MonoBehaviour
     private void OnEnable()
     {
         // 找到子节点 TextMeshProUGUI
-        textComponent = GetComponentInChildren<TextMeshProUGUI>();
+        textComponent = GetComponentInChildren<TextMeshProUGUI>(true);
         LocalizationManager.OnLanguageChanged += UpdateText;
         UpdateText();
     }
@@ -20,15 +20,24 @@ public class LocalizedButtonText : MonoBehaviour
         LocalizationManager.OnLanguageChanged -= UpdateText;
     }
 
+    public void RefreshText()
+    {
+        if (textComponent == null)
+            textComponent = GetComponentInChildren<TextMeshProUGUI>(true);
+        UpdateText();
+    }
+
     private void UpdateText()
     {
-        if (textComponent != null)
-        {
-            // 切换文本内容
-            textComponent.text = LocalizationManager.GetText(localizationKey);
+        if (textComponent == null)
+            textComponent = GetComponentInChildren<TextMeshProUGUI>(true);
+        if (textComponent == null)
+            return;
 
-            // 切换对应字体（同步材质，避免 TMP fallback NRE）
-            LocalizationManager.ApplyFont(textComponent, LocalizationManager.GetCurrentFont());
-        }
+        string text = LocalizationManager.GetText(localizationKey);
+        TMP_FontAsset font = LocalizationManager.GetCurrentFont();
+        if (font == null)
+            font = LocalizationManager.GetChineseUiFont();
+        LocalizationManager.SafeSetText(textComponent, text, font);
     }
 }

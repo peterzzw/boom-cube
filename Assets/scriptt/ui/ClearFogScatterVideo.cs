@@ -16,6 +16,8 @@ public class ClearFogScatterVideo : MonoBehaviour
 {
     const string FileName = "clear_fog_scatter.mp4";
     const string CacheName = "boomcube_clear_fog_scatter.mp4";
+    const string FileNameLevel3 = "chapter1_level3.mp4";
+    const string CacheNameLevel3 = "boomcube_chapter1_level3.mp4";
 
     const float StartTime = 1f;
     /// <summary>得分比例 ≥ 此值进入高潮循环（对应目标分 60%）。</summary>
@@ -317,7 +319,11 @@ public class ClearFogScatterVideo : MonoBehaviour
                 quadMr.material = mat;
             }
         }
-        if (!ready)
+        string needed = GetPlayPath();
+        bool fileChanged = !string.IsNullOrEmpty(needed)
+            && !string.IsNullOrEmpty(playUrl)
+            && !string.Equals(playUrl, needed, System.StringComparison.OrdinalIgnoreCase);
+        if (!ready || fileChanged)
             SetupHoldAtStart();
         else
         {
@@ -406,9 +412,7 @@ public class ClearFogScatterVideo : MonoBehaviour
     void EnsureUnlitDisplayMaterial()
     {
         if (mat != null) return;
-        Shader sh = Shader.Find("Universal Render Pipeline/Unlit");
-        if (sh == null) sh = Shader.Find("Custom/UnlitTextureNoFog");
-        if (sh == null) sh = Shader.Find("Unlit/Texture");
+        Shader sh = PlayerShaderUtil.GetUrpLit();
         if (sh == null) sh = Shader.Find("Sprites/Default");
         if (sh == null) return;
         mat = new Material(sh) { name = "StaticBackdrop_Unlit" };
@@ -422,13 +426,9 @@ public class ClearFogScatterVideo : MonoBehaviour
         blackMat = Resources.Load<Material>("Materials/fiveblack");
         if (blackMat == null)
         {
-            // Assets/Materials 不在 Resources 时走运行时
-            Shader sh = Shader.Find("Universal Render Pipeline/Unlit");
-            if (sh == null) sh = Shader.Find("Unlit/Color");
-            if (sh == null) sh = Shader.Find("Sprites/Default");
-            if (sh == null) sh = Shader.Find("Standard");
-            blackMat = new Material(sh);
-            blackMat.name = "Level1SolidBlack";
+            blackMat = PlayerShaderUtil.NewColorMat(Color.black, "Level1SolidBlack");
+            if (blackMat == null)
+                return;
         }
         else
         {
@@ -442,6 +442,9 @@ public class ClearFogScatterVideo : MonoBehaviour
             blackMat.SetColor("_Color", Color.black);
         if (blackMat.HasProperty("_EmissionColor"))
             blackMat.SetColor("_EmissionColor", Color.black);
+        var lit = PlayerShaderUtil.GetUrpLit();
+        if (lit != null)
+            blackMat.shader = lit;
     }
 
     void ResetProgressInternal()
@@ -549,11 +552,8 @@ public class ClearFogScatterVideo : MonoBehaviour
 
         if (mat == null)
         {
-            Shader sh = Shader.Find("Universal Render Pipeline/Unlit");
-            if (sh == null) sh = Shader.Find("Unlit/Texture");
-            if (sh == null) sh = Shader.Find("Sprites/Default");
-            mat = new Material(sh);
-            mat.name = "Video As Texture";
+            mat = PlayerShaderUtil.NewTextureMat(rt, "VideoAsTexture");
+            if (mat == null) return;
         }
 
         ApplyVideoTex(rt);
@@ -577,16 +577,36 @@ public class ClearFogScatterVideo : MonoBehaviour
         player.renderMode = VideoRenderMode.RenderTexture;
         player.targetTexture = rt;
         player.source = VideoSource.Url;
+        if (player.isPlaying) player.Pause();
         player.url = path;
         playUrl = path;
+        InvalidateStandbyPlayer();
 
         player.prepareCompleted -= OnPrepared;
         player.errorReceived -= OnError;
         player.prepareCompleted += OnPrepared;
         player.errorReceived += OnError;
 
+        ready = false;
         Debug.Log("[ClearFogScatterVideo] Prepare hold@1s " + path);
         player.Prepare();
+    }
+
+    void InvalidateStandbyPlayer()
+    {
+        standbyReady = false;
+        standbyPreparing = false;
+        if (standbyPrepRoutine != null)
+        {
+            StopCoroutine(standbyPrepRoutine);
+            standbyPrepRoutine = null;
+        }
+        if (playerB != null)
+        {
+            if (playerB.isPlaying) playerB.Stop();
+            Destroy(playerB);
+            playerB = null;
+        }
     }
 
     VideoPlayer CreatePlayer(RenderTexture target)
@@ -953,29 +973,63 @@ public class ClearFogScatterVideo : MonoBehaviour
         return quadMr != null;
     }
 
+    static bool UsesLevel3Video =>
+        !EndlessMode.Active && ChapterUtil.IsChapter1 && StatusContant.levelIndex == 3;
+
+    static string CurrentFileName => UsesLevel3Video ? FileNameLevel3 : FileName;
+
+    static string CurrentCacheName => UsesLevel3Video ? CacheNameLevel3 : CacheName;
+
     static string GetPlayPath()
     {
-        string src = null;
-        string a = Path.Combine(Application.streamingAssetsPath, FileName);
-        if (File.Exists(a) && new FileInfo(a).Length > 1024) src = a;
+        string fileName = CurrentFileName;
+        string src = FindVideoFile(fileName);
+        if (src == null && UsesLevel3Video)
+            src = FindVideoFile("chapter1_level3.mp4");
+        if (src == null && !UsesLevel3Video)
+            src = FindVideoFile("clear_fog_scatter.mp4");
         if (src == null)
         {
-            string b = Path.Combine(Application.dataPath, "videos", FileName);
-            if (File.Exists(b) && new FileInfo(b).Length > 1024) src = b;
+            Debug.LogError("[ClearFogScatterVideo] 找不到视频 " + fileName
+                + " streaming=" + Application.streamingAssetsPath
+                + " data=" + Application.dataPath);
+            return null;
         }
-        if (src == null) return null;
 
-        string dst = Path.Combine(Path.GetTempPath(), CacheName);
-        try
+        Debug.Log("[ClearFogScatterVideo] 使用视频 " + src);
+        return ToVideoUrl(src);
+    }
+
+    static string FindVideoFile(string fileName)
+    {
+        if (string.IsNullOrEmpty(fileName)) return null;
+        string[] roots =
         {
-            if (!File.Exists(dst) || new FileInfo(dst).Length != new FileInfo(src).Length)
-                File.Copy(src, dst, true);
-            return dst;
-        }
-        catch
+            Application.streamingAssetsPath,
+            Path.Combine(Application.dataPath, "StreamingAssets"),
+            Path.Combine(Application.dataPath, "videos"),
+            Path.Combine(Directory.GetParent(Application.dataPath)?.FullName ?? "", "StreamingAssets"),
+        };
+        for (int i = 0; i < roots.Length; i++)
         {
-            return src;
+            if (string.IsNullOrEmpty(roots[i])) continue;
+            string p = Path.Combine(roots[i], fileName);
+            if (File.Exists(p) && new FileInfo(p).Length > 1024)
+                return p;
         }
+        return null;
+    }
+
+    static string ToVideoUrl(string path)
+    {
+        if (string.IsNullOrEmpty(path)) return path;
+        if (path.Contains("://")) return path;
+        string n = path.Replace("\\", "/");
+        if (n.Length >= 2 && n[1] == ':')
+            return "file:///" + n;
+        if (!n.StartsWith("/"))
+            n = "/" + n;
+        return "file://" + n;
     }
 
     void OnDestroy()

@@ -8,9 +8,18 @@ public class LocalizedText : MonoBehaviour
 
     private TextMeshProUGUI textComponent;
 
+    static TextMeshProUGUI ResolveTmp(Component host)
+    {
+        if (host == null) return null;
+        var tmp = host.GetComponent<TextMeshProUGUI>();
+        if (tmp == null)
+            tmp = host.GetComponentInChildren<TextMeshProUGUI>(true);
+        return tmp;
+    }
+
     private void OnEnable()
     {
-        textComponent = GetComponent<TextMeshProUGUI>();
+        textComponent = ResolveTmp(this);
         LocalizationManager.OnLanguageChanged += UpdateText;
         UpdateText();
     }
@@ -24,7 +33,7 @@ public class LocalizedText : MonoBehaviour
     public void RefreshText()
     {
         if (textComponent == null)
-            textComponent = GetComponent<TextMeshProUGUI>();
+            textComponent = ResolveTmp(this);
         UpdateText();
     }
 

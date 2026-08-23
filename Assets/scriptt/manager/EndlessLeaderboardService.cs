@@ -13,23 +13,29 @@ public class EndlessScoreEntry
 {
     public string playerName;
     public int score;
+    /// <summary>本局游玩秒数（整数）。</summary>
+    public int playSeconds;
     public long unixTime;
 }
 
 /// <summary>
-/// 无限模式排行榜：本地存档 + 可选 HTTP 上传。
-/// 未配置 RemoteSubmitUrl 时仅写本地；配置后异步 POST JSON。
+/// 无限模式排行榜：本地存档 + Steam（优先）+ 可选 HTTP。
+/// Steam 不可用时回落本地；RemoteSubmitUrl 仍可选。
 /// </summary>
 public static class EndlessLeaderboardService
 {
     const string PlayerNameKey = "EndlessPlayerName";
-    const int MaxEntries = 10;
+    const int MaxEntries = 20;
 
     /// <summary>可选：成绩上传地址。空则只写本地排行榜。</summary>
     public static string RemoteSubmitUrl = "";
 
     public static string GetPlayerName()
     {
+        string steamName = SteamEndlessLeaderboard.GetSteamPersonaName();
+        if (!string.IsNullOrWhiteSpace(steamName))
+            return steamName.Trim();
+
         string n = PlayerPrefs.GetString(PlayerNameKey, "");
         if (!string.IsNullOrWhiteSpace(n))
             return n.Trim();
@@ -60,7 +66,10 @@ public static class EndlessLeaderboardService
     /// <summary>
     /// 上传/记入排行榜。返回本成绩在榜中的名次（1-based）；失败返回 0。
     /// </summary>
-    public static int Submit(int score, string playerName = null)
+    public static int Submit(int score, string playerName = null) =>
+        Submit(score, 0, playerName);
+
+    public static int Submit(int score, int playSeconds, string playerName = null)
     {
         if (SaveManager.CurrentData == null)
             SaveManager.CurrentData = new SaveData();
@@ -69,6 +78,8 @@ public static class EndlessLeaderboardService
         score = Mathf.Max(0, score);
         if (score <= 0)
             return 0;
+
+        playSeconds = Mathf.Max(0, playSeconds);
 
         if (string.IsNullOrWhiteSpace(playerName))
             playerName = GetPlayerName();
@@ -81,6 +92,7 @@ public static class EndlessLeaderboardService
         {
             playerName = playerName.Trim(),
             score = score,
+            playSeconds = playSeconds,
             unixTime = DateTimeOffset.UtcNow.ToUnixTimeSeconds()
         };
         SaveManager.CurrentData.endlessEntries.Add(entry);
@@ -192,7 +204,10 @@ public static class EndlessLeaderboardService
     }
 
     /// <summary>可选远程上传；无 URL 时立刻结束。</summary>
-    public static IEnumerator UploadRemoteCoroutine(int score, string playerName, Action<bool, string> onDone)
+    public static IEnumerator UploadRemoteCoroutine(int score, string playerName, Action<bool, string> onDone) =>
+        UploadRemoteCoroutine(score, 0, playerName, onDone);
+
+    public static IEnumerator UploadRemoteCoroutine(int score, int playSeconds, string playerName, Action<bool, string> onDone)
     {
         if (string.IsNullOrEmpty(RemoteSubmitUrl))
         {
@@ -204,6 +219,7 @@ public static class EndlessLeaderboardService
         {
             playerName = playerName,
             score = score,
+            playSeconds = Mathf.Max(0, playSeconds),
             unixTime = DateTimeOffset.UtcNow.ToUnixTimeSeconds()
         });
 
@@ -217,5 +233,16 @@ public static class EndlessLeaderboardService
             bool ok = req.result == UnityWebRequest.Result.Success;
             onDone?.Invoke(ok, ok ? req.downloadHandler.text : req.error);
         }
+    }
+
+    /// <summary>把秒数格式化成 mm:ss 或 h:mm:ss。</summary>
+    public static string FormatPlayTime(int seconds)
+    {
+        seconds = Mathf.Max(0, seconds);
+        int h = seconds / 3600;
+        int m = (seconds % 3600) / 60;
+        int s = seconds % 60;
+        if (h > 0) return $"{h}:{m:00}:{s:00}";
+        return $"{m:00}:{s:00}";
     }
 }

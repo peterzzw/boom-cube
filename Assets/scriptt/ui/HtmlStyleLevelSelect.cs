@@ -255,19 +255,19 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         string.IsNullOrEmpty(value) || value == key;
 
     static readonly string[] ChapterTitleZh =
-        { "第一章:冷启动", "第二章:能量流", "第三章:加速段", "第四章:信号噪声", "第五章:能量过载" };
+        { "第一章:冷启动", "第二章:能量流", "第三章:加速段", "第四章:准确狙击", "第五章:资源枯萎" };
     static readonly string[] ChapterTitleEn =
-        { "Chapter 1: Cold Start", "Chapter 2: Energy Flow", "Chapter 3: Acceleration", "Chapter 4: Signal Noise", "Chapter 5: Overload" };
+        { "Chapter 1: Cold Start", "Chapter 2: Energy Flow", "Chapter 3: Acceleration", "Chapter 4: Precision Snipe", "Chapter 5: Withering Resources" };
     static readonly string[] ChapterShortZh =
-        { "冷启动", "能量流", "加速段", "信号噪声", "能量过载" };
+        { "冷启动", "能量流", "加速段", "准确狙击", "资源枯萎" };
     static readonly string[] ChapterShortEn =
-        { "Cold Start", "Energy Flow", "Acceleration", "Signal Noise", "Overload" };
+        { "Cold Start", "Energy Flow", "Acceleration", "Precision Snipe", "Withering Resources" };
     static readonly string[] ChapterDisZh =
-        { "冷启动阶段，熟悉基础操作。", "能量流动，开始连锁消除。", "节奏加快，考验反应。", "干扰增加，考验策略。", "能量过载，完成最终挑战。" };
+        { "冷启动阶段，熟悉基础操作。", "能量流动，开始连锁消除。", "节奏加快，考验反应。", "规定时间内消除目标方块。", "有限的方块数量去消除固定方块或者规定的分数。" };
     static readonly string[] ChapterTipZh =
-        { "熟悉移动、旋转与凑满消除。", "利用连击把能量条推满。", "下落更快，抓住短窗口连消。", "杂色干扰更多，优先规划形状。", "高压节奏下坚持到过载顶点。" };
+        { "熟悉移动、旋转与凑满消除。", "倒计时前请完成新的消除", "规定时间内完成分数", "规定时间内消除目标方块", "有限的方块数量去消除固定方块或者规定的分数" };
     static readonly string[] ChapterTipEn =
-        { "Learn move, rotate, and fill-to-clear.", "Use combos to fill the energy bar.", "Faster drops — catch short clear windows.", "More noise colors — plan shapes first.", "Hold on under high pressure to the peak." };
+        { "Learn move, rotate, and fill-to-clear.", "Complete a new clear before the countdown.", "Reach the target score within the time limit.", "Clear the target blocks within the time limit.", "Use limited blocks to clear fixed targets or reach the score." };
 
     static void CacheFonts()
     {
@@ -359,12 +359,9 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         overlay.SetActive(true);
         overlay.transform.SetAsLastSibling();
 
-        int cleared = SaveManager.GetMaxUnlockedLevel();
-        int focus = Mathf.Clamp(cleared + 1, 1, 50);
-        if (cleared <= 0) focus = 1;
-        chapterIndex = (focus - 1) / 10;
-        levelIndex = (focus - 1) % 10;
-        theme = ChapterTint[chapterIndex % ChapterTint.Length];
+        chapterIndex = 0;
+        levelIndex = 0;
+        theme = ChapterTint[0];
 
         if (!laidOut)
         {
@@ -608,7 +605,7 @@ public class HtmlStyleLevelSelect : MonoBehaviour
             if (EventSystem.current != null)
                 EventSystem.current.sendNavigationEvents = true;
             UIManager.Instance?.ShowOnly("main");
-            HtmlStyleHomeMenu.Instance?.OnMainPanelShown();
+            HtmlStyleHomeMenu.Instance?.ShowPlayModeSelect();
         });
     }
 
@@ -782,8 +779,9 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         PlaceDetail(levelNoTmp.rectTransform, ref dy, 48f);
         levelNoTmp.characterSpacing = 4f;
 
-        levelChapterTmp = Tmp(detailRt, "LevelChapter", "", 16f, Muted, false, TextAlignmentOptions.TopLeft);
-        PlaceDetail(levelChapterTmp.rectTransform, ref dy, 26f);
+        levelChapterTmp = Tmp(detailRt, "LevelChapter", "", 20f, Ink, true, TextAlignmentOptions.TopLeft);
+        PlaceDetail(levelChapterTmp.rectTransform, ref dy, 30f);
+        levelChapterTmp.characterSpacing = 1.5f;
 
         statusBg = Img(detailRt, "StatusBg", chipSprite, new Color(0.02f, 0.06f, 0.1f, 0.9f), false);
         var stBgRt = statusBg.rectTransform;
@@ -806,12 +804,12 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         levelStatusTmp.overflowMode = TextOverflowModes.Ellipsis;
         dy -= 42f;
 
-        levelTipTmp = Tmp(detailRt, "Tip", "", 15f, Muted, false, TextAlignmentOptions.TopLeft);
+        levelTipTmp = Tmp(detailRt, "Tip", "", 18f, Ink, true, TextAlignmentOptions.TopLeft);
         PlaceDetail(levelTipTmp.rectTransform, ref dy, 88f);
         levelTipTmp.enableWordWrapping = true;
         levelTipTmp.enableAutoSizing = true;
-        levelTipTmp.fontSizeMin = 11f;
-        levelTipTmp.fontSizeMax = 15f;
+        levelTipTmp.fontSizeMin = 14f;
+        levelTipTmp.fontSizeMax = 18f;
         levelTipTmp.overflowMode = TextOverflowModes.Ellipsis;
         levelTipTmp.margin = new Vector4(0f, 0f, 6f, 0f);
         levelTipTmp.richText = true;
@@ -1443,7 +1441,7 @@ public class HtmlStyleLevelSelect : MonoBehaviour
             if (EventSystem.current != null)
                 EventSystem.current.sendNavigationEvents = true;
             UIManager.Instance?.ShowOnly("main");
-            HtmlStyleHomeMenu.Instance?.OnMainPanelShown();
+            HtmlStyleHomeMenu.Instance?.ShowPlayModeSelect();
             return;
         }
 
@@ -1753,14 +1751,11 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         int cleared = SaveManager.GetMaxUnlockedLevel();
         if (DemoGate.IsDemo)
         {
-            if (DemoGate.IsLevelInDemo(levelId) && levelId <= cleared)
+            if (!DemoGate.CanEnterLevel(levelId))
+                return "locked";
+            if (DemoGate.IsLevelCleared(levelId))
                 return "done";
-            int next = DemoGate.GetNextPlayableLevelId(cleared);
-            if (next == levelId)
-                return "open";
-            if (cleared <= 0 && levelId == 1)
-                return "open";
-            return "locked";
+            return "open";
         }
 
         if (levelId <= cleared) return "done";

@@ -261,6 +261,21 @@ public class AchievementManager : MonoBehaviour
             a.completed = PlayerPrefs.GetInt(a.id + "_completed", 0) == 1;
         }
     }
+
+    public void ResetAllProgress()
+    {
+        if (achievements == null) return;
+        foreach (var a in achievements)
+        {
+            if (a == null) continue;
+            a.current = 0;
+            a.completed = false;
+            PlayerPrefs.DeleteKey(a.id + "_current");
+            PlayerPrefs.DeleteKey(a.id + "_completed");
+        }
+        completedThisGame.Clear();
+        PlayerPrefs.Save();
+    }
     public void victoryAction()
     {
         if (StatusContant.levelIndex==1)

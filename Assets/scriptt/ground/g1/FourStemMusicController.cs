@@ -39,6 +39,8 @@ public class FourStemMusicController : MonoBehaviour,IAtmosphereController
     float volumeScale = 1f;
     Tween volumeScaleTween;
     bool useSingleTrack;
+    Coroutine loadTracksRoutine;
+    bool silenced;
 
     private void Awake()
     {
@@ -91,6 +93,12 @@ public class FourStemMusicController : MonoBehaviour,IAtmosphereController
 
     public void HardSilence()
     {
+        silenced = true;
+        if (loadTracksRoutine != null)
+        {
+            StopCoroutine(loadTracksRoutine);
+            loadTracksRoutine = null;
+        }
         volumeScaleTween?.Kill();
         DOTween.Kill(AtmosphereClearReact.TweenId);
         DOTween.Kill("AtmosphereMasterVolume");
@@ -130,12 +138,11 @@ public class FourStemMusicController : MonoBehaviour,IAtmosphereController
     /// </summary>
     public void LoadLevelTracks(int levelID)
     {
+        silenced = false;
         if (loadTracksRoutine != null)
             StopCoroutine(loadTracksRoutine);
         loadTracksRoutine = StartCoroutine(LoadLevelTracksAsync(levelID));
     }
-
-    Coroutine loadTracksRoutine;
 
     IEnumerator LoadLevelTracksAsync(int levelID)
     {
@@ -143,12 +150,14 @@ public class FourStemMusicController : MonoBehaviour,IAtmosphereController
         ResourceRequest mainReq = Resources.LoadAsync<AudioClip>($"music/Level_{levelID}/Main_Audio");
         yield return mainReq;
         AudioClip mainClip = mainReq.asset as AudioClip;
+        if (silenced) { loadTracksRoutine = null; yield break; }
         if (mainClip == null)
         {
             mainReq = Resources.LoadAsync<AudioClip>($"Music/Level_{levelID}/Main_Audio");
             yield return mainReq;
             mainClip = mainReq.asset as AudioClip;
         }
+        if (silenced) { loadTracksRoutine = null; yield break; }
         if (mainClip != null)
         {
             Debug.Log($"[FourStem] 单曲模式 Main_Audio → Level_{levelID} ({mainClip.name})");

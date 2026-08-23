@@ -173,9 +173,10 @@ public class VictoryScreenFx : MonoBehaviour
             yield break;
         playing = true;
 
-        // 停音
+        // 停音（AudioListener.pause 只是听不见，轨还在播；通关后解除暂停会继续响）
         AudioListener.pause = true;
         try { MistyForestAmbientBgm.NotifyGameplayEnded(); } catch { /* ignore */ }
+        try { AtmosphereProxy.HardSilenceAll(); } catch { /* ignore */ }
         try { AtmosphereOverlayFx.StopAll(); } catch { /* ignore */ }
         try { ScreenWaterRippleFx.StopAll(); } catch { /* ignore */ }
         try { ScreenRainGlassFx.StopAll(); } catch { /* ignore */ }
@@ -450,6 +451,6 @@ public class VictoryScreenFx : MonoBehaviour
     public static void ResumeAudioForVictoryUi()
     {
         AudioListener.pause = false;
-        try { AtmosphereProxy.RestoreMasterVolume(0.2f); } catch { /* ignore */ }
+        // 不要 RestoreMasterVolume：通关后只播胜利 UI 配音，背景四分轨保持停住
     }
 }

@@ -145,6 +145,8 @@ public class LevelManager : MonoBehaviour
         StatusContant.FLAG=2;
         LevelManager.Instance.close();
         MainManager.StopAll();
+        try { ScreenWaterRippleFx.StopAll(); } catch { /* ignore */ }
+        try { MistyForestAmbientBgm.NotifyGameplayEnded(); } catch { /* ignore */ }
         // 配音挂在 UIManager 胜利面板落下动画回调里（Fall → Land → Joy）
         UIManager.Instance.ShowOnly("victory");
         
@@ -161,6 +163,8 @@ public class LevelManager : MonoBehaviour
         StatusContant.FLAG=2;
         LevelManager.Instance.close();
         MainManager.StopAll();
+        try { ScreenWaterRippleFx.StopAll(); } catch { /* ignore */ }
+        try { MistyForestAmbientBgm.NotifyGameplayEnded(); } catch { /* ignore */ }
         MainManager.DefeatMusic();
         gameComplate();
 

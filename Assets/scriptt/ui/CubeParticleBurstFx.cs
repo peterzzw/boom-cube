@@ -551,10 +551,7 @@ public class CubeParticleBurstFx : MonoBehaviour
                         PlayerController.Instance.clones.Remove(b);
                     }
 
-                    if (CubeManager.Instance != null)
-                        CubeManager.Instance.ReturnCube(b);
-                    else
-                        Object.Destroy(b);
+                    PlayBlockPool.ReturnCube(b);
                 }
             });
 

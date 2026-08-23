@@ -16,7 +16,7 @@ public static class DemoGate
     public const int LevelsPerOpenChapter = 3;
 
     public const string SteamStoreUrl =
-        "https://store.steampowered.com/app/3687010/Boom_Cube/";
+        "https://store.steampowered.com/app/3716020/Boom_Cube/";
 
     public static bool IsChapterOpen(int chapterIndex0)
     {
@@ -54,10 +54,52 @@ public static class DemoGate
         const int MaxLevelId = 50;
         for (int id = 1; id <= MaxLevelId; id++)
         {
-            if (!IsLevelInDemo(id)) continue;
-            if (id > cleared) return id;
+            if (!CanEnterLevel(id)) continue;
+            if (!IsLevelCleared(id)) return id;
         }
         return -1;
+    }
+
+    public static bool IsChapterFirstLevel(int levelId)
+    {
+        if (levelId < 1) return false;
+        return (levelId - 1) % ChapterUtil.LevelsPerChapter == 0;
+    }
+
+    public static bool IsLevelCleared(int levelId)
+    {
+        LevelData data = SaveManager.GetLevelData(levelId);
+        return data != null && data.stars > 0;
+    }
+
+    /// <summary>通关页「下一关」：试玩里第 3/13/23 关之后的顺序关未开放则隐藏。</summary>
+    public static bool ShouldShowVictoryNextButton(int currentLevelId)
+    {
+        int nextId = currentLevelId + 1;
+        if (IsDemo && !IsLevelInDemo(nextId))
+            return false;
+        return CanEnterLevel(nextId);
+    }
+
+    /// <summary>
+    /// 选关/通关：每章第 1 关可直接进；同章后续关需通关上一关；已通关可重玩。
+    /// </summary>
+    public static bool CanEnterLevel(int levelId)
+    {
+        if (levelId < 1) return false;
+        if (LevelConfigLoader.Instance != null && !LevelConfigLoader.Instance.HasLevel(levelId))
+            return false;
+
+        int ch = (levelId - 1) / ChapterUtil.LevelsPerChapter;
+        if (IsDemo)
+        {
+            if (!IsChapterOpen(ch) || !IsLevelInDemo(levelId))
+                return false;
+        }
+
+        if (IsChapterFirstLevel(levelId)) return true;
+        if (IsLevelCleared(levelId)) return true;
+        return IsLevelCleared(levelId - 1);
     }
 
     public static void OpenSteamPage()

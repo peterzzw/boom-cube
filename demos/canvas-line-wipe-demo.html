@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>画布曲线 · 三波九线 Demo</title>
+  <style>
+    :root {
+      --bg: #1b1a1f;
+      --panel: #26232c;
+      --ink: #f3efe8;
+      --muted: #9a93a3;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background:
+        radial-gradient(ellipse 70% 45% at 50% 0%, #3a2f48 0%, transparent 55%),
+        var(--bg);
+      color: var(--ink);
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 28px 16px 48px;
+      gap: 14px;
+    }
+    h1 { margin: 0; font-size: 1.15rem; font-weight: 600; }
+    .sub {
+      margin: 0;
+      color: var(--muted);
+      font-size: 0.88rem;
+      text-align: center;
+      max-width: 40rem;
+      line-height: 1.5;
+    }
+    .frame {
+      width: min(92vw, 720px);
+      aspect-ratio: 16 / 9;
+      background: var(--panel);
+      border-radius: 12px;
+      padding: 10px;
+      box-shadow: 0 18px 50px rgba(0,0,0,0.4);
+      border: 1px solid rgba(255,255,255,0.08);
+      position: relative;
+    }
+    canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+      border-radius: 8px;
+      background: #f7f2e8;
+    }
+    .hud {
+      position: absolute;
+      left: 18px;
+      top: 18px;
+      font-size: 12px;
+      color: rgba(30, 24, 20, 0.7);
+      background: rgba(255,255,255,0.55);
+      backdrop-filter: blur(4px);
+      padding: 6px 10px;
+      border-radius: 6px;
+      pointer-events: none;
+    }
+    .controls {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+    button {
+      appearance: none;
+      border: 1px solid rgba(255,255,255,0.12);
+      background: var(--panel);
+      color: var(--ink);
+      padding: 10px 18px;
+      border-radius: 8px;
+      font-size: 0.95rem;
+      cursor: pointer;
+    }
+    button.primary {
+      background: linear-gradient(135deg, #5a8fe8, #3c5cc4);
+      border-color: transparent;
+      font-weight: 600;
+    }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    .legend {
+      color: var(--muted);
+      font-size: 0.8rem;
+      text-align: center;
+      line-height: 1.5;
+    }
+  </style>
+</head>
+<body>
+  <h1>画布曲线 Demo</h1>
+  <p class="sub">
+    每波同时画出 3 条随机曲线（终点在中心）；隔 500ms 再一波，共 3 波（9 条）；
+    第三波画完后，9 条一起收回。
+  </p>
+
+  <div class="frame">
+    <canvas id="cv" width="1280" height="720"></canvas>
+    <div class="hud" id="hud">待命</div>
+  </div>
+
+  <div class="controls">
+    <button class="primary" type="button" id="btnPlay">播放</button>
+    <button type="button" id="btnReset">重置</button>
+  </div>
+  <p class="legend">3 → 等 500ms → 3 → 等 500ms → 3 → 九条同收</p>
+
+  <script>
+    const WAVE_COUNT = 3;
+    const LINES_PER_WAVE = 3;
+    const TOTAL = WAVE_COUNT * LINES_PER_WAVE; // 9
+    const WAVE_INTERVAL_MS = 500;
+    const LINE_DRAW_MS = 520;
+    const RETRACT_MS = 800;
+    const SAMPLES = 64;
+
+    const cv = document.getElementById("cv");
+    const ctx = cv.getContext("2d");
+    const hud = document.getElementById("hud");
+    const btnPlay = document.getElementById("btnPlay");
+    const btnReset = document.getElementById("btnReset");
+
+    const W = cv.width;
+    const H = cv.height;
+    const CX = W * 0.5;
+    const CY = H * 0.5;
+
+    const palette = [
+      "#2a6fd6", "#2a9a7a", "#c45c26",
+      "#7b5cff", "#d44d8a", "#3aa0b8",
+      "#d4a017", "#4caf70", "#e06040",
+    ];
+
+    let curves = [];
+    let colors = [];
+    let playing = false;
+    let phase = "draw";
+    let raf = 0;
+    let startTs = 0;
+    let retractStart = 0;
+    let progress = Array(TOTAL).fill(0);
+
+    function rand(a, b) {
+      return a + Math.random() * (b - a);
+    }
+
+    function randomEdgeStart() {
+      const margin = 10;
+      const side = (Math.random() * 4) | 0;
+      if (side === 0) return { x: rand(margin, W - margin), y: margin };
+      if (side === 1) return { x: W - margin, y: rand(margin, H - margin) };
+      if (side === 2) return { x: rand(margin, W - margin), y: H - margin };
+      return { x: margin, y: rand(margin, H - margin) };
+    }
+
+    function randomControl(start, end) {
+      const mx = (start.x + end.x) * 0.5;
+      const my = (start.y + end.y) * 0.5;
+      const dx = end.x - start.x;
+      const dy = end.y - start.y;
+      const len = Math.hypot(dx, dy) || 1;
+      const nx = -dy / len;
+      const ny = dx / len;
+      const side = (Math.random() < 0.5 ? -1 : 1) * rand(0.18, 0.55) * len;
+      const along = rand(-0.15, 0.35) * len;
+      return {
+        x: Math.min(W - 8, Math.max(8, mx + nx * side + (dx / len) * along)),
+        y: Math.min(H - 8, Math.max(8, my + ny * side + (dy / len) * along)),
+      };
+    }
+
+    function cubic(p0, p1, p2, p3, t) {
+      const u = 1 - t;
+      return {
+        x: u*u*u*p0.x + 3*u*u*t*p1.x + 3*u*t*t*p2.x + t*t*t*p3.x,
+        y: u*u*u*p0.y + 3*u*u*t*p1.y + 3*u*t*t*p2.y + t*t*t*p3.y,
+      };
+    }
+
+    function makeCurve(start, c1, c2) {
+      const end = { x: CX, y: CY };
+      const pts = [];
+      for (let i = 0; i <= SAMPLES; i++) {
+        pts.push(cubic(start, c1, c2, end, i / SAMPLES));
+      }
+      return pts;
+    }
+
+    function makeOneRandomCurve(preferFreshSide, usedSides) {
+      let start;
+      let tries = 0;
+      do {
+        start = randomEdgeStart();
+        const side =
+          start.y <= 12 ? 0 :
+          start.x >= W - 12 ? 1 :
+          start.y >= H - 12 ? 2 : 3;
+        if (!preferFreshSide || !usedSides.has(side) || tries > 6) {
+          usedSides.add(side);
+          break;
+        }
+        tries++;
+      } while (tries < 10);
+
+      const end = { x: CX, y: CY };
+      const c1 = randomControl(start, end);
+      const mid = {
+        x: start.x * 0.35 + end.x * 0.65,
+        y: start.y * 0.35 + end.y * 0.65,
+      };
+      const c2 = randomControl(mid, end);
+      return makeCurve(start, c1, c2);
+    }
+
+    /** 预生成 9 条：3 波 × 每波 3 条，全部随机 */
+    function rebuildRandomCurves() {
+      curves = [];
+      colors = [];
+      for (let w = 0; w < WAVE_COUNT; w++) {
+        const usedSides = new Set();
+        for (let i = 0; i < LINES_PER_WAVE; i++) {
+          curves.push(makeOneRandomCurve(true, usedSides));
+          colors.push(palette[(w * LINES_PER_WAVE + i) % palette.length]);
+        }
+      }
+    }
+
+    function easeOutCubic(t) {
+      return 1 - Math.pow(1 - t, 3);
+    }
+    function easeInOutCubic(t) {
+      return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+    }
+
+    function clearCanvas() {
+      ctx.fillStyle = "#f7f2e8";
+      ctx.fillRect(0, 0, W, H);
+      ctx.strokeStyle = "rgba(0,0,0,0.05)";
+      ctx.lineWidth = 1;
+      const step = 40;
+      for (let x = 0; x <= W; x += step) {
+        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
+      }
+      for (let y = 0; y <= H; y += step) {
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+      }
+      ctx.setLineDash([6, 6]);
+      ctx.strokeStyle = "rgba(0,0,0,0.12)";
+      ctx.beginPath();
+      ctx.moveTo(CX - 18, CY); ctx.lineTo(CX + 18, CY);
+      ctx.moveTo(CX, CY - 18); ctx.lineTo(CX, CY + 18);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    function sampleAt(pts, t) {
+      const f = t * SAMPLES;
+      const i = Math.floor(f);
+      const j = Math.min(SAMPLES, i + 1);
+      const a = f - i;
+      return {
+        x: pts[i].x * (1 - a) + pts[j].x * a,
+        y: pts[i].y * (1 - a) + pts[j].y * a,
+      };
+    }
+
+    function strokeSegment(pts, fromT, toT, color) {
+      if (!pts || toT <= fromT) return;
+      const i0 = Math.floor(fromT * SAMPLES);
+      const i1 = Math.ceil(toT * SAMPLES);
+      ctx.beginPath();
+      let started = false;
+      for (let i = i0; i <= i1; i++) {
+        const t = i / SAMPLES;
+        if (t < fromT || t > toT) continue;
+        const p = pts[i];
+        if (!started) { ctx.moveTo(p.x, p.y); started = true; }
+        else ctx.lineTo(p.x, p.y);
+      }
+      const end = sampleAt(pts, toT);
+      if (started) ctx.lineTo(end.x, end.y);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 8;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.stroke();
+
+      if (toT < 0.999 && toT > 0.001) {
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.arc(end.x, end.y, 6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    function drawScene() {
+      clearCanvas();
+      for (let i = 0; i < TOTAL; i++) {
+        const p = progress[i];
+        if (p <= 0.001 || !curves[i]) continue;
+        strokeSegment(curves[i], 0, p, colors[i]);
+      }
+    }
+
+    function waveProgress(t, waveIndex) {
+      const begin = waveIndex * WAVE_INTERVAL_MS;
+      const local = (t - begin) / LINE_DRAW_MS;
+      if (local <= 0) return 0;
+      if (local >= 1) return 1;
+      return easeOutCubic(local);
+    }
+
+    function tick(now) {
+      if (!playing) return;
+
+      if (phase === "draw") {
+        const t = now - startTs;
+        for (let w = 0; w < WAVE_COUNT; w++) {
+          const p = waveProgress(t, w);
+          const base = w * LINES_PER_WAVE;
+          for (let i = 0; i < LINES_PER_WAVE; i++) {
+            progress[base + i] = p;
+          }
+        }
+
+        const activeWave = Math.min(
+          WAVE_COUNT,
+          1 + Math.floor(Math.max(0, t) / WAVE_INTERVAL_MS)
+        );
+        const doneLines = progress.filter((p) => p >= 1).length;
+        hud.textContent = `第 ${Math.min(activeWave, WAVE_COUNT)} 波 · 已到位 ${doneLines}/9`;
+
+        const thirdDoneAt = (WAVE_COUNT - 1) * WAVE_INTERVAL_MS + LINE_DRAW_MS;
+        if (t >= thirdDoneAt && progress.every((p) => p >= 1)) {
+          phase = "retract";
+          retractStart = now;
+          hud.textContent = "九条一起收回…";
+        }
+      } else if (phase === "retract") {
+        const u = (now - retractStart) / RETRACT_MS;
+        const k = u >= 1 ? 0 : 1 - easeInOutCubic(Math.max(0, u));
+        progress = Array(TOTAL).fill(k);
+        hud.textContent = `收回 ${(Math.min(1, u) * 100) | 0}%`;
+        if (u >= 1) {
+          progress = Array(TOTAL).fill(0);
+          phase = "done";
+          playing = false;
+          btnPlay.disabled = false;
+          btnPlay.textContent = "再播一次";
+          hud.textContent = "完成";
+          drawScene();
+          return;
+        }
+      }
+
+      drawScene();
+      raf = requestAnimationFrame(tick);
+    }
+
+    function reset() {
+      cancelAnimationFrame(raf);
+      playing = false;
+      phase = "draw";
+      progress = Array(TOTAL).fill(0);
+      curves = [];
+      colors = [];
+      btnPlay.disabled = false;
+      btnPlay.textContent = "播放";
+      hud.textContent = "待命";
+      drawScene();
+    }
+
+    function play() {
+      if (playing) return;
+      cancelAnimationFrame(raf);
+      rebuildRandomCurves();
+      progress = Array(TOTAL).fill(0);
+      phase = "draw";
+      playing = true;
+      btnPlay.disabled = true;
+      btnPlay.textContent = "播放中…";
+      startTs = performance.now();
+      raf = requestAnimationFrame(tick);
+    }
+
+    btnPlay.addEventListener("click", play);
+    btnReset.addEventListener("click", reset);
+    window.addEventListener("keydown", (e) => {
+      if (e.code === "Space") {
+        e.preventDefault();
+        if (!playing) play();
+      } else if (e.key.toLowerCase() === "r") reset();
+    });
+
+    reset();
+  </script>
+</body>
+</html>

@@ -114,8 +114,10 @@ public class PlayerController : MonoBehaviour
     public System.Func<bool> InterceptBoomChainFinish;
     private bool isDownboom = false;
     private bool isBoomCombe = false;
-    /// <summary>超过一排（≥2行/20格）时：先地震再全局悬空崩塌。</summary>
+    /// <summary>多消表现：约 ≥2 排的块数阈值（变色/粒子，不决定崩塌）。</summary>
     const int CollapseMinClearCount = 20;
+    /// <summary>单次消除超过两排或两列（≥3）才全局悬空崩塌。</summary>
+    const int CollapseMinLinesPerAxis = 3;
     /// <summary>全局悬空扫描开关；局部列下落不受此影响。</summary>
     const bool EnableGlobalBlockCollapse = true;
     public bool IsInClearFallChain => isBoomCombe;
@@ -123,10 +125,17 @@ public class PlayerController : MonoBehaviour
     private int block3Nums = 0;
     private int block4Nums = 0;
     Vector3 hitPos = new Vector3(0, 5, -45);
-    Vector3  normalPos = new Vector3(0, 10, -70);
+    /// <summary>默认机位（与场景 Main Camera local 对齐；开局会再从相机采样）。</summary>
+    Vector3 normalPos = new Vector3(0, 6, -50);
+    /// <summary>相对常位的推近：Y-1、Z+5，对应 (0,6,-50)→(0,5,-45)。</summary>
+    static readonly Vector3 CamClearPunchDelta = new Vector3(0f, -1f, 5f);
+    bool cameraHomeCaptured;
     const string CamClearMoveId = "CamClearMove";
+    const string CamClearHoldId = "CamClearHold";
     /// <summary>消除推近 / 回位：OutBack 先冲过再回弹，带刹车感。</summary>
     const float CamClearMoveDuration = 0.42f;
+    /// <summary>拉近到位后停留再回退。</summary>
+    const float CamClearHoldSeconds = 1f;
     const float CamClearReturnDuration = 0.5f;
     const float CamClearOvershoot = 1.45f;
     public Image kill3Bar;
@@ -163,7 +172,9 @@ public class PlayerController : MonoBehaviour
         ClearFastDropHoldState();
         fastDropAwaitRelease = false;
         InterceptBoomChainFinish = null;
-        CubeManager.Instance.RecycleAllCubes();
+        RestoreCameraHome();
+        Chapter2Quad2ClearMove.KillAndSnapHome();
+        PlayBlockPool.RecycleAllCubes();
         CubeEvelManager.Instance.RecycleAllCubes();
         // 2. 清空数据列表
         clonesFront.Clear();
@@ -176,7 +187,7 @@ public class PlayerController : MonoBehaviour
 
     public void ClearTutorialBlocksOnly()
     {
-        CubeManager.Instance.RecycleAllCubes();
+        PlayBlockPool.RecycleAllCubes();
         CubeEvelManager.Instance.RecycleAllCubes();
         clonesFront.Clear();
         clones.Clear();
@@ -187,7 +198,7 @@ public class PlayerController : MonoBehaviour
 
     public GameObject PlaceSettledBlock(Vector3 pos, BlockColorType color)
     {
-        GameObject clone = CubeManager.Instance.GetCube(pos, Quaternion.identity);
+        GameObject clone = PlayBlockPool.GetCube(pos, Quaternion.identity);
         clone.transform.localScale = Vector3.one;
         AllBlocks.Add(clone);
         blocks.Add(clone);
@@ -223,7 +234,7 @@ public class PlayerController : MonoBehaviour
         foreach (Vector3 offset in shape)
         {
             Vector3 pos = spawnPos + offset;
-            GameObject clone = CubeManager.Instance.GetCube(pos, Quaternion.identity);
+            GameObject clone = PlayBlockPool.GetCube(pos, Quaternion.identity);
             clone.transform.localScale = Vector3.one;
             AllBlocks.Add(clone);
             blocks.Add(clone);
@@ -263,7 +274,7 @@ public class PlayerController : MonoBehaviour
         List<Vector3> shape = shapeSets[shapeIndex];
         for (int i = 0; i < shape.Count; i++)
         {
-            GameObject clone = CubeManager.Instance.GetCube(anchor + shape[i], Quaternion.identity);
+            GameObject clone = PlayBlockPool.GetCube(anchor + shape[i], Quaternion.identity);
             clone.transform.localScale = Vector3.one;
             AllBlocks.Add(clone);
             if (clone.GetComponent<Cube>() == null)
@@ -314,7 +325,7 @@ public class PlayerController : MonoBehaviour
         }
         activeShapeGuideGroup.cubes.Clear();
         activeShapeGuideGroup = null;
-        CubeManager.Instance.RecycleAllCubes();
+        PlayBlockPool.RecycleAllCubes();
     }
 
     /// <summary>第二步开始前：补全列向底座（含 z=5）与交汇格，保证落块后可凑满 10 格。</summary>
@@ -360,7 +371,7 @@ public class PlayerController : MonoBehaviour
         {
             blocks.Remove(bufferBlock);
             clones.Remove(bufferBlock);
-            CubeManager.Instance.ReturnCube(bufferBlock);
+            PlayBlockPool.ReturnCube(bufferBlock);
         }
 
         for (int z = minZ; z <= maxZ; z++)
@@ -427,11 +438,12 @@ public class PlayerController : MonoBehaviour
         
         if(clonesFront.Count>0){
             // Color nextColor = GameUtils.GetRandomBrightColor();
+            float activateDrop = EndlessMode.Active ? EndlessMode.PreviewAboveSpawn : 30f;
             foreach(GameObject c in clonesFront){
                 c.SetActive(true);
                 var cp = c.transform.position;
                 // if(StatusContant.levelIndex>50){
-                    c.transform.position = new Vector3(cp.x, cp.y-30, cp.z);
+                    c.transform.position = new Vector3(cp.x, cp.y - activateDrop, cp.z);
                 // }else{
                 //     c.transform.position = new Vector3(cp.x, cp.y-25, cp.z);
                 // }
@@ -456,13 +468,15 @@ public class PlayerController : MonoBehaviour
             var nowArray = randomArrayTemp[boxIndex];
             if (nowArray != null)
             {
+                float previewLift = GetPreviewYLift();
+                GameUtils.BeginEndlessScheme2PieceColor();
                 foreach (Vector3 v in nowArray)
                 {   
                     Vector3 vtemp = v;
-                    vtemp.y+=50;
+                    vtemp.y += previewLift;
                     // vtemp.x+=-10;
                     // vtemp.z+=5;
-                    GameObject clone = CubeManager.Instance.GetCube(vtemp, Quaternion.identity);
+                    GameObject clone = PlayBlockPool.GetCube(vtemp, Quaternion.identity);
                     clone.transform.localScale = new Vector3(1f, 1f, 1f);
                     // GameObject clone = Instantiate(original, vtemp, Quaternion.identity);
                     AllBlocks.Add(clone);
@@ -471,6 +485,7 @@ public class PlayerController : MonoBehaviour
                     clonesFront.Add(clone);
                     // clone.transform.SetParent(initCube.transform); // 将其设为场景根节点
                 }
+                GameUtils.EndEndlessScheme2PieceColor();
                 setInitCube(nowArray);
             }
         }else{
@@ -478,11 +493,13 @@ public class PlayerController : MonoBehaviour
             var nowArray = randomArrayTemp[boxIndex];
             if (nowArray != null)
             {
+                float previewLift = GetPreviewYLift();
+                GameUtils.BeginEndlessScheme2PieceColor();
                 foreach (Vector3 v in nowArray)
                 {   
                     Vector3 vtemp = v;
-                    vtemp.y+=50;
-                    GameObject clone = CubeManager.Instance.GetCube(vtemp, Quaternion.identity);
+                    vtemp.y += previewLift;
+                    GameObject clone = PlayBlockPool.GetCube(vtemp, Quaternion.identity);
                     clone.transform.localScale = new Vector3(1f, 1f, 1f);
                     // GameObject clone = Instantiate(original, vtemp, Quaternion.identity);
                     AllBlocks.Add(clone);
@@ -491,6 +508,7 @@ public class PlayerController : MonoBehaviour
                     clonesFront.Add(clone);
                     // clone.transform.SetParent(initCube.transform); // 将其设为场景根节点
                 }
+                GameUtils.EndEndlessScheme2PieceColor();
             }
             Autogenerate();
         }
@@ -569,6 +587,24 @@ public class PlayerController : MonoBehaviour
         return block != null && !clones.Contains(block);
     }
 
+    /// <summary>场上已落地块的最高层（取整 Y；空场为 0）。不含下落件/预览。</summary>
+    public int GetSettledMaxLayer()
+    {
+        int maxLayer = 0;
+        bool any = false;
+        if (blocks == null) return 0;
+        for (int i = 0; i < blocks.Count; i++)
+        {
+            GameObject b = blocks[i];
+            if (!IsSettledBlock(b)) continue;
+            if (clonesFront != null && clonesFront.Contains(b)) continue;
+            any = true;
+            int layer = Mathf.RoundToInt(b.transform.position.y);
+            if (layer > maxLayer) maxLayer = layer;
+        }
+        return any ? maxLayer : 0;
+    }
+
     private bool checkOver(){
         foreach (GameObject block in blocks) {
             if (!IsSettledBlock(block))
@@ -633,7 +669,7 @@ public class PlayerController : MonoBehaviour
         if (StatusContant.isAutogenerate == 0)
         {
             goonCreate();
-            TweenCameraLocal(normalPos, CamClearReturnDuration);
+            // 回镜由消除拉近后的 1 秒延时负责，这里不再立刻推回
         }
         else
         {
@@ -704,17 +740,26 @@ public class PlayerController : MonoBehaviour
         if (!isBoomCombe)
             MainManager.PlayDownMusic1();
     }
+    /// <summary>预览生成用的 Y 抬高；无限模式跟滑杆，其它关固定 50。</summary>
+    float GetPreviewYLift() =>
+        EndlessMode.Active ? EndlessMode.PreviewYOffset : 50f;
+
+    /// <summary>从预览落到开落高度的下移量。</summary>
+    float GetActivateYDrop()
+    {
+        if (EndlessMode.Active)
+            return EndlessMode.PreviewAboveSpawn;
+        return StatusContant.levelIndex > 50 ? 35f : 25f;
+    }
+
     void  goonCreate(){
         if(clonesFront.Count>0){
             // Color nextColor = GameUtils.GetRandomBrightColor();
+            float activateDrop = GetActivateYDrop();
             foreach(GameObject c in clonesFront){
                 c.SetActive(true);
                 var cp = c.transform.position;
-                if(StatusContant.levelIndex>50){
-                    c.transform.position = new Vector3(cp.x, cp.y-35, cp.z);
-                }else{
-                    c.transform.position = new Vector3(cp.x, cp.y-25, cp.z);
-                }
+                c.transform.position = new Vector3(cp.x, cp.y - activateDrop, cp.z);
 
                 Vector3 pos = new Vector3(c.transform.position.x, c.transform.position.y, c.transform.position.z);
                 GameUtils.points.Add(pos);
@@ -736,13 +781,15 @@ public class PlayerController : MonoBehaviour
             var nowArray = randomArrayTemp[boxIndex];
             if (nowArray != null)
             {
+                float previewLift = GetPreviewYLift();
+                GameUtils.BeginEndlessScheme2PieceColor();
                 foreach (Vector3 v in nowArray)
                 {   
                     Vector3 vtemp = v;
-                    vtemp.y+=50;
+                    vtemp.y += previewLift;
                     // vtemp.x+=-10;
                     // vtemp.z+=5;
-                    GameObject clone = CubeManager.Instance.GetCube(vtemp, Quaternion.identity);
+                    GameObject clone = PlayBlockPool.GetCube(vtemp, Quaternion.identity);
                     
                     
                     clone.transform.localScale = new Vector3(1f, 1f, 1f);
@@ -760,6 +807,7 @@ public class PlayerController : MonoBehaviour
                     clonesFront.Add(clone);
                     // clone.transform.SetParent(initCube.transform); // 将其设为场景根节点
                 }
+                GameUtils.EndEndlessScheme2PieceColor();
                 setInitCube(nowArray);
             }
         }else{
@@ -767,11 +815,13 @@ public class PlayerController : MonoBehaviour
             var nowArray = randomArrayTemp[boxIndex];
             if (nowArray != null)
             {
+                float previewLift = GetPreviewYLift();
+                GameUtils.BeginEndlessScheme2PieceColor();
                 foreach (Vector3 v in nowArray)
                 {   
                     Vector3 vtemp = v;
-                    vtemp.y+=50;
-                    GameObject clone = CubeManager.Instance.GetCube(vtemp, Quaternion.identity);
+                    vtemp.y += previewLift;
+                    GameObject clone = PlayBlockPool.GetCube(vtemp, Quaternion.identity);
                    
                     clone.transform.localScale = new Vector3(1f, 1f, 1f);
                     // GameObject clone = Instantiate(original, vtemp, Quaternion.identity);
@@ -781,6 +831,7 @@ public class PlayerController : MonoBehaviour
                     clonesFront.Add(clone);
                     // clone.transform.SetParent(initCube.transform); // 将其设为场景根节点
                 }
+                GameUtils.EndEndlessScheme2PieceColor();
             }
             goonCreate();
         }
@@ -873,14 +924,20 @@ public class PlayerController : MonoBehaviour
         // 随机获取方块类型
         BlockType randomType = types[random.Next(types.Length)];
 
-        // ✅ 通过 BlockData 的静态方法获取
-        // List<List<Vector3>> blockList = BlockDataX.GetBlockData(randomType);
-        // System.Random random = new System.Random();
-        float[] ints = StatusContant.levelConfig.difficultyObject.paramsData.shapeProbability;
+        float[] ints;
+        if (EndlessMode.Active)
+        {
+            // 无限：按场上最高层动态调 [Y躺地, X竖板, Z侧墙]
+            int maxLayer = GetSettledMaxLayer();
+            ints = EndlessMode.GetShapeProbabilityByHeight(maxLayer);
+        }
+        else
+        {
+            ints = StatusContant.levelConfig?.difficultyObject?.paramsData?.shapeProbability;
+            if (ints == null || ints.Length < 3)
+                ints = ChapterUtil.IsChapter3 ? new float[] { 0f, 1f, 1f } : new float[] { 1f, 1f, 1f };
+        }
         int indx=GameUtils.GetRandom123(ints[0],ints[1],ints[2]);
-        Debug.Log(indx);
-        Debug.Log("----------------------------------");
-        // int indx= random.Next(3);
         clonesFrontType = indx;
         tempGroup.id = indx;
         tempGroup.blockType = randomType.ToString();
@@ -967,6 +1024,19 @@ public class PlayerController : MonoBehaviour
         viewPitchTransform = viewRootTransform.Find("c1");
         if (viewPitchTransform != null)
             viewPitchInitialLocalRotation = viewPitchTransform.localRotation;
+
+        CaptureCameraHomeIfNeeded();
+    }
+
+    /// <summary>记录场景里调好的默认机位，消除回退用它（避免写死旧坐标）。</summary>
+    void CaptureCameraHomeIfNeeded()
+    {
+        if (cameraHomeCaptured) return;
+        Camera cam = Camera.main;
+        if (cam == null) return;
+        normalPos = cam.transform.localPosition;
+        hitPos = normalPos + CamClearPunchDelta;
+        cameraHomeCaptured = true;
     }
 
     /// <summary>左右旋转（cMain）与 Q/E 俯视仰视（c1）恢复为场景初始朝向。</summary>
@@ -1884,7 +1954,7 @@ public class PlayerController : MonoBehaviour
             });
         }else{
             blocks.Remove(moveCubesLeftx[0]);
-            CubeManager.Instance.ReturnCube(moveCubesLeftx[0]);
+            PlayBlockPool.ReturnCube(moveCubesLeftx[0]);
             autofuckIndex++;
             Debug.Log(autofuckIndex);
             if(autofuckIndex==4){
@@ -2151,7 +2221,10 @@ public class PlayerController : MonoBehaviour
         reosXz.Clear();
         List<GameObject> floating = GameUtils.GetFloatingBlocks(blocks,yMin);
         if (floating.Count > 0)
+        {
             CollapseColorWashFx.Play();
+            // 崩塌不再切歌；曲目播完才切方案/速度
+        }
 
         foreach (GameObject f in floating)
         {
@@ -2250,7 +2323,7 @@ public class PlayerController : MonoBehaviour
                 if (obj == null) continue;
 
                 // 不可消静态块：留在原位，并成为上方块的支撑面
-                if (GameUtils.IsIndestructible(obj))
+                if (GameUtils.ShouldIgnoreGravity(obj))
                 {
                     supportY = Mathf.Max(supportY, obj.transform.position.y);
                     continue;
@@ -2320,7 +2393,7 @@ public class PlayerController : MonoBehaviour
                 foreach (GameObject a in lis1)
                 {
                     blocks.Remove(a);
-                    CubeManager.Instance.ReturnCube(a);
+                    PlayBlockPool.ReturnCube(a);
                 }
                 foreach (GameObject b in lis1)
                 {
@@ -2439,7 +2512,7 @@ public class PlayerController : MonoBehaviour
                     foreach (GameObject a in result)
                     {
                         blocks.Remove(a);
-                        CubeManager.Instance.ReturnCube(a);
+                        PlayBlockPool.ReturnCube(a);
                     }
                     length+=result.Count;
                     lightSkill(result,++index,length);
@@ -2490,6 +2563,7 @@ public class PlayerController : MonoBehaviour
         shakeNum = 0;
         reosXz.Clear();
         ResetKillBars();
+        EndlessSpecialBlocks.EnsureQuotaForCurrentScheme();
 
         // 通关演出已开始：不再开新块
         if (StatusContant.FLAG == 2 || StatusContant.UPDATEFLAG == 2)
@@ -2631,7 +2705,7 @@ public class PlayerController : MonoBehaviour
             foreach (var b in blocks)
             {
                 if (b == null) continue;
-                if (GameUtils.IsIndestructible(b)) continue;
+                if (GameUtils.ShouldIgnoreGravity(b)) continue;
 
                 Transform t = b.transform;
 
@@ -2777,7 +2851,7 @@ public class PlayerController : MonoBehaviour
         //     int randomZ = UnityEngine.Random.Range(-4, 5);
         //     Vector3 randomPos = new Vector3(randomX, 15f, randomZ);
         //     GameObject clone = FlyingBlockManager.Instance.SpawnAndFly(randomPos, Vector3.one);
-        //     // GameObject clone = CubeManager.Instance.GetCube(randomPos, Quaternion.identity);
+        //     // GameObject clone = PlayBlockPool.GetCube(randomPos, Quaternion.identity);
         //     // Transform cubeTransform = clone.transform.Find("Cube");
         //     // // cubeTransform.gameObject.SetActive(false);
         //     // // Transform boom = clone.transform.Find("boom");
@@ -2832,7 +2906,7 @@ public class PlayerController : MonoBehaviour
         //                         // boomCube.GetComponent<BlockController>().TriggerExplosion();
         //                         Vector3 currentPosition = boomCube.transform.position;
         //                         explosionController.ExplodeAtPosition(currentPosition,1);
-        //                         CubeManager.Instance.ReturnCube(boomCube);
+        //                         PlayBlockPool.ReturnCube(boomCube);
         //                         blocks.Remove(boomCube);
         //                     }
         //                     fLYobj.SetActive(false);
@@ -2924,7 +2998,7 @@ public class PlayerController : MonoBehaviour
                     if (b == null) continue;
                     blocks.Remove(b);
                     clones.Remove(b);
-                    CubeManager.Instance.ReturnCube(b);
+                    PlayBlockPool.ReturnCube(b);
                 }  
                 DOVirtual.DelayedCall(0.1f, () =>
                 {
@@ -2933,6 +3007,15 @@ public class PlayerController : MonoBehaviour
             });
                 
     }
+    void RestoreCameraHome()
+    {
+        DOTween.Kill(CamClearHoldId);
+        DOTween.Kill(CamClearMoveId);
+        Camera cam = Camera.main;
+        if (cam != null && cameraHomeCaptured)
+            cam.transform.localPosition = normalPos;
+    }
+
     /// <summary>
     /// 消除后镜头推近 / 回位：非线性减速刹车，并轻微过冲回弹。
     /// </summary>
@@ -2946,6 +3029,29 @@ public class PlayerController : MonoBehaviour
             .SetEase(Ease.OutBack, CamClearOvershoot)
             .SetId(CamClearMoveId)
             .SetUpdate(true);
+    }
+
+    /// <summary>拉近后停满 holdSeconds，再回退到 normalPos。</summary>
+    void ZoomCameraInThenHoldReturn()
+    {
+        CaptureCameraHomeIfNeeded();
+        DOTween.Kill(CamClearHoldId);
+        TweenCameraLocal(hitPos, CamClearMoveDuration);
+        Chapter2Quad2ClearMove.PunchWithCamera(
+            CamClearMoveDuration, CamClearHoldSeconds, CamClearReturnDuration, CamClearOvershoot);
+        DOVirtual.DelayedCall(CamClearMoveDuration + CamClearHoldSeconds, () =>
+        {
+            TweenCameraLocal(normalPos, CamClearReturnDuration);
+        }).SetId(CamClearHoldId).SetUpdate(true);
+    }
+
+    /// <summary>开局/结算等：立刻取消延时，镜头回常位。</summary>
+    void ResetCameraToNormalImmediate()
+    {
+        CaptureCameraHomeIfNeeded();
+        RestoreCameraHome();
+        TweenCameraLocal(normalPos, CamClearReturnDuration);
+        Chapter2Quad2ClearMove.KillAndSnapHome();
     }
 
     BlockExplosion EnsureExplosionController()
@@ -2964,9 +3070,9 @@ public class PlayerController : MonoBehaviour
     {
         FinishBoomChain();
     }
-    void PlayLineClearPresentation(List<GameObject> desList, int lineCount = 1)
+    void PlayLineClearPresentation(List<GameObject> desList, int lineCount = 1, int xyLineCount = 0, int zyLineCount = 0)
     {
-        TweenCameraLocal(hitPos, CamClearMoveDuration);
+        ZoomCameraInThenHoldReturn();
         isBoomCombe = true;
         ScheduleBoomFallback();
 
@@ -2988,9 +3094,12 @@ public class PlayerController : MonoBehaviour
         EndlessMode.OnLineClear(lineCount, distinctYs);
 
         bool multiRow = lineCount >= 2 || distinctYs >= 2 || desList.Count >= CollapseMinClearCount;
-        // 连消（同一次落地链第 2 次起）或多消才整场变色；普通单消不变色
         bool isCombo = killCount >= 2;
-        bool shouldThemeRecolor = GameUtils.PlayColorThemeEnabled && (multiRow || isCombo);
+        bool chapter3StrokeRecolor = ChapterUtil.IsChapter3 && !EndlessMode.Active;
+        // 第三章：每次消除跟刚画的线同色。其它关：连消/多消才整场变色。
+        bool shouldThemeRecolor = !EndlessMode.Active
+            && GameUtils.PlayColorThemeEnabled
+            && (chapter3StrokeRecolor || multiRow || isCombo);
         // 曲线收回只认：连消，或一次消 ≥2 行（不要用 distinctYs/块数，避免单消误缩）
         bool shouldRetractCurves = isCombo || lineCount >= 2;
 
@@ -3005,12 +3114,16 @@ public class PlayerController : MonoBehaviour
         Color clearColor = Color.white;
         if (shouldThemeRecolor)
         {
-            clearColor = GameUtils.NextMultiClearThemeColor();
-            GameUtils.PaintClearRowRandomColor(desList, clearColor);
+            clearColor = chapter3StrokeRecolor
+                ? GameUtils.ProcessMultiClearThemeColor(Chapter3CurveBackdrop.LastStrokeColor)
+                : GameUtils.NextMultiClearThemeColor();
             GameUtils.EnableForcedPlayColorFromPlayer(this, clearColor);
+            GameUtils.PaintClearRowRandomColor(desList, clearColor);
             if (SlowBorderPowerController.Instance != null)
                 SlowBorderPowerController.Instance.SetColor(clearColor);
             AtmosphereProxy.SetTheme(clearColor);
+            if (multiRow || isCombo)
+                Chapter3CurveBackdrop.SetBackdropColor(clearColor);
         }
         if (shouldRetractCurves)
             Chapter3CurveBackdrop.NotifySpecialClear();
@@ -3023,12 +3136,19 @@ public class PlayerController : MonoBehaviour
                 flyToUI.Fly(b, attr);
         }
 
-        if (multiRow && GameUtils.PlayColorThemeEnabled)
+        // 无限模式：只有崩塌才粒子大爆；其它消除走碎块。非无限：多消+主题色仍用粒子。
+        bool useParticleBurst = EndlessMode.Active
+            ? ShouldGlobalCollapse(xyLineCount, zyLineCount)
+            : (multiRow && GameUtils.PlayColorThemeEnabled);
+
+        if (useParticleBurst)
         {
             Color particleColor = shouldThemeRecolor
                 ? clearColor
                 : (fxData.Count > 0 ? fxData[0].color : Color.white);
-            CubeParticleBurstFx.BurstBlocksGameplay(desList, GameUtils.ApplyMultiClearParticleBoost(particleColor));
+            if (shouldThemeRecolor)
+                particleColor = GameUtils.ApplyMultiClearParticleBoost(particleColor);
+            CubeParticleBurstFx.BurstBlocksGameplay(desList, particleColor);
         }
         else
         {
@@ -3044,7 +3164,7 @@ public class PlayerController : MonoBehaviour
                     fx.ExplodeAtPosition(item.pos, boomColor, 4f);
             }
 
-            if (!shouldThemeRecolor && desList.Count > 0 && fxData.Count > 0)
+            if (!shouldThemeRecolor && !EndlessMode.Active && desList.Count > 0 && fxData.Count > 0)
             {
                 Color c = fxData[0].color;
                 if (SlowBorderPowerController.Instance != null)
@@ -3078,17 +3198,37 @@ public class PlayerController : MonoBehaviour
         return c.r > 0.92f && c.g > 0.92f && c.b > 0.92f;
     }
 
-    void ApplyLineClearRemoval(List<GameObject> desList, int lineCount = 1)
+    void ApplyLineClearRemoval(List<GameObject> desList, int lineCount = 1, List<int> lineBases = null)
     {
+        // 移除前取每条满行的高度基数；多排时每排×20 再相加
+        if (lineBases == null || lineBases.Count == 0)
+        {
+            lineBases = TetrisChecker.GetFullLineHeightBases(blocks);
+            if (lineBases == null || lineBases.Count == 0)
+            {
+                int fallback = TetrisChecker.SumUniqueBlockHeightBases(desList);
+                lineBases = fallback > 0 ? new List<int> { fallback } : new List<int>();
+            }
+        }
         MainManager.KillMusic(killCount);
-        MainManager.PlayBoom(desList, killCount, lineCount);
+        MainManager.PlayBoom(desList, killCount, lineCount, lineBases);
         foreach (GameObject b in desList)
         {
             if (b == null) continue;
+            EndlessSpecialBlocks.Unregister(b);
             blocks.Remove(b);
             clones.Remove(b);
-            CubeManager.Instance.ReturnCube(b);
+            PlayBlockPool.ReturnCube(b);
         }
+    }
+
+    /// <summary>
+    /// 全局崩塌：所有关卡（含无限）均为单次超过两排或两列。
+    /// </summary>
+    static bool ShouldGlobalCollapse(int xyLineCount, int zyLineCount)
+    {
+        return xyLineCount >= CollapseMinLinesPerAxis
+            || zyLineCount >= CollapseMinLinesPerAxis;
     }
 
     void checkLineBoomActor(){
@@ -3096,15 +3236,20 @@ public class PlayerController : MonoBehaviour
             HideTsCube();
         reosXz.Clear();
 
-        List<GameObject> desList = TetrisChecker.GetFullLineBlocks(blocks);
-        if (desList.Count == 0)
+        var eval = TetrisChecker.EvaluateFullLineClear(blocks);
+        List<GameObject> desList = eval.destroyBlocks;
+        List<GameObject> digitHits = eval.digitHitBlocks;
+        if (desList.Count == 0 && (digitHits == null || digitHits.Count == 0))
         {
+            EndlessSpecialBlocks.EnsureQuotaForCurrentScheme();
             checkLineBoomNext(0);
             return;
         }
 
-        int lineCount = TetrisChecker.CountFullLines(blocks);
-        PlayLineClearPresentation(desList, Mathf.Max(1, lineCount));
+        int lineCount = Mathf.Max(1, eval.lineCount);
+        int xyLines = eval.xyLineCount;
+        int zyLines = eval.zyLineCount;
+        PlayLineClearPresentation(desList, lineCount, xyLines, zyLines);
 
         if (Level1.AwaitingColLineClear)
             Level1.NotifyColLineClear();
@@ -3116,13 +3261,21 @@ public class PlayerController : MonoBehaviour
             clearedCells.Add(b.transform.position);
         }
 
-        int clearLines = Mathf.Max(1, lineCount);
+        List<int> lineBases = eval.lineHeightBases;
+        int clearLines = lineCount;
         DOVirtual.DelayedCall(0.08f, () =>
         {
             try
             {
-                ApplyLineClearRemoval(desList, clearLines);
-                if (desList.Count >= CollapseMinClearCount)
+                ApplyLineClearRemoval(desList, clearLines, lineBases);
+                EndlessSpecialBlocks.ApplyDigitHits(digitHits);
+                // 仅数字扣血、没有炸掉任何块：行仍满，不能立刻再判消，否则会死循环
+                if (desList.Count == 0)
+                {
+                    FinishBoomChain();
+                    return;
+                }
+                if (ShouldGlobalCollapse(xyLines, zyLines))
                     skillShakeGround();
                 else
                     QueueLocalColumnFallAfterClear(clearedCells);
@@ -3310,7 +3463,8 @@ public class PlayerController : MonoBehaviour
         float maxY = settledBlocks.Max(b => b.transform.position.y);
         float height = (maxY+1)/10f;
         changePanel.transform.DOScaleY(height,.3f);
-        if (maxY>8)
+        // 最高超过 6 层开始红闪警告（原先 >8）
+        if (maxY > 6)
         {
             if (!isWarning)
             {
@@ -3398,6 +3552,8 @@ public class PlayerController : MonoBehaviour
         DOTween.Kill("BoomFallback");
         DOTween.Kill("GamePlay");
         DOTween.Kill("LineClearFx");
+        RestoreCameraHome();
+        Chapter2Quad2ClearMove.KillAndSnapHome();
         clearTutorialPauseAutoFall = false;
         isBoomCombe = false;
         isDownboom = false;
@@ -3452,14 +3608,13 @@ public class PlayerController : MonoBehaviour
         FastDropAccelSfx.Start();
     }
 
-    /// <summary>兼容旧名：按 ↓ 已改为固定速度，不再按自然下落倍率加速。</summary>
+    /// <summary>兼容旧名（已不再参与计算）。</summary>
     public const float FastDropAccelMul = 120f;
 
     /// <summary>
-    /// 按 ↓ 下落固定每帧位移（全关统一，与自然下落 downSpeed1 无关）。
-    /// 数值对齐原先「基准 0.02 × 120」的手感。
+    /// 按 ↓ 固定每帧位移 2.4（全关统一，不乘自然下落速度）。
     /// </summary>
-    public const float FastDropFixedSpeed = 0.02f * FastDropAccelMul;
+    public const float FastDropFixedSpeed = 2.4f;
 
     /// <summary>按 ↓ 中：写入固定下落速度（不读关卡 downSpeed1）。</summary>
     public void RefreshFastDropAccelSpeed()

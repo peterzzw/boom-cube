@@ -55,6 +55,13 @@ public class GuideHighlight : MonoBehaviour
     public void SwitchTarget()
     {
         
+        if (targetList == null || targetList.Count == 0)
+        {
+            Debug.LogWarning("[GuideHighlight] targetList 为空");
+            return;
+        }
+        if (index < 0 || index >= targetList.Count)
+            index = 0;
         target = targetList[index];
         UpdateMask(); // 直接复用 FocusTarget
         showText();

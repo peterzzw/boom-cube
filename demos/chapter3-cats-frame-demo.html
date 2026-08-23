@@ -1,0 +1,578 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>第三章 · 小猫背景帧动画 Demo</title>
+  <style>
+    :root {
+      --bg: #1a1520;
+      --panel: #2a2233;
+      --ink: #f4efe8;
+      --muted: #a89bb0;
+      --accent: #ff8f6b;
+      --accent2: #7ec8ff;
+      --ok: #8fd49a;
+      --quad-w: min(96vw, 960px);
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background:
+        radial-gradient(ellipse 80% 50% at 50% 0%, #3a2a48 0%, transparent 55%),
+        var(--bg);
+      color: var(--ink);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 24px 16px 48px;
+      gap: 18px;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 1.15rem;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+    }
+    .sub {
+      margin: 0;
+      color: var(--muted);
+      font-size: 0.85rem;
+      text-align: center;
+      max-width: 40rem;
+      line-height: 1.5;
+    }
+
+    /* 模拟相机下 FitQuad：16:9 */
+    .stage-wrap {
+      width: var(--quad-w);
+      aspect-ratio: 16 / 9;
+      border-radius: 10px;
+      overflow: hidden;
+      box-shadow:
+        0 0 0 1px rgba(255,255,255,0.08),
+        0 24px 60px rgba(0,0,0,0.45);
+      position: relative;
+      background: #0d0a12;
+    }
+
+    .stage {
+      width: 100%;
+      height: 100%;
+      position: relative;
+      background:
+        linear-gradient(180deg, #2c3348 0%, #1e2436 42%, #3d3428 100%);
+    }
+
+    /* 方块平台示意 */
+    .platform {
+      position: absolute;
+      left: 50%;
+      top: 28%;
+      transform: translateX(-50%);
+      width: 38%;
+      height: 34%;
+      border: 2px solid rgba(126, 200, 255, 0.35);
+      border-radius: 6px;
+      background:
+        repeating-linear-gradient(
+          0deg,
+          transparent,
+          transparent 11%,
+          rgba(126, 200, 255, 0.07) 11%,
+          rgba(126, 200, 255, 0.07) 12%
+        ),
+        repeating-linear-gradient(
+          90deg,
+          transparent,
+          transparent 11%,
+          rgba(126, 200, 255, 0.07) 11%,
+          rgba(126, 200, 255, 0.07) 12%
+        ),
+        rgba(20, 28, 42, 0.55);
+      box-shadow: 0 0 40px rgba(126, 200, 255, 0.12);
+      pointer-events: none;
+    }
+    .platform::after {
+      content: "方块平台";
+      position: absolute;
+      left: 50%;
+      top: -1.6em;
+      transform: translateX(-50%);
+      font-size: 11px;
+      color: rgba(126, 200, 255, 0.7);
+      letter-spacing: 0.08em;
+      white-space: nowrap;
+    }
+
+    .floor {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 28%;
+      background: linear-gradient(180deg, transparent, rgba(20, 14, 10, 0.55));
+      pointer-events: none;
+    }
+
+    .cats {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 4%;
+      height: 42%;
+      display: flex;
+      justify-content: center;
+      align-items: flex-end;
+      gap: 4%;
+      padding: 0 8%;
+    }
+
+    .cat {
+      width: 22%;
+      max-width: 160px;
+      aspect-ratio: 1;
+      position: relative;
+      transform-origin: 50% 90%;
+    }
+    .cat svg {
+      width: 100%;
+      height: 100%;
+      overflow: visible;
+      display: block;
+    }
+
+    /* —— 帧感：用 CSS 关键帧切换（模拟序列帧） —— */
+    .cat .pose { display: none; }
+    .cat[data-mood="nap"] .pose-nap { display: block; }
+    .cat[data-mood="look"] .pose-look { display: block; }
+    .cat[data-mood="shock1"] .pose-shock1 { display: block; }
+    .cat[data-mood="shock2"] .pose-shock2 { display: block; }
+    .cat[data-mood="shock3"] .pose-shock3 { display: block; }
+
+    /* 打盹循环：轻轻起伏 + 眼睛闭着闪一下“帧” */
+    .cat[data-mood="nap"] {
+      animation: napBob 1.4s steps(4, end) infinite;
+    }
+    @keyframes napBob {
+      0%, 100% { transform: translateY(0) scaleY(1); }
+      25% { transform: translateY(2%) scaleY(0.97); }
+      50% { transform: translateY(0) scaleY(1.02); }
+      75% { transform: translateY(1.5%) scaleY(0.98); }
+    }
+
+    .cat[data-mood="look"] {
+      animation: lookPulse 1.1s ease-in-out infinite;
+    }
+    @keyframes lookPulse {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-2%); }
+    }
+
+    .cat[data-mood="shock1"] { animation: shockPop 0.35s steps(3, end) 1; }
+    .cat[data-mood="shock2"] { animation: shockPop 0.35s steps(3, end) 1; }
+    .cat[data-mood="shock3"] {
+      animation: shockBig 0.45s steps(4, end) 1, shockShake 0.5s ease-in-out 0.45s infinite;
+    }
+    @keyframes shockPop {
+      0% { transform: scale(0.92) translateY(4%); }
+      50% { transform: scale(1.08) translateY(-6%); }
+      100% { transform: scale(1) translateY(0); }
+    }
+    @keyframes shockBig {
+      0% { transform: scale(0.9); }
+      40% { transform: scale(1.14) translateY(-8%); }
+      100% { transform: scale(1.05); }
+    }
+    @keyframes shockShake {
+      0%, 100% { transform: scale(1.05) rotate(0deg); }
+      25% { transform: scale(1.05) rotate(-3deg); }
+      75% { transform: scale(1.05) rotate(3deg); }
+    }
+
+    /* 错开相位 */
+    .cat:nth-child(2) { animation-delay: 0.18s !important; }
+    .cat:nth-child(3) { animation-delay: 0.32s !important; }
+    .cat:nth-child(2) { transform: scaleX(-1); }
+    .cat:nth-child(2)[data-mood="nap"],
+    .cat:nth-child(2)[data-mood="look"],
+    .cat:nth-child(2)[data-mood="shock1"],
+    .cat:nth-child(2)[data-mood="shock2"],
+    .cat:nth-child(2)[data-mood="shock3"] {
+      /* 镜像猫仍用同一套动画名，延迟已在上面 */
+    }
+
+    .hud {
+      position: absolute;
+      top: 10px;
+      left: 12px;
+      right: 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      pointer-events: none;
+      font-size: 12px;
+      color: rgba(244, 239, 232, 0.75);
+      letter-spacing: 0.04em;
+    }
+    .hud strong { color: var(--accent); font-weight: 600; }
+    .badge {
+      background: rgba(0,0,0,0.4);
+      backdrop-filter: blur(6px);
+      padding: 6px 10px;
+      border-radius: 6px;
+      border: 1px solid rgba(255,255,255,0.08);
+    }
+
+    .controls {
+      width: var(--quad-w);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      justify-content: center;
+    }
+    button {
+      appearance: none;
+      border: 1px solid rgba(255,255,255,0.12);
+      background: var(--panel);
+      color: var(--ink);
+      padding: 10px 16px;
+      border-radius: 8px;
+      font-size: 0.9rem;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s, transform 0.1s;
+    }
+    button:hover {
+      background: #352a40;
+      border-color: rgba(255,143,107,0.45);
+    }
+    button:active { transform: scale(0.97); }
+    button.primary {
+      background: linear-gradient(135deg, #ff8f6b, #e85a7a);
+      border-color: transparent;
+      color: #1a1010;
+      font-weight: 600;
+    }
+    button.ghost { color: var(--muted); }
+
+    .legend {
+      width: var(--quad-w);
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+      gap: 8px;
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+    .legend span {
+      background: rgba(42, 34, 51, 0.7);
+      border: 1px solid rgba(255,255,255,0.06);
+      border-radius: 6px;
+      padding: 8px 10px;
+    }
+    .legend b { color: var(--ink); font-weight: 600; }
+
+    .frame-strip {
+      width: var(--quad-w);
+      background: rgba(42, 34, 51, 0.55);
+      border: 1px solid rgba(255,255,255,0.06);
+      border-radius: 8px;
+      padding: 12px 14px;
+    }
+    .frame-strip h2 {
+      margin: 0 0 8px;
+      font-size: 0.8rem;
+      color: var(--muted);
+      font-weight: 500;
+    }
+    .frames {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .frame-chip {
+      width: 64px;
+      height: 64px;
+      border-radius: 6px;
+      border: 2px solid transparent;
+      background: #1a1520;
+      display: grid;
+      place-items: center;
+      opacity: 0.45;
+      transition: opacity 0.15s, border-color 0.15s;
+      overflow: hidden;
+    }
+    .frame-chip.active {
+      opacity: 1;
+      border-color: var(--accent);
+    }
+    .frame-chip svg { width: 90%; height: 90%; }
+    .frame-chip label {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+    }
+  </style>
+</head>
+<body>
+  <h1>第三章 · 相机片小猫帧动画 Demo</h1>
+  <p class="sub">
+    模拟主相机下 16:9 Quad。开局打盹 → 消除抬头看平台 → 连消逐步震惊。
+    下方「序列条」表示将来 PNG 帧该怎么切。不接 Unity，只验证节奏。
+  </p>
+
+  <div class="stage-wrap">
+    <div class="stage" id="stage">
+      <div class="hud">
+        <div class="badge">mood: <strong id="moodLabel">nap</strong></div>
+        <div class="badge">combo / killCount: <strong id="comboLabel">0</strong></div>
+      </div>
+      <div class="platform" id="platform"></div>
+      <div class="floor"></div>
+      <div class="cats" id="cats"></div>
+    </div>
+  </div>
+
+  <div class="controls">
+    <button class="primary" type="button" id="btnClear">消除一行（连消 +1）</button>
+    <button type="button" id="btnMulti">一次消 2 排</button>
+    <button type="button" id="btnComboEnd">落地 / 连消结束</button>
+    <button class="ghost" type="button" id="btnReset">重置开局</button>
+  </div>
+
+  <div class="legend">
+    <span><b>nap</b> 打盹循环（约 4 帧感）</span>
+    <span><b>look</b> 抬头盯平台（combo=1）</span>
+    <span><b>shock1~3</b> 连消 2 / 3 / ≥4</span>
+    <span><b>comboEnd</b> 先回 look，再回 nap</span>
+  </div>
+
+  <div class="frame-strip">
+    <h2>当前状态 · 序列帧示意（高亮 = 正在播的「帧槽」）</h2>
+    <div class="frames" id="frameStrip"></div>
+  </div>
+
+  <!-- 可复用的猫 SVG 模板：多姿态叠在同一 viewBox，靠 display 切换 = 换帧 -->
+  <template id="catTemplate">
+    <div class="cat" data-mood="nap">
+      <svg viewBox="0 0 100 100" aria-hidden="true">
+        <!-- nap：趴着闭眼 -->
+        <g class="pose pose-nap">
+          <ellipse cx="50" cy="72" rx="32" ry="14" fill="#c4a484" />
+          <ellipse cx="38" cy="58" rx="16" ry="13" fill="#c4a484" />
+          <polygon points="26,50 30,38 36,52" fill="#c4a484" />
+          <polygon points="40,50 46,36 52,52" fill="#c4a484" />
+          <path d="M28 58 Q32 56 36 58" stroke="#2a1f18" stroke-width="1.5" fill="none" stroke-linecap="round" />
+          <path d="M40 58 Q44 56 48 58" stroke="#2a1f18" stroke-width="1.5" fill="none" stroke-linecap="round" />
+          <ellipse cx="34" cy="62" rx="2" ry="1.5" fill="#e8a0a0" opacity="0.7" />
+          <path d="M72 70 Q88 55 90 42" stroke="#c4a484" stroke-width="7" fill="none" stroke-linecap="round" />
+          <circle cx="50" cy="78" r="3" fill="#a88868" opacity="0.5" class="zzz" />
+        </g>
+        <!-- look：抬头看上 -->
+        <g class="pose pose-look">
+          <ellipse cx="50" cy="74" rx="30" ry="13" fill="#c4a484" />
+          <ellipse cx="50" cy="48" rx="15" ry="14" fill="#c4a484" />
+          <polygon points="38,40 40,26 48,40" fill="#c4a484" />
+          <polygon points="52,40 60,26 62,40" fill="#c4a484" />
+          <circle cx="44" cy="48" r="2.4" fill="#1a1520" />
+          <circle cx="56" cy="48" r="2.4" fill="#1a1520" />
+          <circle cx="44.6" cy="47.3" r="0.7" fill="#fff" />
+          <circle cx="56.6" cy="47.3" r="0.7" fill="#fff" />
+          <ellipse cx="50" cy="53" rx="2" ry="1.4" fill="#e89090" />
+          <path d="M70 72 Q86 60 88 40" stroke="#c4a484" stroke-width="6" fill="none" stroke-linecap="round" />
+        </g>
+        <!-- shock1 -->
+        <g class="pose pose-shock1">
+          <ellipse cx="50" cy="74" rx="30" ry="13" fill="#c4a484" />
+          <ellipse cx="50" cy="46" rx="16" ry="15" fill="#c4a484" />
+          <polygon points="37,38 38,22 48,38" fill="#c4a484" />
+          <polygon points="52,38 62,22 63,38" fill="#c4a484" />
+          <circle cx="43" cy="46" r="3.2" fill="#fff" />
+          <circle cx="57" cy="46" r="3.2" fill="#fff" />
+          <circle cx="43" cy="46" r="1.6" fill="#1a1520" />
+          <circle cx="57" cy="46" r="1.6" fill="#1a1520" />
+          <ellipse cx="50" cy="53" rx="2.2" ry="1.6" fill="#e87070" />
+          <path d="M42 58 Q50 62 58 58" stroke="#1a1520" stroke-width="1.2" fill="none" />
+          <path d="M70 72 Q88 58 92 36" stroke="#c4a484" stroke-width="6" fill="none" stroke-linecap="round" />
+        </g>
+        <!-- shock2 -->
+        <g class="pose pose-shock2">
+          <ellipse cx="50" cy="74" rx="31" ry="13" fill="#c4a484" />
+          <ellipse cx="50" cy="44" rx="17" ry="16" fill="#c4a484" />
+          <polygon points="36,36 34,18 48,36" fill="#c4a484" />
+          <polygon points="52,36 66,18 64,36" fill="#c4a484" />
+          <circle cx="42" cy="44" r="4.2" fill="#fff" />
+          <circle cx="58" cy="44" r="4.2" fill="#fff" />
+          <circle cx="42" cy="44" r="2" fill="#1a1520" />
+          <circle cx="58" cy="44" r="2" fill="#1a1520" />
+          <ellipse cx="50" cy="52" rx="2.5" ry="2" fill="#e85050" />
+          <circle cx="50" cy="58" r="3" fill="#1a1520" opacity="0.85" />
+          <path d="M68 70 Q90 52 94 28" stroke="#c4a484" stroke-width="6" fill="none" stroke-linecap="round" />
+          <text x="72" y="24" font-size="14" fill="#ff8f6b">!</text>
+        </g>
+        <!-- shock3 -->
+        <g class="pose pose-shock3">
+          <ellipse cx="50" cy="74" rx="32" ry="14" fill="#c4a484" />
+          <ellipse cx="50" cy="42" rx="18" ry="17" fill="#c4a484" />
+          <polygon points="34,34 30,14 48,34" fill="#c4a484" />
+          <polygon points="52,34 70,14 66,34" fill="#c4a484" />
+          <!-- 炸毛 -->
+          <path d="M28 50 L18 42 M30 58 L16 58 M72 50 L82 40 M70 58 L84 58" stroke="#c4a484" stroke-width="3" stroke-linecap="round" />
+          <circle cx="41" cy="42" r="5.5" fill="#fff" />
+          <circle cx="59" cy="42" r="5.5" fill="#fff" />
+          <circle cx="41" cy="42" r="2.4" fill="#1a1520" />
+          <circle cx="59" cy="42" r="2.4" fill="#1a1520" />
+          <ellipse cx="50" cy="51" rx="3" ry="2.4" fill="#e83030" />
+          <ellipse cx="50" cy="60" rx="5" ry="4" fill="#1a1520" />
+          <path d="M66 68 Q92 48 96 22" stroke="#c4a484" stroke-width="7" fill="none" stroke-linecap="round" />
+          <text x="68" y="20" font-size="16" fill="#ff8f6b">!!</text>
+        </g>
+      </svg>
+    </div>
+  </template>
+
+  <script>
+    const MOODS = ["nap", "look", "shock1", "shock2", "shock3"];
+    const comboToMood = (c) => {
+      if (c <= 0) return "nap";
+      if (c === 1) return "look";
+      if (c === 2) return "shock1";
+      if (c === 3) return "shock2";
+      return "shock3";
+    };
+
+    let combo = 0;
+    let mood = "nap";
+    let napTimer = null;
+    let returnTimer = null;
+    let frameTick = 0;
+    let frameTimer = null;
+
+    const catsEl = document.getElementById("cats");
+    const moodLabel = document.getElementById("moodLabel");
+    const comboLabel = document.getElementById("comboLabel");
+    const frameStrip = document.getElementById("frameStrip");
+    const platform = document.getElementById("platform");
+    const tpl = document.getElementById("catTemplate");
+
+    function spawnCats(n = 3) {
+      catsEl.innerHTML = "";
+      for (let i = 0; i < n; i++) {
+        catsEl.appendChild(tpl.content.cloneNode(true));
+      }
+    }
+
+    function buildStrip() {
+      frameStrip.innerHTML = "";
+      MOODS.forEach((m) => {
+        const chip = document.createElement("div");
+        chip.className = "frame-chip";
+        chip.dataset.mood = m;
+        chip.title = m;
+        // 迷你预览：复制对应 pose
+        const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        svg.setAttribute("viewBox", "0 0 100 100");
+        const src = tpl.content.querySelector(`.pose-${m}`);
+        if (src) svg.appendChild(src.cloneNode(true));
+        chip.appendChild(svg);
+        const lab = document.createElement("label");
+        lab.textContent = m;
+        chip.appendChild(lab);
+        frameStrip.appendChild(chip);
+      });
+    }
+
+    function setMood(next) {
+      mood = next;
+      moodLabel.textContent = mood;
+      comboLabel.textContent = String(combo);
+      catsEl.querySelectorAll(".cat").forEach((c) => {
+        c.dataset.mood = mood;
+        // 重启 CSS 动画
+        c.style.animation = "none";
+        void c.offsetWidth;
+        c.style.animation = "";
+      });
+      frameStrip.querySelectorAll(".frame-chip").forEach((chip) => {
+        chip.classList.toggle("active", chip.dataset.mood === mood);
+      });
+      // 平台轻微闪一下，表示「猫在看这里」
+      if (mood !== "nap") {
+        platform.style.boxShadow = "0 0 50px rgba(255, 143, 107, 0.35)";
+      } else {
+        platform.style.boxShadow = "0 0 40px rgba(126, 200, 255, 0.12)";
+      }
+    }
+
+    function clearReturnTimers() {
+      if (returnTimer) {
+        clearTimeout(returnTimer);
+        returnTimer = null;
+      }
+    }
+
+    function onClear(lines = 1) {
+      clearReturnTimers();
+      combo += 1;
+      // 多消不额外加 combo 档，但视觉上闪一下平台
+      if (lines >= 2) {
+        platform.animate(
+          [
+            { borderColor: "rgba(126,200,255,0.35)" },
+            { borderColor: "rgba(255,143,107,0.95)" },
+            { borderColor: "rgba(126,200,255,0.35)" },
+          ],
+          { duration: 280 }
+        );
+      }
+      setMood(comboToMood(combo));
+    }
+
+    function onComboEnd() {
+      clearReturnTimers();
+      const ended = combo;
+      combo = 0;
+      comboLabel.textContent = "0";
+      if (ended >= 1) {
+        setMood("look");
+        returnTimer = setTimeout(() => setMood("nap"), 1600);
+      } else {
+        setMood("nap");
+      }
+    }
+
+    function reset() {
+      clearReturnTimers();
+      combo = 0;
+      setMood("nap");
+    }
+
+    document.getElementById("btnClear").addEventListener("click", () => onClear(1));
+    document.getElementById("btnMulti").addEventListener("click", () => onClear(2));
+    document.getElementById("btnComboEnd").addEventListener("click", onComboEnd);
+    document.getElementById("btnReset").addEventListener("click", reset);
+
+    // 键盘：空格消除，Enter 结束连消
+    window.addEventListener("keydown", (e) => {
+      if (e.code === "Space") {
+        e.preventDefault();
+        onClear(1);
+      } else if (e.code === "Enter") {
+        e.preventDefault();
+        onComboEnd();
+      } else if (e.code === "KeyR") {
+        reset();
+      }
+    });
+
+    spawnCats(3);
+    buildStrip();
+    setMood("nap");
+  </script>
+</body>
+</html>

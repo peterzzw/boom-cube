@@ -128,6 +128,13 @@ public class ScreenWaterRippleFx : MonoBehaviour
 
     void Update()
     {
+        if (StatusContant.FLAG == 2 || StatusContant.UPDATEFLAG == 2)
+        {
+            if (!stopped)
+                StopAll();
+            return;
+        }
+
         if (stopped)
             return;
 

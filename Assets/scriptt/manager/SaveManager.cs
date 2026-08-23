@@ -38,9 +38,9 @@ public static class SaveManager
         if (!File.Exists(saveFile))
         {
             CurrentData = new SaveData();
-            Save();   // 自动保存一个新的文件
+            Save();
             Debug.Log("No save found. Created new save data.");
-            EnsurePlayable(ChapterUtil.Chapter3FirstLevelId);
+            WipeOnceAsNewPlayer();
             return;
         }
 
@@ -59,7 +59,7 @@ public static class SaveManager
 
             CurrentData = new SaveData();
             Save();
-            EnsurePlayable(ChapterUtil.Chapter3FirstLevelId);
+            WipeOnceAsNewPlayer();
             return;
         }
 
@@ -75,13 +75,24 @@ public static class SaveManager
 
             CurrentData = new SaveData();
             Save();
-            EnsurePlayable(ChapterUtil.Chapter3FirstLevelId);
+            WipeOnceAsNewPlayer();
             return;
         }
 
         Debug.Log("Loaded save data.");
-        // 测试：确保第三章第 1 关（21）可选
-        EnsurePlayable(ChapterUtil.Chapter3FirstLevelId);
+        WipeOnceAsNewPlayer();
+    }
+
+    const string NewPlayerWipeFlag = "BoomCube_NewPlayerWipe";
+
+    /// <summary>只清一次：去掉测试解锁的第三章进度，之后按正常存档走。</summary>
+    static void WipeOnceAsNewPlayer()
+    {
+        if (PlayerPrefs.GetInt(NewPlayerWipeFlag, 0) == 1)
+            return;
+        ResetProgress();
+        PlayerPrefs.SetInt(NewPlayerWipeFlag, 1);
+        PlayerPrefs.Save();
     }
 
     /// <summary>
@@ -122,11 +133,19 @@ public static class SaveManager
 
         Save();
     }
-    public static void ClearProgress()
+    public static void ClearProgress() => ResetProgress();
+
+    public static void ResetProgress()
     {
-        CurrentData.levels.Clear();
+        CurrentData = new SaveData();
+        if (File.Exists(saveFile))
+            File.Delete(saveFile);
         Save();
-        Debug.Log("Progress cleared!");
+        PlayerPrefs.DeleteKey("Level1_TutorialFlowDone");
+        PlayerPrefs.Save();
+        if (AchievementManager.Instance != null)
+            AchievementManager.Instance.ResetAllProgress();
+        Debug.Log("[SaveManager] 已清空进度，按新用户开始。");
     }
     public static LevelData GetLevelData(int levelIndex)
     {

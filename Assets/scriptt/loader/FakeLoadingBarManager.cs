@@ -3,7 +3,9 @@
 using System.Collections;
 using System.Collections.Generic;
 using DG.Tweening;
+using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 /// <summary>
@@ -67,11 +69,18 @@ public class FakeLoadingBarManager : MonoBehaviour
     readonly Dictionary<GameObject, bool> tipActiveSnapshot = new Dictionary<GameObject, bool>();
     readonly Dictionary<RectTransform, Vector2> tipPosSnapshot = new Dictionary<RectTransform, Vector2>();
     readonly Dictionary<RectTransform, Vector2> tipSizeSnapshot = new Dictionary<RectTransform, Vector2>();
+    readonly Dictionary<RectTransform, Vector2> tipAnchorMinSnapshot = new Dictionary<RectTransform, Vector2>();
+    readonly Dictionary<RectTransform, Vector2> tipAnchorMaxSnapshot = new Dictionary<RectTransform, Vector2>();
+    readonly Dictionary<RectTransform, Vector2> tipPivotSnapshot = new Dictionary<RectTransform, Vector2>();
+    readonly Dictionary<TextMeshProUGUI, Color> tipColorSnapshot = new Dictionary<TextMeshProUGUI, Color>();
+    readonly Dictionary<TextMeshProUGUI, TMP_FontAsset> tipFontSnapshot = new Dictionary<TextMeshProUGUI, TMP_FontAsset>();
     Image tipPreviewImage;
     Sprite tipPreviewSprite;
+    TextMeshProUGUI level1IntroTitle;
 
     const string TipPreviewName = "IndestructibleTipPreview";
     const string TipPreviewResource = "Blocks/indestructible_block";
+    const string Level1IntroTitleName = "Level1IntroTitle";
     // redme 根节点 scale=0.5，坐标按未缩放本地值写
     const float TipPreviewSize = 320f;
     const float TipPreviewTopY = -70f;
@@ -152,51 +161,143 @@ public class FakeLoadingBarManager : MonoBehaviour
             cubeCam.enabled = false;
         if (overlayCanvas != null && overlayCanvas.gameObject.activeSelf)
             overlayCanvas.gameObject.SetActive(false);
+
+        if (redme != null && redme.activeInHierarchy && NeedsPreLoadingTipPage() && !tipAdvanceStarted)
+        {
+            if (Input.GetKeyDown(KeyCode.Return)
+                || Input.GetKeyDown(KeyCode.KeypadEnter)
+                || Input.GetKeyDown(KeyCode.Space))
+                OnTipNextClicked();
+        }
     }
 
-    /// <summary>第 1 / 第 3 关：进关前全屏说明页（场景 redme，非弹窗）。</summary>
+    /// <summary>第 1 / 第 3 关 / 无限模式：进关前全屏说明页（场景 redme，非弹窗）。</summary>
     static bool NeedsPreLoadingTipPage()
     {
-        if (EndlessMode.Active) return false;
+        if (EndlessMode.Active) return true;
         int lv = StatusContant.levelIndex;
         return lv == 1 || lv == 3;
     }
 
     /// <summary>
-    /// tip 面板：关掉 TMP 射线阻挡、按钮置顶，并绑到 Instance.goon。
+    /// tip 面板：独立 Canvas 置顶收点击，清掉挡射线的层，按钮绑到 Instance.goon。
     /// </summary>
     void PrepareTipPanel()
     {
         GameObject tip = redme != null ? redme : (Instance != null ? Instance.redme : null);
         if (tip == null) return;
 
+        if (tip.transform.parent != null)
+            tip.transform.parent.gameObject.SetActive(true);
+        tip.SetActive(true);
+
+        HideLoadingCubes();
+        EnsureOverlayDoesNotBlockClicks();
+        if (overlayCanvas != null)
+            overlayCanvas.gameObject.SetActive(false);
+
         ApplyTipContentForCurrentLevel();
+        EnsureTipReceivesClicks(tip);
 
         var graphics = tip.GetComponentsInChildren<UnityEngine.UI.Graphic>(true);
         for (int i = 0; i < graphics.Length; i++)
         {
             var g = graphics[i];
             if (g == null) continue;
-            // 按钮自身及其子 Graphic 保留射线；其它文字/图不挡点击
             bool underButton = g.GetComponentInParent<Button>() != null;
             if (!underButton)
                 g.raycastTarget = false;
         }
+
+        var parentImg = tip.transform.parent != null
+            ? tip.transform.parent.GetComponent<Image>()
+            : null;
+        if (parentImg != null)
+            parentImg.raycastTarget = false;
 
         var buttons = tip.GetComponentsInChildren<Button>(true);
         for (int i = 0; i < buttons.Length; i++)
         {
             Button btn = buttons[i];
             if (btn == null) continue;
-            btn.transform.SetAsLastSibling();
+            btn.gameObject.SetActive(true);
+            btn.enabled = true;
             btn.interactable = true;
-            btn.onClick.RemoveAllListeners();
+            btn.transform.SetAsLastSibling();
+            EnsureTipButtonHitArea(btn);
+            // RemoveAllListeners 清不掉 Inspector 常驻回调，直接换新事件
+            btn.onClick = new Button.ButtonClickedEvent();
             btn.onClick.AddListener(OnTipNextClicked);
+        }
+
+        if (EventSystem.current != null)
+        {
+            EventSystem.current.enabled = true;
+            EventSystem.current.sendNavigationEvents = true;
+        }
+    }
+
+    static void EnsureTipReceivesClicks(GameObject tip)
+    {
+        if (tip == null) return;
+
+        // 父级是 Screen Space Camera。子物体再挂 Canvas 且 worldCamera 为空时，
+        // 字还能显示，但 GraphicRaycaster 打不中，按钮会完全没反应。
+        var extraCanvas = tip.GetComponent<Canvas>();
+        if (extraCanvas != null)
+        {
+            extraCanvas.enabled = false;
+            extraCanvas.overrideSorting = false;
+            var extraRaycaster = tip.GetComponent<GraphicRaycaster>();
+            if (extraRaycaster != null)
+                extraRaycaster.enabled = false;
+        }
+
+        var cg = tip.GetComponent<CanvasGroup>();
+        if (cg == null)
+            cg = tip.AddComponent<CanvasGroup>();
+        cg.alpha = 1f;
+        cg.interactable = true;
+        cg.blocksRaycasts = true;
+        cg.ignoreParentGroups = true;
+    }
+
+    static void EnsureTipButtonHitArea(Button btn)
+    {
+        if (btn == null) return;
+        var img = btn.GetComponent<Image>();
+        if (img != null)
+        {
+            img.raycastTarget = true;
+            img.alphaHitTestMinimumThreshold = 0f;
+            btn.targetGraphic = img;
+        }
+
+        Transform hit = btn.transform.Find("HitArea");
+        if (hit == null)
+        {
+            var go = new GameObject("HitArea", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            go.transform.SetParent(btn.transform, false);
+            go.transform.SetAsLastSibling();
+            var rt = go.GetComponent<RectTransform>();
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.offsetMin = rt.offsetMax = Vector2.zero;
+            var hitImg = go.GetComponent<Image>();
+            hitImg.color = Color.clear;
+            hitImg.raycastTarget = true;
+        }
+        else
+        {
+            var hitImg = hit.GetComponent<Image>();
+            if (hitImg != null)
+                hitImg.raycastTarget = true;
         }
     }
 
     /// <summary>
-    /// 复用第 1 关全屏 tip：按关卡切换 LocalizedText 文案（第 3 关介绍不可消除块）。
+    /// 复用第 1 关全屏 tip：按关卡切换 LocalizedText 文案
+    /// （第 3 关介绍不可消除块；无限模式介绍连消得分）。
     /// </summary>
     void ApplyTipContentForCurrentLevel()
     {
@@ -204,6 +305,8 @@ public class FakeLoadingBarManager : MonoBehaviour
         if (tip == null) return;
 
         bool level3 = StatusContant.levelIndex == 3 && !EndlessMode.Active;
+        bool endless = EndlessMode.Active;
+        bool level1 = StatusContant.levelIndex == 1 && !endless;
         var locals = tip.GetComponentsInChildren<LocalizedText>(true);
         for (int i = 0; i < locals.Length; i++)
         {
@@ -214,10 +317,43 @@ public class FakeLoadingBarManager : MonoBehaviour
                 tipKeySnapshot[lt] = lt.localizationKey ?? "";
             if (!tipActiveSnapshot.ContainsKey(lt.gameObject))
                 tipActiveSnapshot[lt.gameObject] = lt.gameObject.activeSelf;
+            CaptureTipTransform(lt.GetComponent<RectTransform>(), lt.GetComponent<TextMeshProUGUI>());
 
             string original = tipKeySnapshot[lt];
-            if (level3)
+            lt.enabled = true;
+
+            if (endless)
             {
+                switch (original)
+                {
+                    case "Info_Newbie_1":
+                        lt.localizationKey = "Info_EndlessTip_1";
+                        break;
+                    case "Info_Newbie_2":
+                        lt.localizationKey = "Info_EndlessTip_2";
+                        if (tipActiveSnapshot.TryGetValue(lt.gameObject, out bool on2))
+                            lt.gameObject.SetActive(on2);
+                        break;
+                    case "Info_Newbie_3":
+                        lt.localizationKey = "Info_EndlessTip_3";
+                        if (tipActiveSnapshot.TryGetValue(lt.gameObject, out bool on3))
+                            lt.gameObject.SetActive(on3);
+                        break;
+                    case "Info_Newbie_4":
+                    case "Info_Newbie_5":
+                        lt.gameObject.SetActive(false);
+                        continue;
+                    case "Button_Nextup":
+                        lt.localizationKey = "Intro_EndlessTip_Confirm";
+                        break;
+                    default:
+                        lt.localizationKey = original;
+                        break;
+                }
+            }
+            else if (level3)
+            {
+                // 与进仓库时一致：只换 key，按场景原显隐，不强行 SetActive(true)
                 switch (original)
                 {
                     case "Info_Newbie_2":
@@ -239,6 +375,8 @@ public class FakeLoadingBarManager : MonoBehaviour
                         lt.localizationKey = original;
                         break;
                 }
+                if (original != "Info_Newbie_5" && tipActiveSnapshot.TryGetValue(lt.gameObject, out bool wasOn))
+                    lt.gameObject.SetActive(wasOn);
             }
             else
             {
@@ -251,7 +389,280 @@ public class FakeLoadingBarManager : MonoBehaviour
             ApplyTipLineLayout(lt, original, level3);
         }
 
+        var locBtns = tip.GetComponentsInChildren<LocalizedButtonText>(true);
+        for (int i = 0; i < locBtns.Length; i++)
+        {
+            if (locBtns[i] != null)
+                locBtns[i].RefreshText();
+        }
+
         ApplyIndestructibleTipPreview(tip, level3);
+        ApplyLevel1IntroTitle(tip, level1);
+        FillIntroNextButton(tip, level1IntroTitle != null ? level1IntroTitle.font : null);
+    }
+
+    bool TipOriginallyActive(GameObject go)
+    {
+        if (go == null) return false;
+        if (tipActiveSnapshot.TryGetValue(go, out bool on))
+            return on;
+        return go.activeSelf;
+    }
+
+    void CaptureTipTransform(RectTransform rt, TextMeshProUGUI tmp)
+    {
+        if (rt == null) return;
+        if (!tipPosSnapshot.ContainsKey(rt))
+            tipPosSnapshot[rt] = rt.anchoredPosition;
+        if (!tipSizeSnapshot.ContainsKey(rt))
+            tipSizeSnapshot[rt] = rt.sizeDelta;
+        if (!tipAnchorMinSnapshot.ContainsKey(rt))
+            tipAnchorMinSnapshot[rt] = rt.anchorMin;
+        if (!tipAnchorMaxSnapshot.ContainsKey(rt))
+            tipAnchorMaxSnapshot[rt] = rt.anchorMax;
+        if (!tipPivotSnapshot.ContainsKey(rt))
+            tipPivotSnapshot[rt] = rt.pivot;
+        if (tmp != null && !tipColorSnapshot.ContainsKey(tmp))
+            tipColorSnapshot[tmp] = tmp.color;
+    }
+
+    void RestoreTipTransform(RectTransform rt, TextMeshProUGUI tmp)
+    {
+        if (rt == null) return;
+        if (tipAnchorMinSnapshot.TryGetValue(rt, out Vector2 amin))
+            rt.anchorMin = amin;
+        if (tipAnchorMaxSnapshot.TryGetValue(rt, out Vector2 amax))
+            rt.anchorMax = amax;
+        if (tipPivotSnapshot.TryGetValue(rt, out Vector2 pivot))
+            rt.pivot = pivot;
+        if (tipPosSnapshot.TryGetValue(rt, out Vector2 pos))
+            rt.anchoredPosition = pos;
+        if (tipSizeSnapshot.TryGetValue(rt, out Vector2 size))
+            rt.sizeDelta = size;
+        if (tmp != null && tipColorSnapshot.TryGetValue(tmp, out Color c))
+            tmp.color = c;
+    }
+
+    /// <summary>第 1 关说明页：强制普惠体，先改字体再写字，避免 LiberationSans 乱码。</summary>
+    void ApplyLevel1IntroTitle(GameObject tipRoot, bool show)
+    {
+        if (tipRoot == null) return;
+
+        var leftover = tipRoot.GetComponentsInChildren<Transform>(true);
+        for (int i = leftover.Length - 1; i >= 0; i--)
+        {
+            Transform tr = leftover[i];
+            if (tr == null || tr.name != Level1IntroTitleName)
+                continue;
+            if (Application.isPlaying)
+                Object.Destroy(tr.gameObject);
+            else
+                Object.DestroyImmediate(tr.gameObject);
+        }
+
+        if (!show)
+        {
+            level1IntroTitle = null;
+            return;
+        }
+
+        LocalizedText titleLt = null;
+        TextMeshProUGUI donor = null;
+        var locals = tipRoot.GetComponentsInChildren<LocalizedText>(true);
+        for (int i = 0; i < locals.Length; i++)
+        {
+            LocalizedText lt = locals[i];
+            if (lt == null) continue;
+            string original;
+            if (!tipKeySnapshot.TryGetValue(lt, out original))
+                original = lt.localizationKey ?? "";
+
+            if (original == "Info_Newbie_5")
+            {
+                donor = lt.GetComponent<TextMeshProUGUI>();
+                continue;
+            }
+
+            if (original != "Info_Newbie_2")
+                continue;
+            if (!TipOriginallyActive(lt.gameObject))
+            {
+                lt.gameObject.SetActive(false);
+                continue;
+            }
+            if (titleLt == null)
+                titleLt = lt;
+        }
+
+        if (titleLt == null) return;
+        var tmp = titleLt.GetComponent<TextMeshProUGUI>();
+        var rt = titleLt.GetComponent<RectTransform>();
+        CaptureTipTransform(rt, tmp);
+        level1IntroTitle = tmp;
+
+        if (tmp == null || rt == null) return;
+
+        titleLt.enabled = false;
+        titleLt.gameObject.SetActive(true);
+
+        rt.SetParent(tipRoot.transform, false);
+        rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
+        rt.pivot = new Vector2(0.5f, 0.5f);
+        rt.anchoredPosition = Vector2.zero;
+        rt.sizeDelta = new Vector2(1800f, 220f);
+        rt.localScale = Vector3.one;
+        rt.localRotation = Quaternion.identity;
+
+        TMP_FontAsset snapped = null;
+        tipFontSnapshot.TryGetValue(tmp, out snapped);
+        TMP_FontAsset font = ResolveLevel1IntroFont(tmp, donor, snapped);
+        LocalizationManager.ApplyFont(tmp, font);
+
+        tmp.fontStyle = FontStyles.Normal;
+        tmp.alignment = TextAlignmentOptions.Center;
+        tmp.enableAutoSizing = true;
+        tmp.fontSizeMin = 40f;
+        tmp.fontSizeMax = 80f;
+        tmp.enableWordWrapping = true;
+        tmp.overflowMode = TextOverflowModes.Overflow;
+        tmp.raycastTarget = false;
+        tmp.richText = false;
+
+        string text = LocalizationManager.GetText("Info_Level1Intro_Title");
+        if (string.IsNullOrEmpty(text) || text == "Info_Level1Intro_Title")
+            text = "经典俄罗斯方块的3d玩法";
+        tmp.text = text;
+        tmp.color = new Color(1f, 0.16f, 0.16f, 1f);
+
+        try { tmp.ForceMeshUpdate(true); }
+        catch (System.Exception) { }
+
+        HideExtraTipTexts(tipRoot, tmp);
+        FillIntroNextButton(tipRoot, font);
+    }
+
+    /// <summary>
+    /// 说明页「下一步」挂的是 LocalizedButtonText，字在子节点且场景 m_text 为空。
+    /// 按 Button 找子 TMP 写字，并套和标题同一套中文字体。
+    /// </summary>
+    void FillIntroNextButton(GameObject tipRoot, TMP_FontAsset font)
+    {
+        if (tipRoot == null) return;
+
+        string text = LocalizationManager.GetText("Button_Nextup");
+        if (string.IsNullOrEmpty(text) || text == "Button_Nextup")
+            text = "下一步";
+
+        TMP_FontAsset useFont = font;
+        if (useFont == null && level1IntroTitle != null)
+            useFont = level1IntroTitle.font;
+        if (useFont == null)
+            useFont = LocalizationManager.GetChineseUiFont();
+
+        var buttons = tipRoot.GetComponentsInChildren<Button>(true);
+        for (int i = 0; i < buttons.Length; i++)
+        {
+            Button btn = buttons[i];
+            if (btn == null) continue;
+
+            var locBtn = btn.GetComponent<LocalizedButtonText>();
+            if (locBtn != null)
+                locBtn.enabled = false;
+            var locTxt = btn.GetComponent<LocalizedText>();
+            if (locTxt != null)
+                locTxt.enabled = false;
+
+            var tmp = btn.GetComponentInChildren<TextMeshProUGUI>(true);
+            if (tmp == null)
+            {
+                var go = new GameObject("IntroNextLabel", typeof(RectTransform));
+                go.transform.SetParent(btn.transform, false);
+                var nrt = go.GetComponent<RectTransform>();
+                nrt.anchorMin = Vector2.zero;
+                nrt.anchorMax = Vector2.one;
+                nrt.offsetMin = nrt.offsetMax = Vector2.zero;
+                tmp = go.AddComponent<TextMeshProUGUI>();
+            }
+
+            tmp.gameObject.SetActive(true);
+            tmp.enabled = true;
+            tmp.raycastTarget = false;
+            tmp.rectTransform.localScale = Vector3.one;
+            tmp.enableAutoSizing = true;
+            tmp.fontSizeMin = 22f;
+            tmp.fontSizeMax = 48f;
+            tmp.enableWordWrapping = false;
+            tmp.overflowMode = TextOverflowModes.Overflow;
+            tmp.alignment = TextAlignmentOptions.Center;
+            tmp.color = Color.white;
+            tmp.fontStyle = FontStyles.Normal;
+            LocalizationManager.SafeSetText(tmp, text, useFont);
+            btn.gameObject.SetActive(true);
+            try { tmp.ForceMeshUpdate(true); }
+            catch (System.Exception) { }
+        }
+    }
+
+    static void HideExtraTipTexts(GameObject tipRoot, TextMeshProUGUI keepTitle)
+    {
+        if (tipRoot == null) return;
+        var tmps = tipRoot.GetComponentsInChildren<TextMeshProUGUI>(true);
+        for (int i = 0; i < tmps.Length; i++)
+        {
+            TextMeshProUGUI t = tmps[i];
+            if (t == null || t == keepTitle)
+                continue;
+            if (t.GetComponentInParent<Button>() != null)
+                continue;
+            var lt = t.GetComponent<LocalizedText>();
+            string key = lt != null ? (lt.localizationKey ?? "") : "";
+            if (key == "Info_Newbie_5" || key == "Button_Nextup")
+                continue;
+            t.gameObject.SetActive(false);
+        }
+    }
+
+    static TMP_FontAsset ResolveLevel1IntroFont(TextMeshProUGUI title, TextMeshProUGUI donor, TMP_FontAsset snapped)
+    {
+        TMP_FontAsset font = PreferAlibabaFont(snapped);
+        if (font == null)
+            font = PreferAlibabaFont(title != null ? title.font : null);
+        if (font == null)
+            font = PreferAlibabaFont(donor != null ? donor.font : null);
+        if (font == null)
+        {
+            var all = Resources.FindObjectsOfTypeAll<TMP_FontAsset>();
+            for (int i = 0; i < all.Length; i++)
+            {
+                TMP_FontAsset f = all[i];
+                if (f == null || string.IsNullOrEmpty(f.name)) continue;
+                if (f.name.IndexOf("Atlas", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                    continue;
+                if (f.name.IndexOf("AlibabaPuHuiTi-3-45-Light", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    font = f;
+                    break;
+                }
+                if (font == null && f.name.IndexOf("AlibabaPuHuiTi", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                    font = f;
+            }
+        }
+        if (font == null)
+            font = LocalizationManager.GetChineseUiFont();
+        if (font == null)
+            font = Resources.Load<TMP_FontAsset>("Fonts/AlibabaPuHuiTi-3-55-Regular SDF");
+        return font;
+    }
+
+    static TMP_FontAsset PreferAlibabaFont(TMP_FontAsset font)
+    {
+        if (font == null || string.IsNullOrEmpty(font.name))
+            return null;
+        if (font.name.IndexOf("Liberation", System.StringComparison.OrdinalIgnoreCase) >= 0)
+            return null;
+        if (font.name.IndexOf("AlibabaPuHuiTi", System.StringComparison.OrdinalIgnoreCase) >= 0)
+            return font;
+        return null;
     }
 
     void ApplyTipLineLayout(LocalizedText lt, string originalKey, bool level3)
@@ -264,6 +675,15 @@ public class FakeLoadingBarManager : MonoBehaviour
             tipPosSnapshot[rt] = rt.anchoredPosition;
         if (!tipSizeSnapshot.ContainsKey(rt))
             tipSizeSnapshot[rt] = rt.sizeDelta;
+        if (tipAnchorMinSnapshot.TryGetValue(rt, out Vector2 amin))
+            rt.anchorMin = amin;
+        if (tipAnchorMaxSnapshot.TryGetValue(rt, out Vector2 amax))
+            rt.anchorMax = amax;
+        if (tipPivotSnapshot.TryGetValue(rt, out Vector2 pivot))
+            rt.pivot = pivot;
+        var tmpLine = lt.GetComponent<TextMeshProUGUI>();
+        if (tmpLine != null && tipColorSnapshot.TryGetValue(tmpLine, out Color lineColor))
+            tmpLine.color = lineColor;
 
         bool tipLine = originalKey == "Info_Newbie_2"
             || originalKey == "Info_Newbie_3"
@@ -279,6 +699,13 @@ public class FakeLoadingBarManager : MonoBehaviour
             size.x = Mathf.Max(size.x, 900f);
             size.y = Mathf.Max(size.y, 80f);
             rt.sizeDelta = size;
+        }
+        else if (StatusContant.levelIndex == 1 && !EndlessMode.Active && originalKey == "Info_Newbie_1")
+        {
+            rt.anchoredPosition = tipPosSnapshot[rt];
+            Vector2 titleSize = tipSizeSnapshot[rt];
+            titleSize.x = Mathf.Max(titleSize.x, 1100f);
+            rt.sizeDelta = titleSize;
         }
         else
         {
@@ -551,7 +978,7 @@ public class FakeLoadingBarManager : MonoBehaviour
         tipAdvanceStarted = false;
         // 贴图预读挪进 goonRoutine（方块动画出现之后），避免点按钮当帧卡
 
-        // 第 1 / 第 3 关：先全屏说明页（与第 1 关同一套 redme），点按钮后再进关 / loading
+        // 第 1 / 第 3 关 / 无限：先全屏说明页，点按钮后再进关 / loading
         if (NeedsPreLoadingTipPage())
         {
             splashMode = false;
@@ -575,7 +1002,7 @@ public class FakeLoadingBarManager : MonoBehaviour
             return;
         }
 
-        // 第一关 tip「下一步」：立刻进关，不要再播假加载（无限模式跳过 tip）
+        // 第一关 tip「下一步」：立刻进关，不要再播假加载
         if (StatusContant.levelIndex == 1 && !EndlessMode.Active)
         {
             if (tipAdvanceStarted) return;
@@ -738,9 +1165,7 @@ public class FakeLoadingBarManager : MonoBehaviour
     {
         if (poolBuilt) return;
 
-        cubeShader = Shader.Find("Universal Render Pipeline/Lit")
-            ?? Shader.Find("Universal Render Pipeline/Simple Lit")
-            ?? Shader.Find("Standard");
+        cubeShader = PlayerShaderUtil.GetUrpLit();
 
         var stageGo = new GameObject("LoadingCubeStage");
         stageGo.transform.SetParent(transform, false);

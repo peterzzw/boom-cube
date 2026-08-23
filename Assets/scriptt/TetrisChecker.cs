@@ -65,44 +65,202 @@ public class TetrisChecker
         return (listXy, listZy);
     }
 
+    public struct FullLineClearEval
+    {
+        public List<GameObject> destroyBlocks;
+        public List<GameObject> digitHitBlocks;
+        public int lineCount;
+        public int xyLineCount;
+        public int zyLineCount;
+        public List<int> lineHeightBases;
+    }
+
     public static List<GameObject> GetFullLineBlocks(List<GameObject> blocks)
     {
+        return EvaluateFullLineClear(blocks).destroyBlocks;
+    }
+
+    /// <summary>
+    /// 可消除的满行：排除被方案3特色块 / 第 3 关不可消除块锁住的整行/整列；
+    /// 方案4数字块不进销毁列表，记入 digitHitBlocks。
+    /// </summary>
+    public static FullLineClearEval EvaluateFullLineClear(List<GameObject> blocks)
+    {
+        var eval = new FullLineClearEval
+        {
+            destroyBlocks = new List<GameObject>(),
+            digitHitBlocks = new List<GameObject>(),
+            lineHeightBases = new List<int>(),
+            lineCount = 0,
+            xyLineCount = 0,
+            zyLineCount = 0,
+        };
+        if (blocks == null) return eval;
+
         var result = CheckTetrisLayers(blocks);
         List<(int x, int y)> listXy = result.Item1;
         List<(int z, int y)> listZy = result.Item2;
+        FilterLockedLines(blocks, listXy, listZy);
+
+        eval.xyLineCount = listXy.Count;
+        eval.zyLineCount = listZy.Count;
+        eval.lineCount = listXy.Count + listZy.Count;
+        for (int i = 0; i < listXy.Count; i++)
+            eval.lineHeightBases.Add(HeightBaseFromY(listXy[i].y));
+        for (int i = 0; i < listZy.Count; i++)
+            eval.lineHeightBases.Add(HeightBaseFromY(listZy[i].y));
+
+        if (eval.lineCount == 0) return eval;
+
         HashSet<GameObject> desSet = new HashSet<GameObject>();
+        HashSet<GameObject> digitSet = new HashSet<GameObject>();
 
         foreach (GameObject block in blocks)
         {
             if (block == null) continue;
-            // 占格凑满，但本身不进消除列表
-            if (GameUtils.IsIndestructible(block)) continue;
 
             Vector3 blockPosition = block.transform.position;
             int bx = Mathf.RoundToInt(blockPosition.x);
             int by = Mathf.RoundToInt(blockPosition.y);
             int bz = Mathf.RoundToInt(blockPosition.z);
 
+            bool onClearLine = false;
             foreach (var row in listXy)
             {
                 if (row.y == by && row.x == bx)
-                    desSet.Add(block);
+                {
+                    onClearLine = true;
+                    break;
+                }
             }
-            foreach (var col in listZy)
+            if (!onClearLine)
             {
-                if (col.y == by && col.z == bz)
-                    desSet.Add(block);
+                foreach (var col in listZy)
+                {
+                    if (col.y == by && col.z == bz)
+                    {
+                        onClearLine = true;
+                        break;
+                    }
+                }
             }
+            if (!onClearLine) continue;
+
+            // 占格凑满，但本身不进消除列表（关卡静态障碍 / 方案3）
+            if (GameUtils.IsIndestructible(block)) continue;
+            if (EndlessSpecialBlocks.IsActiveScheme3Obstacle(block)) continue;
+
+            if (EndlessSpecialBlocks.IsActiveHpBlock(block))
+            {
+                digitSet.Add(block);
+                continue;
+            }
+
+            desSet.Add(block);
         }
 
-        return desSet.ToList();
+        eval.destroyBlocks = desSet.ToList();
+        eval.digitHitBlocks = digitSet.ToList();
+        return eval;
     }
 
-    /// <summary>当前盘面满行（XY 行 + ZY 列）条数。</summary>
+    static void FilterLockedLines(
+        List<GameObject> blocks,
+        List<(int x, int y)> listXy,
+        List<(int z, int y)> listZy)
+    {
+        if (blocks == null) return;
+
+        for (int i = listXy.Count - 1; i >= 0; i--)
+        {
+            var row = listXy[i];
+            if (IsXyLineLocked(blocks, row.x, row.y))
+                listXy.RemoveAt(i);
+        }
+        for (int i = listZy.Count - 1; i >= 0; i--)
+        {
+            var col = listZy[i];
+            if (IsZyLineLocked(blocks, col.z, col.y))
+                listZy.RemoveAt(i);
+        }
+    }
+
+    static bool LocksClearLine(GameObject block)
+    {
+        return GameUtils.IsIndestructible(block) || EndlessSpecialBlocks.LocksClearLines(block);
+    }
+
+    static bool IsXyLineLocked(List<GameObject> blocks, int x, int y)
+    {
+        for (int i = 0; i < blocks.Count; i++)
+        {
+            GameObject b = blocks[i];
+            if (!LocksClearLine(b)) continue;
+            Vector3 p = b.transform.position;
+            if (Mathf.RoundToInt(p.x) == x && Mathf.RoundToInt(p.y) == y)
+                return true;
+        }
+        return false;
+    }
+
+    static bool IsZyLineLocked(List<GameObject> blocks, int z, int y)
+    {
+        for (int i = 0; i < blocks.Count; i++)
+        {
+            GameObject b = blocks[i];
+            if (!LocksClearLine(b)) continue;
+            Vector3 p = b.transform.position;
+            if (Mathf.RoundToInt(p.z) == z && Mathf.RoundToInt(p.y) == y)
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>当前盘面可消除满行（XY 行 + ZY 列）条数。</summary>
     public static int CountFullLines(List<GameObject> blocks)
     {
-        var layers = CheckTetrisLayers(blocks);
-        return layers.Item1.Count + layers.Item2.Count;
+        return EvaluateFullLineClear(blocks).lineCount;
+    }
+
+    /// <summary>
+    /// 每条可消除满行的高度基数（1–10），一条满行一个值；多排时逐项 ×20 再相加。
+    /// </summary>
+    public static List<int> GetFullLineHeightBases(List<GameObject> blocks)
+    {
+        return EvaluateFullLineClear(blocks).lineHeightBases;
+    }
+
+    /// <summary>满行高度基数之和（兼容旧调用）。</summary>
+    public static int SumFullLineHeightBases(List<GameObject> blocks)
+    {
+        var list = GetFullLineHeightBases(blocks);
+        int sum = 0;
+        for (int i = 0; i < list.Count; i++)
+            sum += list[i];
+        return sum;
+    }
+
+    /// <summary>消除块高度基数：按块所在 Y 取 1–10；同层只计一次（兜底，优先用满行列表）。</summary>
+    public static int SumUniqueBlockHeightBases(List<GameObject> cleared)
+    {
+        if (cleared == null || cleared.Count == 0) return 0;
+        var seen = new HashSet<int>();
+        int sum = 0;
+        for (int i = 0; i < cleared.Count; i++)
+        {
+            GameObject b = cleared[i];
+            if (b == null) continue;
+            int y = Mathf.RoundToInt(b.transform.position.y);
+            if (!seen.Add(y)) continue;
+            sum += HeightBaseFromY(y);
+        }
+        return sum;
+    }
+
+    /// <summary>场上高度层 → 计分基数 1–10。</summary>
+    public static int HeightBaseFromY(int y)
+    {
+        return Mathf.Clamp(y, 1, 10);
     }
 
   public static List<List<GameObject>> FindMatches(List<GameObject> blocks)

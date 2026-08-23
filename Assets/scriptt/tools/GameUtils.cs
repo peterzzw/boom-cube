@@ -16,6 +16,11 @@ public static class GameUtils
     public const string Chapter1Level3BlockVisualNodeName = "Cube0";
     public const string Chapter1BlockVisualNodeName = "Cube1";
     public const string Chapter2BlockVisualNodeName = "Cube2";
+    /// <summary>无限模式方块预制体根名（独立池，与 Cube 无关）。</summary>
+    public const string EndlessBlockPrefabName = "Cubewu";
+    public const string EndlessScheme1SubVisualName = "c1";
+    public const string EndlessScheme2SubVisualName = "c2";
+    public const string EndlessScheme3SubVisualName = "c3";
     private const string LegacyBlockVisualNodeName = "boom-temp";
     private static readonly string[] BoomVisualNodeNames = { "boom", "boom1" };
     private static readonly string[] AllBlockVisualNodeNames =
@@ -25,26 +30,43 @@ public static class GameUtils
         Chapter2BlockVisualNodeName,
         LegacyBlockVisualNodeName
     };
+    private static readonly string[] EndlessSchemeSubVisualNames =
+    {
+        EndlessScheme1SubVisualName,
+        EndlessScheme2SubVisualName,
+        EndlessScheme3SubVisualName
+    };
 
     /// <summary>
-    /// 第三章：Cube0；第二章：Cube2；其余第一章（含第 3 关）：Cube1。
+    /// 关卡：第二章 Cube0；第一章和第三章 Cube1。
+    /// 无限模式不走此属性（固定 Cubewu/c2）。
     /// </summary>
     public static string BlockVisualNodeName
     {
         get
         {
-            if (ChapterUtil.IsChapter3)
-                return Chapter1Level3BlockVisualNodeName;
             if (ChapterUtil.IsChapter2)
-                return Chapter2BlockVisualNodeName;
+                return Chapter1Level3BlockVisualNodeName;
             return Chapter1BlockVisualNodeName;
         }
     }
 
     public static string GetBlockVisualNodeName() => BlockVisualNodeName;
 
-    /// <summary>不可消除障碍外观：Cube 预制体下的 an 节点。</summary>
+    /// <summary>无限模式：Cubewu 下只亮 c2。</summary>
+    public static bool UsesCubewuC2Visual => EndlessMode.Active;
+
+    /// <summary>无限模式外观固定用 Cubewu/c2；切方案只改统一色，不换节点。</summary>
+    public static string GetEndlessSchemeSubVisualName()
+    {
+        return EndlessScheme2SubVisualName;
+    }
+
+    /// <summary>不可消除障碍外观（已改为与无限模式相同：黑身 + 禁止符贴图）。</summary>
     public const string IndestructibleVisualNodeName = "an";
+    static readonly Color IndestructibleBodyColor = Color.black;
+    const string FaceDigitChildName = "FaceDigit";
+    static int s_indestructibleLookDepth;
     const int Level3IndestructibleCount = 4;
 
     public static bool IsIndestructible(GameObject block)
@@ -57,6 +79,13 @@ public static class GameUtils
     public static bool IsIndestructible(Transform blockRoot)
     {
         return blockRoot != null && IsIndestructible(blockRoot.gameObject);
+    }
+
+    /// <summary>不参与悬空下落：关卡静态障碍，或无限模式方案3不可消块。数字块（方案4）与普通块相同，会下落。</summary>
+    public static bool ShouldIgnoreGravity(GameObject block)
+    {
+        if (IsIndestructible(block)) return true;
+        return EndlessSpecialBlocks.IsActiveScheme3Obstacle(block);
     }
 
     /// <summary>第 3 关：从初始块里挑若干个标成不可消除静态障碍。</summary>
@@ -110,24 +139,29 @@ public static class GameUtils
         ClearIndestructibleVisual(block);
     }
 
-    /// <summary>不可消除：只亮 Cube/an，保持预制体自带材质。</summary>
+    /// <summary>不可消除：与无限模式方案3相同——正常外观节点、黑身、四面禁止符。</summary>
     public static void ApplyIndestructibleVisual(GameObject block)
     {
-        if (block == null) return;
-        Transform root = block.transform;
-        Transform an = root.Find(IndestructibleVisualNodeName);
-        if (an == null)
-        {
-            Debug.LogWarning("[GameUtils] 找不到不可消除外观节点 an");
-            return;
-        }
+        ApplyEndlessStyleIndestructibleLook(block);
+    }
 
-        ShowOnlyChild(root, IndestructibleVisualNodeName);
-        an.gameObject.SetActive(true);
-        foreach (Renderer renderer in an.GetComponentsInChildren<Renderer>(true))
+    /// <summary>无限模式方案3 / 第 3 关静态障碍共用外观。</summary>
+    public static void ApplyEndlessStyleIndestructibleLook(GameObject block)
+    {
+        if (block == null) return;
+        if (s_indestructibleLookDepth > 0) return;
+        s_indestructibleLookDepth++;
+        try
         {
-            if (renderer != null)
-                renderer.enabled = true;
+            Transform root = block.transform;
+            ShowBlockVisual(root);
+
+            ForceSetSpecialBlockBodyColor(root, IndestructibleBodyColor);
+            BlockFaceDigit.ApplyIndestructibleIcon(block);
+        }
+        finally
+        {
+            s_indestructibleLookDepth--;
         }
     }
 
@@ -137,9 +171,12 @@ public static class GameUtils
         Cube cube = block.GetComponent<Cube>();
         if (cube != null)
             cube.indestructibleRestoreMat = null;
-        // isIndestructible 已清时，恢复当前关卡正常外观
+        BlockFaceDigit.Clear(block);
         if (!IsIndestructible(block))
+        {
             ShowBlockVisual(block.transform);
+            ForceSetBlockVisualColor(block.transform, GetActivePlayColor(), ForceGrayBlocks ? -1f : 0f);
+        }
     }
 
     public static List<Vector3> points = new List<Vector3>();
@@ -188,10 +225,10 @@ public static class GameUtils
     /// <summary>强制统一玩法色（多排消除主题色 / 首消灰色）。</summary>
     public static Color ForcedPlayColor = PostClearGrayColor;
 
-    /// <summary>第一关：禁用今天加的主题色 / 统一灰 / 消行变色。</summary>
+    /// <summary>第一关 / 无限模式：禁用主题色 / 统一灰 / 消行变色。</summary>
     public static bool IsLevel1 => StatusContant.levelIndex == 1;
 
-    public static bool PlayColorThemeEnabled => !IsLevel1;
+    public static bool PlayColorThemeEnabled => !IsLevel1 && !EndlessMode.Active;
 
     /// <summary>进关时按关卡复位玩法色（第 1 关银白，并关掉主题灰锁）。</summary>
     public static void ApplyPlayColorForCurrentLevel()
@@ -341,8 +378,17 @@ public static class GameUtils
     public static void SyncBlockToActivePlayColor(Transform blockRoot, PlayerController pc = null)
     {
         if (blockRoot == null) return;
+        // 无限模式：对齐当前方案统一色
+        if (EndlessMode.UsesSchemeBlockColor)
+        {
+            KillBlockColorTweens(blockRoot);
+            try { ShowBlockVisual(blockRoot); } catch { /* ignore */ }
+            ForceSetBlockVisualColor(blockRoot, EndlessMode.CurrentBlockColor, 0f);
+            return;
+        }
         KillBlockColorTweens(blockRoot);
         try { ShowBlockVisual(blockRoot); } catch { /* ignore */ }
+        ApplyChapter1StaticMaterial(blockRoot);
 
         if (IsLevel1)
         {
@@ -375,7 +421,127 @@ public static class GameUtils
 
     public static Color GetColor(BlockColorType type)
     {
+        if (EndlessMode.UsesSchemeBlockColor)
+            return EndlessMode.CurrentBlockColor;
         return GetActivePlayColor();
+    }
+
+    /// <summary>无限模式糖果色盘（切方案时随机抽一颗作统一色）。</summary>
+    public static readonly Color[] EndlessScheme2CandyPalette =
+    {
+        new Color(1.00f, 0.42f, 0.66f), // 草莓粉
+        new Color(1.00f, 0.88f, 0.40f), // 柠檬黄
+        new Color(0.37f, 0.94f, 0.78f), // 薄荷青
+        new Color(0.42f, 0.71f, 1.00f), // 蓝莓
+        new Color(0.75f, 0.55f, 1.00f), // 葡萄紫
+        new Color(1.00f, 0.60f, 0.30f), // 橘子橙
+    };
+
+    public static Color GetEndlessScheme2Color(BlockColorType type)
+    {
+        if (EndlessMode.UsesSchemeBlockColor)
+            return EndlessMode.CurrentBlockColor;
+        Color c;
+        switch (type)
+        {
+            case BlockColorType.Red:
+                c = EndlessScheme2CandyPalette[0];
+                break;
+            case BlockColorType.Yellow:
+                c = EndlessScheme2CandyPalette[1];
+                break;
+            case BlockColorType.Green:
+                c = EndlessScheme2CandyPalette[2];
+                break;
+            case BlockColorType.Blue:
+                c = EndlessScheme2CandyPalette[3];
+                break;
+            case BlockColorType.Purple:
+                c = EndlessScheme2CandyPalette[4];
+                break;
+            default:
+                c = EndlessScheme2CandyPalette[
+                    UnityEngine.Random.Range(0, EndlessScheme2CandyPalette.Length)];
+                break;
+        }
+        c.a = 1f;
+        return c;
+    }
+
+    /// <summary>兼容旧调用：方案色已改为全局 CurrentBlockColor，Begin/End 空操作。</summary>
+    public static void BeginEndlessScheme2PieceColor() { }
+
+    public static void EndEndlessScheme2PieceColor() { }
+
+    /// <summary>从糖果色盘随机一颗；可排除与当前相同的颜色。</summary>
+    public static Color TakeEndlessScheme2PieceColor()
+    {
+        return TakeEndlessScheme2PieceColor(null);
+    }
+
+    public static Color TakeEndlessScheme2PieceColor(Color? exclude)
+    {
+        var palette = EndlessScheme2CandyPalette;
+        int n = palette.Length;
+        if (n <= 0) return Color.white;
+
+        if (exclude.HasValue && n > 1)
+        {
+            Color ex = exclude.Value;
+            int guard = 0;
+            while (guard++ < 24)
+            {
+                Color c = palette[UnityEngine.Random.Range(0, n)];
+                c.a = 1f;
+                if (!ColorsNearlyEqual(c, ex))
+                    return c;
+            }
+            // 兜底：顺序找第一颗不同色
+            for (int i = 0; i < n; i++)
+            {
+                Color c = palette[i];
+                c.a = 1f;
+                if (!ColorsNearlyEqual(c, ex))
+                    return c;
+            }
+        }
+
+        Color pick = palette[UnityEngine.Random.Range(0, n)];
+        pick.a = 1f;
+        return pick;
+    }
+
+    static bool ColorsNearlyEqual(Color a, Color b)
+    {
+        return Mathf.Abs(a.r - b.r) < 0.02f
+            && Mathf.Abs(a.g - b.g) < 0.02f
+            && Mathf.Abs(a.b - b.b) < 0.02f;
+    }
+
+    /// <summary>把场上/预览/下落件全部刷成当前方案统一色。</summary>
+    public static void RecolorEndlessBlocksToSchemeColor()
+    {
+        if (!EndlessMode.UsesSchemeBlockColor) return;
+        var pc = PlayerController.Instance;
+        if (pc == null) return;
+        Color c = EndlessMode.CurrentBlockColor;
+        RecolorListToColor(pc.blocks, c);
+        RecolorListToColor(pc.clones, c);
+        RecolorListToColor(pc.PreviewBlocks, c);
+    }
+
+    static void RecolorListToColor(System.Collections.Generic.IList<GameObject> list, Color c)
+    {
+        if (list == null) return;
+        for (int i = 0; i < list.Count; i++)
+        {
+            GameObject b = list[i];
+            if (b == null) continue;
+            // 方案3/4 特色块保持黑身，不被方案统一色盖掉
+            if (EndlessSpecialBlocks.IsActiveSpecialVisual(b)) continue;
+            try { ShowBlockVisual(b.transform); } catch { /* ignore */ }
+            ForceSetBlockVisualColor(b.transform, c, 0f);
+        }
     }
 
     /// <summary>消除后是否刷成统一色。</summary>
@@ -448,6 +614,7 @@ public static class GameUtils
             if (block == null) continue;
             KillBlockColorTweens(block.transform);
             try { ShowBlockVisual(block.transform); } catch { /* ignore */ }
+            ApplyChapter1StaticMaterial(block.transform);
             ForceSetBlockVisualColor(block.transform, play, emis);
             SetBlockShadowCasting(block.transform, true);
         }
@@ -473,6 +640,7 @@ public static class GameUtils
             // 含未激活子节点：消除瞬间外观可能刚切过
             KillBlockColorTweens(block.transform);
             try { ShowBlockVisual(block.transform); } catch { /* ignore */ }
+            ApplyChapter1StaticMaterial(block.transform);
             // 用通关同款强刷（底色+自发光），避免银白材质几乎看不出变色
             ForceSetBlockVisualColor(block.transform, theme);
             SetBlockShadowCasting(block.transform, true);
@@ -567,7 +735,7 @@ public static class GameUtils
         {
             if (block == null) continue;
             // 静态不可消块：永不悬空下落
-            if (IsIndestructible(block)) continue;
+            if (ShouldIgnoreGravity(block)) continue;
 
             Vector3 pos = block.transform.position;
 
@@ -757,8 +925,10 @@ public static class GameUtils
         for (int i = 0; i < parent.childCount; i++)
         {
             Transform child = parent.GetChild(i);
-            bool show = child.name == childNameToShow;
-            child.gameObject.SetActive(show);
+            if (child == null) continue;
+            if (child.name == FaceDigitChildName)
+                continue;
+            child.gameObject.SetActive(child.name == childNameToShow);
         }
     }
 
@@ -767,11 +937,21 @@ public static class GameUtils
         if (blockRoot == null)
             return null;
 
-        if (IsIndestructible(blockRoot))
+        if (UsesCubewuC2Visual)
         {
-            Transform an = blockRoot.Find(IndestructibleVisualNodeName);
-            if (an != null)
-                return an;
+            string subName = GetEndlessSchemeSubVisualName();
+            Transform sub = FindDirectChildByName(blockRoot, subName)
+                ?? FindDeepChildByName(blockRoot, subName);
+            if (sub != null)
+                return sub;
+            for (int i = 0; i < EndlessSchemeSubVisualNames.Length; i++)
+            {
+                sub = FindDirectChildByName(blockRoot, EndlessSchemeSubVisualNames[i])
+                    ?? FindDeepChildByName(blockRoot, EndlessSchemeSubVisualNames[i]);
+                if (sub != null)
+                    return sub;
+            }
+            return blockRoot;
         }
 
         string preferred = GetBlockVisualNodeName();
@@ -798,9 +978,9 @@ public static class GameUtils
         if (blockRoot == null)
             return;
 
-        if (IsIndestructible(blockRoot))
+        if (UsesCubewuC2Visual)
         {
-            ApplyIndestructibleVisual(blockRoot.gameObject);
+            ShowEndlessBlockVisual(blockRoot);
             return;
         }
 
@@ -808,8 +988,103 @@ public static class GameUtils
         if (visual == null)
             return;
 
-        // 只亮当前关卡外观；Cube0/Cube1/Cube2/boom 等一并关掉
         ShowOnlyChild(blockRoot, visual.name);
+    }
+
+    /// <summary>
+    /// 无限模式：Cubewu 根下只亮 c2（方案切换只改色，不换节点）。
+    /// </summary>
+    static void ShowEndlessBlockVisual(Transform blockRoot)
+    {
+        if (blockRoot == null) return;
+
+        string subName = GetEndlessSchemeSubVisualName();
+        Transform target = FindDirectChildByName(blockRoot, subName);
+        if (target == null)
+        {
+            for (int i = 0; i < EndlessSchemeSubVisualNames.Length; i++)
+            {
+                target = FindDirectChildByName(blockRoot, EndlessSchemeSubVisualNames[i]);
+                if (target != null)
+                {
+                    subName = target.name;
+                    break;
+                }
+            }
+        }
+        if (target == null)
+            target = FindDeepChildByName(blockRoot, subName);
+
+        if (target == null)
+        {
+            Debug.LogWarning("[GameUtils] Cubewu 下未找到 " + subName + "（c1/c2/c3）。block=" + blockRoot.name);
+            return;
+        }
+
+        // 方案节点互斥；其它子节点（特效等）保持原样
+        for (int i = 0; i < EndlessSchemeSubVisualNames.Length; i++)
+        {
+            string name = EndlessSchemeSubVisualNames[i];
+            Transform child = FindDirectChildByName(blockRoot, name)
+                ?? FindDeepChildByName(blockRoot, name);
+            if (child == null) continue;
+            child.gameObject.SetActive(child.name == subName);
+        }
+        target.gameObject.SetActive(true);
+    }
+
+    static Transform FindDirectChildByName(Transform parent, string childName)
+    {
+        if (parent == null || string.IsNullOrEmpty(childName)) return null;
+        for (int i = 0; i < parent.childCount; i++)
+        {
+            Transform c = parent.GetChild(i);
+            if (c != null && c.name == childName)
+                return c;
+        }
+        return null;
+    }
+
+    static Transform FindDeepChildByName(Transform parent, string childName)
+    {
+        if (parent == null || string.IsNullOrEmpty(childName)) return null;
+        for (int i = 0; i < parent.childCount; i++)
+        {
+            Transform c = parent.GetChild(i);
+            if (c == null) continue;
+            if (c.name == childName) return c;
+            Transform deep = FindDeepChildByName(c, childName);
+            if (deep != null) return deep;
+        }
+        return null;
+    }
+
+    /// <summary>无限模式切方案后：确保场上/预览/下落件亮 c2，再由上层刷统一色。</summary>
+    public static void RefreshEndlessSchemeBlockVisuals()
+    {
+        if (!EndlessMode.Active) return;
+        var pc = PlayerController.Instance;
+        if (pc == null) return;
+
+        RefreshBlockVisualList(pc.blocks);
+        RefreshBlockVisualList(pc.clones);
+        RefreshBlockVisualList(pc.PreviewBlocks);
+    }
+
+    static void RefreshBlockVisualList(System.Collections.Generic.IList<GameObject> list)
+    {
+        if (list == null) return;
+        for (int i = 0; i < list.Count; i++)
+        {
+            GameObject b = list[i];
+            if (b == null) continue;
+            ShowBlockVisual(b.transform);
+            foreach (Renderer renderer in GetBlockVisualRenderers(b.transform))
+            {
+                if (renderer != null)
+                    renderer.SetPropertyBlock(null);
+            }
+        }
     }
 
     public static Transform GetBoomVisualRoot(Transform blockRoot)
@@ -871,6 +1146,9 @@ public static class GameUtils
 
     public static Renderer[] GetBlockVisualRenderers(Transform blockRoot)
     {
+        if (blockRoot == null)
+            return System.Array.Empty<Renderer>();
+
         Transform visual = GetBlockVisualRoot(blockRoot);
         if (visual == null)
             return System.Array.Empty<Renderer>();
@@ -925,7 +1203,10 @@ public static class GameUtils
         var list = new List<Renderer>(8);
         if (blockRoot == null) return list;
 
-        try { ShowBlockVisual(blockRoot); } catch { /* ignore */ }
+        if (s_indestructibleLookDepth == 0)
+        {
+            try { ShowBlockVisual(blockRoot); } catch { /* ignore */ }
+        }
 
         Renderer[] fromVisual = GetBlockVisualRenderers(blockRoot);
         for (int i = 0; i < fromVisual.Length; i++)
@@ -953,11 +1234,30 @@ public static class GameUtils
     public static void ForceSetBlockVisualColor(Transform blockRoot, Color color, float emissionScale = -1f)
     {
         if (blockRoot == null) return;
-        // 不可消除障碍：保持禁止符贴图，不参与主题色
+        // 关卡静态障碍
         if (IsIndestructible(blockRoot)) return;
+        // 无限模式特色块：主题色跳过（黑身由 ForceSetSpecialBlockBodyColor 写）
+        if (EndlessSpecialBlocks.IsActiveSpecialVisual(blockRoot.gameObject)) return;
 
-        // 第二/三章开局：预制体默认材质不改色；连消/多消锁定主题色后仍要刷色
-        if (Cube0GlossyStyle.KeepPrefabMaterial && !ForceGrayBlocks)
+        ForceSetBlockVisualColorRaw(blockRoot, color, emissionScale);
+    }
+
+    /// <summary>无限模式特色块本体：强制刷成指定色（通常黑色），不受特色跳过逻辑影响。</summary>
+    public static void ForceSetSpecialBlockBodyColor(Transform blockRoot, Color color)
+    {
+        if (blockRoot == null) return;
+        ForceSetBlockVisualColorRaw(blockRoot, color, 0f, skipPrefabKeep: true);
+    }
+
+    static void ForceSetBlockVisualColorRaw(Transform blockRoot, Color color, float emissionScale = -1f, bool skipPrefabKeep = false)
+    {
+        if (blockRoot == null) return;
+
+        // 第二章 Cube0：开局仍要刷统一玩法色（对象池会残留旧色）；
+        // 连消主题色同样放行。无限模式方案色 / 障碍黑身也放行。
+        if (!skipPrefabKeep && Cube0GlossyStyle.KeepPrefabMaterial && !ForceGrayBlocks
+            && !ChapterUtil.IsChapter2
+            && !(EndlessMode.Active && EndlessMode.UsesSchemeBlockColor))
         {
             Cube cubeKeep = blockRoot.GetComponent<Cube>();
             if (cubeKeep != null)
@@ -967,6 +1267,13 @@ public static class GameUtils
 
         if (emissionScale < 0f)
             emissionScale = ThemeEmissionScale;
+
+        // 第一章 / 第三章：上色前确保是「普通」材质（对象池可能还留着 Cube2 预制体材质）
+        if (!skipPrefabKeep
+            && !UsesCubewuC2Visual
+            && !Cube0GlossyStyle.KeepPrefabMaterial
+            && !ChapterUtil.KeepsPrefabBlockMaterial)
+            ApplyChapter1StaticMaterial(blockRoot);
 
         color.a = 1f;
         Color emission = color * Mathf.Max(0f, emissionScale);
@@ -1212,6 +1519,14 @@ public static class GameUtils
 
     public static void ApplyLevelDownSpeed(float power, PlayerController player)
     {
+        // 无限模式：自然下落只看大厅滑杆，不跟能量段 / 关卡表
+        if (EndlessMode.Active)
+        {
+            EndlessMode.ApplyFallModeToStatus();
+            ApplyLandingBounceFromScore(player);
+            return;
+        }
+
         var paramsData = StatusContant.levelConfig?.difficultyObject?.paramsData;
         if (paramsData?.downSpeed1 == null || paramsData.downSpeed2 == null)
             return;
@@ -1229,8 +1544,11 @@ public static class GameUtils
         index = Mathf.Clamp(index, 0, paramsData.downSpeed1.Length - 1);
         index = Mathf.Clamp(index, 0, paramsData.downSpeed2.Length - 1);
 
-        StatusContant.down1_speed = paramsData.downSpeed1[index];
-        StatusContant.down1_speedTemp = paramsData.downSpeed1[index];
+        float fall = paramsData.downSpeed1[index] * Chapter3TimedClearMode.FallSpeedMultiplier;
+        StatusContant.down1_speedTemp = fall;
+        // 正在按 ↓ 快落时只改 Temp，松手/落地后再用加倍后的自然速度
+        if (Mathf.Abs(StatusContant.down1_speed - PlayerController.FastDropFixedSpeed) > 0.001f)
+            StatusContant.down1_speed = fall;
         StatusContant.down2_speed = paramsData.downSpeed2[index];
         StatusContant.down2_speedTemp = paramsData.downSpeed2[index];
 
@@ -1255,6 +1573,27 @@ public static class GameUtils
             player.downType = 3;
         else
             player.downType = 4;
+    }
+
+    /// <summary>第一章 / 第三章：当前外观节点换成「普通」材质。</summary>
+    public static void ApplyChapter1StaticMaterial(Transform blockRoot)
+    {
+        if (blockRoot == null) return;
+        if (UsesCubewuC2Visual) return;
+        if (Cube0GlossyStyle.KeepPrefabMaterial || ChapterUtil.KeepsPrefabBlockMaterial) return;
+        if (IsIndestructible(blockRoot)) return;
+
+        Material chapter1Mat = PlayerController.Instance != null
+            ? PlayerController.Instance.staticMaterial
+            : null;
+        if (chapter1Mat == null) return;
+
+        foreach (Renderer renderer in GetBlockVisualRenderers(blockRoot))
+        {
+            if (renderer == null) continue;
+            renderer.sharedMaterial = chapter1Mat;
+            renderer.SetPropertyBlock(null);
+        }
     }
 
     public static void SetBlockVisualMaterial(Transform blockRoot, Material material)
@@ -1644,6 +1983,32 @@ public static class GameUtils
 
         ShowBlockVisual(block.transform);
 
+        // 无限模式：Cubewu 固定亮 c2，刷当前方案统一色
+        if (UsesCubewuC2Visual)
+        {
+            Renderer[] endlessRs = GetBlockVisualRenderers(block.transform);
+            foreach (Renderer renderer in endlessRs)
+            {
+                if (renderer == null) continue;
+                renderer.SetPropertyBlock(null);
+                renderer.sortingOrder = 5;
+                renderer.shadowCastingMode = castShadows ? ShadowCastingMode.On : ShadowCastingMode.Off;
+                renderer.receiveShadows = true;
+            }
+
+            Color candy = EndlessMode.Active && EndlessMode.UsesSchemeBlockColor
+                ? EndlessMode.CurrentBlockColor
+                : GetActivePlayColor();
+            ForceSetBlockVisualColor(block.transform, candy, 0f);
+            attr.setBlockColorType(candy);
+            EndlessFaceOverlay.ClearFromBlock(block);
+            BlockFaceDigit.Clear(block);
+            return;
+        }
+
+        EndlessFaceOverlay.ClearFromBlock(block);
+        BlockFaceDigit.Clear(block);
+
         // 主题色锁定时直接用 ForcedPlayColor；否则再尝试对齐场上
         Color playColor = ForceGrayBlocks
             ? GetActivePlayColor()
@@ -1654,12 +2019,11 @@ public static class GameUtils
             StatusContant.cubeColor = playColor;
         float playEmis = ForceGrayBlocks ? -1f : 0f;
 
-        // 第二/三章：Cube2 / Cube0 预制体默认材质
+        // 第二章：Cube0 外观，开局刷统一玩法色，避免对象池旧色
         if (Cube0GlossyStyle.KeepPrefabMaterial)
         {
             Cube0GlossyStyle.ApplyDefaultVisualOnly(block, colorType, castShadows);
-            // 仅在连消/多消锁定主题色后刷色
-            if (ForceGrayBlocks)
+            if (ForceGrayBlocks || ChapterUtil.IsChapter2)
                 ForceSetBlockVisualColor(block.transform, playColor, playEmis);
             return;
         }
@@ -1671,7 +2035,7 @@ public static class GameUtils
             return;
         }
 
-        // 第二章等：保留预制体材质，仍刷统一玩法色
+        // 第二章：保留预制体材质，仍刷统一玩法色
         if (ChapterUtil.KeepsPrefabBlockMaterial)
         {
             Renderer[] rs = GetBlockVisualRenderers(block.transform);
@@ -1686,18 +2050,8 @@ public static class GameUtils
             return;
         }
 
-        // 第一章：用 staticMaterial（普通）
-        Material chapter1Mat = PlayerController.Instance != null
-            ? PlayerController.Instance.staticMaterial
-            : null;
-        if (chapter1Mat != null)
-        {
-            foreach (Renderer renderer in GetBlockVisualRenderers(block.transform))
-            {
-                if (renderer == null) continue;
-                renderer.sharedMaterial = chapter1Mat;
-            }
-        }
+        // 第一章 / 第三章：用 staticMaterial（普通）
+        ApplyChapter1StaticMaterial(block.transform);
 
         // 第一关：清掉对象池残留（第二关 MPB/主题灰），强制银白 + 普通材质
         if (IsLevel1)
@@ -1708,8 +2062,6 @@ public static class GameUtils
                 if (renderer == null) continue;
                 // 关键：L2 ForceSet 留下的 MPB 会盖掉材质色
                 renderer.SetPropertyBlock(null);
-                if (chapter1Mat != null)
-                    renderer.sharedMaterial = chapter1Mat;
                 renderer.sortingOrder = 5;
                 renderer.shadowCastingMode = castShadows ? ShadowCastingMode.On : ShadowCastingMode.Off;
                 renderer.receiveShadows = castShadows;
@@ -1769,7 +2121,7 @@ public static class GameUtils
         }
     }
 
-    /// <summary>第二/三章：保留 Cube2 默认材质，不再运行时压暗/改色。</summary>
+    /// <summary>第二章：保留 Cube0 默认材质，不再运行时压暗/改色。</summary>
     public static void ApplyPrefabStackDepth(Transform blockRoot, HashSet<Vector3Int> occupied = null)
     {
     }

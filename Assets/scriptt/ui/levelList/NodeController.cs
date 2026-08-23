@@ -69,18 +69,17 @@ public class NodeController : MonoBehaviour
             return;
         }
 
-        // 主菜单「无限模式」→ 同背景子页（最佳成绩 / 开始 / 返回）
-        if (UIManager.Instance != null)
-            UIManager.Instance.OpenEndlessLobby();
+        // 主菜单「开始游戏」→ 无限 / 关卡 选择（场景按钮仍可能指到这里）
+        HtmlStyleHomeMenu.Instance?.ShowPlayModeSelect();
     }
     public void nextGame()
     {
+        int nextId = StatusContant.levelIndex + 1;
+        if (!DemoGate.CanEnterLevel(nextId))
+            return;
+
         EndlessMode.End();
-        StatusContant.levelIndex = StatusContant.levelIndex+1;
-        if (StatusContant.levelIndex>4)
-        {
-            StatusContant.levelIndex=1;
-        }
+        StatusContant.levelIndex = nextId;
         UIManager.Instance.ShowOnly("ready");
         loadingGame();
     }
@@ -99,9 +98,17 @@ public class NodeController : MonoBehaviour
         if (panelMove != null)
             panelMove.SnapCollapsed();
         StatusContant.isToFuck = 1;
-        LevelConfig config = LevelConfigLoader.Instance.GetLevel(StatusContant.levelIndex);
+        LevelConfig config = LevelConfigLoader.Instance != null
+            ? LevelConfigLoader.Instance.GetLevel(StatusContant.levelIndex)
+            : null;
+        if (config == null)
+        {
+            Debug.LogError($"[NodeController] 找不到关卡配置 levelId={StatusContant.levelIndex}");
+            return;
+        }
         StatusContant.levelConfig = config;
-        StatusContant.colorTypes = GameUtils.ConvertTypes(StatusContant.levelConfig.difficultyObject.paramsData.colorTypes);
+        if (config.difficultyObject?.paramsData?.colorTypes != null)
+            StatusContant.colorTypes = GameUtils.ConvertTypes(config.difficultyObject.paramsData.colorTypes);
 
         // 只记关卡配置；GenerateLevel / 刷色 / 气氛全部交给加载协程，避免点「进入」当帧卡死
         Debug.Log($"[NodeController] loadingGame level={StatusContant.levelIndex}");

@@ -352,7 +352,8 @@ public class MoveKeyGuideProgress : MonoBehaviour
         if (font != null)
         {
             label.font = font;
-            label.fontSharedMaterial = font.material;
+            if (font.material != null)
+                label.fontSharedMaterial = font.material;
         }
     }
 
@@ -369,7 +370,8 @@ public class MoveKeyGuideProgress : MonoBehaviour
         if (font != null)
         {
             target.font = font;
-            target.fontSharedMaterial = font.material;
+            if (font.material != null)
+                target.fontSharedMaterial = font.material;
         }
     }
 
@@ -378,36 +380,10 @@ public class MoveKeyGuideProgress : MonoBehaviour
         if (keySymbolFont != null)
             return keySymbolFont;
 
-        // 与引导一致：优先阿里巴巴普惠体
-        keySymbolFont = Resources.Load<TMP_FontAsset>("Fonts/AlibabaPuHuiTi-3-55-Regular SDF");
-        if (keySymbolFont == null)
-        {
-            TMP_FontAsset[] fonts = Resources.FindObjectsOfTypeAll<TMP_FontAsset>();
-            foreach (TMP_FontAsset font in fonts)
-            {
-                if (font != null && font.name.Contains("AlibabaPuHuiTi"))
-                {
-                    keySymbolFont = font;
-                    break;
-                }
-            }
-        }
-
-        if (keySymbolFont == null)
-            keySymbolFont = Resources.Load<TMP_FontAsset>("Fonts & Materials/LiberationSans SDF");
+        // 方向箭头 ←→↑↓ 在 LiberationSans；字母键也在同一字体
+        keySymbolFont = Resources.Load<TMP_FontAsset>("Fonts & Materials/LiberationSans SDF");
         if (keySymbolFont == null)
             keySymbolFont = TMP_Settings.defaultFontAsset;
-
-        // ↓ 等方向符号：挂 LiberationSans fallback
-        TMP_FontAsset symbolFallback = Resources.Load<TMP_FontAsset>("Fonts & Materials/LiberationSans SDF");
-        if (keySymbolFont != null && symbolFallback != null && symbolFallback != keySymbolFont)
-        {
-            if (keySymbolFont.fallbackFontAssetTable == null)
-                keySymbolFont.fallbackFontAssetTable = new List<TMP_FontAsset>();
-            if (!keySymbolFont.fallbackFontAssetTable.Contains(symbolFallback))
-                keySymbolFont.fallbackFontAssetTable.Add(symbolFallback);
-        }
-
         return keySymbolFont;
     }
 

@@ -13,12 +13,9 @@ public class BlockPlusOneText : MonoBehaviour
     const float ShrinkDuration = 0.4f;
     /// <summary>飘动结束后文字中心距屏幕顶部的距离。</summary>
     const float FinalTopOffset = 50f;
-    const string AlibabaFontResourcePath = "Fonts/AlibabaPuHuiTi-3-55-Regular SDF";
     static readonly Color TextColor = Color.white;
-    static readonly Color TextOutlineColor = new Color(0.05f, 0.12f, 0.28f, 1f);
 
     static Canvas cachedCanvas;
-    static TMP_FontAsset cachedFont;
 
     TextMeshProUGUI tmp;
     RectTransform rt;
@@ -47,11 +44,17 @@ public class BlockPlusOneText : MonoBehaviour
             startY + Random.Range(-8f, 8f));
 
         TextMeshProUGUI label = go.AddComponent<TextMeshProUGUI>();
-        label.text = blockCount + "×" + scorePerBlock;
+        label.text = blockCount + "x" + scorePerBlock;
         label.alignment = TextAlignmentOptions.Center;
         label.raycastTarget = false;
         label.fontSize = 56f;
-        ApplyFont(label, ResolveFont());
+        label.outlineWidth = 0f;
+        if (TMP_Settings.defaultFontAsset != null)
+        {
+            label.font = TMP_Settings.defaultFontAsset;
+            if (TMP_Settings.defaultFontAsset.material != null)
+                label.fontSharedMaterial = TMP_Settings.defaultFontAsset.material;
+        }
         ApplyHighlightStyle(label);
 
         var popup = go.AddComponent<BlockPlusOneText>();
@@ -103,37 +106,6 @@ public class BlockPlusOneText : MonoBehaviour
         return null;
     }
 
-    static TMP_FontAsset ResolveFont()
-    {
-        if (cachedFont != null)
-            return cachedFont;
-
-        cachedFont = Resources.Load<TMP_FontAsset>(AlibabaFontResourcePath);
-        if (cachedFont != null)
-            return cachedFont;
-
-        TMP_FontAsset[] fonts = Resources.FindObjectsOfTypeAll<TMP_FontAsset>();
-        foreach (TMP_FontAsset font in fonts)
-        {
-            if (font != null && font.name.Contains("AlibabaPuHuiTi"))
-            {
-                cachedFont = font;
-                return cachedFont;
-            }
-        }
-
-        return TMP_Settings.defaultFontAsset;
-    }
-
-    static void ApplyFont(TextMeshProUGUI label, TMP_FontAsset font)
-    {
-        if (font == null || label == null)
-            return;
-
-        label.font = font;
-        label.fontSharedMaterial = font.material;
-    }
-
     static void ApplyHighlightStyle(TextMeshProUGUI label)
     {
         if (label == null)
@@ -141,8 +113,7 @@ public class BlockPlusOneText : MonoBehaviour
 
         label.color = TextColor;
         label.fontStyle = FontStyles.Bold;
-        label.outlineWidth = 0.24f;
-        label.outlineColor = TextOutlineColor;
+        label.outlineWidth = 0f;
     }
 
     void PlayMoveUpAndShrink()

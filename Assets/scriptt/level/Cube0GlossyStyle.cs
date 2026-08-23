@@ -4,15 +4,16 @@ using UnityEngine;
 using UnityEngine.Rendering;
 
 /// <summary>
-/// 第二/三章：只用对应外观节点（Cube2 / Cube0），材质保持预制体默认（不再运行时覆写）。
+/// 第二章：只用 Cube0 外观节点（原第三章），材质保持预制体默认。
+/// 第三章跟第一章一样：Cube1 +「普通」材质。
 /// </summary>
 public static class Cube0GlossyStyle
 {
     /// <summary>已停用：不再套 Lit/AO，避免改坏默认材质。</summary>
     public static bool ShouldApply => false;
 
-    /// <summary>第二/三章保留预制体外观节点自身材质，不换「普通」。</summary>
-    public static bool KeepPrefabMaterial => ChapterUtil.IsChapter2 || ChapterUtil.IsChapter3;
+    /// <summary>第二章 Cube0 预制体默认材质；第三章跟第一章一样用 Cube1 +「普通」。</summary>
+    public static bool KeepPrefabMaterial => ChapterUtil.IsChapter2;
 
     public static bool TryApplyToBlock(GameObject block, BlockColorType colorType, bool castShadows)
     {
@@ -40,6 +41,7 @@ public static class Cube0GlossyStyle
         foreach (Renderer renderer in renderers)
         {
             if (renderer == null) continue;
+            renderer.SetPropertyBlock(null);
             renderer.enabled = true;
             renderer.shadowCastingMode = castShadows ? ShadowCastingMode.On : ShadowCastingMode.Off;
             renderer.receiveShadows = true;

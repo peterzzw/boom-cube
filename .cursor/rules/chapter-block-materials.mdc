@@ -9,8 +9,8 @@ alwaysApply: true
 |------|----------|-------------|
 | 第一章第 3 关 | `Cube0` | 预制体默认材质（不运行时覆写） |
 | 第一章其余关（1–2、4–10） | `Cube1` | `普通.mat` + 运行时上色 |
-| 第二章（11–20） | `Cube1`（缺 `Cube2` 时回退）/ 目标 `Cube2` | URP Lit / Chapter2 样式 |
-| 第三章（21+） | `Cube2` | 保留预制体默认材质 |
+| 第二章（11–20） | `Cube0` | 原第三章预制体默认材质（不运行时覆写） |
+| 第三章（21+） | `Cube1` | 与第一章相同：`普通.mat` + 运行时上色；消除后跟曲线同色 |
 
 ## 第二章参数
 
@@ -20,6 +20,7 @@ alwaysApply: true
 
 ## 代码注意
 
-- `ChapterUtil.KeepsPrefabBlockMaterial`：第 2/3 章跳过「普通」换材质与玩法刷色；第二章由 SoftCube 负责外观。
+- `ChapterUtil.KeepsPrefabBlockMaterial`：仅第二章跳过「普通」换材质。
 - 不要把第一章 `普通.mat` 套到第二章。
+- 第三章外观节点和材质都跟第一章一样（Cube1 + 普通），含新落下的块。
 - 调第二章手感优先改 JSON / 预览页，再同步进 Unity。

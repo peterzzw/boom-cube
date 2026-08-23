@@ -3,9 +3,11 @@
 using UnityEngine;
 using UnityEngine.UI;
 using TMPro;
+using DG.Tweening;
 
 /// <summary>
 /// 第三章专用：矩形倒计时进度条（进关开打后随 200s 慢慢缩短），中间显示时间。
+/// 最后 20 秒：每秒倒计时音效 + 时间数字一大一小。
 /// 自带 Overlay Canvas，避免被 UIManager.ShowOnly 关掉。
 /// </summary>
 public class Chapter3TimerBar : MonoBehaviour
@@ -15,6 +17,8 @@ public class Chapter3TimerBar : MonoBehaviour
     const float BarWidth = 420f;
     const float BarHeight = 44f;
     const float TopOffset = 32f;
+    const int UrgentSeconds = 20;
+    const string PulseTweenId = "Chapter3TimerPulse";
     const string FontResourcePath = "Fonts/AlibabaPuHuiTi-3-55-Regular SDF";
 
     static readonly Color TrackColor = new Color(0.06f, 0.07f, 0.11f, 0.92f);
@@ -31,6 +35,9 @@ public class Chapter3TimerBar : MonoBehaviour
     bool built;
     bool visible;
     float displayedRatio = 1f;
+    int lastPulseSec = -1;
+    Transform savedGuideParent;
+    int savedGuideSibling;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Bootstrap()
@@ -52,13 +59,75 @@ public class Chapter3TimerBar : MonoBehaviour
         var bar = Ensure();
         bar.BuildIfNeeded();
         bar.displayedRatio = 1f;
+        bar.lastPulseSec = -1;
+        bar.ResetPulseVisual();
         bar.SetVisible(true);
         bar.Refresh(force: true);
+    }
+
+    public static RectTransform GetHighlightRect()
+    {
+        var bar = Ensure();
+        bar.BuildIfNeeded();
+        bar.SetVisible(true);
+        return bar.root;
+    }
+
+    /// <summary>引导挖洞期间把进度条放到蒙层同 Canvas，避免独立 Overlay 盖住遮罩。</summary>
+    public static void BringToGuideFront(Transform guideRoot)
+    {
+        var bar = Ensure();
+        bar.BuildIfNeeded();
+        if (bar.root == null || guideRoot == null || guideRoot.parent == null)
+            return;
+
+        if (bar.savedGuideParent == null)
+        {
+            bar.savedGuideParent = bar.root.parent;
+            bar.savedGuideSibling = bar.root.GetSiblingIndex();
+        }
+
+        bar.root.SetParent(guideRoot.parent, false);
+        ApplyTopBarLayout(bar.root);
+        int idx = guideRoot.GetSiblingIndex();
+        bar.root.SetSiblingIndex(idx);
+    }
+
+    public static void RestoreAfterGuide()
+    {
+        if (Instance == null || Instance.root == null)
+            return;
+
+        Transform parent = Instance.savedGuideParent != null
+            ? Instance.savedGuideParent
+            : (Instance.ownCanvas != null ? Instance.ownCanvas.transform : null);
+        if (parent == null)
+            return;
+
+        Instance.root.SetParent(parent, false);
+        Instance.root.SetSiblingIndex(Instance.savedGuideSibling);
+        ApplyTopBarLayout(Instance.root);
+        Instance.savedGuideParent = null;
+    }
+
+    static void ApplyTopBarLayout(RectTransform rt)
+    {
+        if (rt == null) return;
+        rt.anchorMin = new Vector2(0.5f, 1f);
+        rt.anchorMax = new Vector2(0.5f, 1f);
+        rt.pivot = new Vector2(0.5f, 1f);
+        rt.sizeDelta = new Vector2(BarWidth, BarHeight);
+        rt.anchoredPosition = new Vector2(0f, -TopOffset);
+        rt.localScale = Vector3.one;
+        rt.localRotation = Quaternion.identity;
     }
 
     public static void Hide()
     {
         if (Instance == null) return;
+        RestoreAfterGuide();
+        Instance.StopPulse();
+        Instance.lastPulseSec = -1;
         Instance.SetVisible(false);
     }
 
@@ -67,6 +136,8 @@ public class Chapter3TimerBar : MonoBehaviour
         if (!visible || !built) return;
         if (!Chapter3TimedClearMode.Active)
         {
+            StopPulse();
+            lastPulseSec = -1;
             SetVisible(false);
             return;
         }
@@ -103,9 +174,25 @@ public class Chapter3TimerBar : MonoBehaviour
         if (force || timeLabel.text != text)
             timeLabel.text = text;
 
-        timeLabel.color = displayedRatio <= 0.1f
-            ? new Color(1f, 0.82f, 0.82f, 1f)
-            : Color.white;
+        bool urgent = Chapter3TimedClearMode.Active && sec > 0 && sec <= UrgentSeconds;
+        if (urgent)
+        {
+            timeLabel.color = new Color(1f, 0.82f, 0.82f, 1f);
+            if (sec != lastPulseSec)
+            {
+                lastPulseSec = sec;
+                PulseUrgentSecond(sec);
+            }
+        }
+        else
+        {
+            timeLabel.color = Color.white;
+            if (lastPulseSec != -1)
+            {
+                lastPulseSec = -1;
+                StopPulse();
+            }
+        }
     }
 
     static string FormatTime(int totalSeconds)
@@ -114,6 +201,48 @@ public class Chapter3TimerBar : MonoBehaviour
         int m = totalSeconds / 60;
         int s = totalSeconds % 60;
         return string.Format("{0}:{1:00}", m, s);
+    }
+
+    void PulseUrgentSecond(int secondsLeft)
+    {
+        if (timeLabel == null) return;
+
+        PlayUrgentTickSfx(secondsLeft);
+
+        RectTransform rt = timeLabel.rectTransform;
+        DOTween.Kill(PulseTweenId);
+        rt.DOKill();
+        rt.localScale = Vector3.one * 1.48f;
+        rt.DOScale(1f, 0.34f)
+            .SetEase(Ease.OutBack)
+            .SetId(PulseTweenId)
+            .SetUpdate(true);
+    }
+
+    static void PlayUrgentTickSfx(int secondsLeft)
+    {
+        float pitch = 0.92f + 0.018f * Mathf.Clamp(UrgentSeconds - secondsLeft, 0, UrgentSeconds);
+        try
+        {
+            if (MusicManager.Instance != null)
+                MusicManager.Instance.CountdownTickMusic(pitch);
+            else
+                MainManager.CountdownMusic();
+        }
+        catch { /* ignore */ }
+    }
+
+    void StopPulse()
+    {
+        DOTween.Kill(PulseTweenId);
+        ResetPulseVisual();
+    }
+
+    void ResetPulseVisual()
+    {
+        if (timeLabel == null) return;
+        timeLabel.rectTransform.DOKill();
+        timeLabel.rectTransform.localScale = Vector3.one;
     }
 
     void SetVisible(bool on)
@@ -143,11 +272,7 @@ public class Chapter3TimerBar : MonoBehaviour
 
         root = new GameObject("Bar", typeof(RectTransform)).GetComponent<RectTransform>();
         root.SetParent(canvasGo.transform, false);
-        root.anchorMin = new Vector2(0.5f, 1f);
-        root.anchorMax = new Vector2(0.5f, 1f);
-        root.pivot = new Vector2(0.5f, 1f);
-        root.sizeDelta = new Vector2(BarWidth, BarHeight);
-        root.anchoredPosition = new Vector2(0f, -TopOffset);
+        ApplyTopBarLayout(root);
 
         var border = CreateImage(root, "Border", BorderColor);
         Stretch(border.rectTransform);

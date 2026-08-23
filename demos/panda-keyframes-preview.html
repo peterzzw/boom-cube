@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>熊猫关键帧预览</title>
+  <style>
+    :root {
+      --bg: #ebe6dc;
+      --ink: #1a1714;
+      --muted: #6a6258;
+      --card: #fffdf8;
+      --line: #d4cbc0;
+      --accent: #3d6b4f;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    header {
+      padding: 20px 24px 8px;
+      text-align: center;
+    }
+    header h1 {
+      margin: 0;
+      font-size: 1.25rem;
+      font-weight: 600;
+    }
+    header p {
+      margin: 6px 0 0;
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      justify-content: center;
+      padding: 12px 16px 8px;
+    }
+    .toolbar button {
+      border: 1px solid var(--line);
+      background: var(--card);
+      color: var(--ink);
+      padding: 8px 14px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 0.9rem;
+    }
+    .toolbar button:hover,
+    .toolbar button.on {
+      border-color: var(--accent);
+      background: #e7f0ea;
+    }
+
+    /* 大图主视区 */
+    .hero {
+      max-width: min(92vw, 900px);
+      margin: 8px auto 20px;
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 16px;
+      box-shadow: 0 12px 40px rgba(0,0,0,0.08);
+    }
+    .hero-label {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      margin-bottom: 10px;
+      font-size: 0.95rem;
+    }
+    .hero-label strong { color: var(--accent); }
+    .hero-label span { color: var(--muted); font-size: 0.85rem; }
+
+    .hero-stage {
+      width: 100%;
+      aspect-ratio: 1;
+      max-height: min(78vh, 820px);
+      margin: 0 auto;
+      background: #f3efe6;
+      border-radius: 10px;
+      display: grid;
+      place-items: center;
+      overflow: hidden;
+      cursor: zoom-in;
+    }
+    .hero-stage img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+      user-select: none;
+    }
+    .hero-stage.zoomed {
+      cursor: zoom-out;
+      overflow: auto;
+    }
+    .hero-stage.zoomed img {
+      width: 160%;
+      height: auto;
+      max-height: none;
+    }
+
+    .nav {
+      display: flex;
+      justify-content: center;
+      gap: 10px;
+      margin-top: 12px;
+    }
+    .nav button {
+      min-width: 96px;
+      padding: 10px 16px;
+      border-radius: 8px;
+      border: 1px solid var(--line);
+      background: var(--card);
+      cursor: pointer;
+      font-size: 0.95rem;
+    }
+    .nav button.primary {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+    }
+
+    /* 缩略图条 */
+    .thumbs {
+      max-width: min(92vw, 900px);
+      margin: 0 auto 40px;
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+    }
+    @media (max-width: 640px) {
+      .thumbs { grid-template-columns: repeat(2, 1fr); }
+    }
+    .thumb {
+      background: var(--card);
+      border: 2px solid transparent;
+      border-radius: 10px;
+      padding: 8px;
+      cursor: pointer;
+      text-align: center;
+    }
+    .thumb.on {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px rgba(61, 107, 79, 0.2);
+    }
+    .thumb img {
+      width: 100%;
+      aspect-ratio: 1;
+      object-fit: contain;
+      background: #f3efe6;
+      border-radius: 6px;
+      display: block;
+    }
+    .thumb .cap {
+      margin-top: 6px;
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+    .hint {
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.8rem;
+      margin: -24px 0 32px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>熊猫悠闲关键帧 · 大图预览</h1>
+    <p>点缩略图或左右切换 · 点大图可放大/还原 · 键盘 ← →</p>
+  </header>
+
+  <div class="toolbar" id="toolbar"></div>
+
+  <div class="hero">
+    <div class="hero-label">
+      <strong id="title">01 idle</strong>
+      <span id="desc">站着发呆</span>
+    </div>
+    <div class="hero-stage" id="stage" title="点击放大/还原">
+      <img id="main" alt="keyframe" />
+    </div>
+    <div class="nav">
+      <button type="button" id="prev">上一张</button>
+      <button type="button" class="primary" id="next">下一张</button>
+    </div>
+  </div>
+
+  <div class="thumbs" id="thumbs"></div>
+  <p class="hint">文件目录：demos/panda-keyframes/</p>
+
+  <script>
+    const frames = [
+      {
+        src: "panda-keyframes/panda_key_01_idle.png",
+        title: "01 idle",
+        desc: "站着发呆，略低头",
+      },
+      {
+        src: "panda-keyframes/panda_key_02_sway.png",
+        title: "02 sway",
+        desc: "重心歪一边，轻晃",
+      },
+      {
+        src: "panda-keyframes/panda_key_03_lean_doze.png",
+        title: "03 lean doze",
+        desc: "搭着竹竿打盹",
+      },
+      {
+        src: "panda-keyframes/panda_key_04_look.png",
+        title: "04 look",
+        desc: "慢慢扭头看旁边",
+      },
+    ];
+
+    let i = 0;
+    const main = document.getElementById("main");
+    const stage = document.getElementById("stage");
+    const title = document.getElementById("title");
+    const desc = document.getElementById("desc");
+    const thumbs = document.getElementById("thumbs");
+    const toolbar = document.getElementById("toolbar");
+
+    function show(n) {
+      i = (n + frames.length) % frames.length;
+      const f = frames[i];
+      main.src = f.src;
+      title.textContent = f.title;
+      desc.textContent = f.desc;
+      thumbs.querySelectorAll(".thumb").forEach((el, idx) => {
+        el.classList.toggle("on", idx === i);
+      });
+      toolbar.querySelectorAll("button").forEach((el, idx) => {
+        el.classList.toggle("on", idx === i);
+      });
+      stage.classList.remove("zoomed");
+    }
+
+    frames.forEach((f, idx) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = f.title;
+      b.addEventListener("click", () => show(idx));
+      toolbar.appendChild(b);
+
+      const t = document.createElement("button");
+      t.type = "button";
+      t.className = "thumb";
+      t.innerHTML = `<img src="${f.src}" alt="${f.title}" /><div class="cap">${f.title}<br>${f.desc}</div>`;
+      t.addEventListener("click", () => show(idx));
+      thumbs.appendChild(t);
+    });
+
+    document.getElementById("prev").addEventListener("click", () => show(i - 1));
+    document.getElementById("next").addEventListener("click", () => show(i + 1));
+    stage.addEventListener("click", () => stage.classList.toggle("zoomed"));
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowLeft") show(i - 1);
+      if (e.key === "ArrowRight") show(i + 1);
+      if (e.key === "Escape") stage.classList.remove("zoomed");
+    });
+
+    show(0);
+  </script>
+</body>
+</html>

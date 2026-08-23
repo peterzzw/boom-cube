@@ -115,6 +115,13 @@ public class UIManager : MonoBehaviour
             pm.ScheduleMoveRightAfter(delaySec);
     }
 
+    /// <summary>第 2 / 第 3 关额外弹齿轮提示；面板开合仍走原来的 2 秒展开。</summary>
+    public void PrepareSettingPanelForGameplay()
+    {
+        ScheduleSettingKeyExpandAfterStart(2f);
+        SettingsGearExpandHint.StartIfNeeded(GetSettingPanelMove());
+    }
+
     PanelMove GetSettingPanelMove()
     {
         if (settingPanel == null) return null;
@@ -211,8 +218,9 @@ public class UIManager : MonoBehaviour
         string n = canvas.gameObject.name;
         if (n.Contains("KeepAlive"))
             return true;
-        // 第三章限时条自有 Canvas，开局 Strip UI 时不能关掉
         if (n.Contains("Chapter3TimerBar"))
+            return true;
+        if (n.Contains("HousePanelPressureCanvas"))
             return true;
         if (n.Contains("EndlessGameOver"))
             return true;
@@ -300,6 +308,16 @@ public class UIManager : MonoBehaviour
 
     public void ShowOnly(string key)
     {
+        if (key != "no")
+            SettingsGearExpandHint.Stop();
+
+        if (key == "victory" || key == "defeat")
+        {
+            try { ScreenWaterRippleFx.StopAll(); } catch { /* ignore */ }
+            try { AtmosphereOverlayFx.StopAll(); } catch { /* ignore */ }
+            try { MistyForestAmbientBgm.NotifyGameplayEnded(); } catch { /* ignore */ }
+        }
+
         if (key == "main" || key == "level")
             EndlessMode.End();
 
@@ -328,7 +346,12 @@ public class UIManager : MonoBehaviour
 
         if (panelDict.ContainsKey(key))
         {
+            if (key == "victory")
+                RefreshVictoryNextLevelButton(panelDict[key].transform);
+
             List<UnityEngine.UI.Button> buttonsInPanel = GetAllActiveButtons(panelDict[key].transform);
+            if (key == "victory")
+                buttonsInPanel.RemoveAll(b => b == null || !b.gameObject.activeSelf);
 
             // 主菜单 / 关卡页 / 加载页各自处理；ready 不挂键盘导航（否则进游戏后方向键仍会切按钮播音）
             if (key == "main" || key == "level" || key == "ready")
@@ -341,6 +364,8 @@ public class UIManager : MonoBehaviour
                 ButtonTabNavigator.Instance.OnPanelOpened(buttonsInPanel);
             }
             AnimatePanelEntrance(key); // 改为执行动画
+            if (key == "victory")
+                RefreshVictoryNextLevelButton(panelDict[key].transform);
             if (key == "main")
                 HtmlStyleHomeMenu.Instance?.OnMainPanelShown();
             if (key == "level")
@@ -424,8 +449,8 @@ public class UIManager : MonoBehaviour
     }
     public void OnStartButtonClicked()
     {
-        // 主菜单「无限模式」→ 子页，不直接开打
-        OpenEndlessLobby();
+        // 主菜单「开始游戏」→ 无限 / 关卡 选择
+        HtmlStyleHomeMenu.Instance?.ShowPlayModeSelect();
     }
 
     /// <summary>主页内嵌无限模式大厅（背景不变，只换按钮）。</summary>
@@ -475,9 +500,10 @@ public class UIManager : MonoBehaviour
     public void OnChangeLanguageClicked()
     {
         EndlessMode.End();
-        // ++StatusContant.levelIndex;
-        UIManager.Instance.ShowOnly("changeLanguage");
-        // 开始游戏逻辑
+        // 与排行榜同款全页；保持 main 作底层，不切到旧场景面板
+        if (GetPanel("main") != null && !GetPanel("main").activeSelf)
+            ShowOnly("main");
+        HtmlStyleHomeMenu.Instance?.ShowLanguageSettings();
     }
     public void OnachievementClicked()
     {
@@ -523,7 +549,14 @@ public class UIManager : MonoBehaviour
             BeginGameplayAfterCountdown();
             return;
         }
-        // 所有章节：方块 loading 完后统一 3 → 2 → 1，再进关
+        // 第一关以引导为主：loading 完直接进，不要 3-2-1
+        if (StatusContant.levelIndex == 1)
+        {
+            WarmAtmosphereWithoutCountdownUi();
+            BeginGameplayAfterCountdown();
+            return;
+        }
+        // 其它关：loading 完后 3 → 2 → 1，再进关
         LevelStartCountdown.PlayThen(BeginGameplayAfterCountdown);
     }
 
@@ -564,7 +597,7 @@ public class UIManager : MonoBehaviour
         if (StatusContant.levelIndex != 1)
         {
             UIManager.Instance.ShowOnly("no");
-            ScheduleSettingKeyExpandAfterStart(2f);
+            PrepareSettingPanelForGameplay();
         }
             // return;
         // }        
@@ -631,10 +664,74 @@ public class UIManager : MonoBehaviour
 
     public void OnNextLevelButtonClicked()
     {
+        if (!DemoGate.ShouldShowVictoryNextButton(StatusContant.levelIndex))
+            return;
+
+        int nextId = StatusContant.levelIndex + 1;
+
         ++StatusContant.levelIndex;
         UIManager.Instance.ShowOnly("ready");
         Debug.Log("Next Level");
-        // 进入下一关逻辑
+    }
+
+    void RefreshVictoryNextLevelButton(Transform victoryRoot)
+    {
+        bool show = DemoGate.ShouldShowVictoryNextButton(StatusContant.levelIndex);
+        var seen = new HashSet<GameObject>();
+
+        void Apply(GameObject go)
+        {
+            if (go == null || !seen.Add(go)) return;
+            go.SetActive(show);
+        }
+
+        if (nextLevelButton != null)
+            Apply(nextLevelButton.gameObject);
+
+        Transform path = victoryRoot != null ? victoryRoot.Find("start/bu/Button (1)") : null;
+        if (path != null)
+            Apply(path.gameObject);
+
+        Transform searchRoot = victoryRoot;
+        if (searchRoot == null && settingPanel != null)
+            searchRoot = settingPanel.transform.root;
+
+        if (searchRoot != null)
+        {
+            UnityEngine.UI.Button[] buttons = searchRoot.GetComponentsInChildren<UnityEngine.UI.Button>(true);
+            for (int i = 0; i < buttons.Length; i++)
+            {
+                if (IsVictoryNextLevelButton(buttons[i]))
+                    Apply(buttons[i].gameObject);
+            }
+        }
+    }
+
+    static bool IsVictoryNextLevelButton(UnityEngine.UI.Button btn)
+    {
+        if (btn == null) return false;
+
+        LocalizedButtonText locBtn = btn.GetComponent<LocalizedButtonText>();
+        if (locBtn == null)
+            locBtn = btn.GetComponentInChildren<LocalizedButtonText>(true);
+        if (locBtn != null && locBtn.localizationKey == "Button_NextLevel")
+            return true;
+
+        LocalizedText loc = btn.GetComponent<LocalizedText>();
+        if (loc == null)
+            loc = btn.GetComponentInChildren<LocalizedText>(true);
+        if (loc != null && loc.localizationKey == "Button_NextLevel")
+            return true;
+
+        int n = btn.onClick.GetPersistentEventCount();
+        for (int i = 0; i < n; i++)
+        {
+            string method = btn.onClick.GetPersistentMethodName(i);
+            if (method == "nextGame" || method == "OnNextLevelButtonClicked")
+                return true;
+        }
+
+        return false;
     }
     public void AnimatePanelEntrance(string key)
     {

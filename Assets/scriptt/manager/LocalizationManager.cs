@@ -69,6 +69,8 @@ public static class LocalizationManager
     public static void ApplyFont(TMP_Text tmp, TMP_FontAsset font)
     {
         if (tmp == null || font == null) return;
+        if (!IsUsableTmpFont(font))
+            return;
         tmp.font = font;
         if (font.material != null)
             tmp.fontSharedMaterial = font.material;
@@ -180,24 +182,44 @@ public static class LocalizationManager
     {
         if (fontChineseUi != null)
         {
-            EnsureSymbolFallback(fontChineseUi);
-            return fontChineseUi;
+            // Resources 里的 Regular 图集不完整，套上会让中文空白
+            bool regular = fontChineseUi.name != null
+                && fontChineseUi.name.IndexOf("3-55-Regular", System.StringComparison.OrdinalIgnoreCase) >= 0;
+            if (regular || !IsUsableTmpFont(fontChineseUi))
+                fontChineseUi = null;
+            else
+            {
+                EnsureSymbolFallback(fontChineseUi);
+                return fontChineseUi;
+            }
         }
 
-        // 优先用 Inspector 绑定；不要因严格 atlas 检测误判为不可用导致乱码
-        if (fontChineseSimplified != null)
-            fontChineseUi = fontChineseSimplified;
-        else
-            fontChineseUi = FindUsableTmpFontByNameContains("AlibabaPuHuiTi-3-45-Light");
+        // 编辑器里 Light（Assets/Fonts）图集完整；Resources 的 Regular 图集不完整，
+        // 一旦套上去所有中文会变成空白。打包后再用 Resources Regular 兜底。
+        TMP_FontAsset picked = FindUsableTmpFontByNameContains("AlibabaPuHuiTi-3-45-Light");
+        if (picked == null && fontChineseSimplified != null && IsUsableTmpFont(fontChineseSimplified))
+            picked = fontChineseSimplified;
 
-        if (fontChineseUi == null)
-            fontChineseUi = Resources.Load<TMP_FontAsset>(ChineseUiFontResourcePath);
-        if (fontChineseUi == null)
-            fontChineseUi = FindUsableTmpFontByNameContains("AlibabaPuHuiTi");
-        if (fontChineseUi == null)
-            fontChineseUi = FindUsableTmpFontByNameContains("NotoSansSC-Medium");
-        if (fontChineseUi == null)
-            fontChineseUi = fontChineseTraditional;
+        if (picked == null)
+        {
+            var res = Resources.Load<TMP_FontAsset>(ChineseUiFontResourcePath);
+            if (IsUsableTmpFont(res))
+                picked = res;
+        }
+        if (picked == null)
+        {
+            var any = FindUsableTmpFontByNameContains("AlibabaPuHuiTi");
+            if (any != null
+                && (any.name == null
+                    || any.name.IndexOf("3-55-Regular", System.StringComparison.OrdinalIgnoreCase) < 0))
+                picked = any;
+        }
+        if (picked == null)
+            picked = FindUsableTmpFontByNameContains("NotoSansSC-Medium");
+        if (picked == null && fontChineseTraditional != null && IsUsableTmpFont(fontChineseTraditional))
+            picked = fontChineseTraditional;
+
+        fontChineseUi = picked;
 
         if (fontChineseUi != null)
             EnsureSymbolFallback(fontChineseUi);

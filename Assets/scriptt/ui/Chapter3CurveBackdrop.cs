@@ -35,6 +35,9 @@ public class Chapter3CurveBackdrop : MonoBehaviour
     bool retractArmed;
     float retractT;
     float retractFrom;
+    bool useStrokeOverride;
+    Color32 strokeColorOverride;
+    Color lastStrokeColor = Color.white;
 
     struct Stroke
     {
@@ -46,19 +49,6 @@ public class Chapter3CurveBackdrop : MonoBehaviour
     }
 
     readonly List<Stroke> strokes = new List<Stroke>(32);
-
-    static readonly Color32[] Palette =
-    {
-        new Color32(42, 111, 214, 255),
-        new Color32(42, 154, 122, 255),
-        new Color32(196, 92, 38, 255),
-        new Color32(123, 92, 255, 255),
-        new Color32(212, 77, 138, 255),
-        new Color32(58, 160, 184, 255),
-        new Color32(212, 160, 23, 255),
-        new Color32(76, 175, 112, 255),
-        new Color32(224, 96, 64, 255),
-    };
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Bootstrap()
@@ -87,10 +77,51 @@ public class Chapter3CurveBackdrop : MonoBehaviour
         instance.Deactivate();
     }
 
+    /// <summary>多排崩塌：直接换 Quad3 底色（不播下落色带）。</summary>
+    public static void SetBackdropColor(Color color)
+    {
+        if (!ShouldRun) return;
+        var fx = EnsureInstance();
+        if (!fx.active) fx.Activate();
+        fx.ApplyClearColor(color);
+    }
+
+    /// <summary>消除曲线颜色覆盖；传 null 则每条线用随机偏亮色。</summary>
+    public static void SetStrokeColorOverride(Color? color)
+    {
+        var fx = EnsureInstance();
+        if (color.HasValue)
+        {
+            Color c = color.Value;
+            c.a = 1f;
+            fx.strokeColorOverride = (Color32)c;
+            fx.useStrokeOverride = true;
+        }
+        else
+        {
+            fx.useStrokeOverride = false;
+        }
+    }
+
+    /// <summary>第三章关卡，或无限模式（同用第三章曲线画布）。</summary>
+    static bool ShouldRun => ChapterUtil.IsChapter3 || EndlessMode.Active;
+
+    /// <summary>最近一次消除画出的曲线颜色（方块跟这条线同色）。</summary>
+    public static Color LastStrokeColor
+    {
+        get
+        {
+            if (instance == null) return Color.white;
+            Color c = instance.lastStrokeColor;
+            c.a = 1f;
+            return c;
+        }
+    }
+
     /// <summary>一次消除：追加一条随机曲线（普通消除不收回）。</summary>
     public static void OnClear(int lineCount, int comboStep)
     {
-        if (!ChapterUtil.IsChapter3) return;
+        if (!ShouldRun) return;
         var fx = EnsureInstance();
         if (!fx.active) fx.Activate();
         // 新落地链的第一次消除：清掉上一链残留的收回标记，避免单消误缩
@@ -102,7 +133,7 @@ public class Chapter3CurveBackdrop : MonoBehaviour
     /// <summary>连消（同链第 2 次起）或一次消多行：标记链结束时收回已画曲线。</summary>
     public static void NotifySpecialClear()
     {
-        if (!ChapterUtil.IsChapter3) return;
+        if (!ShouldRun) return;
         var fx = EnsureInstance();
         if (!fx.active) fx.Activate();
         fx.retractArmed = true;
@@ -111,7 +142,7 @@ public class Chapter3CurveBackdrop : MonoBehaviour
     /// <summary>落地消除链结束：仅连消/多消后把已画曲线一起收回。</summary>
     public static void OnClearChainEnd(int totalCombo)
     {
-        if (!ChapterUtil.IsChapter3) return;
+        if (!ShouldRun) return;
         if (instance == null || !instance.active) return;
         if (!instance.retractArmed) return;
         instance.retractArmed = false;
@@ -139,6 +170,7 @@ public class Chapter3CurveBackdrop : MonoBehaviour
         active = false;
         retracting = false;
         retractArmed = false;
+        useStrokeOverride = false;
         strokes.Clear();
         if (canvas != null)
         {
@@ -169,10 +201,14 @@ public class Chapter3CurveBackdrop : MonoBehaviour
         for (int i = 0; i <= Samples; i++)
             pts[i] = Cubic(start, c1, c2, end, i / (float)Samples);
 
+        Color32 col = useStrokeOverride ? strokeColorOverride : RandomBrightStrokeColor();
+        lastStrokeColor = col;
+        lastStrokeColor.a = 1f;
+
         strokes.Add(new Stroke
         {
             pts = pts,
-            color = Palette[Random.Range(0, Palette.Length)],
+            color = col,
             progress = 0f,
             drawn = 0f,
             birth = Time.unscaledTime,
@@ -180,6 +216,18 @@ public class Chapter3CurveBackdrop : MonoBehaviour
 
         if (needFullRebuild)
             RebuildAllStrokesToProgress();
+    }
+
+    /// <summary>随机偏亮色，保证深色背景上够醒目。</summary>
+    static Color32 RandomBrightStrokeColor()
+    {
+        float h = UnityEngine.Random.Range(0f, 1f);
+        float s = UnityEngine.Random.Range(0.55f, 1f);
+        float v = UnityEngine.Random.Range(0.88f, 1f);
+        Color c = Color.HSVToRGB(h, s, v);
+        c = Color.Lerp(c, Color.white, 0.12f);
+        c.a = 1f;
+        return (Color32)c;
     }
 
     void BeginRetract()
@@ -427,6 +475,46 @@ public class Chapter3CurveBackdrop : MonoBehaviour
         }
     }
 
+    /// <summary>立刻换画布底色并重绘已有曲线（不抹线）。</summary>
+    void ApplyClearColor(Color color)
+    {
+        if (!EnsureQuadAndCanvas()) return;
+        Color darkened;
+        if (EndlessMode.Active)
+        {
+            // 无限：同色系压深，跟方块统一色配套
+            darkened = DarkenSameHue(color, 0.42f);
+        }
+        else
+        {
+            darkened = Color.Lerp(color, new Color(0.04f, 0.05f, 0.08f), 0.55f);
+        }
+        darkened.a = 1f;
+        clearColor = (Color32)darkened;
+        if (clearTemplate == null || clearTemplate.Length != TexW * TexH)
+            clearTemplate = new Color32[TexW * TexH];
+        for (int i = 0; i < clearTemplate.Length; i++)
+            clearTemplate[i] = clearColor;
+        // 只换底，不抹掉已画曲线。连消/多消要在链结束时一起收回。
+        ClearPixels();
+        if (strokes.Count > 0)
+            RebuildAllStrokesToProgress();
+        else
+            Upload();
+
+        Camera cam = ResolveMainCamera();
+        if (cam != null)
+            cam.backgroundColor = Color.Lerp(darkened, Color.black, EndlessMode.Active ? 0.28f : 0.35f);
+    }
+
+    static Color DarkenSameHue(Color color, float valueScale)
+    {
+        Color.RGBToHSV(color, out float h, out float s, out float v);
+        s = Mathf.Clamp01(s * 1.05f);
+        v = Mathf.Clamp(v * Mathf.Clamp01(valueScale), 0.06f, 0.45f);
+        return Color.HSVToRGB(h, s, v);
+    }
+
     void Upload()
     {
         canvas.SetPixels32(pixels);
@@ -493,27 +581,79 @@ public class Chapter3CurveBackdrop : MonoBehaviour
 
     static MeshRenderer ResolveQuad3()
     {
-        Camera cam = Camera.main;
-        if (cam == null)
-        {
-            foreach (var c in Object.FindObjectsOfType<Camera>(true))
-            {
-                if (c != null && c.CompareTag("MainCamera"))
-                {
-                    cam = c;
-                    break;
-                }
-            }
-        }
+        Camera cam = ResolveMainCamera();
         if (cam == null) return null;
 
-        Transform t = FindChildNamed(cam.transform, QuadName);
-        if (t == null)
+        // 只在主相机下找，绝不动其它场景里的同名节点
+        Transform existing = FindChildNamed(cam.transform, QuadName);
+        if (existing != null)
         {
-            Debug.LogWarning("[Chapter3CurveBackdrop] 主相机下找不到 Quad3");
-            return null;
+            var mr = existing.GetComponent<MeshRenderer>();
+            if (mr != null)
+            {
+                // 若曾被 SetActive(false)，拉回来（不删节点）
+                if (!existing.gameObject.activeSelf)
+                    existing.gameObject.SetActive(true);
+                return mr;
+            }
         }
-        return t.GetComponent<MeshRenderer>();
+
+        // 磁盘场景里可能没有 Quad3：按 Quad2/Quad 克隆重建（永不 Destroy 场景节点）
+        return CreateQuad3UnderCamera(cam);
+    }
+
+    static Camera ResolveMainCamera()
+    {
+        Camera cam = Camera.main;
+        if (cam != null) return cam;
+        foreach (var c in Object.FindObjectsOfType<Camera>(true))
+        {
+            if (c != null && c.CompareTag("MainCamera"))
+                return c;
+        }
+        return null;
+    }
+
+    /// <summary>在主相机下克隆 Quad2（或 Quad）为 Quad3，供曲线画布使用。</summary>
+    static MeshRenderer CreateQuad3UnderCamera(Camera cam)
+    {
+        if (cam == null) return null;
+
+        Transform template =
+            FindChildNamed(cam.transform, "Quad2")
+            ?? FindChildNamed(cam.transform, "Quad");
+
+        GameObject go;
+        if (template != null)
+        {
+            bool wasActive = template.gameObject.activeSelf;
+            template.gameObject.SetActive(false);
+            go = Object.Instantiate(template.gameObject, cam.transform);
+            template.gameObject.SetActive(wasActive);
+            go.name = QuadName;
+            go.transform.localPosition = template.localPosition;
+            go.transform.localRotation = template.localRotation;
+            go.transform.localScale = template.localScale;
+        }
+        else
+        {
+            go = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            go.name = QuadName;
+            go.transform.SetParent(cam.transform, false);
+            go.transform.localPosition = new Vector3(0f, 0f, 80f);
+            go.transform.localRotation = Quaternion.identity;
+            var col = go.GetComponent<Collider>();
+            if (col != null) Object.Destroy(col);
+            var fit = go.AddComponent<FitQuadToCamera>();
+            fit.cam = cam;
+            fit.distance = 80f;
+        }
+
+        go.SetActive(true);
+        var mr = go.GetComponent<MeshRenderer>();
+        if (mr != null) mr.enabled = false; // 等 Apply 再亮
+        Debug.Log("[Chapter3CurveBackdrop] 已在主相机下重建缺失的 Quad3（克隆自 Quad2/Quad）");
+        return mr;
     }
 
     static Transform FindChildNamed(Transform root, string name)
@@ -535,31 +675,22 @@ public class Chapter3CurveBackdrop : MonoBehaviour
     {
         if (boundQuad == null) boundQuad = ResolveQuad3();
         if (boundQuad == null) return;
-        if (boundQuad.gameObject.activeSelf != on)
-            boundQuad.gameObject.SetActive(on);
+        // 永不 Destroy、也不 SetActive(false) 藏掉 Quad3，只开关 Renderer
+        if (!boundQuad.gameObject.activeSelf)
+            boundQuad.gameObject.SetActive(true);
         boundQuad.enabled = on;
     }
 
     static void SetNamedQuadVisible(string name, bool on)
     {
-        Camera cam = Camera.main;
-        if (cam == null)
-        {
-            foreach (var c in Object.FindObjectsOfType<Camera>(true))
-            {
-                if (c != null && c.CompareTag("MainCamera"))
-                {
-                    cam = c;
-                    break;
-                }
-            }
-        }
+        // 严禁动 Quad3
+        if (name == QuadName) return;
+
+        Camera cam = ResolveMainCamera();
         if (cam == null) return;
 
         Transform t = FindChildNamed(cam.transform, name);
-        if (t == null) return;
-        // 只动精确名为 Quad / Quad2 的节点，避免误伤 Quad3
-        if (t.name != name) return;
+        if (t == null || t.name != name) return;
         if (t.gameObject.activeSelf != on)
             t.gameObject.SetActive(on);
         var mr = t.GetComponent<MeshRenderer>();
