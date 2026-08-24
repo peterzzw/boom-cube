@@ -18,7 +18,17 @@ public static class LevelGoalUtil
         120, // 7
         150, // 8
         180, // 9
-        250  // 10
+        250, // 10
+        280, // 11
+        320, // 12
+        360, // 13
+        400, // 14
+        450, // 15
+        500, // 16
+        560, // 17
+        620, // 18
+        700, // 19
+        800  // 20
     };
 
     public static int GetTargetScore()
@@ -27,7 +37,7 @@ public static class LevelGoalUtil
         if (EndlessMode.Active)
             return 0;
 
-        // 第三章限时消除关：不通关看总分，避免误触得分胜利
+        // 按消除次数通关时：总分仍给视频进度，但 Score2Manager 不再用它触发通关
         if (Chapter3TimedClearMode.BlocksScoreVictory)
             return 0;
 

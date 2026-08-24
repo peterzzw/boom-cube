@@ -55,7 +55,8 @@ public class LevelConfigLoader : MonoBehaviour
             return;
 
         string json = JsonUtility.ToJson(template);
-        for (int id = ChapterUtil.Chapter3FirstLevelId; id <= 30; id++)
+        int lastId = ChapterUtil.Chapter3FirstLevelId + ChapterUtil.LevelsPerChapter - 1;
+        for (int id = ChapterUtil.Chapter3FirstLevelId; id <= lastId; id++)
         {
             if (levelMap.TryGetValue(id, out LevelConfig existing)
                 && existing != null

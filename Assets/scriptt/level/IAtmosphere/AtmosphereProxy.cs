@@ -119,9 +119,11 @@ public static class AtmosphereProxy
         if (ChapterUtil.IsChapter3 || EndlessMode.Active)
             Chapter3CurveBackdrop.OnClear(lineCount, comboStep);
 
-        // 第三章限时：累计消除次数（无限模式不开）
+        // 第三章限时 / 第二关等：累计消除次数（无限模式不开）
         if (ChapterUtil.IsChapter3 && !EndlessMode.Active)
             Chapter3TimedClearMode.OnClearEvent();
+        else
+            LevelClearPass.OnClearEvent();
 
         // 第 11 关（原第 5 关静图轮换）：每次消除切一张背景图
         if (LevelAtmosphereGate.UsesLevel5PhotoAtmosphere)

@@ -511,7 +511,7 @@ public class HousePanelClearPressure : MonoBehaviour
         LevelScorePanel.EnsureVisible();
         if (LevelScorePanel.Instance == null) return;
 
-        var scoreRt = LevelScorePanel.Instance.transform as RectTransform;
+        var scoreRt = LevelScorePanel.GetScoreBoxRect();
         if (scoreRt == null) return;
 
         // 与分数同级改为分数子节点：开局 Strip UI 不会把圆圈 Destroy 掉

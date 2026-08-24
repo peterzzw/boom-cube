@@ -15,8 +15,8 @@ using Steamworks;
 public class SteamManager : MonoBehaviour
 {
 #if !DISABLESTEAMWORKS
-    static bool s_EverInitialized;
     static SteamManager s_instance;
+    static bool s_nativeAlive;
 
     bool m_bInitialized;
     SteamAPIWarningMessageHook_t m_SteamAPIWarningMessageHook;
@@ -30,6 +30,17 @@ public class SteamManager : MonoBehaviour
             EnsureExists();
             return s_instance != null && s_instance.m_bInitialized;
         }
+    }
+
+    /// <summary>打开排行榜时再试一次 Init，避免 Steam 比 Unity 晚启动。</summary>
+    public static bool TryInit()
+    {
+        EnsureSteamAppIdFiles();
+        EnsureExists();
+        if (s_instance == null) return false;
+        if (s_instance.m_bInitialized) return true;
+        s_instance.InitSteam();
+        return s_instance.m_bInitialized;
     }
 
     static void EnsureExists()
@@ -52,7 +63,6 @@ public class SteamManager : MonoBehaviour
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     static void InitOnPlayMode()
     {
-        s_EverInitialized = false;
         s_instance = null;
         LastInitError = null;
     }
@@ -65,9 +75,6 @@ public class SteamManager : MonoBehaviour
         {
             Directory.GetCurrentDirectory(),
             Path.GetFullPath(Path.Combine(Application.dataPath, "..")),
-#if UNITY_EDITOR
-            Path.GetFullPath(Path.Combine(Application.dataPath, "..", "..")),
-#endif
         };
 
         for (int i = 0; i < dirs.Length; i++)
@@ -102,20 +109,30 @@ public class SteamManager : MonoBehaviour
 
         s_instance = this;
         DontDestroyOnLoad(gameObject);
+        InitSteam();
+        if (!m_bInitialized)
+            StartCoroutine(RetryInitRoutine());
+    }
 
-        if (s_EverInitialized)
+    System.Collections.IEnumerator RetryInitRoutine()
+    {
+        for (int i = 0; i < 8; i++)
         {
-            // 绝不能在未 Init 时把 Initialized 设为 true（会导致 Find 发出去但回调永不回来）
-            LastInitError = "SteamAPI 本会话状态异常，请停止 Play 后再进一次";
-            Debug.LogError("[SteamDiag] " + LastInitError);
-            m_bInitialized = false;
-            return;
+            yield return new WaitForSecondsRealtime(1f);
+            if (m_bInitialized) yield break;
+            InitSteam();
+            if (m_bInitialized) yield break;
         }
+    }
+
+    void InitSteam()
+    {
+        if (m_bInitialized) return;
+
+        EnsureSteamAppIdFiles();
 
         if (!Packsize.Test())
-            Debug.LogError("[Steamworks.NET] Packsize Test returned false.", this);
-        if (!DllCheck.Test())
-            Debug.LogError("[Steamworks.NET] DllCheck Test returned false.", this);
+            Debug.LogWarning("[Steamworks.NET] Packsize Test returned false.", this);
 
         try
         {
@@ -130,33 +147,89 @@ public class SteamManager : MonoBehaviour
         catch (System.DllNotFoundException e)
         {
             LastInitError = "找不到 steam_api 库: " + e.Message;
-            Debug.LogError("[SteamDiag] " + LastInitError, this);
+            Debug.LogWarning("[SteamDiag] " + LastInitError, this);
             return;
         }
 
-        if (!SteamAPI.IsSteamRunning())
+        bool steamRunning = false;
+        try { steamRunning = SteamAPI.IsSteamRunning(); }
+        catch (System.Exception e)
         {
-            LastInitError = "Steam 客户端未运行。请先打开 Steam 并登录，再进 Play。";
-            Debug.LogError("[SteamDiag] " + LastInitError);
-            m_bInitialized = false;
-            return;
+            Debug.LogWarning("[SteamDiag] IsSteamRunning 异常: " + e.Message);
         }
 
-        m_bInitialized = SteamAPI.Init();
-        if (!m_bInitialized)
+        if (TryAdoptExistingSteam())
+            return;
+
+        string errMsg = "";
+        ESteamAPIInitResult result;
+        try
         {
-            LastInitError =
-                "SteamAPI_Init 失败。请确认库里有 App " + SteamAppConfig.AppId +
-                "，且 steam_appid.txt 生效。";
-            Debug.LogError("[SteamDiag] " + LastInitError);
+            result = SteamAPI.InitEx(out errMsg);
+        }
+        catch (System.DllNotFoundException e)
+        {
+            LastInitError = "找不到 steam_api 库: " + e.Message;
+            Debug.LogWarning("[SteamDiag] " + LastInitError, this);
+            return;
+        }
+        catch (System.Exception e)
+        {
+            LastInitError = "SteamAPI_InitEx 异常: " + e.Message;
+            Debug.LogWarning("[SteamDiag] " + LastInitError, this);
             return;
         }
 
-        s_EverInitialized = true;
+        if (result == ESteamAPIInitResult.k_ESteamAPIInitResult_OK)
+        {
+            MarkInitialized();
+            return;
+        }
+
+        if (TryAdoptExistingSteam())
+            return;
+
+        if (result == ESteamAPIInitResult.k_ESteamAPIInitResult_NoSteamClient || !steamRunning)
+            LastInitError = "Steam 客户端未运行。请先打开 Steam 并登录账号，再停掉 Play 重新进入。";
+        else if (result == ESteamAPIInitResult.k_ESteamAPIInitResult_VersionMismatch)
+            LastInitError = "Steam 客户端过旧，请更新 Steam 后再试。 " + errMsg;
+        else
+            LastInitError = string.IsNullOrEmpty(errMsg)
+                ? ("SteamAPI_Init 失败(" + result + ")。请确认已登录且库里有 App " + SteamAppConfig.AppId)
+                : errMsg;
+        Debug.LogWarning("[SteamDiag] " + LastInitError);
+    }
+
+    bool TryAdoptExistingSteam()
+    {
+        if (!s_nativeAlive) return false;
+        try
+        {
+            var pipe = SteamAPI.GetHSteamPipe();
+            if (pipe == (HSteamPipe)0) return false;
+            MarkInitialized();
+            return true;
+        }
+        catch (System.Exception e)
+        {
+            Debug.LogWarning("[SteamDiag] 复用 Steam 连接失败: " + e.Message);
+            return false;
+        }
+    }
+
+    void MarkInitialized()
+    {
+        m_bInitialized = true;
+        s_nativeAlive = true;
         LastInitError = null;
-        Debug.Log("[SteamDiag] SteamAPI_Init OK user=" + SteamFriends.GetPersonaName() +
-                  " app=" + SteamUtils.GetAppID());
-        SteamUserStats.RequestCurrentStats();
+        try
+        {
+            SteamUserStats.RequestCurrentStats();
+        }
+        catch (System.Exception e)
+        {
+            Debug.LogWarning("[SteamDiag] Init 后读用户信息失败: " + e.Message);
+        }
     }
 
     void OnEnable()
@@ -167,7 +240,8 @@ public class SteamManager : MonoBehaviour
         if (m_SteamAPIWarningMessageHook == null)
         {
             m_SteamAPIWarningMessageHook = new SteamAPIWarningMessageHook_t(SteamAPIDebugTextHook);
-            SteamClient.SetWarningMessageHook(m_SteamAPIWarningMessageHook);
+            try { SteamClient.SetWarningMessageHook(m_SteamAPIWarningMessageHook); }
+            catch (System.Exception e) { Debug.LogWarning("[SteamDiag] SetWarningMessageHook: " + e.Message); }
         }
     }
 
@@ -175,12 +249,26 @@ public class SteamManager : MonoBehaviour
     {
         if (s_instance != this) return;
         s_instance = null;
-        if (m_bInitialized)
-        {
-            SteamAPI.Shutdown();
-            m_bInitialized = false;
-        }
-        s_EverInitialized = false;
+#if UNITY_EDITOR
+        // Editor 里 Shutdown 后再 Init 经常失败，Play 停止时保持 native 连接
+        m_bInitialized = false;
+#else
+        ShutdownNative();
+#endif
+    }
+
+    void OnApplicationQuit()
+    {
+        ShutdownNative();
+    }
+
+    void ShutdownNative()
+    {
+        if (!s_nativeAlive && !m_bInitialized) return;
+        try { SteamAPI.Shutdown(); }
+        catch (System.Exception e) { Debug.LogWarning("[SteamDiag] SteamAPI.Shutdown: " + e.Message); }
+        m_bInitialized = false;
+        s_nativeAlive = false;
     }
 
     void Update()
@@ -191,5 +279,6 @@ public class SteamManager : MonoBehaviour
 #else
     public static bool Initialized => false;
     public static string LastInitError => "DISABLESTEAMWORKS";
+    public static bool TryInit() => false;
 #endif
 }

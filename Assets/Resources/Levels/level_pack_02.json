@@ -1,7 +1,7 @@
 {
   "levels": [
     {
-      "levelId": 11,
+      "levelId": 21,
       "scene": 1,
       "music": 1,
       "name": "Info_LevelRemark_0",
@@ -11,21 +11,59 @@
         "description": "极限节奏，挑战极大",
         "paramsData": {
           "targetScore": 220,
-          "highCountdownDuration": [30, 30, 30, 10],
-          "energyGainMultiplier": [0.08, 0.30, 0.2, 0.2],
-          "shapeProbability": [0, 1, 1],
-          "segmentCounts": [2, 8, 10, 2],
-          "downSpeed1": [0.02, 0.02, 0.02, 0.02],
-          "downSpeed2": [40, 40, 40, 40],
-          "energyDecayMultiplier": [0.1, 0.1, 0.1, 1],
+          "highCountdownDuration": [
+            30,
+            30,
+            30,
+            10
+          ],
+          "energyGainMultiplier": [
+            0.08,
+            0.3,
+            0.2,
+            0.2
+          ],
+          "shapeProbability": [
+            0,
+            1,
+            1
+          ],
+          "segmentCounts": [
+            2,
+            8,
+            10,
+            2
+          ],
+          "downSpeed1": [
+            0.02,
+            0.02,
+            0.02,
+            0.02
+          ],
+          "downSpeed2": [
+            40,
+            40,
+            40,
+            40
+          ],
+          "energyDecayMultiplier": [
+            0.1,
+            0.1,
+            0.1,
+            1
+          ],
           "comboWindow": 0.7,
-          "colorTypes": ["Blue"],
-          "colorProbabilities": [1]
+          "colorTypes": [
+            "Blue"
+          ],
+          "colorProbabilities": [
+            1
+          ]
         }
       }
     },
     {
-      "levelId": 12,
+      "levelId": 22,
       "scene": 1,
       "music": 1,
       "name": "Info_LevelRemark_0",
@@ -35,21 +73,59 @@
         "description": "极限节奏，挑战极大",
         "paramsData": {
           "targetScore": 400,
-          "highCountdownDuration": [30, 30, 30, 10],
-          "energyGainMultiplier": [0.08, 0.30, 0.2, 0.2],
-          "shapeProbability": [0, 1, 1],
-          "segmentCounts": [2, 8, 10, 2],
-          "downSpeed1": [0.02, 0.02, 0.02, 0.02],
-          "downSpeed2": [40, 40, 40, 40],
-          "energyDecayMultiplier": [0.1, 0.1, 0.1, 1],
+          "highCountdownDuration": [
+            30,
+            30,
+            30,
+            10
+          ],
+          "energyGainMultiplier": [
+            0.08,
+            0.3,
+            0.2,
+            0.2
+          ],
+          "shapeProbability": [
+            0,
+            1,
+            1
+          ],
+          "segmentCounts": [
+            2,
+            8,
+            10,
+            2
+          ],
+          "downSpeed1": [
+            0.02,
+            0.02,
+            0.02,
+            0.02
+          ],
+          "downSpeed2": [
+            40,
+            40,
+            40,
+            40
+          ],
+          "energyDecayMultiplier": [
+            0.1,
+            0.1,
+            0.1,
+            1
+          ],
           "comboWindow": 0.7,
-          "colorTypes": ["Blue"],
-          "colorProbabilities": [1]
+          "colorTypes": [
+            "Blue"
+          ],
+          "colorProbabilities": [
+            1
+          ]
         }
       }
     },
     {
-      "levelId": 13,
+      "levelId": 23,
       "scene": 1,
       "music": 1,
       "name": "Info_LevelRemark_0",
@@ -59,16 +135,54 @@
         "description": "极限节奏，挑战极大",
         "paramsData": {
           "targetScore": 600,
-          "highCountdownDuration": [30, 30, 30, 10],
-          "energyGainMultiplier": [0.08, 0.30, 0.2, 0.2],
-          "shapeProbability": [0.2, 0.4, 0.4],
-          "segmentCounts": [2, 8, 10, 2],
-          "downSpeed1": [0.02, 0.02, 0.02, 0.02],
-          "downSpeed2": [40, 40, 40, 40],
-          "energyDecayMultiplier": [0.1, 0.1, 0.1, 1],
+          "highCountdownDuration": [
+            30,
+            30,
+            30,
+            10
+          ],
+          "energyGainMultiplier": [
+            0.08,
+            0.3,
+            0.2,
+            0.2
+          ],
+          "shapeProbability": [
+            0.2,
+            0.4,
+            0.4
+          ],
+          "segmentCounts": [
+            2,
+            8,
+            10,
+            2
+          ],
+          "downSpeed1": [
+            0.02,
+            0.02,
+            0.02,
+            0.02
+          ],
+          "downSpeed2": [
+            40,
+            40,
+            40,
+            40
+          ],
+          "energyDecayMultiplier": [
+            0.1,
+            0.1,
+            0.1,
+            1
+          ],
           "comboWindow": 0.7,
-          "colorTypes": ["Blue"],
-          "colorProbabilities": [1]
+          "colorTypes": [
+            "Blue"
+          ],
+          "colorProbabilities": [
+            1
+          ]
         }
       }
     }

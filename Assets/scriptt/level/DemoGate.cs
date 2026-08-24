@@ -37,6 +37,8 @@ public static class DemoGate
         if (levelId < 1) return false;
         int ch = (levelId - 1) / ChapterUtil.LevelsPerChapter;
         int slot = (levelId - 1) % ChapterUtil.LevelsPerChapter;
+        if (ch == 0)
+            return slot < ChapterUtil.LevelsPerChapter;
         return ch < OpenChapterCount && slot < LevelsPerOpenChapter;
     }
 
@@ -46,12 +48,13 @@ public static class DemoGate
         if (!IsDemo || levelId < 1) return false;
         int ch = (levelId - 1) / ChapterUtil.LevelsPerChapter;
         int slot = (levelId - 1) % ChapterUtil.LevelsPerChapter;
+        if (ch == 0) return false;
         return ch < OpenChapterCount && slot >= LevelsPerOpenChapter;
     }
 
     public static int GetNextPlayableLevelId(int cleared)
     {
-        const int MaxLevelId = 50;
+        const int MaxLevelId = 60;
         for (int id = 1; id <= MaxLevelId; id++)
         {
             if (!CanEnterLevel(id)) continue;
@@ -98,6 +101,7 @@ public static class DemoGate
         }
 
         if (IsChapterFirstLevel(levelId)) return true;
+        if (ChapterUtil.GetChapter(levelId) == 1) return true;
         if (IsLevelCleared(levelId)) return true;
         return IsLevelCleared(levelId - 1);
     }

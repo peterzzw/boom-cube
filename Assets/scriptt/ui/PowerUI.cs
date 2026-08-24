@@ -786,6 +786,7 @@ public class PowerUI : MonoBehaviour
         power=0;
         currentStep = -1;
         eliminatedBlockCount = 0;
+        LevelClearPass.Reset();
         GameUtils.ResetPlayColorsForNewGame(playerController != null ? playerController : PlayerController.Instance);
         if (animBar != null)
             animBar.fillAmount = 0f;

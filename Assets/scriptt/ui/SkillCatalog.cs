@@ -1,0 +1,62 @@
+using UnityEngine;
+
+/// <summary>首页技能列表：20 个技能格；亮底为已获得，暗底为未获得。</summary>
+public static class SkillCatalog
+{
+    public const int Count = 20;
+    const string PrefKey = "BoomCube.SkillOwned.";
+
+    static readonly string[] DefaultNames =
+    {
+        "硬落冲击", "软落滑行", "地面震击", "时停领域",
+        "连锁增幅", "多消爆发", "幽灵预览", "列塌陷",
+        "行扫描", "色彩同步", "能量过载", "雾林视野",
+        "曲线牵引", "银白外壳", "回弹落地", "加速坠落",
+        "形态切换", "锁定旋转", "清空脉冲", "终章核心"
+    };
+
+    static readonly string[] DefaultDescs =
+    {
+        "加速砸下，瞬间落地", "轻柔下落，便于微调", "落地震散附近方块", "短暂冻结下落",
+        "连消得分更高", "一次消多排更强", "显示落点虚影", "消除后整列下落",
+        "更容易凑满一行", "同色更易连锁", "短时提升消除力", "看清深层堆叠",
+        "轻微吸附对齐", "方块更耐碰撞", "落地后轻微弹起", "下落速度加快",
+        "切换方块朝向", "固定当前旋转", "清掉一层障碍", "终局爆发技能"
+    };
+
+    public static string GetName(int index)
+    {
+        if (index < 0 || index >= Count) return "";
+        string key = "SkillList_Name_" + index.ToString("00");
+        string t = LocalizationManager.GetText(key);
+        if (string.IsNullOrEmpty(t) || t == key) return DefaultNames[index];
+        return t;
+    }
+
+    public static string GetDesc(int index)
+    {
+        if (index < 0 || index >= Count) return "";
+        string key = "SkillList_Desc_" + index.ToString("00");
+        string t = LocalizationManager.GetText(key);
+        if (string.IsNullOrEmpty(t) || t == key) return DefaultDescs[index];
+        return t;
+    }
+
+    public static bool IsOwned(int index)
+    {
+        if (index < 0 || index >= Count) return false;
+        if (PlayerPrefs.GetInt(PrefKey + index, -1) == 1)
+            return true;
+        if (PlayerPrefs.GetInt(PrefKey + index, -1) == 0)
+            return false;
+        if (index < 2) return true;
+        return DemoGate.IsLevelCleared(index + 1);
+    }
+
+    public static void SetOwned(int index, bool owned)
+    {
+        if (index < 0 || index >= Count) return;
+        PlayerPrefs.SetInt(PrefKey + index, owned ? 1 : 0);
+        PlayerPrefs.Save();
+    }
+}

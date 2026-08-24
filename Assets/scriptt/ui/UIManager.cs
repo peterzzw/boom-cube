@@ -508,9 +508,9 @@ public class UIManager : MonoBehaviour
     public void OnachievementClicked()
     {
         EndlessMode.End();
-        // ++StatusContant.levelIndex;
-        UIManager.Instance.ShowOnly("achievement");
-        // 开始游戏逻辑
+        if (GetPanel("main") != null && !GetPanel("main").activeSelf)
+            ShowOnly("main");
+        HtmlStyleHomeMenu.Instance?.ShowAchievementRank();
     }
     public void OnGuidedModeClicked()
     {
@@ -525,7 +525,9 @@ public class UIManager : MonoBehaviour
     }
     public void OnTutorialButtonClicked()
     {
-        UIManager.Instance.ShowOnly("tutoria");
+        if (GetPanel("main") != null && !GetPanel("main").activeSelf)
+            ShowOnly("main");
+        HtmlStyleHomeMenu.Instance?.ShowAchievementRank();
     }
     public void OnResumeGameClicked()
     {

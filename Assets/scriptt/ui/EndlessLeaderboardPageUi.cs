@@ -101,6 +101,7 @@ public class EndlessLeaderboardPageUi : MonoBehaviour
 
         Build();
         SetVisible(true);
+        SteamManager.TryInit();
         Refresh();
 
         if (group != null)
@@ -120,9 +121,15 @@ public class EndlessLeaderboardPageUi : MonoBehaviour
         BindMe(0, 0);
         SetLoading(true);
 
+        SteamManager.TryInit();
+
         if (!SteamEndlessLeaderboard.Available)
         {
-            StartCoroutine(FinishWithLocal(token, 0.35f));
+            listReady = true;
+            meReady = true;
+            BindList(EndlessLeaderboardService.GetEntries());
+            BindMeLocal();
+            TryHideLoading();
             return;
         }
 
@@ -147,7 +154,7 @@ public class EndlessLeaderboardPageUi : MonoBehaviour
         });
 
         // 兜底：回调丢失时不要永久转圈
-        StartCoroutine(FinishWithLocal(token, 8f));
+        StartCoroutine(FinishWithLocal(token, 12f));
     }
 
     System.Collections.IEnumerator FinishWithLocal(int token, float delay)
@@ -173,7 +180,7 @@ public class EndlessLeaderboardPageUi : MonoBehaviour
 
     void TryHideLoading()
     {
-        if (listReady && meReady)
+        if (listReady)
             SetLoading(false);
     }
 
@@ -197,7 +204,7 @@ public class EndlessLeaderboardPageUi : MonoBehaviour
         if (emptyLabelTmp != null && on)
             emptyLabelTmp.gameObject.SetActive(false);
         if (listContent != null)
-            listContent.gameObject.SetActive(!on);
+            listContent.gameObject.SetActive(true);
     }
 
     void ClearListVisual()
@@ -232,7 +239,12 @@ public class EndlessLeaderboardPageUi : MonoBehaviour
             bool empty = list.Count == 0;
             emptyLabelTmp.gameObject.SetActive(empty);
             if (empty)
-                emptyLabelTmp.text = Loc("Leaderboard_Empty", "暂无记录，去无限模式冲一局吧");
+            {
+                string err = SteamManager.LastInitError;
+                emptyLabelTmp.text = !SteamManager.Initialized && !string.IsNullOrEmpty(err)
+                    ? err
+                    : Loc("Leaderboard_Empty", "暂无记录，去无限模式冲一局吧");
+            }
         }
 
         for (int i = 0; i < list.Count; i++)
@@ -556,11 +568,12 @@ public class EndlessLeaderboardPageUi : MonoBehaviour
         loadingLabelTmp.text = Loc("Leaderboard_LoadingSteam", "正在从 Steam 拉取…");
         Place(loadingLabelTmp.rectTransform, 0.5f, 0.5f, 0.5f, 0.5f, 0f, -28f, 560f, 32f);
 
-        emptyLabelTmp = Tmp(board.transform, "EmptyLabel", 22f, Muted, false);
+        emptyLabelTmp = Tmp(board.transform, "EmptyLabel", 20f, Muted, false);
         emptyLabelTmp.fontStyle = FontStyles.Normal;
         emptyLabelTmp.alignment = TextAlignmentOptions.Center;
+        emptyLabelTmp.enableWordWrapping = true;
         emptyLabelTmp.text = Loc("Leaderboard_Empty", "暂无记录，去无限模式冲一局吧");
-        Place(emptyLabelTmp.rectTransform, 0.5f, 1f, 0.5f, 1f, 0f, -280f, 560f, 40f);
+        Place(emptyLabelTmp.rectTransform, 0.5f, 1f, 0.5f, 1f, 0f, -300f, 560f, 96f);
         emptyLabelTmp.gameObject.SetActive(false);
 
         var div = Img(board.transform, "Div", new Color(0f, 0.941f, 1f, 0.4f));
@@ -630,7 +643,7 @@ public class EndlessLeaderboardPageUi : MonoBehaviour
         {
             UiButtonClickSfx.PlayClick();
             SetVisible(false);
-            HtmlStyleHomeMenu.Instance?.ShowMainMenuButtons();
+            HtmlStyleHomeMenu.Instance?.ShowAchRankSelect();
         });
         var backLabel = Tmp(back.transform, "L", 22f, Cyan, false);
         Stretch(backLabel.rectTransform);

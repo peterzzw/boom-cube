@@ -4,12 +4,12 @@ using UnityEngine;
 using UnityEngine.UI;
 
 /// <summary>
-/// 启动白屏：盖住首页卡顿，中间「828 Game」，停 2 秒后淡出 2 秒再隐藏。
+/// 启动白屏：盖住首页卡顿，中间「828 Game」，停 5 秒后淡出 3 秒再隐藏。
 /// </summary>
 public class HomeLaunchCover : MonoBehaviour
 {
-    const float HoldSeconds = 2f;
-    const float FadeSeconds = 2f;
+    const float HoldSeconds = 5f;
+    const float FadeSeconds = 3f;
 
     static bool started;
 

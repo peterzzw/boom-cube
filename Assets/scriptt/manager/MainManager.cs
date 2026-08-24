@@ -138,6 +138,12 @@ public static class MainManager
         if (MusicManager.Instance != null)
             MusicManager.Instance.donotMusic();
     }
+
+    public static void PlayDonotMp3()
+    {
+        if (MusicManager.Instance != null && MusicManager.Instance.musicMain != null)
+            MusicManager.Instance.musicMain.PlayDonotMp3();
+    }
     public static void xiyinEndMusic(){
         // 消除/下落链不再播放吸引音效（clipXiyin）
     }

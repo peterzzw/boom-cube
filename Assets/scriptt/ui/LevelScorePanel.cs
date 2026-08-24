@@ -4,7 +4,7 @@ using DG.Tweening;
 using System.Collections.Generic;
 
 /// <summary>
-/// 游戏左上角：矩形分数面板，显示 已得分数/关卡目标分。
+/// 游戏左上角：上框为过关进度（得分/目标，或第二关消除 0/20），下框为本局从 0 累加的消除得分。
 /// 使用 UI.Text + 系统字体，避免 TMP Fallback 材质 NRE。
 /// </summary>
 public class LevelScorePanel : MonoBehaviour
@@ -14,6 +14,7 @@ public class LevelScorePanel : MonoBehaviour
     const float PanelWidth = 168f;
     const float PanelHeight = 64f;
     const float BorderWidth = 3f;
+    const float BoxGap = 10f;
 
     // 与 demos/ready-challenge-demo.html 的 n×m UI 对齐（可再调）
     const float FormulaScale = 1f;
@@ -36,6 +37,7 @@ public class LevelScorePanel : MonoBehaviour
 
 
     Text scoreLabel;
+    Text blockGoalLabel;
     RectTransform formulaRoot;
     CanvasGroup formulaGroup;
     Text formulaLabel;
@@ -51,7 +53,7 @@ public class LevelScorePanel : MonoBehaviour
         if (Level1.IsClearTutorialRunning)
             return;
 
-        if (Instance != null && Instance.scoreLabel != null)
+        if (Instance != null && Instance.scoreLabel != null && Instance.blockGoalLabel != null)
         {
             Instance.gameObject.SetActive(true);
             Instance.Refresh();
@@ -102,15 +104,49 @@ public class LevelScorePanel : MonoBehaviour
         rootRt.anchorMax = new Vector2(0f, 1f);
         rootRt.pivot = new Vector2(0f, 1f);
         rootRt.anchoredPosition = new Vector2(24f, -24f);
-        rootRt.sizeDelta = new Vector2(PanelWidth + 12f, PanelHeight + 12f);
 
-        CreateShadowLayer(transform, new Vector2(6f, -6f), new Vector2(PanelWidth + 4f, PanelHeight + 4f), ShadowColor);
-        CreateShadowLayer(transform, new Vector2(3f, -2f), new Vector2(PanelWidth + 2f, PanelHeight + 2f), new Color(0f, 0f, 0f, 0.25f));
+        float boxOuterW = PanelWidth + 12f;
+        float boxOuterH = PanelHeight + 12f;
+        rootRt.sizeDelta = new Vector2(boxOuterW, boxOuterH * 2f + BoxGap);
 
-        GameObject glowGo = CreateImageRect("Glow", transform, Vector2.zero, new Vector2(PanelWidth + 8f, PanelHeight + 8f));
+        blockGoalLabel = CreateFramedBox(
+            "BlockGoalBox", transform, Vector2.zero, boxOuterW, boxOuterH, "0/0");
+        scoreLabel = CreateFramedBox(
+            "ScoreBox",
+            transform,
+            new Vector2(0f, -(boxOuterH + BoxGap)),
+            boxOuterW,
+            boxOuterH,
+            "0");
+
+        BuildFormulaLabel();
+    }
+
+    Text CreateFramedBox(
+        string name,
+        Transform parent,
+        Vector2 anchoredPos,
+        float outerW,
+        float outerH,
+        string initialText)
+    {
+        GameObject box = new GameObject(name, typeof(RectTransform));
+        box.transform.SetParent(parent, false);
+
+        RectTransform boxRt = box.GetComponent<RectTransform>();
+        boxRt.anchorMin = new Vector2(0f, 1f);
+        boxRt.anchorMax = new Vector2(0f, 1f);
+        boxRt.pivot = new Vector2(0f, 1f);
+        boxRt.anchoredPosition = anchoredPos;
+        boxRt.sizeDelta = new Vector2(outerW, outerH);
+
+        CreateShadowLayer(box.transform, new Vector2(6f, -6f), new Vector2(PanelWidth + 4f, PanelHeight + 4f), ShadowColor);
+        CreateShadowLayer(box.transform, new Vector2(3f, -2f), new Vector2(PanelWidth + 2f, PanelHeight + 2f), new Color(0f, 0f, 0f, 0.25f));
+
+        GameObject glowGo = CreateImageRect("Glow", box.transform, Vector2.zero, new Vector2(PanelWidth + 8f, PanelHeight + 8f));
         glowGo.GetComponent<Image>().color = GlowColor;
 
-        GameObject borderGo = CreateImageRect("Border", transform, Vector2.zero, new Vector2(PanelWidth, PanelHeight));
+        GameObject borderGo = CreateImageRect("Border", box.transform, Vector2.zero, new Vector2(PanelWidth, PanelHeight));
         borderGo.GetComponent<Image>().color = BorderColor;
         Outline borderOutline = borderGo.AddComponent<Outline>();
         borderOutline.effectColor = new Color(0.6f, 0.95f, 1f, 0.85f);
@@ -124,7 +160,7 @@ public class LevelScorePanel : MonoBehaviour
         fillRt.offsetMax = new Vector2(-BorderWidth, -BorderWidth);
         fillGo.GetComponent<Image>().color = FillColor;
 
-        GameObject textGo = new GameObject("ScoreText", typeof(RectTransform));
+        GameObject textGo = new GameObject("ValueText", typeof(RectTransform));
         textGo.transform.SetParent(fillGo.transform, false);
         textGo.transform.SetAsLastSibling();
 
@@ -134,18 +170,17 @@ public class LevelScorePanel : MonoBehaviour
         textRt.offsetMin = new Vector2(6f, 4f);
         textRt.offsetMax = new Vector2(-6f, -4f);
 
-        scoreLabel = textGo.AddComponent<Text>();
-        scoreLabel.alignment = TextAnchor.MiddleCenter;
-        scoreLabel.fontSize = 32;
-        scoreLabel.color = Color.white;
-        scoreLabel.raycastTarget = false;
-        scoreLabel.horizontalOverflow = HorizontalWrapMode.Overflow;
-        scoreLabel.verticalOverflow = VerticalWrapMode.Overflow;
-        scoreLabel.supportRichText = false;
-        scoreLabel.text = "0/0";
-        ApplyOsFont(scoreLabel);
-
-        BuildFormulaLabel();
+        Text label = textGo.AddComponent<Text>();
+        label.alignment = TextAnchor.MiddleCenter;
+        label.fontSize = 32;
+        label.color = Color.white;
+        label.raycastTarget = false;
+        label.horizontalOverflow = HorizontalWrapMode.Overflow;
+        label.verticalOverflow = VerticalWrapMode.Overflow;
+        label.supportRichText = false;
+        label.text = initialText;
+        ApplyOsFont(label);
+        return label;
     }
 
     void BuildFormulaLabel()
@@ -277,9 +312,21 @@ public class LevelScorePanel : MonoBehaviour
         if (Instance == null)
             return null;
 
-        Transform border = Instance.transform.Find("Border");
-        Transform fill = border != null ? border.Find("Fill") : Instance.transform.Find("Fill");
+        Transform scoreBox = Instance.transform.Find("ScoreBox");
+        Transform searchRoot = scoreBox != null ? scoreBox : Instance.transform;
+        Transform border = searchRoot.Find("Border");
+        Transform fill = border != null ? border.Find("Fill") : searchRoot.Find("Fill");
         return fill as RectTransform;
+    }
+
+    public static RectTransform GetScoreBoxRect()
+    {
+        EnsureVisible();
+        if (Instance == null)
+            return null;
+
+        RectTransform scoreBox = Instance.transform.Find("ScoreBox") as RectTransform;
+        return scoreBox != null ? scoreBox : Instance.transform as RectTransform;
     }
 
     public static RectTransform GetPanelHighlightRect()
@@ -367,30 +414,76 @@ public class LevelScorePanel : MonoBehaviour
 
     public void Refresh()
     {
+        RefreshScore();
+        RefreshBlockGoal();
+    }
+
+    static int GetEarnedScore()
+    {
+        if (Score2Manager.Instance != null)
+            return Score2Manager.Instance.getScore();
+        if (PowerUI.Instance != null)
+            return PowerUI.Instance.GetEliminatedBlockScore();
+        return 0;
+    }
+
+    void RefreshScore()
+    {
         if (scoreLabel == null) return;
 
         if (scoreLabel.font == null)
             ApplyOsFont(scoreLabel);
 
-        int earnedScore = 0;
-        int goalScore = LevelGoalUtil.GetTargetScore();
+        scoreLabel.text = GetEarnedScore().ToString();
+    }
 
-        if (Score2Manager.Instance != null)
-            earnedScore = Score2Manager.Instance.getScore();
-        else if (PowerUI.Instance != null)
-            earnedScore = PowerUI.Instance.GetEliminatedBlockScore();
+    void RefreshBlockGoal()
+    {
+        if (blockGoalLabel == null) return;
 
-        // 无限模式：只显示累计总分
+        if (blockGoalLabel.font == null)
+            ApplyOsFont(blockGoalLabel);
+
         if (EndlessMode.Active)
         {
-            scoreLabel.text = earnedScore.ToString();
+            blockGoalLabel.text = GetEarnedScore().ToString();
             return;
         }
 
-        if (goalScore > 0 && earnedScore > goalScore)
-            earnedScore = goalScore;
+        int current;
+        int goal;
+        GetPassProgress(out current, out goal);
 
-        scoreLabel.text = earnedScore + "/" + goalScore;
+        if (goal > 0 && current > goal)
+            current = goal;
+
+        if (goal > 0)
+            blockGoalLabel.text = current + "/" + goal;
+        else
+            blockGoalLabel.text = current.ToString();
+    }
+
+    static void GetPassProgress(out int current, out int goal)
+    {
+        current = 0;
+        goal = 0;
+
+        if (Chapter3TimedClearMode.UsesClearCountVictory)
+        {
+            current = Chapter3TimedClearMode.ClearCount;
+            goal = Chapter3TimedClearMode.ClearTarget;
+            return;
+        }
+
+        if (LevelClearPass.UsesClearPassVictory)
+        {
+            current = LevelClearPass.Count;
+            goal = LevelClearPass.GetTarget();
+            return;
+        }
+
+        current = GetEarnedScore();
+        goal = LevelGoalUtil.GetTargetScore();
     }
 
     void OnDestroy()

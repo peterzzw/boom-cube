@@ -40,6 +40,6 @@ public class DifficultyParams
     public int targetScore;
     /// <summary>第三章限时关：倒计时秒数。≤0 表示不用限时模式。</summary>
     public float timeLimitSeconds;
-    /// <summary>第三章限时关：需要完成的消除次数。≤0 表示不按消除次数通关。</summary>
+    /// <summary>过关所需消除次数（每次消除 +1）。≤0 表示不按次数通关。第二关默认 20。</summary>
     public int clearTarget;
 }

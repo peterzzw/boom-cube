@@ -14,6 +14,10 @@ public class HtmlStyleLevelSelect : MonoBehaviour
 {
     public static HtmlStyleLevelSelect Instance { get; private set; }
 
+    static int Slots => ChapterUtil.LevelsPerChapter;
+    int LevelIdOf(int slot) => chapterIndex * Slots + slot + 1;
+    static int LevelIdOf(int chapter, int slot) => chapter * Slots + slot + 1;
+
     static readonly Color Boom = new Color(0f, 0.941f, 1f, 1f);
     static readonly Color Cube = new Color(0f, 0.867f, 0.094f, 1f);
     static readonly Color Hot = new Color(1f, 0.922f, 0.016f, 1f);
@@ -395,16 +399,16 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         if (!DemoGate.IsChapterComingSoon(index))
         {
             bool found = false;
-            for (int n = 0; n < 10; n++)
+            for (int n = 0; n < Slots; n++)
             {
-                string st = GetStatus(index * 10 + n + 1);
+                string st = GetStatus(LevelIdOf(index, n));
                 if (st == "open") { first = n; found = true; break; }
             }
             if (!found)
             {
-                for (int n = 0; n < 10; n++)
+                for (int n = 0; n < Slots; n++)
                 {
-                    string st = GetStatus(index * 10 + n + 1);
+                    string st = GetStatus(LevelIdOf(index, n));
                     if (st == "done") { first = n; found = true; break; }
                 }
             }
@@ -750,8 +754,8 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         gridHost.SetParent(boardRt, false);
         gridHost.anchorMin = new Vector2(0f, 0f);
         gridHost.anchorMax = new Vector2(1f, 1f);
-        gridHost.offsetMin = new Vector2(18f, 16f);
-        gridHost.offsetMax = new Vector2(-18f, -104f);
+        gridHost.offsetMin = new Vector2(8f, 12f);
+        gridHost.offsetMax = new Vector2(-8f, -96f);
 
         BuildDemoChapterMask(boardRt);
 
@@ -1060,9 +1064,9 @@ public class HtmlStyleLevelSelect : MonoBehaviour
             bool active = i == chapterIndex;
             Color tint = ChapterTint[i];
             int done = 0;
-            for (int n = 0; n < 10; n++)
-                if (i * 10 + n + 1 <= cleared) done++;
-            float progress = done / 10f;
+            for (int n = 0; n < Slots; n++)
+                if (LevelIdOf(i, n) <= cleared) done++;
+            float progress = done / (float)Slots;
 
             cell.rt.sizeDelta = new Vector2(itemW, itemH - 6f);
             cell.rt.anchoredPosition = new Vector2(i * (itemW + gap), active ? 4f : 0f);
@@ -1137,7 +1141,7 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         levelCells.Clear();
         if (gridHost == null) return;
 
-        for (int i = 0; i < 10; i++)
+        for (int i = 0; i < Slots; i++)
         {
             int li = i;
             var go = new GameObject("Lv" + i, typeof(RectTransform), typeof(Image), typeof(Button), typeof(CanvasGroup));
@@ -1188,8 +1192,8 @@ public class HtmlStyleLevelSelect : MonoBehaviour
             bRt.offsetMin = bRt.offsetMax = Vector2.zero;
             cell.badge.enableWordWrapping = true;
             cell.badge.enableAutoSizing = true;
-            cell.badge.fontSizeMin = 8f;
-            cell.badge.fontSizeMax = 12f;
+            cell.badge.fontSizeMin = 10f;
+            cell.badge.fontSizeMax = 16f;
             cell.badge.overflowMode = TextOverflowModes.Ellipsis;
 
             var btn = go.GetComponent<Button>();
@@ -1205,7 +1209,7 @@ public class HtmlStyleLevelSelect : MonoBehaviour
                 ApplyFocusVisual();
 
                 // 前三章试玩未开放关（完整版）：点选即跳转 Steam
-                int id = chapterIndex * 10 + li + 1;
+                int id = LevelIdOf(li);
                 if (GetStatus(id) == "full")
                     DemoGate.OpenSteamPage();
             });
@@ -1224,29 +1228,32 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         if (gw < 10f) gw = 700f;
         if (gh < 10f) gh = 360f;
         const int cols = 5;
-        const int rows = 2;
-        float gapX = 14f, gapY = 14f;
-        float cellSize = Mathf.Min((gw - gapX * (cols - 1)) / cols, (gh - gapY * (rows - 1)) / rows);
-        cellSize = Mathf.Clamp(cellSize, 78f, 130f);
-        float totalW = cellSize * cols + gapX * (cols - 1);
-        float startX = (gw - totalW) * 0.5f;
-        float startY = -4f;
+        int rows = Mathf.Max(1, Slots / cols);
+        // 左右各留约半格；缝隙按格子比例，卡片用矩形铺满容器
+        const float gapK = 0.10f;
+        float cellW = gw / (1f + cols + (cols - 1) * gapK);
+        float gapX = cellW * gapK;
+        float padX = cellW * 0.5f;
+        float gapY = Mathf.Max(8f, cellW * gapK);
+        float padTop = gapY;
+        float padBottom = gapY * 1.5f;
+        float cellH = Mathf.Max(48f, (gh - padTop - padBottom - gapY * (rows - 1)) / rows);
 
         for (int i = 0; i < levelCells.Count; i++)
         {
             var cell = levelCells[i];
             if (cell?.go == null) continue;
-            int id = chapterIndex * 10 + i + 1;
+            int id = LevelIdOf(i);
             string st = GetStatus(id);
             int row = i / cols;
             int col = i % cols;
             bool selected = i == levelIndex;
 
-            cell.rt.sizeDelta = new Vector2(cellSize, cellSize);
+            cell.rt.sizeDelta = new Vector2(cellW, cellH);
             cell.rt.anchoredPosition = new Vector2(
-                startX + col * (cellSize + gapX) + cellSize * 0.5f,
-                startY - row * (cellSize + gapY) - cellSize * 0.5f);
-            cell.rt.localScale = selected ? Vector3.one * 1.07f : Vector3.one;
+                padX + col * (cellW + gapX) + cellW * 0.5f,
+                -padTop - row * (cellH + gapY) - cellH * 0.5f);
+            cell.rt.localScale = selected ? Vector3.one * 1.03f : Vector3.one;
 
             if (cell.glow != null)
             {
@@ -1255,7 +1262,7 @@ public class HtmlStyleLevelSelect : MonoBehaviour
                 cell.glow.gameObject.SetActive(showGlow);
                 if (showGlow)
                 {
-                    cell.glow.rectTransform.sizeDelta = new Vector2(cellSize * 1.4f, cellSize * 1.4f);
+                    cell.glow.rectTransform.sizeDelta = new Vector2(cellW * 1.18f, cellH * 1.18f);
                     cell.glow.color = selected
                         ? new Color(Hot.r, Hot.g, Hot.b, 0.4f)
                         : new Color(Boom.r, Boom.g, Boom.b, 0.32f);
@@ -1290,13 +1297,13 @@ public class HtmlStyleLevelSelect : MonoBehaviour
             if (cell.num != null)
             {
                 cell.num.text = id.ToString();
-                cell.num.fontSize = cellSize * 0.36f;
+                cell.num.fontSize = Mathf.Min(cellW, cellH) * 0.38f;
                 cell.num.color = numCol;
             }
             if (cell.badge != null)
             {
                 cell.badge.text = StatusLabel(st);
-                cell.badge.fontSize = Mathf.Max(11f, cellSize * 0.11f);
+                cell.badge.fontSize = Mathf.Max(12f, cellH * 0.14f);
                 cell.badge.color = numCol;
             }
             if (cell.cg != null)
@@ -1313,7 +1320,7 @@ public class HtmlStyleLevelSelect : MonoBehaviour
 
     void RefreshDetail()
     {
-        int id = chapterIndex * 10 + levelIndex + 1;
+        int id = LevelIdOf(levelIndex);
         string st = GetStatus(id);
 
         if (chapterTitleTmp != null)
@@ -1380,7 +1387,7 @@ public class HtmlStyleLevelSelect : MonoBehaviour
             return;
         }
 
-        int id = chapterIndex * 10 + levelIndex + 1;
+        int id = LevelIdOf(levelIndex);
         string st = GetStatus(id);
         if (st == "full" || DemoGate.IsFullGameOnlyLevel(id))
         {
@@ -1543,7 +1550,7 @@ public class HtmlStyleLevelSelect : MonoBehaviour
                 else if (dy > 0)
                     SetFocusBack();
                 else if (dy < 0)
-                    SetFocusLevel(Mathf.Clamp(chapterIndex, 0, 9)); // 落到同列附近
+                    SetFocusLevel(Mathf.Clamp(chapterIndex, 0, Slots - 1)); // 落到同列附近
                 break;
 
             case FocusZone.Level:
@@ -1566,7 +1573,7 @@ public class HtmlStyleLevelSelect : MonoBehaviour
                 }
                 else if (dy < 0)
                 {
-                    if (row < 1) SetFocusLevel(levelIndex + 5);
+                    if (row < Slots / 5 - 1) SetFocusLevel(levelIndex + 5);
                     else SetFocusPlay();
                 }
                 break;
@@ -1574,9 +1581,9 @@ public class HtmlStyleLevelSelect : MonoBehaviour
 
             case FocusZone.Play:
                 if (dx < 0)
-                    SetFocusLevel(Mathf.Min(levelIndex, 9));
+                    SetFocusLevel(Mathf.Min(levelIndex, Slots - 1));
                 else if (dy > 0)
-                    SetFocusLevel(Mathf.Min(4 + (levelIndex % 5), 9));
+                    SetFocusLevel(Mathf.Min((Slots - 5) + (levelIndex % 5), Slots - 1));
                 else if (dx > 0 || dy < 0)
                     SetFocusBack();
                 break;
@@ -1613,7 +1620,7 @@ public class HtmlStyleLevelSelect : MonoBehaviour
 
     void SetFocusLevel(int index)
     {
-        index = Mathf.Clamp(index, 0, 9);
+        index = Mathf.Clamp(index, 0, Slots - 1);
         focusZone = FocusZone.Level;
         levelIndex = index;
         RefreshLevelVisuals();
@@ -1711,7 +1718,7 @@ public class HtmlStyleLevelSelect : MonoBehaviour
                 break;
             case FocusZone.Level:
             {
-                int id = chapterIndex * 10 + levelIndex + 1;
+                int id = LevelIdOf(levelIndex);
                 string st = GetStatus(id);
                 // 完整版关 / 可开局关：确认即开玩或跳 Steam；进度锁关只移到开始键
                 if (st == "full" || st == "open" || st == "done")
@@ -1753,6 +1760,13 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         {
             if (!DemoGate.CanEnterLevel(levelId))
                 return "locked";
+            if (DemoGate.IsLevelCleared(levelId))
+                return "done";
+            return "open";
+        }
+
+        if (ChapterUtil.GetChapter(levelId) == 1)
+        {
             if (DemoGate.IsLevelCleared(levelId))
                 return "done";
             return "open";

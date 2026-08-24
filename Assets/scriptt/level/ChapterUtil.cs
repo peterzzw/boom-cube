@@ -2,29 +2,29 @@
 // Copyright (c) 2026 boom-cube contributors
 
 /// <summary>
-/// 章节约定：每章 10 关。levelIndex 1–10 → 第 1 章，11–20 → 第 2 章，21–30 → 第 3 章。
+/// 章节约定：每章 20 关。levelIndex 1–20 → 第 1 章，21–40 → 第 2 章，41–60 → 第 3 章。
 /// </summary>
 public static class ChapterUtil
 {
-    public const int LevelsPerChapter = 10;
+    public const int LevelsPerChapter = 20;
 
-    /// <summary>第二章第 1 关（levelId=11）。</summary>
-    public const int Chapter2FirstLevelId = 11;
+    /// <summary>第二章第 1 关（levelId=21）。</summary>
+    public const int Chapter2FirstLevelId = 21;
 
-    /// <summary>第二章第 2 关（levelId=12）。</summary>
-    public const int Chapter2SecondLevelId = 12;
+    /// <summary>第二章第 2 关（levelId=22）。</summary>
+    public const int Chapter2SecondLevelId = 22;
 
-    /// <summary>第二章第 3 关（levelId=13）。</summary>
-    public const int Chapter2ThirdLevelId = 13;
+    /// <summary>第二章第 3 关（levelId=23）。</summary>
+    public const int Chapter2ThirdLevelId = 23;
 
-    /// <summary>第三章第 1 关（levelId=21）。</summary>
-    public const int Chapter3FirstLevelId = 21;
+    /// <summary>第三章第 1 关（levelId=41）。</summary>
+    public const int Chapter3FirstLevelId = 41;
 
-    /// <summary>第三章第 2 关（levelId=22）。</summary>
-    public const int Chapter3SecondLevelId = 22;
+    /// <summary>第三章第 2 关（levelId=42）。</summary>
+    public const int Chapter3SecondLevelId = 42;
 
-    /// <summary>第三章第 3 关（levelId=23）。</summary>
-    public const int Chapter3ThirdLevelId = 23;
+    /// <summary>第三章第 3 关（levelId=43）。</summary>
+    public const int Chapter3ThirdLevelId = 43;
 
     public static int GetChapter(int levelIndex)
     {

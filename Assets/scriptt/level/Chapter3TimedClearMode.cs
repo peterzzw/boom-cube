@@ -117,6 +117,7 @@ public static class Chapter3TimedClearMode
 
         clearCount++;
         RefreshProgressUi();
+        LevelScorePanel.Instance?.Refresh();
 
         if (clearTarget > 0 && clearCount >= clearTarget)
             TriggerVictory();

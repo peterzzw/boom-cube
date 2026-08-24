@@ -10,8 +10,7 @@ using Steamworks;
 #endif
 
 /// <summary>
-/// Steam 排行榜自检：进 Play 立刻打 Error 级日志；打开主页排行榜也会打；按 F8 跑上传测试。
-/// Console 请勾选 Error，搜索 SteamDiag。
+/// Steam 排行榜自检：按 F8 跑上传测试。平时不打日志。
 /// </summary>
 public class SteamLeaderboardDiag : MonoBehaviour
 {
@@ -22,10 +21,7 @@ public class SteamLeaderboardDiag : MonoBehaviour
     static void Boot()
     {
         if (!s_loggedBoot)
-        {
             s_loggedBoot = true;
-            Debug.LogError("[SteamDiag] Diag.Boot 已执行");
-        }
 
         if (s_instance != null) return;
         var go = new GameObject(nameof(SteamLeaderboardDiag));
@@ -35,7 +31,7 @@ public class SteamLeaderboardDiag : MonoBehaviour
 
     void Start()
     {
-        Debug.LogError(BuildStatusReport());
+        SteamManager.TryInit();
     }
 
     void Update()
@@ -48,21 +44,23 @@ public class SteamLeaderboardDiag : MonoBehaviour
             RunSelfTest();
     }
 
-    /// <summary>主页打开排行榜时调用，保证一定能看到状态。</summary>
+    /// <summary>保留给手动排查；打开排行榜不再自动打日志。</summary>
     public static void LogStatusNow(string reason)
     {
-        Boot();
-        Debug.LogError("[SteamDiag] (" + reason + ")\n" + BuildStatusReport());
     }
 
     public static string BuildStatusReport()
     {
         var sb = new System.Text.StringBuilder();
         sb.AppendLine("[SteamDiag] ——— Steam 排行榜状态 ———");
+        sb.AppendLine("DiagVer=4");
         sb.AppendLine("AppId(配置)=" + SteamAppConfig.AppId);
         sb.AppendLine("Leaderboard API Name=" + SteamAppConfig.ResolveEndlessLeaderboardName());
         sb.AppendLine("SteamManager.Initialized=" + SteamManager.Initialized);
+        sb.AppendLine("LastInitError=" + (SteamManager.LastInitError ?? "(空)"));
 #if !DISABLESTEAMWORKS
+        try { sb.AppendLine("IsSteamRunning=" + SteamAPI.IsSteamRunning()); }
+        catch (System.Exception e) { sb.AppendLine("IsSteamRunning 异常=" + e.Message); }
         if (SteamManager.Initialized)
         {
             try
@@ -89,36 +87,36 @@ public class SteamLeaderboardDiag : MonoBehaviour
 
     public void RunSelfTest()
     {
-        Debug.LogError(BuildStatusReport());
+        Debug.Log(BuildStatusReport());
         if (!SteamManager.Initialized)
         {
-            Debug.LogError("[SteamDiag] 跳过自检：Steam 未 Init，后台不会有成绩。");
+            Debug.LogWarning("[SteamDiag] 跳过自检：Steam 未 Init。");
             return;
         }
 
-        Debug.LogError("[SteamDiag] 开始自检 Upload(1) + DownloadTop…");
+        Debug.Log("[SteamDiag] 开始自检 Upload(1) + DownloadTop…");
         SteamEndlessLeaderboard.Ensure().UploadScore(1, (ok, rank) =>
         {
             if (ok)
-                Debug.LogError($"[SteamDiag] 上传测试分成功 → 全球名次={rank}");
+                Debug.Log($"[SteamDiag] 上传测试分成功 → 全球名次={rank}");
             else
-                Debug.LogError("[SteamDiag] 上传失败: " + SteamEndlessLeaderboard.LastError);
+                Debug.LogWarning("[SteamDiag] 上传失败: " + SteamEndlessLeaderboard.LastError);
 
             SteamEndlessLeaderboard.Ensure().DownloadTop(10, (dlOk, list) =>
             {
                 if (!dlOk)
                 {
-                    Debug.LogError("[SteamDiag] 拉榜失败: " + SteamEndlessLeaderboard.LastError);
+                    Debug.LogWarning("[SteamDiag] 拉榜失败: " + SteamEndlessLeaderboard.LastError);
                     return;
                 }
                 int n = list != null ? list.Count : 0;
-                Debug.LogError($"[SteamDiag] 拉榜成功，共 {n} 条");
+                Debug.Log($"[SteamDiag] 拉榜成功，共 {n} 条");
                 if (list == null) return;
                 for (int i = 0; i < list.Count; i++)
                 {
                     var e = list[i];
                     if (e == null) continue;
-                    Debug.LogError($"[SteamDiag]   #{i + 1} {e.playerName} = {e.score}");
+                    Debug.Log($"[SteamDiag]   #{i + 1} {e.playerName} = {e.score}");
                 }
             });
         });

@@ -30,6 +30,7 @@ public class Score2Manager : MonoBehaviour
 
         displayScore = 0;
         targetScore = 0;
+        LevelClearPass.Reset();
         UpdateScoreUI();
         ClearFogScatterVideo.ResetProgress();
         GameUtils.ApplyLandingBounceFromScore(PlayerController.Instance);
@@ -54,6 +55,16 @@ public class Score2Manager : MonoBehaviour
 
         // 无限模式：只累加，不封顶、不通关
         if (EndlessMode.Active)
+        {
+            targetScore += value;
+            AnimateDisplayTo(targetScore);
+            ClearFogScatterVideo.SyncFromScore(targetScore);
+            GameUtils.ApplyLandingBounceFromScore(PlayerController.Instance);
+            return;
+        }
+
+        // 消除次数通关：分数只按规则累加，不封顶、不靠得分过关
+        if (LevelClearPass.BlocksScoreVictory)
         {
             targetScore += value;
             AnimateDisplayTo(targetScore);
@@ -153,7 +164,7 @@ public class Score2Manager : MonoBehaviour
     {
         int goal = LevelGoalUtil.GetTargetScore();
         int shown = displayScore;
-        if (!EndlessMode.Active && goal > 0 && shown > goal)
+        if (!EndlessMode.Active && !LevelClearPass.BlocksScoreVictory && goal > 0 && shown > goal)
             shown = goal;
 
         if (HasScoreText())

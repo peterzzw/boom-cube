@@ -155,6 +155,93 @@ public class AchievementManager : MonoBehaviour
                 minLevel=8,
                 maxLevel=20
             },
+
+            new Achievement{
+                id="pass_3",
+                name="Info_achievement_list_5",
+                num=3,
+                type=AchievementType.PassLevel,
+                target=1,
+                allowedLevels=new List<int>{3}
+            },
+            new Achievement{
+                id="pass_15",
+                name="Info_achievement_list_5",
+                num=15,
+                type=AchievementType.PassLevel,
+                target=1,
+                allowedLevels=new List<int>{15}
+            },
+            new Achievement{
+                id="pass_25",
+                name="Info_achievement_list_5",
+                num=25,
+                type=AchievementType.PassLevel,
+                target=1,
+                allowedLevels=new List<int>{25}
+            },
+            new Achievement{
+                id="clear_100",
+                name="Info_achievement_list_1",
+                num=100,
+                type=AchievementType.ClearCount,
+                target=100
+            },
+            new Achievement{
+                id="clear_500",
+                name="Info_achievement_list_1",
+                num=500,
+                type=AchievementType.ClearCount,
+                target=500
+            },
+            new Achievement{
+                id="clear_1000",
+                name="Info_achievement_list_1",
+                num=1000,
+                type=AchievementType.ClearCount,
+                target=1000
+            },
+            new Achievement{
+                id="play_1",
+                name="Info_achievement_list_4",
+                num=1,
+                type=AchievementType.PlayGameCount,
+                target=1
+            },
+            new Achievement{
+                id="play_30",
+                name="Info_achievement_list_4",
+                num=30,
+                type=AchievementType.PlayGameCount,
+                target=30
+            },
+            new Achievement{
+                id="play_50",
+                name="Info_achievement_list_4",
+                num=50,
+                type=AchievementType.PlayGameCount,
+                target=50
+            },
+            new Achievement{
+                id="combo_10",
+                name="Info_achievement_list_2",
+                num=10,
+                type=AchievementType.ComboCount,
+                progressType=AchievementProgressType.PerGame,
+                target=10,
+                minLevel=8,
+                maxLevel=20
+            },
+            new Achievement{
+                id="clear_50_one_game",
+                name="Info_achievement_list_3",
+                num=50,
+                type=AchievementType.ClearCount,
+                progressType=AchievementProgressType.PerGame,
+                target=50,
+                minLevel=6,
+                maxLevel=20
+            },
         };
     }
 

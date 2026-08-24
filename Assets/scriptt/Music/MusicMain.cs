@@ -399,6 +399,7 @@ public class MusicMain : MonoBehaviour,MusicInterface
 
     AudioClip uiHoverClip;
     AudioClip uiClickClip;
+    AudioClip donotMp3Clip;
 
     void EnsureUiMenuClips()
     {
@@ -438,6 +439,17 @@ public class MusicMain : MonoBehaviour,MusicInterface
             audioSources[13].Play();
         else if (donot != null)
             PlaySfx(donot, 1f);
+    }
+
+    /// <summary>技能无法选择等提示：播放 music/main/donot.mp3。</summary>
+    public void PlayDonotMp3()
+    {
+        if (donotMp3Clip == null)
+            donotMp3Clip = Resources.Load<AudioClip>("Sfx/ui/donot");
+        if (donotMp3Clip != null)
+            PlaySfx(donotMp3Clip, 1f);
+        else
+            donotMusic();
     }
     public void speedDownMusic(){
         MitBitSfxRuntime.EnsureLoaded();

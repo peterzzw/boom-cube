@@ -1,7 +1,7 @@
 {
   "levels": [
     {
-      "levelId": 21,
+      "levelId": 41,
       "scene": 0,
       "music": 2,
       "name": "Info_LevelRemark_0",
@@ -13,21 +13,65 @@
           "targetScore": 800,
           "clearTarget": 0,
           "timeLimitSeconds": 300,
-          "highCountdownDuration": [30, 30, 30, 10],
-          "energyGainMultiplier": [0.08, 0.30, 0.2, 0.2],
-          "shapeProbability": [0, 1, 1],
-          "segmentCounts": [2, 8, 10, 2],
-          "downSpeed1": [0.02, 0.02, 0.02, 0.02],
-          "downSpeed2": [40, 40, 40, 40],
-          "energyDecayMultiplier": [0.1, 0.1, 0.1, 1],
+          "highCountdownDuration": [
+            30,
+            30,
+            30,
+            10
+          ],
+          "energyGainMultiplier": [
+            0.08,
+            0.3,
+            0.2,
+            0.2
+          ],
+          "shapeProbability": [
+            0,
+            1,
+            1
+          ],
+          "segmentCounts": [
+            2,
+            8,
+            10,
+            2
+          ],
+          "downSpeed1": [
+            0.02,
+            0.02,
+            0.02,
+            0.02
+          ],
+          "downSpeed2": [
+            40,
+            40,
+            40,
+            40
+          ],
+          "energyDecayMultiplier": [
+            0.1,
+            0.1,
+            0.1,
+            1
+          ],
           "comboWindow": 0.7,
-          "colorTypes": ["Red", "Blue", "Green", "Yellow"],
-          "colorProbabilities": [0.6, 0.3, 0.1, 0.01]
+          "colorTypes": [
+            "Red",
+            "Blue",
+            "Green",
+            "Yellow"
+          ],
+          "colorProbabilities": [
+            0.6,
+            0.3,
+            0.1,
+            0.01
+          ]
         }
       }
     },
     {
-      "levelId": 22,
+      "levelId": 42,
       "scene": 0,
       "music": 2,
       "name": "Info_LevelRemark_0",
@@ -39,21 +83,65 @@
           "targetScore": 1000,
           "clearTarget": 0,
           "timeLimitSeconds": 200,
-          "highCountdownDuration": [30, 30, 30, 10],
-          "energyGainMultiplier": [0.08, 0.30, 0.2, 0.2],
-          "shapeProbability": [0.5, 0.25, 0.25],
-          "segmentCounts": [2, 8, 10, 2],
-          "downSpeed1": [0.02, 0.02, 0.02, 0.02],
-          "downSpeed2": [40, 40, 40, 40],
-          "energyDecayMultiplier": [0.1, 0.1, 0.1, 1],
+          "highCountdownDuration": [
+            30,
+            30,
+            30,
+            10
+          ],
+          "energyGainMultiplier": [
+            0.08,
+            0.3,
+            0.2,
+            0.2
+          ],
+          "shapeProbability": [
+            0.5,
+            0.25,
+            0.25
+          ],
+          "segmentCounts": [
+            2,
+            8,
+            10,
+            2
+          ],
+          "downSpeed1": [
+            0.02,
+            0.02,
+            0.02,
+            0.02
+          ],
+          "downSpeed2": [
+            40,
+            40,
+            40,
+            40
+          ],
+          "energyDecayMultiplier": [
+            0.1,
+            0.1,
+            0.1,
+            1
+          ],
           "comboWindow": 0.7,
-          "colorTypes": ["Red", "Blue", "Green", "Yellow"],
-          "colorProbabilities": [0.6, 0.3, 0.1, 0.01]
+          "colorTypes": [
+            "Red",
+            "Blue",
+            "Green",
+            "Yellow"
+          ],
+          "colorProbabilities": [
+            0.6,
+            0.3,
+            0.1,
+            0.01
+          ]
         }
       }
     },
     {
-      "levelId": 23,
+      "levelId": 43,
       "scene": 0,
       "music": 2,
       "name": "Info_LevelRemark_0",
@@ -65,16 +153,54 @@
           "targetScore": 1500,
           "clearTarget": 0,
           "timeLimitSeconds": 300,
-          "highCountdownDuration": [30, 30, 30, 10],
-          "energyGainMultiplier": [0.08, 0.30, 0.2, 0.2],
-          "shapeProbability": [1, 1, 1],
-          "segmentCounts": [2, 8, 10, 2],
-          "downSpeed1": [0.02, 0.02, 0.02, 0.02],
-          "downSpeed2": [40, 40, 40, 40],
-          "energyDecayMultiplier": [0.1, 0.1, 0.1, 1],
+          "highCountdownDuration": [
+            30,
+            30,
+            30,
+            10
+          ],
+          "energyGainMultiplier": [
+            0.08,
+            0.3,
+            0.2,
+            0.2
+          ],
+          "shapeProbability": [
+            1,
+            1,
+            1
+          ],
+          "segmentCounts": [
+            2,
+            8,
+            10,
+            2
+          ],
+          "downSpeed1": [
+            0.02,
+            0.02,
+            0.02,
+            0.02
+          ],
+          "downSpeed2": [
+            40,
+            40,
+            40,
+            40
+          ],
+          "energyDecayMultiplier": [
+            0.1,
+            0.1,
+            0.1,
+            1
+          ],
           "comboWindow": 0.7,
-          "colorTypes": ["Blue"],
-          "colorProbabilities": [1]
+          "colorTypes": [
+            "Blue"
+          ],
+          "colorProbabilities": [
+            1
+          ]
         }
       }
     }

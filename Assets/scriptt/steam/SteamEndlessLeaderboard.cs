@@ -7,15 +7,13 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
-using System.Runtime.InteropServices;
 using UnityEngine;
 #if !DISABLESTEAMWORKS
 using Steamworks;
 #endif
 
 /// <summary>
-/// 无限模式 Steam 排行榜。
-/// Find/Download 同时挂 CallResult + IsAPICallCompleted 轮询，避免回调丢了一直 loading。
+/// 无限模式 Steam 排行榜。只走 Steamworks.NET 官方 CallResult，等 UserStats 就绪后再 Find。
 /// </summary>
 public class SteamEndlessLeaderboard : MonoBehaviour
 {
@@ -27,7 +25,7 @@ public class SteamEndlessLeaderboard : MonoBehaviour
     static void SetError(string msg)
     {
         LastError = msg;
-        Debug.LogError("[SteamLB] " + msg);
+        Debug.LogWarning("[SteamLB] " + msg);
     }
 
     public static SteamEndlessLeaderboard Ensure()
@@ -60,12 +58,14 @@ public class SteamEndlessLeaderboard : MonoBehaviour
     CallResult<LeaderboardFindResult_t> m_findResult;
     CallResult<LeaderboardScoreUploaded_t> m_uploadResult;
     CallResult<LeaderboardScoresDownloaded_t> m_downloadResult;
-    CallResult<LeaderboardScoresDownloaded_t> m_selfDownloadResult;
     CallResult<LeaderboardScoresDownloaded_t> m_selfStandingResult;
+    Callback<UserStatsReceived_t> m_statsReceived;
 
     SteamLeaderboard_t m_board;
     bool m_hasBoard;
     bool m_finding;
+    bool m_statsReady;
+    bool m_triedCreate;
     bool m_uploadRetried;
     readonly Queue<Action> m_pendingAfterFind = new Queue<Action>();
 
@@ -75,7 +75,6 @@ public class SteamEndlessLeaderboard : MonoBehaviour
     int m_pendingUploadScore;
     int m_pendingUploadSeconds;
     int m_pendingDownloadCount;
-    SteamAPICall_t m_pendingFindCall = SteamAPICall_t.Invalid;
 
     void Awake()
     {
@@ -88,13 +87,28 @@ public class SteamEndlessLeaderboard : MonoBehaviour
         m_findResult = CallResult<LeaderboardFindResult_t>.Create(OnFind);
         m_uploadResult = CallResult<LeaderboardScoreUploaded_t>.Create(OnUpload);
         m_downloadResult = CallResult<LeaderboardScoresDownloaded_t>.Create(OnDownload);
-        m_selfDownloadResult = CallResult<LeaderboardScoresDownloaded_t>.Create(OnSelfDownload);
         m_selfStandingResult = CallResult<LeaderboardScoresDownloaded_t>.Create(OnSelfStanding);
+        m_statsReceived = Callback<UserStatsReceived_t>.Create(OnStatsReceived);
+        if (SteamManager.Initialized)
+        {
+            SteamUserStats.RequestCurrentStats();
+        }
     }
 
     void OnDestroy()
     {
         if (s_instance == this) s_instance = null;
+    }
+
+    void Update()
+    {
+        if (SteamManager.Initialized)
+            SteamAPI.RunCallbacks();
+    }
+
+    void OnStatsReceived(UserStatsReceived_t p)
+    {
+        m_statsReady = true;
     }
 
     public void UploadScore(int score, Action<bool, int> onDone) => UploadScore(score, 0, onDone);
@@ -112,7 +126,9 @@ public class SteamEndlessLeaderboard : MonoBehaviour
         }
         if (!SteamManager.Initialized)
         {
-            SetError(string.IsNullOrEmpty(SteamManager.LastInitError) ? "SteamAPI 未初始化" : SteamManager.LastInitError);
+            SetError(string.IsNullOrEmpty(SteamManager.LastInitError)
+                ? "SteamAPI 未初始化"
+                : SteamManager.LastInitError);
             onDone?.Invoke(false, 0);
             return;
         }
@@ -135,7 +151,8 @@ public class SteamEndlessLeaderboard : MonoBehaviour
         }
 
         int[] details = { m_pendingUploadSeconds };
-        var handle = SteamUserStats.UploadLeaderboardScore(m_board, method, m_pendingUploadScore, details, details.Length);
+        var handle = SteamUserStats.UploadLeaderboardScore(
+            m_board, method, m_pendingUploadScore, details, details.Length);
         if (handle == SteamAPICall_t.Invalid)
         {
             SetError("UploadLeaderboardScore 返回 Invalid");
@@ -175,7 +192,6 @@ public class SteamEndlessLeaderboard : MonoBehaviour
                 return;
             }
             m_downloadResult.Set(handle);
-            StartCoroutine(PollDownload(handle, false));
         });
     }
 
@@ -204,7 +220,6 @@ public class SteamEndlessLeaderboard : MonoBehaviour
                 return;
             }
             m_selfStandingResult.Set(handle);
-            StartCoroutine(PollDownload(handle, true));
         });
     }
 
@@ -218,120 +233,65 @@ public class SteamEndlessLeaderboard : MonoBehaviour
 
         m_pendingAfterFind.Enqueue(next);
         if (m_finding) return;
-
-        string apiName = SteamAppConfig.ResolveEndlessLeaderboardName();
         m_finding = true;
-        Debug.Log("[SteamLB] FindOrCreateLeaderboard: " + apiName);
+        StartCoroutine(FindBoardRoutine());
+    }
 
-        // 优先 Find（后台已建好的榜）；失败再 Create
-        var handle = SteamUserStats.FindLeaderboard(apiName);
-        if (handle == SteamAPICall_t.Invalid)
+    IEnumerator FindBoardRoutine()
+    {
+        float wait = 0f;
+        while (!m_statsReady && wait < 2.5f && SteamManager.Initialized)
+        {
+            SteamAPI.RunCallbacks();
+            wait += Time.unscaledDeltaTime;
+            yield return null;
+        }
+        m_triedCreate = false;
+        BeginFind(false);
+    }
+
+    void BeginFind(bool create)
+    {
+        string apiName = SteamAppConfig.ResolveEndlessLeaderboardName();
+        SteamAPICall_t handle;
+        if (create)
+        {
             handle = SteamUserStats.FindOrCreateLeaderboard(
                 apiName,
                 ELeaderboardSortMethod.k_ELeaderboardSortMethodDescending,
                 ELeaderboardDisplayType.k_ELeaderboardDisplayTypeNumeric);
+        }
+        else
+        {
+            handle = SteamUserStats.FindLeaderboard(apiName);
+        }
 
         if (handle == SteamAPICall_t.Invalid)
         {
             m_finding = false;
-            SetError("FindLeaderboard/FindOrCreate 返回 Invalid");
+            SetError((create ? "FindOrCreate" : "Find") + " 返回 Invalid");
             FlushFindQueue();
             return;
         }
-
-        m_pendingFindCall = handle;
         m_findResult.Set(handle);
-        StartCoroutine(PollFind(handle));
+        StartCoroutine(WatchFind(8f));
     }
 
-    IEnumerator PollFind(SteamAPICall_t handle)
+    IEnumerator WatchFind(float seconds)
     {
         float t = 0f;
-        while (m_finding && t < 10f)
+        while (m_finding && t < seconds)
         {
             if (SteamManager.Initialized)
                 SteamAPI.RunCallbacks();
-
-            bool failed;
-            if (SteamUtils.IsAPICallCompleted(handle, out failed))
-            {
-                // 先给 CallResult 一帧机会
-                SteamAPI.RunCallbacks();
-                yield return null;
-                if (SteamManager.Initialized)
-                    SteamAPI.RunCallbacks();
-                if (!m_finding) yield break;
-
-                LeaderboardFindResult_t result = default(LeaderboardFindResult_t);
-                bool got = TryGetCallResult(handle, out result, LeaderboardFindResult_t.k_iCallback);
-                OnFind(result, failed || !got);
-                yield break;
-            }
-
             t += Time.unscaledDeltaTime;
             yield return null;
         }
-
         if (m_finding)
         {
-            m_finding = false;
             SetError("查找排行榜超时: " + SteamAppConfig.ResolveEndlessLeaderboardName());
+            m_finding = false;
             FlushFindQueue();
-        }
-    }
-
-    IEnumerator PollDownload(SteamAPICall_t handle, bool selfStanding)
-    {
-        float t = 0f;
-        while (t < 10f)
-        {
-            if (SteamManager.Initialized)
-                SteamAPI.RunCallbacks();
-
-            // 若 CallResult 已清掉回调字段，说明已处理完
-            if (selfStanding && m_selfStandingCb == null) yield break;
-            if (!selfStanding && m_downloadCb == null) yield break;
-
-            bool failed;
-            if (SteamUtils.IsAPICallCompleted(handle, out failed))
-            {
-                if (selfStanding && m_selfStandingCb == null) yield break;
-                if (!selfStanding && m_downloadCb == null) yield break;
-
-                // 让 RunCallbacks 再试一次；再不行就直接失败回退
-                yield return null;
-                if (SteamManager.Initialized)
-                    SteamAPI.RunCallbacks();
-                yield return null;
-
-                if (selfStanding && m_selfStandingCb != null)
-                    FinishSelfStanding(false, 0, 0);
-                if (!selfStanding && m_downloadCb != null)
-                    FinishDownload(false, null);
-                yield break;
-            }
-
-            t += Time.unscaledDeltaTime;
-            yield return null;
-        }
-    }
-
-    static bool TryGetCallResult<T>(SteamAPICall_t handle, out T result, int callbackId) where T : struct
-    {
-        result = default(T);
-        int size = Marshal.SizeOf(typeof(T));
-        IntPtr mem = Marshal.AllocHGlobal(size);
-        try
-        {
-            bool failed;
-            bool ok = SteamUtils.GetAPICallResult(handle, mem, size, callbackId, out failed);
-            if (!ok || failed) return false;
-            result = (T)Marshal.PtrToStructure(mem, typeof(T));
-            return true;
-        }
-        finally
-        {
-            Marshal.FreeHGlobal(mem);
         }
     }
 
@@ -347,36 +307,23 @@ public class SteamEndlessLeaderboard : MonoBehaviour
 
     void OnFind(LeaderboardFindResult_t p, bool ioFailure)
     {
-        if (!m_finding && m_hasBoard) return; // 已由轮询/回调处理过
+        if (!m_finding && m_hasBoard) return;
+
+        if (!ioFailure && p.m_bLeaderboardFound == 0 && !m_triedCreate)
+        {
+            m_triedCreate = true;
+            BeginFind(true);
+            return;
+        }
+
         m_finding = false;
-        m_pendingFindCall = SteamAPICall_t.Invalid;
         m_hasBoard = !ioFailure && p.m_bLeaderboardFound != 0;
         if (m_hasBoard)
         {
             m_board = p.m_hSteamLeaderboard;
-            Debug.Log("[SteamLB] Board OK name=" + SteamAppConfig.ResolveEndlessLeaderboardName() +
-                      " entries=" + SteamUserStats.GetLeaderboardEntryCount(m_board));
         }
         else
         {
-            // Find 失败时再试一次 Create
-            if (!ioFailure && p.m_bLeaderboardFound == 0)
-            {
-                Debug.Log("[SteamLB] Find 未找到，改用 FindOrCreate…");
-                m_finding = true;
-                string apiName = SteamAppConfig.ResolveEndlessLeaderboardName();
-                var handle = SteamUserStats.FindOrCreateLeaderboard(
-                    apiName,
-                    ELeaderboardSortMethod.k_ELeaderboardSortMethodDescending,
-                    ELeaderboardDisplayType.k_ELeaderboardDisplayTypeNumeric);
-                if (handle != SteamAPICall_t.Invalid)
-                {
-                    m_pendingFindCall = handle;
-                    m_findResult.Set(handle);
-                    StartCoroutine(PollFind(handle));
-                    return;
-                }
-            }
             SetError("FindOrCreate 失败 io=" + ioFailure + " found=" + p.m_bLeaderboardFound);
         }
         FlushFindQueue();
@@ -398,11 +345,6 @@ public class SteamEndlessLeaderboard : MonoBehaviour
         }
         SetError("上传失败");
         FinishUpload(false, 0);
-    }
-
-    void OnSelfDownload(LeaderboardScoresDownloaded_t p, bool ioFailure)
-    {
-        // upload verify path unused in simplified flow
     }
 
     void OnSelfStanding(LeaderboardScoresDownloaded_t p, bool ioFailure)
@@ -438,8 +380,12 @@ public class SteamEndlessLeaderboard : MonoBehaviour
         {
             LeaderboardEntry_t entry;
             details[0] = 0;
-            if (!SteamUserStats.GetDownloadedLeaderboardEntry(
-                    p.m_hSteamLeaderboardEntries, i, out entry, details, details.Length))
+            bool got = SteamUserStats.GetDownloadedLeaderboardEntry(
+                p.m_hSteamLeaderboardEntries, i, out entry, details, details.Length);
+            if (!got)
+                got = SteamUserStats.GetDownloadedLeaderboardEntry(
+                    p.m_hSteamLeaderboardEntries, i, out entry, details, 0);
+            if (!got)
                 continue;
 
             string name = null;

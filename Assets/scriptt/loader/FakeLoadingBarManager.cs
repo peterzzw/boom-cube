@@ -975,6 +975,13 @@ public class FakeLoadingBarManager : MonoBehaviour
             return;
         }
 
+        if (SkillLoadout.ShouldPrompt())
+        {
+            SkillPickPageUi.Show(OnSkillPickConfirmed, OnSkillPickCancelled);
+            return;
+        }
+        SkillLoadout.ConsumeSkip();
+
         tipAdvanceStarted = false;
         // 贴图预读挪进 goonRoutine（方块动画出现之后），避免点按钮当帧卡
 
@@ -992,6 +999,22 @@ public class FakeLoadingBarManager : MonoBehaviour
         splashMode = false;
         splashComplete = null;
         goon();
+    }
+
+    void OnSkillPickConfirmed()
+    {
+        SkillLoadout.MarkPromptConsumed();
+        StartLoading();
+    }
+
+    void OnSkillPickCancelled()
+    {
+        SkillLoadout.ResetPrompt();
+        HtmlStyleLevelSelect.ClearLevelLock();
+        if (UIManager.Instance != null)
+            UIManager.Instance.ShowOnly("level");
+        if (HtmlStyleLevelSelect.Instance != null)
+            HtmlStyleLevelSelect.Instance.OnLevelPanelShown();
     }
 
     public void goon()

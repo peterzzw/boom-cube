@@ -963,46 +963,129 @@ public class PlayerController : MonoBehaviour
         if (tempPs == null || tempPs.Count == 0 || clones.Count < tempPs.Count)
             return;
         var fp = clones[0].transform.position;
-        List<Vector3> tempV = new List<Vector3>();
-        tempV.Add(fp);
-        for (var i = 1; i < tempPs.Count; i++) {
-            var list = tempPs[i];
-            var x = list[0] + fp.x;
-            var y = list[1] + fp.y;
-            var z = list[2] + fp.z;
-            Vector3 newPosition = new Vector3(x, y, z); 
-            if(!checkChange(newPosition,clones[i])){
-                --boxIndex;
-                if(boxIndex<0){
-                    boxIndex = randomArray.Count - 1;
-                }
-                Debug.Log($"当前角度:"); // 输出示例：当前角度: 270.5°
-                FlashRed();
-                return;
-            }
-            tempV.Add(newPosition);
-        }
-        for (var index = 0; index < tempV.Count; index++)
+        var offsets = new List<Vector3>(tempPs.Count);
+        offsets.Add(Vector3.zero);
+        for (int i = 1; i < tempPs.Count; i++)
+            offsets.Add(new Vector3(tempPs[i].x, tempPs[i].y, tempPs[i].z));
+
+        if (!TryResolveTransform(fp, offsets, out List<Vector3> dest))
         {
-            clones[index].transform.position = tempV[index];
+            --boxIndex;
+            if (boxIndex < 0)
+                boxIndex = randomArray.Count - 1;
+            FlashRed();
+            return;
         }
-        // Color flashColor = UnityEngine.Random.ColorHSV(
-        //     0f, 1f,     // 随机色相（H）
-        //     0.8f, 1f,   // 高饱和度（S）
-        //     0.8f, 1f    // 高亮度（V）
-        // );
-        // foreach (GameObject clone in clones)
-        // {
-        //     Vector3 currentPosition = clone.transform.position;
-        //     Transform cubeTransform = clone.transform.Find("Cube");
-        //     Renderer renderer = cubeTransform.GetComponent<Renderer>();
-
-        //     // 先立即变红
-        //     renderer.material.color = flashColor;
-
-        // }        
+        for (int i = 0; i < dest.Count; i++)
+        {
+            Vector3 p = dest[i];
+            clones[i].transform.position = new Vector3(Mathf.Round(p.x), p.y, Mathf.Round(p.z));
+        }
         MainManager.changeCubeMusic();
-        // clones[i].transform.position = newPosition;
+    }
+
+    /// <summary>
+    /// 变换后若贴墙/出界，把整组挪到不碰撞的位置再落形。
+    /// </summary>
+    bool TryResolveTransform(Vector3 pivot, List<Vector3> offsets, out List<Vector3> dest)
+    {
+        dest = null;
+        Vector3 wallKick = GetBoundsKick(pivot, offsets);
+        var kicks = new List<Vector3>(24);
+        AddKick(kicks, Vector3.zero);
+        AddKick(kicks, wallKick);
+        int[] d = { 1, -1, 2, -2, 3, -3 };
+        for (int i = 0; i < d.Length; i++)
+        {
+            AddKick(kicks, wallKick + new Vector3(d[i], 0f, 0f));
+            AddKick(kicks, wallKick + new Vector3(0f, 0f, d[i]));
+        }
+        int[] one = { 1, -1 };
+        for (int i = 0; i < one.Length; i++)
+            for (int j = 0; j < one.Length; j++)
+                AddKick(kicks, wallKick + new Vector3(one[i], 0f, one[j]));
+        AddKick(kicks, wallKick + Vector3.up);
+        AddKick(kicks, wallKick + new Vector3(0f, 2f, 0f));
+
+        for (int k = 0; k < kicks.Count; k++)
+        {
+            Vector3 kick = kicks[k];
+            var trial = new List<Vector3>(offsets.Count);
+            bool ok = true;
+            for (int i = 0; i < offsets.Count; i++)
+            {
+                Vector3 p = pivot + offsets[i] + kick;
+                if (!IsTransformCellValid(p))
+                {
+                    ok = false;
+                    break;
+                }
+                trial.Add(p);
+            }
+            if (!ok) continue;
+            dest = trial;
+            return true;
+        }
+        return false;
+    }
+
+    static void AddKick(List<Vector3> kicks, Vector3 kick)
+    {
+        kick = new Vector3(Mathf.Round(kick.x), Mathf.Round(kick.y), Mathf.Round(kick.z));
+        for (int i = 0; i < kicks.Count; i++)
+        {
+            if (kicks[i] == kick)
+                return;
+        }
+        kicks.Add(kick);
+    }
+
+    static Vector3 GetBoundsKick(Vector3 pivot, List<Vector3> offsets)
+    {
+        int minX = int.MaxValue, maxX = int.MinValue;
+        int minZ = int.MaxValue, maxZ = int.MinValue;
+        int minY = int.MaxValue;
+        for (int i = 0; i < offsets.Count; i++)
+        {
+            Vector3 p = pivot + offsets[i];
+            int x = Mathf.RoundToInt(p.x);
+            int y = Mathf.RoundToInt(p.y);
+            int z = Mathf.RoundToInt(p.z);
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (z < minZ) minZ = z;
+            if (z > maxZ) maxZ = z;
+            if (y < minY) minY = y;
+        }
+        int kx = 0, ky = 0, kz = 0;
+        if (minX < -4) kx = -4 - minX;
+        else if (maxX > 5) kx = 5 - maxX;
+        if (minZ < -4) kz = -4 - minZ;
+        else if (maxZ > 5) kz = 5 - maxZ;
+        if (minY < 0) ky = -minY;
+        return new Vector3(kx, ky, kz);
+    }
+
+    bool IsTransformCellValid(Vector3 trs)
+    {
+        int x = Mathf.RoundToInt(trs.x);
+        int y = Mathf.RoundToInt(trs.y);
+        int z = Mathf.RoundToInt(trs.z);
+        if (x < -4 || x > 5 || z < -4 || z > 5)
+            return false;
+        if (y < 0)
+            return false;
+        foreach (GameObject block in blocks)
+        {
+            if (block == null || clones.Contains(block))
+                continue;
+            Vector3 bp = block.transform.position;
+            if (Mathf.RoundToInt(bp.x) == x
+                && Mathf.RoundToInt(bp.z) == z
+                && Mathf.Abs(trs.y - bp.y) < 1f)
+                return false;
+        }
+        return true;
     }
     // Update is called once per frame
     void setAngles(){
