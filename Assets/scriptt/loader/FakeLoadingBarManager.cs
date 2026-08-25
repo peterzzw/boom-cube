@@ -61,6 +61,10 @@ public class FakeLoadingBarManager : MonoBehaviour
     float elapsed;
     bool isLoading;
     bool splashMode;
+
+    public static bool IsBlockingGameplay =>
+        Instance != null && (Instance.isLoading || Instance.splashMode);
+
     System.Action splashComplete;
     bool fillWasEnabled = true;
 
@@ -1024,6 +1028,8 @@ public class FakeLoadingBarManager : MonoBehaviour
             Instance.goon();
             return;
         }
+
+        SkillLoadout.CommitForPlay();
 
         // 第一关 tip「下一步」：立刻进关，不要再播假加载
         if (StatusContant.levelIndex == 1 && !EndlessMode.Active)

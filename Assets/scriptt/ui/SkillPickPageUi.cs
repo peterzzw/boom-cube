@@ -355,6 +355,7 @@ public class SkillPickPageUi : MonoBehaviour
 
     void Ping(string msg)
     {
+        UiButtonClickSfx.SuppressClick();
         if (toastText == null || toastGroup == null) return;
         toastText.text = msg;
         if (toastTween != null) toastTween.Kill();
@@ -364,7 +365,7 @@ public class SkillPickPageUi : MonoBehaviour
         try { MainManager.PlayDonotMp3(); } catch { /* donot.mp3 未就绪时仍出弹窗 */ }
         toastTween = DOTween.Sequence().SetUpdate(true)
             .Append(toastGroup.DOFade(1f, 0.08f))
-            .AppendInterval(0.5f)
+            .AppendInterval(1f)
             .Append(toastGroup.DOFade(0f, 0.1f))
             .OnComplete(() =>
             {

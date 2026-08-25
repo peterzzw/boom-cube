@@ -11,6 +11,7 @@
         "description": "极限节奏，挑战极大",
         "paramsData": {
           "targetScore": 20,
+          "clearTarget": 20,
           "highCountdownDuration": [
             30,
             30,
@@ -148,6 +149,7 @@
         "description": "极限节奏，挑战极大",
         "paramsData": {
           "targetScore": 200,
+          "clearTarget": 20,
           "highCountdownDuration": [
             30,
             30,
@@ -218,6 +220,7 @@
         "description": "极限节奏，挑战极大",
         "paramsData": {
           "targetScore": 50,
+          "clearTarget": 20,
           "highCountdownDuration": [
             5,
             5,
@@ -286,6 +289,7 @@
         "description": "极限节奏，挑战极大",
         "paramsData": {
           "targetScore": 70,
+          "clearTarget": 20,
           "highCountdownDuration": [
             10,
             10,
@@ -354,6 +358,7 @@
         "description": "极限节奏，挑战极大",
         "paramsData": {
           "targetScore": 90,
+          "clearTarget": 20,
           "highCountdownDuration": [
             10,
             10,
@@ -422,6 +427,7 @@
         "description": "极限节奏，挑战极大",
         "paramsData": {
           "targetScore": 120,
+          "clearTarget": 20,
           "highCountdownDuration": [
             10,
             10,
@@ -490,6 +496,7 @@
         "description": "极限节奏，挑战极大",
         "paramsData": {
           "targetScore": 150,
+          "clearTarget": 20,
           "highCountdownDuration": [
             10,
             10,
@@ -558,6 +565,7 @@
         "description": "极限节奏，挑战极大",
         "paramsData": {
           "targetScore": 180,
+          "clearTarget": 20,
           "highCountdownDuration": [
             10,
             10,
@@ -623,9 +631,10 @@
       "num": "10",
       "difficultyObject": {
         "id": "D4",
-        "description": "极限节奏，挑战极大",
+        "description": "消除 20 次过关",
         "paramsData": {
           "targetScore": 250,
+          "clearTarget": 20,
           "highCountdownDuration": [
             10,
             10,
@@ -694,6 +703,7 @@
         "description": "极限节奏，挑战极大",
         "paramsData": {
           "targetScore": 280,
+          "clearTarget": 20,
           "highCountdownDuration": [
             10,
             10,
@@ -762,6 +772,7 @@
         "description": "极限节奏，挑战极大",
         "paramsData": {
           "targetScore": 320,
+          "clearTarget": 20,
           "highCountdownDuration": [
             10,
             10,
@@ -830,6 +841,7 @@
         "description": "极限节奏，挑战极大",
         "paramsData": {
           "targetScore": 360,
+          "clearTarget": 20,
           "highCountdownDuration": [
             10,
             10,
@@ -898,6 +910,7 @@
         "description": "极限节奏，挑战极大",
         "paramsData": {
           "targetScore": 400,
+          "clearTarget": 20,
           "highCountdownDuration": [
             10,
             10,
@@ -966,6 +979,7 @@
         "description": "极限节奏，挑战极大",
         "paramsData": {
           "targetScore": 450,
+          "clearTarget": 20,
           "highCountdownDuration": [
             10,
             10,
@@ -1034,6 +1048,7 @@
         "description": "极限节奏，挑战极大",
         "paramsData": {
           "targetScore": 500,
+          "clearTarget": 20,
           "highCountdownDuration": [
             10,
             10,
@@ -1102,6 +1117,7 @@
         "description": "极限节奏，挑战极大",
         "paramsData": {
           "targetScore": 560,
+          "clearTarget": 20,
           "highCountdownDuration": [
             10,
             10,
@@ -1170,6 +1186,7 @@
         "description": "极限节奏，挑战极大",
         "paramsData": {
           "targetScore": 620,
+          "clearTarget": 20,
           "highCountdownDuration": [
             10,
             10,
@@ -1238,6 +1255,7 @@
         "description": "极限节奏，挑战极大",
         "paramsData": {
           "targetScore": 700,
+          "clearTarget": 20,
           "highCountdownDuration": [
             10,
             10,
@@ -1306,6 +1324,7 @@
         "description": "极限节奏，挑战极大",
         "paramsData": {
           "targetScore": 800,
+          "clearTarget": 20,
           "highCountdownDuration": [
             10,
             10,

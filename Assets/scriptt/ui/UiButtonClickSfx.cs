@@ -12,6 +12,7 @@ public class UiButtonClickSfx : MonoBehaviour
 
     static float lastHoverUnscaled = -1f;
     static float lastClickUnscaled = -1f;
+    static float suppressClickUntil = -1f;
 
     float nextScan;
 
@@ -46,6 +47,8 @@ public class UiButtonClickSfx : MonoBehaviour
 
             // 先 Remove 再 Add，防止重复，且能在 onClick 被整体替换后重新挂上
             btn.onClick.RemoveListener(PlayClick);
+            // 选技能页自己决定何时播点击音，失败弹窗不能再叠一层点击声
+            if (btn.GetComponentInParent<SkillPickPageUi>() != null) continue;
             btn.onClick.AddListener(PlayClick);
         }
     }
@@ -70,9 +73,16 @@ public class UiButtonClickSfx : MonoBehaviour
         catch { /* ignore */ }
     }
 
+    /// <summary>弹窗等拒绝反馈期间不播点击音。</summary>
+    public static void SuppressClick()
+    {
+        suppressClickUntil = Time.unscaledTime + 0.2f;
+    }
+
     public static void PlayClick()
     {
         float now = Time.unscaledTime;
+        if (now < suppressClickUntil) return;
         if (now - lastClickUnscaled < ClickDedup) return;
         lastClickUnscaled = now;
 

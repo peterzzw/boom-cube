@@ -1,10 +1,12 @@
 using UnityEngine;
 using UnityEngine.UI;
+using UnityEngine.InputSystem;
 using DG.Tweening;
+using System.Collections;
 using System.Collections.Generic;
 
 /// <summary>
-/// 游戏左上角：上框为过关进度（得分/目标，或第二关消除 0/20），下框为本局从 0 累加的消除得分。
+/// 游戏左上角：上框为过关进度（消除次数，默认 0/20），下框为本局从 0 累加的消除得分。
 /// 使用 UI.Text + 系统字体，避免 TMP Fallback 材质 NRE。
 /// </summary>
 public class LevelScorePanel : MonoBehaviour
@@ -32,12 +34,24 @@ public class LevelScorePanel : MonoBehaviour
     static readonly Color FormulaBgColor = new Color(0f, 0f, 0f, 0.55f);
     static readonly Color FormulaTextColor = Color.white;
 
+    const string SkillRemainHudName = "SkillRemainHud";
+    const float SkillRemainLeft = 24f;
+    const float SkillRemainBottom = 24f;
+
     static Sprite cachedSprite;
+    static Sprite cachedSkillRemainSprite;
     // OS font via LocalizationManager.GetCurrentOsFont
 
 
     Text scoreLabel;
     Text blockGoalLabel;
+    GameObject skillRemainRoot;
+    Text skillRemainLabel;
+    GameObject noSkillToastRoot;
+    CanvasGroup noSkillToastGroup;
+    Text noSkillToastLabel;
+    Coroutine noSkillToastCo;
+    float lastNoSkillSfxTime = -999f;
     RectTransform formulaRoot;
     CanvasGroup formulaGroup;
     Text formulaLabel;
@@ -56,6 +70,7 @@ public class LevelScorePanel : MonoBehaviour
         if (Instance != null && Instance.scoreLabel != null && Instance.blockGoalLabel != null)
         {
             Instance.gameObject.SetActive(true);
+            Instance.EnsureSkillRemainBox();
             Instance.Refresh();
             return;
         }
@@ -119,6 +134,7 @@ public class LevelScorePanel : MonoBehaviour
             boxOuterH,
             "0");
 
+        EnsureSkillRemainBox();
         BuildFormulaLabel();
     }
 
@@ -181,6 +197,96 @@ public class LevelScorePanel : MonoBehaviour
         label.text = initialText;
         ApplyOsFont(label);
         return label;
+    }
+
+    void EnsureSkillRemainBox()
+    {
+        if (skillRemainLabel != null
+            && skillRemainRoot != null
+            && skillRemainRoot.name == SkillRemainHudName
+            && skillRemainRoot.transform.parent != transform)
+            return;
+
+        Transform oldChild = transform.Find("SkillRemainBox");
+        if (oldChild != null)
+            Destroy(oldChild.gameObject);
+
+        if (skillRemainRoot != null)
+            Destroy(skillRemainRoot);
+        skillRemainRoot = null;
+        skillRemainLabel = null;
+
+        Transform parent = ResolveParent();
+        if (parent == null)
+            return;
+
+        Transform leftover = parent.Find(SkillRemainHudName);
+        if (leftover != null)
+            Destroy(leftover.gameObject);
+
+        skillRemainRoot = new GameObject(SkillRemainHudName, typeof(RectTransform));
+        skillRemainRoot.transform.SetParent(parent, false);
+
+        RectTransform boxRt = skillRemainRoot.GetComponent<RectTransform>();
+        boxRt.anchorMin = new Vector2(0f, 0f);
+        boxRt.anchorMax = new Vector2(0f, 0f);
+        boxRt.pivot = new Vector2(0f, 0f);
+        boxRt.anchoredPosition = new Vector2(SkillRemainLeft, SkillRemainBottom);
+        boxRt.sizeDelta = new Vector2(140f, 56f);
+
+        GameObject iconGo = CreateImageRect("Icon", skillRemainRoot.transform, Vector2.zero, new Vector2(48f, 48f));
+        RectTransform iconRt = iconGo.GetComponent<RectTransform>();
+        iconRt.anchorMin = iconRt.anchorMax = iconRt.pivot = new Vector2(0f, 0.5f);
+        iconRt.anchoredPosition = Vector2.zero;
+        iconRt.sizeDelta = new Vector2(48f, 48f);
+        Image iconImg = iconGo.GetComponent<Image>();
+        iconImg.preserveAspect = true;
+        iconImg.color = Color.white;
+        Sprite iconSprite = GetSkillRemainSprite();
+        if (iconSprite != null)
+            iconImg.sprite = iconSprite;
+
+        GameObject textGo = new GameObject("ValueText", typeof(RectTransform));
+        textGo.transform.SetParent(skillRemainRoot.transform, false);
+        RectTransform textRt = textGo.GetComponent<RectTransform>();
+        textRt.anchorMin = new Vector2(0f, 0f);
+        textRt.anchorMax = new Vector2(1f, 1f);
+        textRt.offsetMin = new Vector2(54f, 0f);
+        textRt.offsetMax = Vector2.zero;
+        skillRemainLabel = textGo.AddComponent<Text>();
+        skillRemainLabel.alignment = TextAnchor.MiddleLeft;
+        skillRemainLabel.fontSize = 32;
+        skillRemainLabel.fontStyle = FontStyle.Bold;
+        skillRemainLabel.color = Color.white;
+        skillRemainLabel.raycastTarget = false;
+        skillRemainLabel.horizontalOverflow = HorizontalWrapMode.Overflow;
+        skillRemainLabel.verticalOverflow = VerticalWrapMode.Overflow;
+        skillRemainLabel.text = "0";
+        ApplyOsFont(skillRemainLabel);
+        Outline countOutline = textGo.AddComponent<Outline>();
+        countOutline.effectColor = new Color(0f, 0f, 0f, 0.75f);
+        countOutline.effectDistance = new Vector2(1.5f, -1.5f);
+    }
+
+    static Sprite GetSkillRemainSprite()
+    {
+        if (cachedSkillRemainSprite != null)
+            return cachedSkillRemainSprite;
+
+        cachedSkillRemainSprite = Resources.Load<Sprite>("UI/skill_remain");
+        if (cachedSkillRemainSprite != null)
+            return cachedSkillRemainSprite;
+
+        Texture2D tex = Resources.Load<Texture2D>("UI/skill_remain");
+        if (tex == null)
+            return null;
+
+        cachedSkillRemainSprite = Sprite.Create(
+            tex,
+            new Rect(0f, 0f, tex.width, tex.height),
+            new Vector2(0.5f, 0.5f),
+            100f);
+        return cachedSkillRemainSprite;
     }
 
     void BuildFormulaLabel()
@@ -416,6 +522,24 @@ public class LevelScorePanel : MonoBehaviour
     {
         RefreshScore();
         RefreshBlockGoal();
+        RefreshSkillRemain();
+    }
+
+    void RefreshSkillRemain()
+    {
+        EnsureSkillRemainBox();
+        if (skillRemainRoot == null || skillRemainLabel == null)
+            return;
+
+        bool show = !EndlessMode.Active && SkillLoadout.MaxPicks > 0;
+        if (skillRemainRoot.activeSelf != show)
+            skillRemainRoot.SetActive(show);
+        if (!show)
+            return;
+
+        if (skillRemainLabel.font == null)
+            ApplyOsFont(skillRemainLabel);
+        skillRemainLabel.text = SkillLoadout.RemainingCount.ToString();
     }
 
     static int GetEarnedScore()
@@ -486,10 +610,147 @@ public class LevelScorePanel : MonoBehaviour
         goal = LevelGoalUtil.GetTargetScore();
     }
 
+    public static void PingNoSkill()
+    {
+        if (SkillUseOverlayUi.IsOpen)
+            return;
+        if (Instance == null || !Instance.gameObject.activeInHierarchy)
+            return;
+        Instance.ShowNoSkillToast();
+    }
+
+    void Update()
+    {
+        if (!PressedTab())
+            return;
+        if (SkillUseOverlayUi.IsOpen)
+            return;
+        if (SkillLoadout.RemainingCount > 0)
+            return;
+        ShowNoSkillToast();
+    }
+
+    static bool PressedTab()
+    {
+        if (Input.GetKeyDown(KeyCode.Tab))
+            return true;
+        Keyboard kb = Keyboard.current;
+        return kb != null && kb.tabKey.wasPressedThisFrame;
+    }
+
+    void ShowNoSkillToast()
+    {
+        EnsureNoSkillToast();
+        if (noSkillToastGroup == null || noSkillToastLabel == null)
+            return;
+
+        string msg = LocalizationManager.GetText("SkillUse_NoneLeft");
+        if (string.IsNullOrEmpty(msg) || msg == "SkillUse_NoneLeft")
+            msg = "无技能可用";
+        noSkillToastLabel.text = msg;
+        ApplyOsFont(noSkillToastLabel);
+        if (noSkillToastLabel.font == null)
+            noSkillToastLabel.font = Resources.GetBuiltinResource<Font>("Arial.ttf");
+
+        if (noSkillToastCo != null)
+            StopCoroutine(noSkillToastCo);
+        noSkillToastRoot.SetActive(true);
+        noSkillToastGroup.alpha = 1f;
+        if (Time.unscaledTime - lastNoSkillSfxTime > 0.05f)
+        {
+            lastNoSkillSfxTime = Time.unscaledTime;
+            try { MainManager.PlayDonotMp3(); } catch { /* donot.mp3 未就绪时仍出提示 */ }
+        }
+        noSkillToastCo = StartCoroutine(FadeNoSkillToast());
+    }
+
+    IEnumerator FadeNoSkillToast()
+    {
+        float t = 0f;
+        while (t < 1f && noSkillToastGroup != null)
+        {
+            t += Time.unscaledDeltaTime;
+            noSkillToastGroup.alpha = Mathf.Clamp01(1f - t);
+            yield return null;
+        }
+        if (noSkillToastRoot != null)
+            noSkillToastRoot.SetActive(false);
+        noSkillToastCo = null;
+    }
+
+    void EnsureNoSkillToast()
+    {
+        if (noSkillToastRoot != null && noSkillToastGroup != null && noSkillToastLabel != null)
+            return;
+
+        Transform parent = ResolveParent();
+        if (parent == null)
+            parent = transform;
+
+        if (noSkillToastRoot != null)
+            Destroy(noSkillToastRoot);
+
+        noSkillToastRoot = new GameObject("NoSkillToast", typeof(RectTransform), typeof(CanvasGroup));
+        noSkillToastRoot.transform.SetParent(parent, false);
+        noSkillToastGroup = noSkillToastRoot.GetComponent<CanvasGroup>();
+        noSkillToastGroup.blocksRaycasts = false;
+        noSkillToastGroup.interactable = false;
+
+        RectTransform rt = noSkillToastRoot.GetComponent<RectTransform>();
+        rt.anchorMin = new Vector2(0.5f, 0.5f);
+        rt.anchorMax = new Vector2(0.5f, 0.5f);
+        rt.pivot = new Vector2(0.5f, 0.5f);
+        rt.anchoredPosition = new Vector2(0f, 180f);
+        rt.sizeDelta = new Vector2(460f, 96f);
+
+        GameObject fillGo = CreateImageRect("Fill", noSkillToastRoot.transform, Vector2.zero, new Vector2(460f, 96f));
+        fillGo.GetComponent<Image>().color = FillColor;
+        Outline line = fillGo.AddComponent<Outline>();
+        line.effectColor = BorderColor;
+        line.effectDistance = new Vector2(2f, -2f);
+
+        GameObject textGo = new GameObject("Text", typeof(RectTransform));
+        textGo.transform.SetParent(noSkillToastRoot.transform, false);
+        RectTransform textRt = textGo.GetComponent<RectTransform>();
+        textRt.anchorMin = Vector2.zero;
+        textRt.anchorMax = Vector2.one;
+        textRt.offsetMin = Vector2.zero;
+        textRt.offsetMax = Vector2.zero;
+        noSkillToastLabel = textGo.AddComponent<Text>();
+        noSkillToastLabel.alignment = TextAnchor.MiddleCenter;
+        noSkillToastLabel.fontSize = 28;
+        noSkillToastLabel.fontStyle = FontStyle.Bold;
+        noSkillToastLabel.color = Color.white;
+        noSkillToastLabel.raycastTarget = false;
+        noSkillToastLabel.horizontalOverflow = HorizontalWrapMode.Overflow;
+        noSkillToastLabel.verticalOverflow = VerticalWrapMode.Overflow;
+        noSkillToastLabel.text = "无技能可用";
+        ApplyOsFont(noSkillToastLabel);
+        noSkillToastRoot.SetActive(false);
+    }
+
+    void OnEnable()
+    {
+        SkillLoadout.OnRemainingChanged += RefreshSkillRemain;
+        RefreshSkillRemain();
+    }
+
+    void OnDisable()
+    {
+        SkillLoadout.OnRemainingChanged -= RefreshSkillRemain;
+        if (skillRemainRoot != null)
+            skillRemainRoot.SetActive(false);
+    }
+
     void OnDestroy()
     {
+        SkillLoadout.OnRemainingChanged -= RefreshSkillRemain;
         if (formulaSeq != null && formulaSeq.IsActive())
             formulaSeq.Kill();
+        if (skillRemainRoot != null)
+            Destroy(skillRemainRoot);
+        if (noSkillToastRoot != null)
+            Destroy(noSkillToastRoot);
         if (Instance == this)
             Instance = null;
     }

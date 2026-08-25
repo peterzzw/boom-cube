@@ -54,6 +54,8 @@ public class ButtonTabNavigator : MonoBehaviour
         // 关卡选择页自己处理键盘
         if (HtmlStyleLevelSelect.Instance != null && HtmlStyleLevelSelect.Instance.IsOpen)
             return;
+        if (SkillUseOverlayUi.IsOpen)
+            return;
 
         // 同步鼠标点选到索引
         GameObject selectedObj = EventSystem.current.currentSelectedGameObject;

@@ -274,6 +274,8 @@ public class PowerUI : MonoBehaviour
     {
         if (EndlessMode.Active)
             return;
+        if (LevelClearPass.BlocksScoreVictory)
+            return;
         BeginVictory("能量满格");
     }
 
@@ -281,6 +283,8 @@ public class PowerUI : MonoBehaviour
     public void TryVictoryByTargetScore()
     {
         if (EndlessMode.Active)
+            return;
+        if (LevelClearPass.BlocksScoreVictory)
             return;
         if (StatusContant.FLAG == 2 || StatusContant.UPDATEFLAG == 2)
             return;

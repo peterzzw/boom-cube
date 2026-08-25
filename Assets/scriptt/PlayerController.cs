@@ -626,7 +626,8 @@ public class PlayerController : MonoBehaviour
             return;
         }
 
-        if (PowerUI.Instance != null && PowerUI.Instance.isSucssese)
+        if (PowerUI.Instance != null && PowerUI.Instance.isSucssese
+            && !LevelClearPass.BlocksScoreVictory)
         {
             PowerUI.Instance.OnPowerFull();
             return;
@@ -3907,10 +3908,25 @@ public class PlayerController : MonoBehaviour
                 }
             });
     }
+    static bool PressedSkillTab()
+    {
+        if (Input.GetKeyDown(KeyCode.Tab))
+            return true;
+        Keyboard kb = Keyboard.current;
+        return kb != null && kb.tabKey.wasPressedThisFrame;
+    }
+
     // bool setEvelCubes();
     void Update()
     {
         // K 毛玻璃预览改由 VictoryScreenFx.Update 处理（避免本脚本未跑 Update 时无反应）
+
+        if (PressedSkillTab()
+            && SkillLoadout.RemainingCount <= 0
+            && !SkillUseOverlayUi.IsOpen
+            && LevelScorePanel.Instance != null
+            && LevelScorePanel.Instance.gameObject.activeInHierarchy)
+            LevelScorePanel.PingNoSkill();
 
         if(StatusContant.FLAG==2){
             return;

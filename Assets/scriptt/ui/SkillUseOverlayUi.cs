@@ -1,0 +1,642 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 boom-cube contributors
+using System.Collections;
+using UnityEngine;
+using UnityEngine.UI;
+using UnityEngine.InputSystem;
+
+/// <summary>
+/// 游戏中 Tab：暂停（含音乐音效），半透明蒙层，居中横排本关剩余技能。
+/// 无剩余技能时不蒙层，只在屏幕中间偏上弹出「无技能可用」并在 1 秒内渐隐。
+/// 左右选择、Enter 用掉一个（效果稍后做）。剩余数量 HUD 由 LevelScorePanel 在左下角显示。
+/// </summary>
+public class SkillUseOverlayUi : MonoBehaviour
+{
+    public static SkillUseOverlayUi Instance { get; private set; }
+
+    public static bool IsOpen => Instance != null && Instance.open;
+
+    const int OverlaySort = 5900;
+    const int HudSort = 520;
+    const float CardW = 200f;
+    const float CardH = 140f;
+    const float CardGap = 24f;
+
+    static readonly Color Boom = new Color(0f, 0.941f, 1f, 1f);
+    static readonly Color Hot = new Color(1f, 0.922f, 0.016f, 1f);
+    static readonly Color Ink = new Color(0.918f, 0.965f, 1f, 1f);
+    static readonly Color Muted = new Color(0.745f, 0.843f, 0.922f, 0.62f);
+    static readonly Color Fill = new Color(0.024f, 0.055f, 0.094f, 0.92f);
+    static readonly Color Dim = new Color(0.008f, 0.016f, 0.031f, 0.72f);
+
+    Canvas overlayCanvas;
+    Canvas hudCanvas;
+    RectTransform rowRt;
+    Text hintSwitch;
+    Text hintConfirm;
+    GameObject overlayRoot;
+    GameObject hudRoot;
+    Image hudIcon;
+    Text hudCount;
+    CanvasGroup emptyToastGroup;
+    Text emptyToastText;
+    Coroutine emptyToastCo;
+    static Sprite whiteSprite;
+    readonly CardUi[] cards = new CardUi[SkillLoadout.MaxPicksCap];
+
+    bool open;
+    int selected;
+    int savedUpdateFlag = 1;
+    float savedTimeScale = 1f;
+    bool savedListenerPause;
+
+    struct CardUi
+    {
+        public GameObject go;
+        public Image bg;
+        public Outline line;
+        public Text index;
+        public Text name;
+    }
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+    static void Boot()
+    {
+        if (Instance != null) return;
+        var go = new GameObject(nameof(SkillUseOverlayUi));
+        DontDestroyOnLoad(go);
+        go.AddComponent<SkillUseOverlayUi>();
+    }
+
+    void Awake()
+    {
+        if (Instance != null && Instance != this)
+        {
+            Destroy(gameObject);
+            return;
+        }
+        Instance = this;
+        Build();
+        SkillLoadout.OnRemainingChanged += RefreshHud;
+    }
+
+    void OnDestroy()
+    {
+        SkillLoadout.OnRemainingChanged -= RefreshHud;
+        if (emptyToastCo != null)
+            StopCoroutine(emptyToastCo);
+        if (Instance == this) Instance = null;
+        if (open)
+            ApplyResume();
+    }
+
+    void Update()
+    {
+        if (hudRoot != null && hudRoot.activeSelf)
+            hudRoot.SetActive(false);
+
+        if (open)
+        {
+            if (PressedLeft())
+                MoveSelect(-1);
+            else if (PressedRight())
+                MoveSelect(1);
+            else if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter))
+                ConfirmUse();
+            return;
+        }
+
+        if (!PressedTab())
+            return;
+        if (SkillLoadout.RemainingCount <= 0)
+        {
+            if (LevelScorePanel.Instance != null && LevelScorePanel.Instance.gameObject.activeInHierarchy)
+                LevelScorePanel.PingNoSkill();
+            else if (IsGameplayContext())
+                ShowEmptyToast();
+            return;
+        }
+        if (!CanInteract())
+            return;
+        Open();
+    }
+
+    static bool PressedTab()
+    {
+        if (Input.GetKeyDown(KeyCode.Tab))
+            return true;
+        Keyboard kb = Keyboard.current;
+        return kb != null && kb.tabKey.wasPressedThisFrame;
+    }
+
+    bool CanInteract()
+    {
+        if (SkillPickPageUi.IsVisible)
+            return false;
+        if (HtmlStyleLevelSelect.Instance != null && HtmlStyleLevelSelect.Instance.IsOpen)
+            return false;
+        if (StatusContant.FLAG == 2 || StatusContant.GAMESTATUS != 1)
+            return false;
+        if (StatusContant.UPDATEFLAG == 2)
+            return false;
+        if (FakeLoadingBarManager.IsBlockingGameplay)
+            return false;
+        if (Level1.IsTutorialFlowActive || Level1.IsClearTutorialRunning)
+            return false;
+        if (!IsGameplayContext())
+            return false;
+        return true;
+    }
+
+    static bool IsGameplayContext()
+    {
+        if (UIManager.Instance == null)
+            return StatusContant.UPDATEFLAG == 1;
+        if (PanelOn("main") || PanelOn("level") || PanelOn("ready") || PanelOn("pause"))
+            return false;
+        return true;
+    }
+
+    static bool PanelOn(string key)
+    {
+        var p = UIManager.Instance.GetPanel(key);
+        return p != null && p.activeInHierarchy;
+    }
+
+    void Open()
+    {
+        int n = SkillLoadout.RemainingCount;
+        if (n <= 0) return;
+
+        savedUpdateFlag = StatusContant.UPDATEFLAG;
+        savedTimeScale = Time.timeScale;
+        savedListenerPause = AudioListener.pause;
+
+        StatusContant.UPDATEFLAG = 2;
+        Time.timeScale = 0f;
+        AudioListener.pause = true;
+        try
+        {
+            if (MusicManager.Instance != null && MusicManager.Instance.musicMain != null)
+                MusicManager.Instance.musicMain.PauseGame();
+        }
+        catch { /* ignore */ }
+
+        selected = 0;
+        RebuildCards();
+        RefreshHints();
+        overlayRoot.SetActive(true);
+        open = true;
+    }
+
+    void ConfirmUse()
+    {
+        if (!open) return;
+        int n = SkillLoadout.RemainingCount;
+        if (n <= 0)
+        {
+            Close();
+            return;
+        }
+        selected = Mathf.Clamp(selected, 0, n - 1);
+        PlayConfirmSfx();
+        SkillLoadout.TryConsumeRemainingAt(selected);
+        Close();
+    }
+
+    void Close()
+    {
+        if (!open) return;
+        open = false;
+        if (overlayRoot != null)
+            overlayRoot.SetActive(false);
+        ApplyResume();
+        RefreshHud();
+    }
+
+    void ApplyResume()
+    {
+        StatusContant.UPDATEFLAG = savedUpdateFlag == 2 ? 1 : savedUpdateFlag;
+        Time.timeScale = savedTimeScale <= 0.001f ? 1f : savedTimeScale;
+        AudioListener.pause = savedListenerPause;
+        try
+        {
+            if (MusicManager.Instance != null && MusicManager.Instance.musicMain != null)
+                MusicManager.Instance.musicMain.ResumeGame();
+        }
+        catch { /* ignore */ }
+        AudioListener.pause = false;
+    }
+
+    void MoveSelect(int delta)
+    {
+        int n = SkillLoadout.RemainingCount;
+        if (n <= 0) return;
+        selected = (selected + delta + n) % n;
+        RefreshCardVisuals();
+        PlaySelectSfx();
+    }
+
+    void RebuildCards()
+    {
+        int n = SkillLoadout.RemainingCount;
+        float total = n * CardW + Mathf.Max(0, n - 1) * CardGap;
+        rowRt.sizeDelta = new Vector2(total, CardH);
+        float origin = -total * 0.5f + CardW * 0.5f;
+        for (int i = 0; i < cards.Length; i++)
+        {
+            bool on = i < n;
+            cards[i].go.SetActive(on);
+            if (!on) continue;
+            var rt = cards[i].go.GetComponent<RectTransform>();
+            rt.anchoredPosition = new Vector2(origin + i * (CardW + CardGap), 0f);
+            rt.sizeDelta = new Vector2(CardW, CardH);
+            int skill = SkillLoadout.Remaining[i];
+            cards[i].index.text = (i + 1).ToString("00");
+            cards[i].name.text = SkillCatalog.GetName(skill);
+        }
+        RefreshCardVisuals();
+    }
+
+    void RefreshCardVisuals()
+    {
+        Font idxFont = LocalizationManager.GetCurrentOsFont(16);
+        Font nameFont = LocalizationManager.GetCurrentOsFont(22);
+        int n = SkillLoadout.RemainingCount;
+        for (int i = 0; i < n; i++)
+        {
+            bool sel = i == selected;
+            cards[i].bg.color = sel ? new Color(Hot.r, Hot.g, Hot.b, 0.16f) : Fill;
+            if (cards[i].line != null)
+                cards[i].line.effectColor = sel ? Hot : new Color(Boom.r, Boom.g, Boom.b, 0.55f);
+            if (idxFont != null) cards[i].index.font = idxFont;
+            if (nameFont != null) cards[i].name.font = nameFont;
+            cards[i].index.color = sel ? Hot : Boom;
+            cards[i].name.color = sel ? Hot : Ink;
+        }
+    }
+
+    void RefreshHints()
+    {
+        Font f = LocalizationManager.GetCurrentOsFont(22);
+        string left = KeyGlyph("roteleft");
+        string right = KeyGlyph("roteright");
+        string switchTpl = LocalizationManager.GetText("SkillUse_HintSwitch");
+        if (string.IsNullOrEmpty(switchTpl) || switchTpl == "SkillUse_HintSwitch")
+            switchTpl = "按 {0}  {1}  键切换";
+        string confirmTpl = LocalizationManager.GetText("SkillUse_HintConfirm");
+        if (string.IsNullOrEmpty(confirmTpl) || confirmTpl == "SkillUse_HintConfirm")
+            confirmTpl = "选择好之后按 {0} 确认使用";
+
+        if (hintSwitch != null)
+        {
+            if (f != null) hintSwitch.font = f;
+            hintSwitch.text = string.Format(switchTpl, MarkKey(left), MarkKey(right));
+        }
+        if (hintConfirm != null)
+        {
+            if (f != null) hintConfirm.font = f;
+            hintConfirm.text = string.Format(confirmTpl, MarkKey("Enter"));
+        }
+    }
+
+    static string KeyGlyph(string action)
+    {
+        string saved = PlayerPrefs.GetString("KeyBind_" + action, "");
+        if (!string.IsNullOrEmpty(saved))
+            return saved;
+        KeyCode key = GameUtils.GetDefaultKeyForAction(action);
+        if (key == KeyCode.None)
+            key = action == "roteleft" ? KeyCode.LeftArrow : KeyCode.RightArrow;
+        return TextBlinkTMP.ToSymbol(key);
+    }
+
+    static string MarkKey(string glyph)
+    {
+        return "<color=#FFEB04><b><size=26>" + glyph + "</size></b></color>";
+    }
+
+    static bool PressedLeft()
+    {
+        return Input.GetKeyDown(KeyCode.LeftArrow)
+            || Input.GetKeyDown(GameUtils.GetKeyForAction("roteleft"))
+            || Input.GetKeyDown(GameUtils.GetKeyForAction("moveleft"));
+    }
+
+    static bool PressedRight()
+    {
+        return Input.GetKeyDown(KeyCode.RightArrow)
+            || Input.GetKeyDown(GameUtils.GetKeyForAction("roteright"))
+            || Input.GetKeyDown(GameUtils.GetKeyForAction("moveright"));
+    }
+
+    static void PlaySelectSfx()
+    {
+        try
+        {
+            if (MusicManager.Instance != null && MusicManager.Instance.musicMain != null)
+                MusicManager.Instance.musicMain.ButtonHoverMusicPaused();
+        }
+        catch { /* ignore */ }
+    }
+
+    static void PlayConfirmSfx()
+    {
+        try
+        {
+            if (MusicManager.Instance != null && MusicManager.Instance.musicMain != null)
+                MusicManager.Instance.musicMain.PlayKill2Mp3();
+        }
+        catch { /* ignore */ }
+    }
+
+    void RefreshHudVisible()
+    {
+        if (hudRoot == null) return;
+        bool show = IsGameplayContext()
+            && StatusContant.FLAG == 1
+            && !EndlessMode.Active
+            && SkillLoadout.MaxPicks > 0
+            && !SkillPickPageUi.IsVisible
+            && !FakeLoadingBarManager.IsBlockingGameplay;
+        if (hudRoot.activeSelf != show)
+            hudRoot.SetActive(show);
+        if (show)
+            RefreshHud();
+    }
+
+    void RefreshHud()
+    {
+        if (hudCount == null) return;
+        Font f = LocalizationManager.GetCurrentOsFont(28);
+        if (f != null) hudCount.font = f;
+        hudCount.text = SkillLoadout.RemainingCount.ToString();
+        hudCount.color = Hot;
+    }
+
+    void ShowEmptyToast()
+    {
+        EnsureEmptyToast();
+        if (emptyToastGroup == null || emptyToastText == null)
+            return;
+
+        string msg = LocalizationManager.GetText("SkillUse_NoneLeft");
+        if (string.IsNullOrEmpty(msg) || msg == "SkillUse_NoneLeft")
+            msg = "无技能可用";
+        emptyToastText.text = msg;
+        Font f = LocalizationManager.GetCurrentOsFont(28);
+        if (f == null)
+            f = Resources.GetBuiltinResource<Font>("Arial.ttf");
+        if (f != null)
+            emptyToastText.font = f;
+
+        if (emptyToastCo != null)
+            StopCoroutine(emptyToastCo);
+        emptyToastGroup.gameObject.SetActive(true);
+        emptyToastGroup.alpha = 1f;
+        try { MainManager.PlayDonotMp3(); } catch { /* donot.mp3 未就绪时仍出提示 */ }
+        emptyToastCo = StartCoroutine(FadeEmptyToast());
+    }
+
+    IEnumerator FadeEmptyToast()
+    {
+        float t = 0f;
+        while (t < 1f && emptyToastGroup != null)
+        {
+            t += Time.unscaledDeltaTime;
+            emptyToastGroup.alpha = Mathf.Clamp01(1f - t);
+            yield return null;
+        }
+        if (emptyToastGroup != null)
+        {
+            emptyToastGroup.alpha = 0f;
+            emptyToastGroup.gameObject.SetActive(false);
+        }
+        emptyToastCo = null;
+    }
+
+    void Build()
+    {
+        BuildHud();
+        BuildOverlay();
+        BuildEmptyToast();
+        hudRoot.SetActive(false);
+        overlayRoot.SetActive(false);
+    }
+
+    void EnsureEmptyToast()
+    {
+        if (emptyToastGroup != null && emptyToastText != null)
+            return;
+        BuildEmptyToast();
+    }
+
+    void BuildEmptyToast()
+    {
+        if (emptyToastGroup != null)
+        {
+            Transform canvasTf = emptyToastGroup.transform.parent;
+            if (canvasTf != null)
+                Destroy(canvasTf.gameObject);
+            emptyToastGroup = null;
+            emptyToastText = null;
+        }
+
+        var go = new GameObject("SkillEmptyToast", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler));
+        go.transform.SetParent(transform, false);
+        var canvas = go.GetComponent<Canvas>();
+        canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+        canvas.overrideSorting = true;
+        canvas.sortingOrder = OverlaySort + 20;
+        var scaler = go.GetComponent<CanvasScaler>();
+        scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+        scaler.referenceResolution = new Vector2(1920, 1080);
+        scaler.matchWidthOrHeight = 0.5f;
+
+        var card = new GameObject("Card", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(CanvasGroup));
+        card.transform.SetParent(go.transform, false);
+        Place(card.GetComponent<RectTransform>(), 0.5f, 0.5f, 0.5f, 0.5f, 0f, 180f, 460f, 96f);
+        var img = card.GetComponent<Image>();
+        img.sprite = GetWhiteSprite();
+        img.type = Image.Type.Simple;
+        img.color = new Color(0.06f, 0.08f, 0.16f, 0.94f);
+        img.raycastTarget = false;
+        var line = card.AddComponent<Outline>();
+        line.effectColor = new Color(0.45f, 0.92f, 1f, 1f);
+        line.effectDistance = new Vector2(2f, -2f);
+
+        emptyToastGroup = card.GetComponent<CanvasGroup>();
+        emptyToastGroup.alpha = 0f;
+        emptyToastGroup.blocksRaycasts = false;
+        emptyToastGroup.interactable = false;
+
+        emptyToastText = MakeText(card.transform, "T", 28, Color.white, TextAnchor.MiddleCenter);
+        Stretch(emptyToastText.rectTransform);
+        emptyToastText.fontStyle = FontStyle.Bold;
+        emptyToastText.text = "无技能可用";
+        var textOl = emptyToastText.gameObject.AddComponent<Outline>();
+        textOl.effectColor = new Color(0f, 0f, 0f, 0.7f);
+        textOl.effectDistance = new Vector2(1.4f, -1.4f);
+        card.SetActive(false);
+    }
+
+    static Sprite GetWhiteSprite()
+    {
+        if (whiteSprite != null)
+            return whiteSprite;
+        var tex = new Texture2D(1, 1, TextureFormat.RGBA32, false);
+        tex.SetPixel(0, 0, Color.white);
+        tex.Apply(false, true);
+        whiteSprite = Sprite.Create(tex, new Rect(0f, 0f, 1f, 1f), new Vector2(0.5f, 0.5f), 100f);
+        return whiteSprite;
+    }
+
+    void BuildHud()
+    {
+        var go = new GameObject("SkillRemainHud", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
+        go.transform.SetParent(transform, false);
+        hudCanvas = go.GetComponent<Canvas>();
+        hudCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
+        hudCanvas.sortingOrder = HudSort;
+        var scaler = go.GetComponent<CanvasScaler>();
+        scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+        scaler.referenceResolution = new Vector2(1920, 1080);
+        scaler.matchWidthOrHeight = 0.5f;
+
+        hudRoot = new GameObject("Hud", typeof(RectTransform));
+        hudRoot.transform.SetParent(go.transform, false);
+        var rt = hudRoot.GetComponent<RectTransform>();
+        rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0f, 0f);
+        rt.anchoredPosition = new Vector2(28f, 28f);
+        rt.sizeDelta = new Vector2(160f, 56f);
+
+        hudIcon = MakeImage(hudRoot.transform, "Icon", Boom);
+        var ir = hudIcon.rectTransform;
+        ir.anchorMin = ir.anchorMax = ir.pivot = new Vector2(0f, 0.5f);
+        ir.anchoredPosition = new Vector2(0f, 0f);
+        ir.sizeDelta = new Vector2(48f, 48f);
+        var iol = hudIcon.gameObject.AddComponent<Outline>();
+        iol.effectColor = Hot;
+        iol.effectDistance = new Vector2(1.4f, -1.4f);
+
+        var glyph = MakeText(hudIcon.transform, "G", 22, Hot, TextAnchor.MiddleCenter);
+        Stretch(glyph.rectTransform);
+        glyph.text = "S";
+        glyph.fontStyle = FontStyle.Bold;
+
+        hudCount = MakeText(hudRoot.transform, "N", 32, Hot, TextAnchor.MiddleLeft);
+        var nr = hudCount.rectTransform;
+        nr.anchorMin = new Vector2(0f, 0f);
+        nr.anchorMax = new Vector2(1f, 1f);
+        nr.offsetMin = new Vector2(58f, 0f);
+        nr.offsetMax = Vector2.zero;
+        hudCount.fontStyle = FontStyle.Bold;
+        hudCount.text = "0";
+    }
+
+    void BuildOverlay()
+    {
+        var go = new GameObject("SkillUseOverlay", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
+        go.transform.SetParent(transform, false);
+        overlayCanvas = go.GetComponent<Canvas>();
+        overlayCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
+        overlayCanvas.sortingOrder = OverlaySort;
+        var scaler = go.GetComponent<CanvasScaler>();
+        scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+        scaler.referenceResolution = new Vector2(1920, 1080);
+        scaler.matchWidthOrHeight = 0.5f;
+        overlayRoot = go;
+
+        var dimGo = new GameObject("Dim", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        dimGo.transform.SetParent(go.transform, false);
+        Stretch(dimGo.GetComponent<RectTransform>());
+        var dim = dimGo.GetComponent<Image>();
+        dim.color = Dim;
+        dim.raycastTarget = true;
+
+        rowRt = new GameObject("Row", typeof(RectTransform)).GetComponent<RectTransform>();
+        rowRt.SetParent(go.transform, false);
+        rowRt.anchorMin = rowRt.anchorMax = rowRt.pivot = new Vector2(0.5f, 0.5f);
+        rowRt.anchoredPosition = new Vector2(0f, 36f);
+        rowRt.sizeDelta = new Vector2(CardW, CardH);
+
+        for (int i = 0; i < cards.Length; i++)
+            cards[i] = MakeCard(rowRt, i);
+
+        hintSwitch = MakeText(go.transform, "HintSwitch", 22, Muted, TextAnchor.MiddleCenter);
+        Place(hintSwitch.rectTransform, 0.5f, 0.5f, 0.5f, 0.5f, 0f, -58f, 900f, 32f);
+        hintSwitch.supportRichText = true;
+        hintSwitch.horizontalOverflow = HorizontalWrapMode.Overflow;
+
+        hintConfirm = MakeText(go.transform, "HintConfirm", 22, Muted, TextAnchor.MiddleCenter);
+        Place(hintConfirm.rectTransform, 0.5f, 0.5f, 0.5f, 0.5f, 0f, -90f, 900f, 32f);
+        hintConfirm.supportRichText = true;
+        hintConfirm.horizontalOverflow = HorizontalWrapMode.Overflow;
+    }
+
+    CardUi MakeCard(Transform parent, int i)
+    {
+        var go = new GameObject("Card" + i, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        go.transform.SetParent(parent, false);
+        var rt = go.GetComponent<RectTransform>();
+        rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0.5f, 0.5f);
+        rt.sizeDelta = new Vector2(CardW, CardH);
+        var bg = go.GetComponent<Image>();
+        bg.color = Fill;
+        bg.raycastTarget = false;
+        var line = go.AddComponent<Outline>();
+        line.effectColor = Boom;
+        line.effectDistance = new Vector2(1.6f, -1.6f);
+
+        var idx = MakeText(go.transform, "No", 16, Boom, TextAnchor.UpperLeft);
+        Place(idx.rectTransform, 0f, 1f, 0f, 1f, 12f, -10f, 80f, 24f);
+        var name = MakeText(go.transform, "Name", 22, Ink, TextAnchor.MiddleCenter);
+        Place(name.rectTransform, 0.5f, 0.5f, 0.5f, 0.5f, 0f, -8f, CardW - 20f, CardH - 40f);
+        name.fontStyle = FontStyle.Bold;
+        name.horizontalOverflow = HorizontalWrapMode.Wrap;
+        name.verticalOverflow = VerticalWrapMode.Overflow;
+        return new CardUi { go = go, bg = bg, line = line, index = idx, name = name };
+    }
+
+    static Image MakeImage(Transform parent, string name, Color color)
+    {
+        var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        go.transform.SetParent(parent, false);
+        var img = go.GetComponent<Image>();
+        img.color = color;
+        img.raycastTarget = false;
+        return img;
+    }
+
+    static Text MakeText(Transform parent, string name, int size, Color color, TextAnchor align)
+    {
+        var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
+        go.transform.SetParent(parent, false);
+        var t = go.GetComponent<Text>();
+        t.font = LocalizationManager.GetCurrentOsFont(size);
+        t.fontSize = size;
+        t.color = color;
+        t.alignment = align;
+        t.raycastTarget = false;
+        t.horizontalOverflow = HorizontalWrapMode.Overflow;
+        t.verticalOverflow = VerticalWrapMode.Overflow;
+        return t;
+    }
+
+    static void Stretch(RectTransform rt)
+    {
+        rt.anchorMin = Vector2.zero;
+        rt.anchorMax = Vector2.one;
+        rt.offsetMin = Vector2.zero;
+        rt.offsetMax = Vector2.zero;
+    }
+
+    static void Place(RectTransform rt, float ax, float ay, float px, float py, float x, float y, float w, float h)
+    {
+        rt.anchorMin = new Vector2(ax, ay);
+        rt.anchorMax = new Vector2(ax, ay);
+        rt.pivot = new Vector2(px, py);
+        rt.anchoredPosition = new Vector2(x, y);
+        rt.sizeDelta = new Vector2(w, h);
+    }
+}

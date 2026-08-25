@@ -247,6 +247,15 @@ public class HtmlStyleLevelSelect : MonoBehaviour
             : ChapterTipEn[i];
     }
 
+    static string SkillCarryLine(int levelId)
+    {
+        int n = SkillLoadout.GetMaxPicksForLevel(levelId);
+        string t = L("Select_SkillCarry", n);
+        if (IsMissingLoc(t, "Select_SkillCarry"))
+            t = string.Format("本关卡可携带技能：{0} 个", n);
+        return t;
+    }
+
     static string ChapterNoLabel(int i)
     {
         i = Mathf.Clamp(i, 0, ChapterCount - 1);
@@ -1331,10 +1340,9 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         if (levelChapterTmp != null) levelChapterTmp.text = ChapterTitle(chapterIndex);
         if (levelTipTmp != null)
         {
-            if (st == "full")
-                levelTipTmp.text = L("Info_MengCeng_1");
-            else
-                levelTipTmp.text = ChapterTip(chapterIndex);
+            string carry = SkillCarryLine(id);
+            string tip = st == "full" ? L("Info_MengCeng_1") : ChapterTip(chapterIndex);
+            levelTipTmp.text = $"<color=#{ColorUtility.ToHtmlStringRGB(Hot)}>{carry}</color>\n{tip}";
         }
         if (levelStatusTmp != null)
         {

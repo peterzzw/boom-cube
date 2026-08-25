@@ -143,7 +143,14 @@ public class SkillManager: MonoBehaviour
     }
     void Update()
     {
+        if (skillPanel == null || !skillPanel.activeInHierarchy)
+            return;
+        if (SkillUseOverlayUi.IsOpen)
+            return;
+        if (itemGroups == null || itemGroups.Length == 0)
+            return;
         Dictionary<int, int> skillCounts = StatusContant.skillCounts;
+        if (skillCounts == null) return;
         // 监听 Tab 键
         if (Input.GetKeyDown(KeyCode.Tab))
         {

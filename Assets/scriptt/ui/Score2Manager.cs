@@ -31,6 +31,7 @@ public class Score2Manager : MonoBehaviour
         displayScore = 0;
         targetScore = 0;
         LevelClearPass.Reset();
+        SkillLoadout.CommitForPlay();
         UpdateScoreUI();
         ClearFogScatterVideo.ResetProgress();
         GameUtils.ApplyLandingBounceFromScore(PlayerController.Instance);

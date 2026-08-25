@@ -397,9 +397,31 @@ public class MusicMain : MonoBehaviour,MusicInterface
             PlaySfx(uiClickClip, 0.95f);
     }
 
+    /// <summary>暂停（AudioListener.pause）时仍可播的菜单悬停音。</summary>
+    public void ButtonHoverMusicPaused()
+    {
+        EnsureUiMenuClips();
+        AudioClip clip = uiHoverClip;
+        if (clip == null)
+        {
+            MitBitSfxRuntime.EnsureLoaded();
+            clip = MitBitSfxRuntime.Ui != null ? MitBitSfxRuntime.Ui : MitBitSfxRuntime.Move;
+        }
+        PlayVictoryUiSfx(clip, 0.9f);
+    }
+
+    /// <summary>暂停时仍可播的菜单点击音。</summary>
+    public void ButtonClickMusicPaused()
+    {
+        EnsureUiMenuClips();
+        if (uiClickClip != null)
+            PlayVictoryUiSfx(uiClickClip, 0.95f);
+    }
+
     AudioClip uiHoverClip;
     AudioClip uiClickClip;
     AudioClip donotMp3Clip;
+    AudioClip kill2Mp3Clip;
 
     void EnsureUiMenuClips()
     {
@@ -450,6 +472,15 @@ public class MusicMain : MonoBehaviour,MusicInterface
             PlaySfx(donotMp3Clip, 1f);
         else
             donotMusic();
+    }
+
+    /// <summary>确认使用技能：播放 music/main/kill2.mp3（暂停时也能响）。</summary>
+    public void PlayKill2Mp3()
+    {
+        if (kill2Mp3Clip == null)
+            kill2Mp3Clip = Resources.Load<AudioClip>("Sfx/ui/kill2");
+        if (kill2Mp3Clip != null)
+            PlayVictoryUiSfx(kill2Mp3Clip, 1f);
     }
     public void speedDownMusic(){
         MitBitSfxRuntime.EnsureLoaded();

@@ -1,16 +1,19 @@
 using UnityEngine;
 
 /// <summary>
-/// 按「消除次数」通关：每次消除 +1。第二关默认 20 次。
-/// 得分仍走 n×m 规则，只用于下方面板与视频进度，不作为这类关的通关条件。
+/// 按「消除次数」通关：每次消除 +1。第一章/第二章默认 20 次（第 10 关 20）。
+/// 得分仍走 n×m 规则，只用于下方面板与视频进度，不作为通关条件。
+/// 第三章限时+得分关除外。
 /// </summary>
 public static class LevelClearPass
 {
+    public const int DefaultTarget = 20;
+
     static int count;
 
     public static int Count => count;
 
-    /// <summary>本关是否靠消除次数通关（配了 clearTarget，或第二关默认 20）。</summary>
+    /// <summary>本关是否靠消除次数通关。</summary>
     public static bool UsesClearPassVictory
     {
         get
@@ -25,12 +28,14 @@ public static class LevelClearPass
         }
     }
 
-    /// <summary>走消除次数通关时，得分只累加、不触发通关。</summary>
+    /// <summary>走消除次数通关时，得分 / 能量满格都不触发通关。</summary>
     public static bool BlocksScoreVictory => UsesClearPassVictory;
 
     public static int GetTarget()
     {
         if (EndlessMode.Active)
+            return 0;
+        if (ChapterUtil.IsChapter3 && !Chapter3TimedClearMode.UsesClearCountVictory)
             return 0;
 
         var p = StatusContant.levelConfig?.difficultyObject?.paramsData;
@@ -40,10 +45,10 @@ public static class LevelClearPass
         int levelId = StatusContant.levelConfig != null
             ? StatusContant.levelConfig.levelId
             : StatusContant.levelIndex;
-        if (levelId == 2)
+        if (levelId == 10)
             return 20;
 
-        return 0;
+        return DefaultTarget;
     }
 
     public static void Reset()

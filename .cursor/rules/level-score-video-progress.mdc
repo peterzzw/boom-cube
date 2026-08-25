@@ -5,7 +5,9 @@ alwaysApply: true
 
 # Level Score → Background Video Progress
 
-每一关有独立 **目标总分**（`DifficultyParams.targetScore` / 关卡 JSON `paramsData.targetScore`）。
+**通关看消除次数**（`clearTarget`，每次消除 +1）。第一章/第二章默认 20 次；第 10 关 20 次。左上角上框显示 `已消除/目标`。得分不触发通关。
+
+每一关另有独立 **目标总分**（`DifficultyParams.targetScore` / 关卡 JSON `paramsData.targetScore`），只驱动背景视频，不是过关条件。
 
 玩家每次消除得分不固定。系统用：
 
@@ -65,8 +67,9 @@ alwaysApply: true
 
 ## 注意
 
+- 通关看 `clearTarget`（消除次数），不要改回用目标分通关（第一章/第二章）。
 - 不要改回「每次消除 +1s」额度制。
-- 未配置 `targetScore`（≤0）时，回退为 `sum(segmentCounts) * 10`。
+- 未配置 `targetScore`（≤0）时，回退为 `sum(segmentCounts) * 10`（仅视频进度）。
 - 雾林视频仅在 `LevelAtmosphereGate` 开启的关卡生效；经典 house4 关不受影响。
-- 调目标分优先改关卡 JSON，勿写死在场景里。
-- 第 6–10 关若尚未进 pack，新建关卡 JSON 时按上表填 `targetScore`。
+- 调过关次数改 JSON 的 `clearTarget`；调视频节奏改 `targetScore`。
+- 第 6–10 关若尚未进 pack，新建关卡 JSON 时按上表填 `targetScore`，并设 `clearTarget`（第 10 关 20）。

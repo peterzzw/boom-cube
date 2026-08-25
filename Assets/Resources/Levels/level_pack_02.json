@@ -11,6 +11,7 @@
         "description": "极限节奏，挑战极大",
         "paramsData": {
           "targetScore": 220,
+          "clearTarget": 20,
           "highCountdownDuration": [
             30,
             30,
@@ -73,6 +74,7 @@
         "description": "极限节奏，挑战极大",
         "paramsData": {
           "targetScore": 400,
+          "clearTarget": 20,
           "highCountdownDuration": [
             30,
             30,
@@ -135,6 +137,7 @@
         "description": "极限节奏，挑战极大",
         "paramsData": {
           "targetScore": 600,
+          "clearTarget": 20,
           "highCountdownDuration": [
             30,
             30,
