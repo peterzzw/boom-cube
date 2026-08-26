@@ -27,6 +27,12 @@ public static class MitBitSfxRuntime
     public static AudioClip CollapseQuake { get; private set; }
     public static AudioClip CollapseFall { get; private set; }
     public static AudioClip WaterScaleDrum { get; private set; }
+    public static AudioClip ScoreFlyWhoosh { get; private set; }
+    public static AudioClip ScoreFlyPlus { get; private set; }
+    public static AudioClip ScoreFlyRoll { get; private set; }
+    public static AudioClip ScoreFlyPunch { get; private set; }
+    public static AudioClip ScoreFlyDrop { get; private set; }
+    public static AudioClip AchievementStamp { get; private set; }
 
     public static void EnsureLoaded()
     {
@@ -34,7 +40,10 @@ public static class MitBitSfxRuntime
             && FrostFlash != null && CubeBurst != null
             && CollapseQuake != null && CollapseFall != null
             && CountdownTick != null && CountdownGo != null
-            && WaterScaleDrum != null)
+            && WaterScaleDrum != null
+            && ScoreFlyWhoosh != null && ScoreFlyPlus != null
+            && ScoreFlyRoll != null && ScoreFlyPunch != null
+            && ScoreFlyDrop != null && AchievementStamp != null)
             return;
 
         if (!ready)
@@ -74,6 +83,18 @@ public static class MitBitSfxRuntime
             CollapseFall = Gen(MitBitSfxGen.Kind.CollapseFall, "collapse_fall");
         if (WaterScaleDrum == null)
             WaterScaleDrum = Gen(MitBitSfxGen.Kind.WaterScaleDrum, "water_scale_drum");
+        if (ScoreFlyWhoosh == null)
+            ScoreFlyWhoosh = Gen(MitBitSfxGen.Kind.ScoreFlyWhoosh, "score_fly_whoosh");
+        if (ScoreFlyPlus == null)
+            ScoreFlyPlus = Gen(MitBitSfxGen.Kind.ScoreFlyPlus, "score_fly_plus");
+        if (ScoreFlyRoll == null)
+            ScoreFlyRoll = Gen(MitBitSfxGen.Kind.ScoreFlyRoll, "score_fly_roll");
+        if (ScoreFlyPunch == null)
+            ScoreFlyPunch = Gen(MitBitSfxGen.Kind.ScoreFlyPunch, "score_fly_punch");
+        if (ScoreFlyDrop == null)
+            ScoreFlyDrop = Gen(MitBitSfxGen.Kind.ScoreFlyDrop, "score_fly_drop");
+        if (AchievementStamp == null)
+            AchievementStamp = Gen(MitBitSfxGen.Kind.AchievementStamp, "achievement_stamp");
         ready = true;
     }
 
@@ -90,6 +111,12 @@ public static class MitBitSfxRuntime
         CountdownTick = null;
         CountdownGo = null;
         WaterScaleDrum = null;
+        ScoreFlyWhoosh = null;
+        ScoreFlyPlus = null;
+        ScoreFlyRoll = null;
+        ScoreFlyPunch = null;
+        ScoreFlyDrop = null;
+        AchievementStamp = null;
         EnsureLoaded();
     }
 

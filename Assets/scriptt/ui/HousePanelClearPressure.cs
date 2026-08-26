@@ -15,7 +15,6 @@ public class HousePanelClearPressure : MonoBehaviour
     public const float FadeSeconds = 30f;
     const string TweenId = "HousePanelClearPressure";
     const string UrgentTweenId = "HousePanelPressureUrgent";
-    const string FontResourcePath = "Fonts/AlibabaPuHuiTi-3-55-Regular SDF";
     const float RingSize = 72f;
     const float RingGapFromScore = 14f;
 
@@ -585,9 +584,7 @@ public class HousePanelClearPressure : MonoBehaviour
 
     static TMP_FontAsset ResolveFont()
     {
-        var font = Resources.Load<TMP_FontAsset>(FontResourcePath);
-        if (font != null) return font;
-        return TMP_Settings.defaultFontAsset;
+        return UiNumberFont.GetTmp() ?? TMP_Settings.defaultFontAsset;
     }
 
     void ShowRingUi(float fill, bool numberVisible, int number)

@@ -30,6 +30,7 @@ public class Score2Manager : MonoBehaviour
 
         displayScore = 0;
         targetScore = 0;
+        CubeParticleBurstFx.ResetVictoryBurst();
         LevelClearPass.Reset();
         SkillLoadout.CommitForPlay();
         UpdateScoreUI();
@@ -46,13 +47,22 @@ public class Score2Manager : MonoBehaviour
     /// <summary>已结算累计分（钳制在过关分内）。</summary>
     public int LogicalScore => targetScore;
 
-    public void AddScore(int value)
+    /// <summary>通关爆炸剩余块：FLAG 已锁仍要加分；HUD 用独立时间，避免卡在暂停上。</summary>
+    public void AddScore(int value, bool allowDuringVictory = false, bool animate = true)
     {
         if (value == 0) return;
-        if (StatusContant.FLAG == 2 || StatusContant.UPDATEFLAG == 2)
-            return;
         if (Level1.IsTutorialFlowActive || Level1.IsClearTutorialRunning)
             return;
+        if (!allowDuringVictory && (StatusContant.FLAG == 2 || StatusContant.UPDATEFLAG == 2))
+            return;
+
+        if (allowDuringVictory)
+        {
+            targetScore += value;
+            if (animate)
+                AnimateDisplayTo(targetScore, unscaled: true, duration: 0.85f);
+            return;
+        }
 
         // 无限模式：只累加，不封顶、不通关
         if (EndlessMode.Active)
@@ -97,37 +107,51 @@ public class Score2Manager : MonoBehaviour
         GameUtils.ApplyLandingBounceFromScore(PlayerController.Instance);
     }
 
-    void AnimateDisplayTo(int endScore)
+    /// <summary>飞分前把 HUD 钉到已结算总分，避免还在 tween 时读到半截。</summary>
+    public void SnapDisplayToLogical()
+    {
+        if (scoreTween != null && scoreTween.IsActive())
+            scoreTween.Kill();
+        displayScore = targetScore;
+        UpdateScoreUI();
+    }
+
+    void AnimateDisplayTo(int endScore, bool unscaled = false, float duration = -1f)
     {
         if (scoreTween != null && scoreTween.IsActive())
             scoreTween.Kill();
 
+        float dur = duration > 0f ? duration : animDuration;
         int startScore = displayScore;
         scoreTween = DOTween.To(() => startScore, x =>
             {
                 displayScore = x;
                 UpdateScoreUI();
-            }, endScore, animDuration)
+            }, endScore, dur)
             .SetEase(ease)
             .OnComplete(() =>
             {
                 displayScore = endScore;
                 UpdateScoreUI();
             });
+        if (unscaled)
+            scoreTween.SetUpdate(true);
 
-        PulseScoreText();
+        PulseScoreText(unscaled);
     }
 
-    void PulseScoreText()
+    void PulseScoreText(bool unscaled = false)
     {
         if (!HasScoreText()) return;
-        scoreText.transform
+        Tween t = scoreText.transform
             .DOScale(1.2f, 0.1f)
             .OnComplete(() =>
             {
                 if (HasScoreText())
-                    scoreText.transform.DOScale(1f, 0.1f);
+                    scoreText.transform.DOScale(1f, 0.1f).SetUpdate(unscaled);
             });
+        if (unscaled)
+            t.SetUpdate(true);
     }
 
     void TriggerGoalVictory(int goal)
@@ -169,7 +193,10 @@ public class Score2Manager : MonoBehaviour
             shown = goal;
 
         if (HasScoreText())
+        {
+            UiNumberFont.Apply(scoreText);
             scoreText.text = shown.ToString();
+        }
 
         LevelScorePanel.EnsureVisible();
         LevelScorePanel.Instance?.Refresh();

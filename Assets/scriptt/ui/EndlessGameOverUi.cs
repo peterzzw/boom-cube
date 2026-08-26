@@ -126,9 +126,9 @@ public class EndlessGameOverUi : MonoBehaviour
     {
         SetLabel(titleLabel, L("Endless_GameOver_Title", "游戏结束"), new Color(1f, 0.94f, 0.35f), 56, FontStyle.Bold);
         SetLabel(scoreLabel, L("Endless_GameOver_ScoreLabel", "得分"), new Color(0.65f, 0.75f, 0.85f), 22, FontStyle.Normal);
-        SetLabel(scoreValue, totalScore.ToString(), new Color(0.15f, 0.95f, 1f), 44, FontStyle.Bold);
+        SetLabel(scoreValue, totalScore.ToString(), new Color(0.15f, 0.95f, 1f), 44, FontStyle.Bold, numbers: true);
         SetLabel(timeLabel, L("Endless_GameOver_TimeLabel", "时长"), new Color(0.65f, 0.75f, 0.85f), 22, FontStyle.Normal);
-        SetLabel(timeValue, FormatDuration(durationSeconds), new Color(1f, 0.85f, 0.25f), 40, FontStyle.Bold);
+        SetLabel(timeValue, FormatDuration(durationSeconds), new Color(1f, 0.85f, 0.25f), 40, FontStyle.Bold, numbers: true);
 
         string retry = L("Endless_GameOver_Retry", "再来一局");
         string home = L("Endless_GameOver_Home", "主页");
@@ -148,10 +148,13 @@ public class EndlessGameOverUi : MonoBehaviour
         catch (System.Exception e) { Debug.LogWarning("[EndlessGameOverUi] UploadScore: " + e.Message); }
     }
 
-    static void SetLabel(Text label, string text, Color color, int size, FontStyle style)
+    static void SetLabel(Text label, string text, Color color, int size, FontStyle style, bool numbers = false)
     {
         if (label == null) return;
-        label.font = ResolveOsFont();
+        if (numbers)
+            UiNumberFont.Apply(label);
+        else
+            label.font = ResolveOsFont();
         label.text = text ?? "";
         label.color = color;
         label.fontSize = size;

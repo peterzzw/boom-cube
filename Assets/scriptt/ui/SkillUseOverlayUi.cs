@@ -260,7 +260,6 @@ public class SkillUseOverlayUi : MonoBehaviour
 
     void RefreshCardVisuals()
     {
-        Font idxFont = LocalizationManager.GetCurrentOsFont(16);
         Font nameFont = LocalizationManager.GetCurrentOsFont(22);
         int n = SkillLoadout.RemainingCount;
         for (int i = 0; i < n; i++)
@@ -269,7 +268,7 @@ public class SkillUseOverlayUi : MonoBehaviour
             cards[i].bg.color = sel ? new Color(Hot.r, Hot.g, Hot.b, 0.16f) : Fill;
             if (cards[i].line != null)
                 cards[i].line.effectColor = sel ? Hot : new Color(Boom.r, Boom.g, Boom.b, 0.55f);
-            if (idxFont != null) cards[i].index.font = idxFont;
+            UiNumberFont.Apply(cards[i].index);
             if (nameFont != null) cards[i].name.font = nameFont;
             cards[i].index.color = sel ? Hot : Boom;
             cards[i].name.color = sel ? Hot : Ink;

@@ -13,7 +13,17 @@ public static class PlayerShaderUtil
     static void Warmup()
     {
         QualitySettings.masterTextureLimit = 0;
+        CapMsaaForHighRes();
         GetUrpLit();
+    }
+
+    /// <summary>4K + 8x MSAA 会 E_OUTOFMEMORY；高分辨率把抗锯齿压到 2x。</summary>
+    static void CapMsaaForHighRes()
+    {
+        int pixels = Mathf.Max(8, Screen.width) * Mathf.Max(8, Screen.height);
+        int maxAa = pixels >= 3840 * 2000 ? 2 : QualitySettings.antiAliasing;
+        if (QualitySettings.antiAliasing > maxAa)
+            QualitySettings.antiAliasing = maxAa;
     }
 
     public static Shader GetUrpLit()

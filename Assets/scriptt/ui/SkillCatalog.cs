@@ -42,6 +42,15 @@ public static class SkillCatalog
         return t;
     }
 
+    /// <summary>进关携带费用：技能 1 / 2 / 10 为 10 / 20 / 30，其余免费。</summary>
+    public static int GetUseCost(int index)
+    {
+        if (index == 0) return 10;
+        if (index == 1) return 20;
+        if (index == 9) return 30;
+        return 0;
+    }
+
     public static bool IsOwned(int index)
     {
         if (index < 0 || index >= Count) return false;

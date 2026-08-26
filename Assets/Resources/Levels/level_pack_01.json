@@ -1324,7 +1324,7 @@
         "description": "极限节奏，挑战极大",
         "paramsData": {
           "targetScore": 800,
-          "clearTarget": 20,
+          "clearTarget": 1,
           "highCountdownDuration": [
             10,
             10,

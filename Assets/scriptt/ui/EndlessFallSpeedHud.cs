@@ -295,6 +295,7 @@ public class EndlessFallSpeedHud : MonoBehaviour
         label.alignment = TextAnchor.MiddleLeft;
 
         value = CreateLabel(row.transform, "Value", 17, Cyan);
+        UiNumberFont.Apply(value);
         var valueRt = value.rectTransform;
         valueRt.anchorMin = new Vector2(0.55f, 0.55f);
         valueRt.anchorMax = new Vector2(1f, 1f);

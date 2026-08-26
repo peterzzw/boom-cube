@@ -254,7 +254,7 @@ public class SkillListPageUi : MonoBehaviour
     void CloseToMain()
     {
         SetVisible(false);
-        HtmlStyleHomeMenu.Instance?.ShowMainMenuButtons();
+        HtmlStyleHomeMenu.Instance?.ShowAchRankSelect();
     }
 
     void SetVisible(bool on)

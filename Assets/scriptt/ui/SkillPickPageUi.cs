@@ -70,6 +70,16 @@ public class SkillPickPageUi : MonoBehaviour
     Text backLabel;
     Text toastText;
     CanvasGroup toastGroup;
+    GameObject payDlg;
+    Text payTitle;
+    Text payTotalCaption;
+    Text payTotalValue;
+    Text payDeductCaption;
+    Text payDeductValue;
+    Text payEnterLabel;
+    Text payCancelLabel;
+    Image payTotalIcon;
+    Image payDeductIcon;
     readonly CellUi[] leftCells = new CellUi[SkillCatalog.Count];
     readonly SlotUi[] rightSlots = new SlotUi[SkillLoadout.MaxPicksCap];
     Action onConfirm;
@@ -83,8 +93,9 @@ public class SkillPickPageUi : MonoBehaviour
         public Image bg;
         public Outline line;
         public Image badge;
-        public Text index;
         public Text name;
+        public Image costIcon;
+        public Text costLabel;
         public Button btn;
     }
 
@@ -92,8 +103,9 @@ public class SkillPickPageUi : MonoBehaviour
     {
         public Image bg;
         public Outline line;
-        public Text index;
         public Text name;
+        public Image costIcon;
+        public Text costLabel;
         public Button deleteBtn;
         public Text deleteLabel;
     }
@@ -143,6 +155,11 @@ public class SkillPickPageUi : MonoBehaviour
         if (Input.GetKeyDown(KeyCode.Escape))
         {
             UiButtonClickSfx.PlayClick();
+            if (payDlg != null && payDlg.activeSelf)
+            {
+                HidePayDlg();
+                return;
+            }
             Cancel();
         }
     }
@@ -202,6 +219,7 @@ public class SkillPickPageUi : MonoBehaviour
             if (mid != null) backLabel.font = mid;
             backLabel.text = Loc("Button_Back", "返回");
         }
+        RefreshPayDlgTexts();
         RefreshLeft();
         RefreshRight();
         RefreshPreview();
@@ -209,7 +227,6 @@ public class SkillPickPageUi : MonoBehaviour
 
     void RefreshLeft()
     {
-        Font idxFont = LocalizationManager.GetCurrentOsFont(12);
         Font nameFont = LocalizationManager.GetCurrentOsFont(18);
         int ownedCount = 0;
         for (int i = 0; i < SkillCatalog.Count; i++)
@@ -227,18 +244,13 @@ public class SkillPickPageUi : MonoBehaviour
                 c.badge.sprite = owned ? GetShieldSprite() : GetForbidSprite();
                 c.badge.color = Color.white;
             }
-            if (c.index != null)
-            {
-                if (idxFont != null) c.index.font = idxFont;
-                c.index.text = (i + 1).ToString("00");
-                c.index.color = owned ? new Color(Boom.r, Boom.g, Boom.b, 0.7f) : Locked;
-            }
             if (c.name != null)
             {
                 if (nameFont != null) c.name.font = nameFont;
                 c.name.text = SkillCatalog.GetName(i);
                 c.name.color = owned ? Hot : Locked;
             }
+            BindCost(c.costIcon, c.costLabel, SkillCatalog.GetUseCost(i));
         }
         if (ownedHint != null)
         {
@@ -251,12 +263,11 @@ public class SkillPickPageUi : MonoBehaviour
 
     void RefreshRight()
     {
-        Font idxFont = LocalizationManager.GetCurrentOsFont(16);
         Font nameFont = LocalizationManager.GetCurrentOsFont(16);
         Font delFont = LocalizationManager.GetCurrentOsFont(14);
         if (countText != null)
         {
-            if (idxFont != null) countText.font = idxFont;
+            UiNumberFont.Apply(countText);
             countText.text = SkillLoadout.Count + " / " + SkillLoadout.MaxPicks;
             countText.color = Hot;
         }
@@ -269,12 +280,6 @@ public class SkillPickPageUi : MonoBehaviour
             s.bg.color = filled ? SlotFill : SlotEmptyFill;
             if (s.line != null)
                 s.line.effectColor = filled ? SlotLine : SlotEmptyLine;
-            if (s.index != null)
-            {
-                if (idxFont != null) s.index.font = idxFont;
-                s.index.text = "0" + (i + 1);
-                s.index.color = Hot;
-            }
             if (s.name != null)
             {
                 if (nameFont != null) s.name.font = nameFont;
@@ -289,6 +294,7 @@ public class SkillPickPageUi : MonoBehaviour
                     s.name.color = Muted;
                 }
             }
+            BindCost(s.costIcon, s.costLabel, filled ? SkillCatalog.GetUseCost(SkillLoadout.Picks[i]) : 0);
             if (s.deleteBtn != null)
                 s.deleteBtn.gameObject.SetActive(filled);
             if (s.deleteLabel != null)
@@ -382,11 +388,103 @@ public class SkillPickPageUi : MonoBehaviour
             return;
         }
         UiButtonClickSfx.PlayClick();
+        ShowPayDlg();
+    }
+
+    void ShowPayDlg()
+    {
+        if (payDlg == null) return;
+        RefreshPayDlgTexts();
+        payDlg.SetActive(true);
+    }
+
+    void HidePayDlg()
+    {
+        if (payDlg != null)
+            payDlg.SetActive(false);
+    }
+
+    void EnterAfterPay()
+    {
+        int cost = SkillLoadout.GetSelectedCost();
+        if (!GoldWallet.TrySpend(cost))
+        {
+            Ping(Loc("SkillPick_ToastNoGold", "金币不足"));
+            return;
+        }
+        UiButtonClickSfx.PlayClick();
+        HidePayDlg();
         var cb = onConfirm;
         onConfirm = null;
         onCancel = null;
         SetVisible(false);
         cb?.Invoke();
+    }
+
+    void RefreshPayDlgTexts()
+    {
+        Font titleFont = LocalizationManager.GetCurrentOsFont(28);
+        Font bodyFont = LocalizationManager.GetCurrentOsFont(20);
+        Font btnFont = LocalizationManager.GetCurrentOsFont(18);
+        int total = GoldWallet.Get();
+        int cost = SkillLoadout.GetSelectedCost();
+        if (payTitle != null)
+        {
+            if (titleFont != null) payTitle.font = titleFont;
+            payTitle.text = Loc("SkillPick_PayTitle", "确认出发");
+        }
+        if (payTotalCaption != null)
+        {
+            if (bodyFont != null) payTotalCaption.font = bodyFont;
+            payTotalCaption.text = Loc("SkillPick_TotalGold", "总金币");
+        }
+        if (payTotalValue != null)
+        {
+            UiNumberFont.Apply(payTotalValue);
+            payTotalValue.text = total.ToString();
+        }
+        if (payDeductCaption != null)
+        {
+            if (bodyFont != null) payDeductCaption.font = bodyFont;
+            payDeductCaption.text = Loc("SkillPick_DeductGold", "当前扣除金币");
+        }
+        if (payDeductValue != null)
+        {
+            UiNumberFont.Apply(payDeductValue);
+            payDeductValue.text = "-" + cost;
+            payDeductValue.color = cost > total ? new Color(1f, 0.42f, 0.42f, 1f) : Hot;
+        }
+        if (payEnterLabel != null)
+        {
+            if (btnFont != null) payEnterLabel.font = btnFont;
+            payEnterLabel.text = Loc("SkillPick_Enter", "确认进入");
+        }
+        if (payCancelLabel != null)
+        {
+            if (btnFont != null) payCancelLabel.font = btnFont;
+            payCancelLabel.text = Loc("SkillPick_DlgCancel", "取消");
+        }
+        Sprite coin = GoldWallet.GetCoinSprite();
+        if (payTotalIcon != null)
+        {
+            payTotalIcon.sprite = coin;
+            payTotalIcon.enabled = coin != null;
+        }
+        if (payDeductIcon != null)
+        {
+            payDeductIcon.sprite = coin;
+            payDeductIcon.enabled = coin != null;
+        }
+        RebuildPayRow(payTotalCaption);
+        RebuildPayRow(payDeductCaption);
+    }
+
+    static void RebuildPayRow(Text t)
+    {
+        if (t == null || t.transform.parent == null) return;
+        var row = t.transform.parent as RectTransform;
+        if (row != null)
+            LayoutRebuilder.ForceRebuildLayoutImmediate(row);
     }
 
     void Cancel()
@@ -482,6 +580,8 @@ public class SkillPickPageUi : MonoBehaviour
         backLabel = MakeGhost(board.transform, "Back", Boom, 1f, 0f, 1f, 0f, -(BtnW + BtnGap), 0f, BtnW, BtnH, Cancel);
         confirmLabel = MakeHot(board.transform, "Go", 1f, 0f, 1f, 0f, 0f, 0f, BtnW, BtnH, Confirm);
 
+        BuildPayDlg(root.transform);
+
         var toast = new GameObject("Toast", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(CanvasGroup));
         toast.transform.SetParent(root.transform, false);
         Stretch(toast.GetComponent<RectTransform>());
@@ -506,6 +606,149 @@ public class SkillPickPageUi : MonoBehaviour
         toastText = UiText(card.transform, "T", 22, Ink, TextAnchor.MiddleCenter);
         Stretch(toastText.rectTransform);
         toastText.horizontalOverflow = HorizontalWrapMode.Wrap;
+    }
+
+    void BuildPayDlg(Transform parent)
+    {
+        payDlg = new GameObject("PayDlg", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        payDlg.transform.SetParent(parent, false);
+        Stretch(payDlg.GetComponent<RectTransform>());
+        var dim = payDlg.GetComponent<Image>();
+        dim.color = new Color(0.008f, 0.016f, 0.039f, 0.78f);
+        dim.raycastTarget = true;
+
+        var card = new GameObject("Card", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        card.transform.SetParent(payDlg.transform, false);
+        Place(card.GetComponent<RectTransform>(), 0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, 640f, 320f);
+        var cardImg = card.GetComponent<Image>();
+        cardImg.color = new Color(0.016f, 0.039f, 0.071f, 0.98f);
+        cardImg.raycastTarget = true;
+        var cardOl = card.AddComponent<Outline>();
+        cardOl.effectColor = new Color(Boom.r, Boom.g, Boom.b, 0.55f);
+        cardOl.effectDistance = new Vector2(1.6f, -1.6f);
+
+        payTitle = UiText(card.transform, "Title", 28, Ink, TextAnchor.MiddleCenter);
+        payTitle.fontStyle = FontStyle.Bold;
+        Place(payTitle.rectTransform, 0.5f, 1f, 0.5f, 1f, 0f, -22f, 560f, 40f);
+
+        MakePayRow(card.transform, -102f, out payTotalIcon, out payTotalCaption, out payTotalValue);
+        MakePayRow(card.transform, -148f, out payDeductIcon, out payDeductCaption, out payDeductValue);
+
+        const float BtnW = 188f;
+        const float BtnH = 48f;
+        payCancelLabel = MakeGhost(card.transform, "Cancel", Boom, 0.5f, 0f, 0.5f, 0f, -(BtnW * 0.5f + 10f), 28f, BtnW, BtnH, HidePayDlg);
+        payEnterLabel = MakeHot(card.transform, "Enter", 0.5f, 0f, 0.5f, 0f, BtnW * 0.5f + 10f, 28f, BtnW, BtnH, EnterAfterPay);
+        payDlg.SetActive(false);
+    }
+
+    void MakePayRow(Transform parent, float y, out Image icon, out Text caption, out Text value)
+    {
+        var row = new GameObject("PayRow", typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(ContentSizeFitter));
+        row.transform.SetParent(parent, false);
+        var rt = row.GetComponent<RectTransform>();
+        rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 1f);
+        rt.pivot = new Vector2(0.5f, 0.5f);
+        rt.anchoredPosition = new Vector2(0f, y);
+        rt.sizeDelta = new Vector2(0f, 36f);
+
+        var h = row.GetComponent<HorizontalLayoutGroup>();
+        h.childAlignment = TextAnchor.MiddleCenter;
+        h.spacing = 10f;
+        h.childForceExpandWidth = false;
+        h.childForceExpandHeight = false;
+        h.childControlWidth = true;
+        h.childControlHeight = true;
+        h.padding = new RectOffset(0, 0, 0, 0);
+
+        var fitter = row.GetComponent<ContentSizeFitter>();
+        fitter.horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
+        fitter.verticalFit = ContentSizeFitter.FitMode.Unconstrained;
+
+        caption = UiText(row.transform, "Cap", 20, Muted, TextAnchor.MiddleLeft);
+        caption.horizontalOverflow = HorizontalWrapMode.Overflow;
+        var capLe = caption.gameObject.AddComponent<LayoutElement>();
+        capLe.flexibleWidth = 0f;
+        capLe.minHeight = 26f;
+        capLe.preferredHeight = 26f;
+
+        value = UiText(row.transform, "Val", 22, Hot, TextAnchor.MiddleLeft);
+        value.fontStyle = FontStyle.Bold;
+        value.horizontalOverflow = HorizontalWrapMode.Overflow;
+        var valLe = value.gameObject.AddComponent<LayoutElement>();
+        valLe.flexibleWidth = 0f;
+        valLe.minHeight = 26f;
+        valLe.preferredHeight = 26f;
+
+        icon = MakeCoinAfterNumber(row.transform, 26f, -3f);
+    }
+
+    static Image MakeCoinAfterNumber(Transform parent, float size, float yOffset)
+    {
+        var hold = new GameObject("IconHold", typeof(RectTransform), typeof(LayoutElement));
+        hold.transform.SetParent(parent, false);
+        var le = hold.GetComponent<LayoutElement>();
+        le.minWidth = le.preferredWidth = size;
+        le.minHeight = le.preferredHeight = size;
+        le.flexibleWidth = 0f;
+        le.flexibleHeight = 0f;
+        var icon = Img(hold.transform, "Icon", Color.white);
+        icon.preserveAspect = true;
+        icon.sprite = GoldWallet.GetCoinSprite();
+        var irt = icon.rectTransform;
+        irt.anchorMin = irt.anchorMax = irt.pivot = new Vector2(0.5f, 0.5f);
+        irt.sizeDelta = new Vector2(size, size);
+        irt.anchoredPosition = new Vector2(0f, yOffset);
+        return icon;
+    }
+
+    void MakeCostBits(Transform parent, float ax, float ay, float x, float y, out Image icon, out Text label)
+    {
+        var row = new GameObject("CostRow", typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(ContentSizeFitter));
+        row.transform.SetParent(parent, false);
+        Place(row.GetComponent<RectTransform>(), ax, ay, 0f, 0f, x, y, 0f, 20f);
+        var h = row.GetComponent<HorizontalLayoutGroup>();
+        h.childAlignment = TextAnchor.MiddleCenter;
+        h.spacing = 4f;
+        h.childForceExpandWidth = false;
+        h.childForceExpandHeight = false;
+        h.childControlWidth = true;
+        h.childControlHeight = true;
+        var fitter = row.GetComponent<ContentSizeFitter>();
+        fitter.horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
+        fitter.verticalFit = ContentSizeFitter.FitMode.Unconstrained;
+
+        label = UiText(row.transform, "Cost", 16, Hot, TextAnchor.MiddleLeft);
+        label.fontStyle = FontStyle.Bold;
+        var labLe = label.gameObject.AddComponent<LayoutElement>();
+        labLe.flexibleWidth = 0f;
+        labLe.minHeight = 18f;
+        labLe.preferredHeight = 18f;
+        icon = MakeCoinAfterNumber(row.transform, 18f, -3f);
+    }
+
+    void BindCost(Image icon, Text label, int cost)
+    {
+        bool show = cost > 0;
+        if (icon != null)
+        {
+            GameObject hold = icon.transform.parent != null ? icon.transform.parent.gameObject : icon.gameObject;
+            hold.SetActive(show);
+            if (show)
+            {
+                icon.sprite = GoldWallet.GetCoinSprite();
+                icon.enabled = icon.sprite != null;
+            }
+        }
+        if (label != null)
+        {
+            label.gameObject.SetActive(show);
+            if (show)
+            {
+                UiNumberFont.Apply(label);
+                label.text = "-" + cost;
+                label.color = Hot;
+            }
+        }
     }
 
     Transform MakePanel(Transform parent, string name, float ax, float ay, float px, float py, float x, float y, float w, float h)
@@ -544,14 +787,22 @@ public class SkillPickPageUi : MonoBehaviour
         var badge = Img(go.transform, "Badge", Color.white);
         badge.preserveAspect = true;
         Place(badge.rectTransform, 1f, 1f, 1f, 1f, -8f, -8f, 22f, 22f);
-        var idx = UiText(go.transform, "No", 12, Boom, TextAnchor.UpperLeft);
-        Place(idx.rectTransform, 0f, 1f, 0f, 1f, 10f, -8f, 70f, 20f);
-        var name = UiText(go.transform, "Name", 16, Hot, TextAnchor.MiddleLeft);
-        Place(name.rectTransform, 0f, 0.5f, 0f, 0.5f, 10f, -6f, 150f, 72f);
+        var name = UiText(go.transform, "Name", 16, Hot, TextAnchor.UpperLeft);
+        Place(name.rectTransform, 0f, 1f, 0f, 1f, 10f, -10f, 150f, 80f);
         name.horizontalOverflow = HorizontalWrapMode.Wrap;
         name.verticalOverflow = VerticalWrapMode.Overflow;
         name.fontStyle = FontStyle.Bold;
-        return new CellUi { bg = bg, line = line, badge = badge, index = idx, name = name, btn = btn };
+        MakeCostBits(go.transform, 0f, 0f, 10f, 10f, out Image costIcon, out Text costLabel);
+        return new CellUi
+        {
+            bg = bg,
+            line = line,
+            badge = badge,
+            name = name,
+            costIcon = costIcon,
+            costLabel = costLabel,
+            btn = btn
+        };
     }
 
     SlotUi MakeRightSlot(Transform parent, int slot)
@@ -567,13 +818,12 @@ public class SkillPickPageUi : MonoBehaviour
         line.effectColor = SlotEmptyLine;
         line.effectDistance = new Vector2(1.2f, -1.2f);
 
-        var idx = UiText(go.transform, "Idx", 12, Hot, TextAnchor.UpperLeft);
-        Place(idx.rectTransform, 0f, 1f, 0f, 1f, 8f, -6f, 70f, 18f);
-        var name = UiText(go.transform, "Name", 15, Muted, TextAnchor.MiddleLeft);
-        Place(name.rectTransform, 0f, 1f, 0f, 1f, 8f, -24f, CellW - 16f, slotH - 54f);
+        var name = UiText(go.transform, "Name", 15, Muted, TextAnchor.UpperLeft);
+        Place(name.rectTransform, 0f, 1f, 0f, 1f, 8f, -10f, CellW - 16f, slotH - 72f);
         name.fontStyle = FontStyle.Bold;
         name.horizontalOverflow = HorizontalWrapMode.Wrap;
         name.verticalOverflow = VerticalWrapMode.Overflow;
+        MakeCostBits(go.transform, 0f, 0f, 8f, 34f, out Image costIcon, out Text costLabel);
 
         var delGo = new GameObject("Delete", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
         delGo.transform.SetParent(go.transform, false);
@@ -594,8 +844,9 @@ public class SkillPickPageUi : MonoBehaviour
         {
             bg = bg,
             line = line,
-            index = idx,
             name = name,
+            costIcon = costIcon,
+            costLabel = costLabel,
             deleteBtn = delBtn,
             deleteLabel = delLabel
         };
@@ -679,6 +930,7 @@ public class SkillPickPageUi : MonoBehaviour
                 toastGroup.blocksRaycasts = false;
                 toastGroup.gameObject.SetActive(false);
             }
+            HidePayDlg();
         }
     }
 

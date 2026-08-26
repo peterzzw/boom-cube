@@ -29,6 +29,12 @@ public class HtmlStyleHomeMenu : MonoBehaviour
     bool leaderboardButtonEnsured;
     bool playModeSelectOpen;
     bool achRankSelectOpen;
+    bool rankSelectOpen;
+    RectTransform goldHeader;
+    TextMeshProUGUI goldTmp;
+    Image goldIcon;
+    static Sprite s_coinSprite;
+    const float GoldIconSlot = 30f;
 
     // 无限模式子页：复用场景按钮槽位，返回时还原
     struct MenuButtonSnapshot
@@ -89,6 +95,7 @@ public class HtmlStyleHomeMenu : MonoBehaviour
         SkillListPageUi.Hide();
         playModeSelectOpen = false;
         achRankSelectOpen = false;
+        rankSelectOpen = false;
         RestoreEndlessSceneButtons();
         SetSceneMenuButtonsVisible(true);
         SetLogoVisible(true);
@@ -134,6 +141,7 @@ public class HtmlStyleHomeMenu : MonoBehaviour
         RestoreEndlessSceneButtons();
         playModeSelectOpen = true;
         achRankSelectOpen = false;
+        rankSelectOpen = false;
         SetLogoVisible(true);
         SetCubeAtmosphereVisible(true);
         if (subpageRoot != null)
@@ -172,7 +180,7 @@ public class HtmlStyleHomeMenu : MonoBehaviour
 
     public void ShowAchievementRank() => ShowAchRankSelect();
 
-    /// <summary>成就与排行：先出「成就」「排行」两个按钮。</summary>
+    /// <summary>个人中心：成就、技能列表、得分说明、返回。</summary>
     public void ShowAchRankSelect()
     {
         LanguageSettingsPageUi.Hide();
@@ -183,6 +191,7 @@ public class HtmlStyleHomeMenu : MonoBehaviour
         RestoreEndlessSceneButtons();
         playModeSelectOpen = false;
         achRankSelectOpen = true;
+        rankSelectOpen = false;
         SetLogoVisible(true);
         SetCubeAtmosphereVisible(true);
         if (subpageRoot != null)
@@ -238,6 +247,7 @@ public class HtmlStyleHomeMenu : MonoBehaviour
         if (main == null) return;
         playModeSelectOpen = false;
         achRankSelectOpen = false;
+        rankSelectOpen = false;
         ApplyMainStyle();
         if (subpageRoot != null)
             subpageRoot.gameObject.SetActive(false);
@@ -246,9 +256,43 @@ public class HtmlStyleHomeMenu : MonoBehaviour
         EnterEndlessLobbyOnSceneButtons(main.transform);
     }
 
+    /// <summary>排行：总得分排行、无限模式排行、返回。</summary>
+    public void ShowRankSelect()
+    {
+        LanguageSettingsPageUi.Hide();
+        EndlessLeaderboardPageUi.Hide();
+        ScoreRulesPageUi.Hide();
+        AchievementRankPageUi.Hide();
+        SkillListPageUi.Hide();
+        RestoreEndlessSceneButtons();
+        playModeSelectOpen = false;
+        achRankSelectOpen = false;
+        rankSelectOpen = true;
+        SetLogoVisible(true);
+        SetCubeAtmosphereVisible(true);
+        if (subpageRoot != null)
+            subpageRoot.gameObject.SetActive(false);
+        var main = UIManager.Instance != null ? UIManager.Instance.GetPanel("main") : null;
+        if (main != null)
+        {
+            var mainRt = main.transform as RectTransform;
+            EnsureSolidBackdrop(mainRt);
+            EnsureWorldBackdrop(mainRt);
+            EnsureUiCubes(mainRt);
+        }
+        EnsureExtraMenuButtons();
+        LayoutMainMenuColumn();
+        if (layoutRoutine != null)
+            StopCoroutine(layoutRoutine);
+        layoutRoutine = StartCoroutine(LayoutMainMenuNextFrame());
+        SetMainMenuButtonsInteractableSafe(true);
+        RegisterKeyboardNav();
+        if (main != null)
+            RaiseMenuUiAboveDim(main.transform as RectTransform);
+    }
+
     public void ShowLeaderboard()
     {
-        // 沿用首页网格背景，关闭下落方块；只盖住菜单按钮
         SetSceneMenuButtonsVisible(false);
         SetLogoVisible(false);
         SetMainMenuButtonsInteractableSafe(false);
@@ -257,7 +301,20 @@ public class HtmlStyleHomeMenu : MonoBehaviour
         ScoreRulesPageUi.Hide();
         AchievementRankPageUi.Hide();
         SkillListPageUi.Hide();
-        EndlessLeaderboardPageUi.Show();
+        EndlessLeaderboardPageUi.ShowEndless();
+    }
+
+    public void ShowTotalScoreRank()
+    {
+        SetSceneMenuButtonsVisible(false);
+        SetLogoVisible(false);
+        SetMainMenuButtonsInteractableSafe(false);
+        SetCubeAtmosphereVisible(false);
+        LanguageSettingsPageUi.Hide();
+        ScoreRulesPageUi.Hide();
+        AchievementRankPageUi.Hide();
+        SkillListPageUi.Hide();
+        EndlessLeaderboardPageUi.ShowTotalScore();
     }
 
     public void ShowLanguageSettings()
@@ -309,11 +366,14 @@ public class HtmlStyleHomeMenu : MonoBehaviour
         "Button_EndlessMode",
         "Button_LevelSelect",
         "Button_Achievements",
+        "Button_SkillList",
+        "Button_ScoreRules",
+        "Button_TotalScoreRank",
+        "Button_EndlessRank",
         "Button_Leaderboard",
         "Button_Back",
         "Button_Tutorial",
-        "Button_SkillList",
-        "Button_ScoreRules",
+        "Button_PersonalCenter",
         "Button_Settings",
         "Button_PracticeMode",
         "Button_GuidedMode",
@@ -330,16 +390,28 @@ public class HtmlStyleHomeMenu : MonoBehaviour
     static bool IsAchRankSelectKey(string key)
     {
         return key == "Button_Achievements"
+            || key == "Button_SkillList"
+            || key == "Button_ScoreRules"
+            || key == "Button_Back";
+    }
+
+    static bool IsRankSelectKey(string key)
+    {
+        return key == "Button_TotalScoreRank"
+            || key == "Button_EndlessRank"
             || key == "Button_Leaderboard"
             || key == "Button_Back";
     }
 
-    static bool ShouldShowOnCurrentMenu(string key, bool playModeSelect, bool achRankSelect)
+    static bool ShouldShowOnCurrentMenu(string key, bool playModeSelect, bool achRankSelect, bool rankSelect)
     {
         if (string.IsNullOrEmpty(key)) return false;
         if (playModeSelect) return IsPlayModeSelectKey(key);
         if (achRankSelect) return IsAchRankSelectKey(key);
-        if (key == "Button_Leaderboard" || key == "Button_Achievements") return false;
+        if (rankSelect) return IsRankSelectKey(key);
+        if (key == "Button_Leaderboard" || key == "Button_EndlessRank" || key == "Button_TotalScoreRank"
+            || key == "Button_Achievements" || key == "Button_SkillList" || key == "Button_ScoreRules")
+            return false;
         return !IsPlayModeSelectKey(key);
     }
 
@@ -789,6 +861,13 @@ public class HtmlStyleHomeMenu : MonoBehaviour
 
         EnsureClonedMenuButton(
             main.transform,
+            "PersonalCenterButton",
+            "Button_PersonalCenter",
+            Loc("Button_PersonalCenter", "个人中心"),
+            ShowAchRankSelect);
+
+        EnsureClonedMenuButton(
+            main.transform,
             "ScoreRulesButton",
             "Button_ScoreRules",
             Loc("Button_ScoreRules", "得分说明"),
@@ -825,10 +904,10 @@ public class HtmlStyleHomeMenu : MonoBehaviour
                 main.transform,
                 "AchievementRankButton",
                 "Button_Tutorial",
-                Loc("Button_Tutorial", "成就与排行"),
-                ShowAchievementRank);
+                Loc("Button_Tutorial", "排行"),
+                ShowRankSelect);
         }
-        BindAchievementRankButton(main.transform);
+        BindRankButton(main.transform);
 
         EnsureClonedMenuButton(
             main.transform,
@@ -839,22 +918,29 @@ public class HtmlStyleHomeMenu : MonoBehaviour
 
         EnsureClonedMenuButton(
             main.transform,
+            "TotalScoreRankButton",
+            "Button_TotalScoreRank",
+            Loc("Button_TotalScoreRank", "总得分排行"),
+            ShowTotalScoreRank);
+
+        EnsureClonedMenuButton(
+            main.transform,
             "LeaderboardButton",
-            "Button_Leaderboard",
-            Loc("AchievementRank_TabRank", "排行"),
+            "Button_EndlessRank",
+            Loc("Button_EndlessRank", "无限模式排行"),
             ShowLeaderboard);
     }
 
-    void BindAchievementRankButton(Transform main)
+    void BindRankButton(Transform main)
     {
         var btn = FindMenuButtonByKey(main, "Button_Tutorial");
         if (btn == null) return;
         btn.onClick = new Button.ButtonClickedEvent();
         btn.onClick.AddListener(UiButtonClickSfx.PlayClick);
-        btn.onClick.AddListener(ShowAchievementRank);
+        btn.onClick.AddListener(ShowRankSelect);
         var tmp = btn.GetComponentInChildren<TextMeshProUGUI>(true);
         if (tmp != null)
-            tmp.text = Loc("Button_Tutorial", "成就与排行");
+            tmp.text = Loc("Button_Tutorial", "排行");
     }
 
     void BindHomeStartButton(Transform main)
@@ -968,6 +1054,129 @@ public class HtmlStyleHomeMenu : MonoBehaviour
 
     const string MenuBoardName = "HtmlMainMenuBoard";
 
+    void EnsureGoldHeader(RectTransform listRt)
+    {
+        if (goldHeader != null)
+        {
+            if (goldHeader.parent != listRt)
+                goldHeader.SetParent(listRt, false);
+            return;
+        }
+
+        var go = new GameObject("GoldHeader", typeof(RectTransform), typeof(LayoutElement));
+        go.transform.SetParent(listRt, false);
+        goldHeader = go.GetComponent<RectTransform>();
+        var le = go.GetComponent<LayoutElement>();
+        le.minHeight = 48f;
+        le.preferredHeight = 48f;
+        le.flexibleWidth = 1f;
+        le.flexibleHeight = 0f;
+
+        var tmpGo = new GameObject("GoldLine", typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI));
+        tmpGo.transform.SetParent(go.transform, false);
+        StretchFull(tmpGo.GetComponent<RectTransform>());
+        goldTmp = tmpGo.GetComponent<TextMeshProUGUI>();
+        goldTmp.raycastTarget = false;
+        goldTmp.richText = true;
+        goldTmp.extraPadding = true;
+        goldTmp.enableWordWrapping = false;
+        goldTmp.overflowMode = TextOverflowModes.Overflow;
+        goldTmp.enableAutoSizing = false;
+        goldTmp.fontSize = 22f;
+        goldTmp.alignment = TextAlignmentOptions.Center;
+        goldTmp.verticalAlignment = VerticalAlignmentOptions.Middle;
+
+        goldIcon = new GameObject("GoldIcon", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image)).GetComponent<Image>();
+        goldIcon.transform.SetParent(goldTmp.transform, false);
+        goldIcon.raycastTarget = false;
+        goldIcon.preserveAspect = true;
+        goldIcon.color = Color.white;
+    }
+
+    void RefreshGoldHeader()
+    {
+        if (goldTmp == null)
+            return;
+        goldTmp.fontSize = 22f;
+        goldTmp.color = Color.white;
+        string label = Loc("Profile_Gold", "金币");
+        string hex = ColorUtility.ToHtmlStringRGB(SelectedYellow);
+        LocalizationManager.SafeSetText(
+            goldTmp,
+            "<space=" + GoldIconSlot.ToString("0.##") + ">"
+                + label + "：<color=#" + hex + ">" + GoldWallet.Get() + "</color>",
+            LocalizationManager.GetCurrentFont());
+        goldTmp.richText = true;
+        if (goldIcon != null)
+        {
+            goldIcon.sprite = GetCoinSprite();
+            goldIcon.color = Color.white;
+            goldIcon.preserveAspect = true;
+        }
+    }
+
+    void LayoutGoldIcon()
+    {
+        if (goldTmp == null || goldIcon == null)
+            return;
+        goldTmp.ForceMeshUpdate();
+        TMP_TextInfo ti = goldTmp.textInfo;
+        if (ti == null || ti.characterCount <= 0)
+            return;
+
+        TMP_CharacterInfo glyph = default;
+        bool found = false;
+        for (int i = 0; i < ti.characterCount; i++)
+        {
+            TMP_CharacterInfo c = ti.characterInfo[i];
+            if (!c.isVisible)
+                continue;
+            glyph = c;
+            found = true;
+            break;
+        }
+        if (!found)
+        {
+            goldIcon.enabled = false;
+            return;
+        }
+
+        goldIcon.enabled = true;
+        float h = Mathf.Clamp(glyph.topRight.y - glyph.bottomLeft.y, 18f, 28f);
+        float y = (glyph.topRight.y + glyph.bottomLeft.y) * 0.5f;
+        float x = glyph.bottomLeft.x - GoldIconSlot * 0.5f;
+        var rt = goldIcon.rectTransform;
+        rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
+        rt.pivot = new Vector2(0.5f, 0.5f);
+        rt.sizeDelta = new Vector2(h, h);
+        rt.localRotation = Quaternion.identity;
+        rt.localScale = Vector3.one;
+        rt.localPosition = new Vector3(x, y, 0f);
+    }
+
+    static Sprite GetCoinSprite()
+    {
+        if (s_coinSprite != null)
+            return s_coinSprite;
+        var src = Resources.Load<Texture2D>("UI/skill_coin");
+        if (src == null)
+            return null;
+        var tex = new Texture2D(src.width, src.height, TextureFormat.RGBA32, false);
+        tex.filterMode = FilterMode.Bilinear;
+        tex.wrapMode = TextureWrapMode.Clamp;
+        Color[] px = src.GetPixels();
+        for (int i = 0; i < px.Length; i++)
+        {
+            if (px[i].r < 0.08f && px[i].g < 0.08f && px[i].b < 0.08f)
+                px[i] = Color.clear;
+        }
+        tex.SetPixels(px);
+        tex.Apply(false, false);
+        s_coinSprite = Sprite.Create(tex, new Rect(0f, 0f, tex.width, tex.height), new Vector2(0.5f, 0.5f), 100f);
+        s_coinSprite.name = "skill_coin";
+        return s_coinSprite;
+    }
+
     /// <summary>主菜单：单列 + 描边面板。</summary>
     void LayoutMainMenuColumn()
     {
@@ -981,7 +1190,7 @@ public class HtmlStyleHomeMenu : MonoBehaviour
         {
             var btn = buttons[i];
             if (btn == null) continue;
-            bool show = ShouldShowOnCurrentMenu(MenuKeyOf(btn), playModeSelectOpen, achRankSelectOpen);
+            bool show = ShouldShowOnCurrentMenu(MenuKeyOf(btn), playModeSelectOpen, achRankSelectOpen, rankSelectOpen);
             btn.gameObject.SetActive(show);
             if (show) active.Add(btn);
         }
@@ -1030,7 +1239,23 @@ public class HtmlStyleHomeMenu : MonoBehaviour
             StyleMenuButton(btn);
         }
 
+        const float goldH = 48f;
+        bool showGold = achRankSelectOpen;
+        if (showGold)
+        {
+            EnsureGoldHeader(listRt);
+            goldHeader.gameObject.SetActive(true);
+            goldHeader.SetSiblingIndex(0);
+            RefreshGoldHeader();
+        }
+        else if (goldHeader != null)
+        {
+            goldHeader.gameObject.SetActive(false);
+        }
+
+        float goldBlock = showGold ? goldH + vlg.spacing : 0f;
         float boardH = vlg.padding.top + vlg.padding.bottom
+            + goldBlock
             + active.Count * btnH
             + Mathf.Max(0, active.Count - 1) * vlg.spacing
             + 8f;
@@ -1039,6 +1264,8 @@ public class HtmlStyleHomeMenu : MonoBehaviour
 
         Canvas.ForceUpdateCanvases();
         LayoutRebuilder.ForceRebuildLayoutImmediate(boardRt);
+        if (showGold)
+            LayoutGoldIcon();
     }
 
     RectTransform EnsureMenuBoard(RectTransform mainRt)
@@ -1601,7 +1828,6 @@ public class HtmlStyleHomeMenu : MonoBehaviour
 
     void ApplyMyStanding(int rank, int score)
     {
-        var font = LocalizationManager.GetCurrentFont();
         string rankLabel = Loc("Leaderboard_MyRank", "我的排名：");
         string scoreLabel = Loc("Leaderboard_MyScore", "我的分数：");
         string rankVal = rank > 0 ? "#" + rank : "—";
@@ -1610,14 +1836,16 @@ public class HtmlStyleHomeMenu : MonoBehaviour
         if (subMeRankTmp != null)
         {
             LocalizationManager.SafeSetText(subMeRankTmp,
-                rankLabel + "<color=#FFEB04>" + rankVal + "</color>", font);
+                rankLabel + "<color=#FFEB04>" + rankVal + "</color>",
+                LocalizationManager.GetCurrentFont());
             subMeRankTmp.richText = true;
             subMeRankTmp.color = Color.white;
         }
         if (subMeScoreTmp != null)
         {
             LocalizationManager.SafeSetText(subMeScoreTmp,
-                scoreLabel + "<color=#00F0FF>" + scoreVal + "</color>", font);
+                scoreLabel + "<color=#00F0FF>" + scoreVal + "</color>",
+                LocalizationManager.GetCurrentFont());
             subMeScoreTmp.richText = true;
             subMeScoreTmp.color = Color.white;
         }

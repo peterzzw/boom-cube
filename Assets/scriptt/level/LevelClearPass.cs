@@ -10,6 +10,7 @@ public static class LevelClearPass
     public const int DefaultTarget = 20;
 
     static int count;
+    static bool pendingVictory;
 
     public static int Count => count;
 
@@ -54,6 +55,7 @@ public static class LevelClearPass
     public static void Reset()
     {
         count = 0;
+        pendingVictory = false;
     }
 
     public static void OnClearEvent()
@@ -75,7 +77,17 @@ public static class LevelClearPass
 
         int goal = GetTarget();
         if (goal > 0 && count >= goal)
-            TriggerVictory(goal);
+            pendingVictory = true;
+    }
+
+    /// <summary>等本次消除 n×m 加完分后再通关，避免最后一行分数被 FLAG 挡掉。</summary>
+    public static void FlushPendingVictory()
+    {
+        if (!pendingVictory)
+            return;
+        pendingVictory = false;
+        int goal = GetTarget();
+        TriggerVictory(goal);
     }
 
     static void TriggerVictory(int goal)

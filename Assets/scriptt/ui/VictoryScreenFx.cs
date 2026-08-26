@@ -81,25 +81,18 @@ public class VictoryScreenFx : MonoBehaviour
 
         StatusContant.UPDATEFLAG = 2;
         StatusContant.FLAG = 2;
+        var fieldBlocks = CubeParticleBurstFx.CollectLeftoverPlayCubes();
+        CubeParticleBurstFx.ArmVictoryLeftovers(fieldBlocks);
         PlayerController.Instance?.StopGameplayForVictory();
 
         Play(() =>
         {
-            var fieldBlocks = new List<GameObject>();
             var pc = PlayerController.Instance;
-            if (pc != null && pc.blocks != null)
+            if (pc != null && pc.tsCubes != null)
             {
-                for (int i = 0; i < pc.blocks.Count; i++)
+                foreach (var ts in pc.tsCubes)
                 {
-                    if (pc.blocks[i] != null)
-                        fieldBlocks.Add(pc.blocks[i]);
-                }
-                if (pc.tsCubes != null)
-                {
-                    foreach (var ts in pc.tsCubes)
-                    {
-                        if (ts != null) ts.SetActive(false);
-                    }
+                    if (ts != null) ts.SetActive(false);
                 }
             }
 
@@ -107,10 +100,13 @@ public class VictoryScreenFx : MonoBehaviour
             {
                 Hide();
                 ResumeAudioForVictoryUi();
-                if (AchievementManager.Instance != null)
-                    AchievementManager.Instance.victoryAction();
-                if (LevelManager.Instance != null)
-                    LevelManager.Instance.Victory();
+                CubeParticleBurstFx.CreditBurstToHudThen(() =>
+                {
+                    if (AchievementManager.Instance != null)
+                        AchievementManager.Instance.victoryAction();
+                    if (LevelManager.Instance != null)
+                        LevelManager.Instance.Victory();
+                });
             }, CubeParticleBurstFx.StaggerSec);
         });
     }

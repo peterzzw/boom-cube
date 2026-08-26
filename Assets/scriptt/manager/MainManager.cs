@@ -58,6 +58,12 @@ public static class MainManager
         HousePanelClearPressure.NotifyClear();
         ile.PlayBoom(list);
         AchievementManager.Instance.AddProgress(AchievementType.ClearCount, (list != null ? list.Count : 0) / 10);
+        // 0.12s：等调用方 ReturnCube 完再通关。DelayedCall(0) 会在同一 DOTween 帧里抢在 ReturnCube 前开火。
+        DOVirtual.DelayedCall(0.12f, () =>
+        {
+            LevelClearPass.FlushPendingVictory();
+            Chapter3TimedClearMode.FlushPendingVictory();
+        }).SetUpdate(true);
     }
 
     /// <summary>

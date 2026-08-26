@@ -49,12 +49,7 @@ public class BlockPlusOneText : MonoBehaviour
         label.raycastTarget = false;
         label.fontSize = 56f;
         label.outlineWidth = 0f;
-        if (TMP_Settings.defaultFontAsset != null)
-        {
-            label.font = TMP_Settings.defaultFontAsset;
-            if (TMP_Settings.defaultFontAsset.material != null)
-                label.fontSharedMaterial = TMP_Settings.defaultFontAsset.material;
-        }
+        UiNumberFont.Apply(label);
         ApplyHighlightStyle(label);
 
         var popup = go.AddComponent<BlockPlusOneText>();

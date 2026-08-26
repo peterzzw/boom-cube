@@ -35,6 +35,7 @@ public class EndlessLeaderboardPageUi : MonoBehaviour
     TextMeshProUGUI loadingLabelTmp;
     TextMeshProUGUI emptyLabelTmp;
     TextMeshProUGUI boardTitleTmp;
+    TextMeshProUGUI subTmp;
     TextMeshProUGUI myRankLabelTmp;
     TextMeshProUGUI myRankValueTmp;
     TextMeshProUGUI myScoreLabelTmp;
@@ -43,6 +44,7 @@ public class EndlessLeaderboardPageUi : MonoBehaviour
     int loadToken;
     bool listReady;
     bool meReady;
+    bool totalScoreMode;
 
     struct RowUi
     {
@@ -66,7 +68,21 @@ public class EndlessLeaderboardPageUi : MonoBehaviour
         return Instance;
     }
 
-    public static void Show() => Ensure().ShowInternal();
+    public static void Show() => ShowEndless();
+
+    public static void ShowEndless()
+    {
+        var ui = Ensure();
+        ui.totalScoreMode = false;
+        ui.ShowInternal();
+    }
+
+    public static void ShowTotalScore()
+    {
+        var ui = Ensure();
+        ui.totalScoreMode = true;
+        ui.ShowInternal();
+    }
     public static void Hide() { if (Instance != null) Instance.SetVisible(false); }
 
     void Awake()
@@ -90,6 +106,7 @@ public class EndlessLeaderboardPageUi : MonoBehaviour
             rows.Clear();
             myRankLabelTmp = myRankValueTmp = myScoreLabelTmp = myScoreValueTmp = null;
             boardTitleTmp = null;
+            subTmp = null;
             listContent = null;
             loadingRoot = null;
             loadingSpinner = null;
@@ -122,6 +139,16 @@ public class EndlessLeaderboardPageUi : MonoBehaviour
         SetLoading(true);
 
         SteamManager.TryInit();
+
+        if (totalScoreMode)
+        {
+            listReady = true;
+            meReady = true;
+            BindList(new List<EndlessScoreEntry>());
+            BindMe(0, 0);
+            TryHideLoading();
+            return;
+        }
 
         if (!SteamEndlessLeaderboard.Available)
         {
@@ -221,7 +248,7 @@ public class EndlessLeaderboardPageUi : MonoBehaviour
 
     void BindList(IReadOnlyList<EndlessScoreEntry> src)
     {
-        SetTitle(Loc("Leaderboard_GlobalTitle", "全球排行榜"));
+        ApplyKindCopy();
         var list = PrepareDisplayList(src);
 
         if (listContent != null)
@@ -241,9 +268,11 @@ public class EndlessLeaderboardPageUi : MonoBehaviour
             if (empty)
             {
                 string err = SteamManager.LastInitError;
-                emptyLabelTmp.text = !SteamManager.Initialized && !string.IsNullOrEmpty(err)
+                emptyLabelTmp.text = !totalScoreMode && !SteamManager.Initialized && !string.IsNullOrEmpty(err)
                     ? err
-                    : Loc("Leaderboard_Empty", "暂无记录，去无限模式冲一局吧");
+                    : (totalScoreMode
+                        ? Loc("Leaderboard_TotalEmpty", "暂无记录")
+                        : Loc("Leaderboard_Empty", "暂无记录，去无限模式冲一局吧"));
             }
         }
 
@@ -329,6 +358,26 @@ public class EndlessLeaderboardPageUi : MonoBehaviour
             myScoreValueTmp.color = Cyan;
             myScoreValueTmp.gameObject.SetActive(true);
             myScoreValueTmp.ForceMeshUpdate();
+        }
+    }
+
+    void ApplyKindCopy()
+    {
+        if (totalScoreMode)
+        {
+            SetTitle(Loc("Leaderboard_TotalTitle", "总得分排行"));
+            if (subTmp != null)
+                subTmp.text = Loc("Leaderboard_TotalSub", "关卡模式 · 全球前 20");
+            if (emptyLabelTmp != null)
+                emptyLabelTmp.text = Loc("Leaderboard_TotalEmpty", "暂无记录");
+        }
+        else
+        {
+            SetTitle(Loc("Leaderboard_GlobalTitle", "全球排行榜"));
+            if (subTmp != null)
+                subTmp.text = Loc("Leaderboard_Sub", "无限模式 · 全球前 20");
+            if (emptyLabelTmp != null)
+                emptyLabelTmp.text = Loc("Leaderboard_Empty", "暂无记录，去无限模式冲一局吧");
         }
     }
 
@@ -459,11 +508,10 @@ public class EndlessLeaderboardPageUi : MonoBehaviour
         boomYellow.characterSpacing = 8f;
         Place(boomYellow.rectTransform, 0.5f, 1f, 0.5f, 1f, 130f, -8f, 280f, 70f);
 
-        var sub = Tmp(page.transform, "Sub", 18f, Muted, false);
-        sub.fontStyle = FontStyles.Normal;
-        sub.text = Loc("Leaderboard_Sub", "无限模式 · 全球前 20");
-        sub.alignment = TextAlignmentOptions.Center;
-        Place(sub.rectTransform, 0.5f, 1f, 0.5f, 1f, 0f, -88f, 700f, 24f);
+        subTmp = Tmp(page.transform, "Sub", 18f, Muted, false);
+        subTmp.fontStyle = FontStyles.Normal;
+        subTmp.alignment = TextAlignmentOptions.Center;
+        Place(subTmp.rectTransform, 0.5f, 1f, 0.5f, 1f, 0f, -88f, 700f, 24f);
 
         // —— Board ——
         var board = new GameObject("Board", typeof(RectTransform));
@@ -643,7 +691,7 @@ public class EndlessLeaderboardPageUi : MonoBehaviour
         {
             UiButtonClickSfx.PlayClick();
             SetVisible(false);
-            HtmlStyleHomeMenu.Instance?.ShowAchRankSelect();
+            HtmlStyleHomeMenu.Instance?.ShowRankSelect();
         });
         var backLabel = Tmp(back.transform, "L", 22f, Cyan, false);
         Stretch(backLabel.rectTransform);

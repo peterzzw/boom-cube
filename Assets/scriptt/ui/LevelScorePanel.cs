@@ -62,14 +62,18 @@ public class LevelScorePanel : MonoBehaviour
         cachedSprite = LoadWhiteSprite();
     }
 
+    static bool hiddenForVictory;
+
     public static void EnsureVisible()
     {
+        if (hiddenForVictory)
+            return;
         if (Level1.IsClearTutorialRunning)
             return;
 
         if (Instance != null && Instance.scoreLabel != null && Instance.blockGoalLabel != null)
         {
-            Instance.gameObject.SetActive(true);
+            RestoreHudVisuals();
             Instance.EnsureSkillRemainBox();
             Instance.Refresh();
             return;
@@ -345,6 +349,100 @@ public class LevelScorePanel : MonoBehaviour
         formulaRoot.gameObject.SetActive(false);
     }
 
+    public static void BringHudToFront()
+    {
+        EnsureVisible();
+        if (Instance == null) return;
+        Canvas c = Instance.GetComponent<Canvas>();
+        if (c == null)
+            c = Instance.gameObject.AddComponent<Canvas>();
+        c.enabled = true;
+        c.overrideSorting = true;
+        c.sortingOrder = 520;
+        if (Instance.GetComponent<UnityEngine.UI.GraphicRaycaster>() == null)
+            Instance.gameObject.AddComponent<UnityEngine.UI.GraphicRaycaster>();
+    }
+
+    /// <summary>过关遮罩出现后：取消独立排序，让分数/消除次数回到蒙层下面。</summary>
+    public static void SendBehindOverlay()
+    {
+        HideForVictoryOverlay();
+    }
+
+    /// <summary>过关页：藏起左上分数/消除次数，避免盖在蒙层上面。</summary>
+    public static void HideForVictoryOverlay()
+    {
+        hiddenForVictory = true;
+        if (Instance == null) return;
+        Instance.gameObject.SetActive(false);
+        if (Instance.skillRemainRoot != null)
+            Instance.skillRemainRoot.SetActive(false);
+    }
+
+    public static void ReleaseVictoryHide()
+    {
+        hiddenForVictory = false;
+    }
+
+    /// <summary>进游戏时把过关藏起的分数/消除次数重新打开。</summary>
+    public static void ShowForGameplay()
+    {
+        hiddenForVictory = false;
+        EnsureVisible();
+    }
+
+    static void RestoreHudVisuals()
+    {
+        if (Instance == null) return;
+        Instance.gameObject.SetActive(true);
+        Canvas c = Instance.GetComponent<Canvas>();
+        if (c != null)
+        {
+            c.enabled = true;
+            c.overrideSorting = false;
+        }
+        if (Instance.skillRemainRoot != null)
+            Instance.skillRemainRoot.SetActive(true);
+    }
+
+    public static void ShowVictoryBonus(int add)
+    {
+        if (add <= 0) return;
+        EnsureVisible();
+        if (Instance == null) return;
+        Instance.PlayBonusAnim(add);
+    }
+
+    void PlayBonusAnim(int add)
+    {
+        if (formulaRoot == null || formulaLabel == null || formulaGroup == null)
+            BuildFormulaLabel();
+        if (formulaRoot == null || formulaLabel == null || formulaGroup == null)
+            return;
+
+        if (formulaSeq != null && formulaSeq.IsActive())
+            formulaSeq.Kill();
+
+        float endScaleX = Mathf.Clamp(FormulaScale, 0.2f, 1f);
+        formulaRoot.gameObject.SetActive(true);
+        formulaGroup.alpha = 1f;
+        formulaLabel.text = "+" + add;
+        formulaLabel.fontSize = Mathf.RoundToInt(FormulaFontSize * 1.35f * FormulaBright);
+        formulaLabel.color = new Color(1f, 0.922f, 0.016f, 1f);
+        formulaLabel.transform.localScale = new Vector3(0.35f, 1f, 1f);
+
+        formulaSeq = DOTween.Sequence().SetUpdate(true);
+        formulaSeq.Append(formulaLabel.transform.DOScaleX(endScaleX, 0.22f).SetEase(Ease.OutCubic));
+        formulaSeq.Join(formulaRoot.DOPunchScale(new Vector3(0.12f, 0.18f, 0f), 0.35f, 6, 0.6f));
+        formulaSeq.AppendInterval(0.7f);
+        formulaSeq.Append(formulaGroup.DOFade(0f, FormulaFadeDuration).SetEase(Ease.InQuad));
+        formulaSeq.OnComplete(() =>
+        {
+            if (formulaRoot != null)
+                formulaRoot.gameObject.SetActive(false);
+        });
+    }
+
     void PlayFormulaAnim(List<int> lineBases, int unit, int mult, int score)
     {
         if (formulaRoot == null || formulaLabel == null || formulaGroup == null)
@@ -367,7 +465,7 @@ public class LevelScorePanel : MonoBehaviour
             for (int i = 0; i < lineBases.Count; i++)
             {
                 if (i > 0) sb.Append('+');
-                sb.Append(lineBases[i]).Append('×').Append(unit);
+                sb.Append(lineBases[i]).Append('x').Append(unit);
             }
         }
         else
@@ -375,7 +473,7 @@ public class LevelScorePanel : MonoBehaviour
             sb.Append('0');
         }
         if (mult > 1)
-            sb.Append('×').Append(mult);
+            sb.Append('x').Append(mult);
         formulaLabel.text = sb.ToString();
         formulaLabel.fontSize = Mathf.RoundToInt(FormulaFontSize * FormulaBright);
         formulaLabel.color = FormulaTextColor;
@@ -404,12 +502,12 @@ public class LevelScorePanel : MonoBehaviour
     static void ApplyOsFont(Text label)
     {
         if (label == null) return;
-        label.font = ResolveOsFont();
+        label.font = UiNumberFont.GetLegacy();
     }
 
     static Font ResolveOsFont()
     {
-        return LocalizationManager.GetCurrentOsFont(36);
+        return UiNumberFont.GetLegacy();
     }
 
     public static RectTransform GetFillRect()
@@ -433,6 +531,44 @@ public class LevelScorePanel : MonoBehaviour
 
         RectTransform scoreBox = Instance.transform.Find("ScoreBox") as RectTransform;
         return scoreBox != null ? scoreBox : Instance.transform as RectTransform;
+    }
+
+    /// <summary>已结算累计分（含通关爆炸剩余块）；飞分用这个，不读还在滚动的显示分。</summary>
+    public static int PeekEarnedScore()
+    {
+        if (Score2Manager.Instance != null)
+            return Score2Manager.Instance.LogicalScore;
+        return GetEarnedScore();
+    }
+
+    /// <summary>已存在的分数框；不创建 HUD（预览动画用）。</summary>
+    public static RectTransform TryGetScoreBoxRect()
+    {
+        if (Instance == null)
+            return null;
+        RectTransform scoreBox = Instance.transform.Find("ScoreBox") as RectTransform;
+        return scoreBox != null ? scoreBox : Instance.transform as RectTransform;
+    }
+
+    /// <summary>左上累计分数字；不创建 HUD。</summary>
+    public static Text TryGetScoreLabel()
+    {
+        return Instance != null ? Instance.scoreLabel : null;
+    }
+
+    /// <summary>左下剩余技能数量；不创建 HUD。</summary>
+    public static Text TryGetSkillRemainLabel()
+    {
+        return Instance != null ? Instance.skillRemainLabel : null;
+    }
+
+    /// <summary>左下技能图标；不创建 HUD。</summary>
+    public static RectTransform TryGetSkillRemainIconRect()
+    {
+        if (Instance == null || Instance.skillRemainRoot == null || !Instance.skillRemainRoot.activeInHierarchy)
+            return null;
+        Transform icon = Instance.skillRemainRoot.transform.Find("Icon");
+        return icon as RectTransform;
     }
 
     public static RectTransform GetPanelHighlightRect()
@@ -648,7 +784,9 @@ public class LevelScorePanel : MonoBehaviour
         if (string.IsNullOrEmpty(msg) || msg == "SkillUse_NoneLeft")
             msg = "无技能可用";
         noSkillToastLabel.text = msg;
-        ApplyOsFont(noSkillToastLabel);
+        Font toastFont = LocalizationManager.GetCurrentOsFont(28);
+        if (toastFont != null)
+            noSkillToastLabel.font = toastFont;
         if (noSkillToastLabel.font == null)
             noSkillToastLabel.font = Resources.GetBuiltinResource<Font>("Arial.ttf");
 
@@ -725,7 +863,9 @@ public class LevelScorePanel : MonoBehaviour
         noSkillToastLabel.horizontalOverflow = HorizontalWrapMode.Overflow;
         noSkillToastLabel.verticalOverflow = VerticalWrapMode.Overflow;
         noSkillToastLabel.text = "无技能可用";
-        ApplyOsFont(noSkillToastLabel);
+        Font toastFont = LocalizationManager.GetCurrentOsFont(28);
+        if (toastFont != null)
+            noSkillToastLabel.font = toastFont;
         noSkillToastRoot.SetActive(false);
     }
 

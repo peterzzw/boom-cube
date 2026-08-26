@@ -39,7 +39,19 @@ public static class MitBitSfxGen
         /// <summary>开局倒计时 GO：丁</summary>
         CountdownGo = 17,
         /// <summary>水波伴随：可调音高的柔和鼓点（音阶用）</summary>
-        WaterScaleDrum = 18
+        WaterScaleDrum = 18,
+        /// <summary>分数数字飞向中心：上行空气扫</summary>
+        ScoreFlyWhoosh = 19,
+        /// <summary>中心弹出 +N：金币叮</summary>
+        ScoreFlyPlus = 20,
+        /// <summary>中心数字滚动：上行计数叮</summary>
+        ScoreFlyRoll = 21,
+        /// <summary>滚动结束一击：收束亮音</summary>
+        ScoreFlyPunch = 22,
+        /// <summary>中心数字落入本局得分栏</summary>
+        ScoreFlyDrop = 23,
+        /// <summary>过关成就盖章：砸印 + 纸面啪</summary>
+        AchievementStamp = 24
     }
 
     const int SampleRate = 44100;
@@ -75,6 +87,12 @@ public static class MitBitSfxGen
             case Kind.CountdownTick: return BuildCountdownTick();
             case Kind.CountdownGo: return BuildCountdownGo();
             case Kind.WaterScaleDrum: return BuildWaterScaleDrum();
+            case Kind.ScoreFlyWhoosh: return BuildScoreFlyWhoosh();
+            case Kind.ScoreFlyPlus: return BuildScoreFlyPlus();
+            case Kind.ScoreFlyRoll: return BuildScoreFlyRoll();
+            case Kind.ScoreFlyPunch: return BuildScoreFlyPunch();
+            case Kind.ScoreFlyDrop: return BuildScoreFlyDrop();
+            case Kind.AchievementStamp: return BuildAchievementStamp();
             default: return BuildClearPulse();
         }
     }
@@ -525,6 +543,119 @@ public static class MitBitSfxGen
 
         SoftClip(buf, 1.18f);
         NormalizePeak(buf, 0.88f);
+        return buf;
+    }
+
+    /// <summary>分数飞入：~0.55s 上行空气扫，贴数字飘过去。</summary>
+    static float[] BuildScoreFlyWhoosh()
+    {
+        float[] buf = Alloc(0.58f);
+        WriteSweepFast(buf, 0, (int)(SampleRate * 0.52f), 240f, 1520f, 0.5f, false);
+        WriteSweepFast(buf, (int)(SampleRate * 0.03f), (int)(SampleRate * 0.42f), 420f, 1980f, 0.2f, true);
+        WriteTone(buf, 0, (int)(SampleRate * 0.16f), 180f, 0.2f, true, false, 22f, 0.3f);
+        for (int i = 0; i < buf.Length; i++)
+        {
+            float t = i / (float)SampleRate;
+            float u = t / 0.58f;
+            float env = Mathf.Sin(Mathf.PI * Mathf.Clamp01(u)) * (1f - u * 0.25f);
+            buf[i] += Noise(i, 53) * Sine(220f * t) * 0.07f * env;
+        }
+        SoftClip(buf, 1.12f);
+        NormalizePeak(buf, 0.86f);
+        return buf;
+    }
+
+    /// <summary>+N 弹出：金币晶叮。</summary>
+    static float[] BuildScoreFlyPlus()
+    {
+        float[] buf = Alloc(0.28f);
+        WriteTone(buf, 0, (int)(SampleRate * 0.18f), 988f, 0.42f, true, false, 8f, 0.18f);
+        WriteTone(buf, (int)(SampleRate * 0.006f), (int)(SampleRate * 0.14f), 1480f, 0.26f, true, false, 6f, 0.12f);
+        WriteTone(buf, (int)(SampleRate * 0.01f), (int)(SampleRate * 0.1f), 1976f, 0.12f, true, true);
+        WriteSweepFast(buf, 0, (int)(SampleRate * 0.07f), 720f, 1680f, 0.22f, false);
+        for (int i = 0; i < buf.Length; i++)
+        {
+            float t = i / (float)SampleRate;
+            buf[i] += Noise(i, 19) * 0.04f * Mathf.Exp(-t * 36f);
+        }
+        SoftClip(buf, 1.12f);
+        NormalizePeak(buf, 0.88f);
+        return buf;
+    }
+
+    /// <summary>数字滚动：一串上行计数叮，贴 0.85s。</summary>
+    static float[] BuildScoreFlyRoll()
+    {
+        float[] buf = Alloc(0.88f);
+        float[] freqs = { 523.25f, 587.33f, 659.25f, 698.46f, 783.99f, 880f, 987.77f, 1046.5f, 1174.7f };
+        int step = (int)(SampleRate * 0.086f);
+        for (int i = 0; i < freqs.Length; i++)
+        {
+            int start = i * step;
+            float amp = 0.3f - i * 0.012f;
+            WriteTone(buf, start, (int)(SampleRate * 0.11f), freqs[i], amp, true, false, 7f, 0.1f);
+            WriteTone(buf, start, (int)(SampleRate * 0.05f), freqs[i] * 2f, amp * 0.28f, true, true);
+        }
+        WriteSweepFast(buf, 0, (int)(SampleRate * 0.82f), 360f, 1280f, 0.07f, false);
+        SoftClip(buf, 1.08f);
+        NormalizePeak(buf, 0.82f);
+        return buf;
+    }
+
+    /// <summary>滚动收束：短亮和弦一击。</summary>
+    static float[] BuildScoreFlyPunch()
+    {
+        float[] buf = Alloc(0.32f);
+        WriteTone(buf, 0, (int)(SampleRate * 0.2f), 523.25f, 0.38f, true, false, 10f, 0.16f);
+        WriteTone(buf, 0, (int)(SampleRate * 0.16f), 784f, 0.3f, true, false, 8f, 0.12f);
+        WriteTone(buf, (int)(SampleRate * 0.008f), (int)(SampleRate * 0.12f), 1046.5f, 0.2f, true, true);
+        WriteSweepFast(buf, 0, (int)(SampleRate * 0.1f), 520f, 1500f, 0.22f, false);
+        SoftClip(buf, 1.18f);
+        NormalizePeak(buf, 0.9f);
+        return buf;
+    }
+
+    /// <summary>落入得分栏：下行扫 + 轻落点。</summary>
+    static float[] BuildScoreFlyDrop()
+    {
+        float[] buf = Alloc(0.5f);
+        WriteSweepFast(buf, 0, (int)(SampleRate * 0.42f), 1480f, 160f, 0.46f, false);
+        WriteSweepFast(buf, (int)(SampleRate * 0.04f), (int)(SampleRate * 0.32f), 980f, 110f, 0.18f, true);
+        WriteTone(buf, (int)(SampleRate * 0.32f), (int)(SampleRate * 0.12f), 196f, 0.34f, true, false, 28f, 0.35f);
+        WriteTone(buf, (int)(SampleRate * 0.34f), (int)(SampleRate * 0.08f), 392f, 0.16f, true, true);
+        for (int i = 0; i < buf.Length; i++)
+        {
+            float t = i / (float)SampleRate;
+            buf[i] += Noise(i, 37) * Sine(160f * t) * 0.05f * Mathf.Exp(-t * 5f);
+        }
+        SoftClip(buf, 1.14f);
+        NormalizePeak(buf, 0.88f);
+        return buf;
+    }
+
+    /// <summary>成就盖章：短促下行砸印 + 纸面啪 + 金属印记。</summary>
+    static float[] BuildAchievementStamp()
+    {
+        float[] buf = Alloc(0.22f);
+        // 印下来的空气扫
+        WriteSweepFast(buf, 0, (int)(SampleRate * 0.07f), 780f, 130f, 0.36f, false);
+        WriteSweepFast(buf, (int)(SampleRate * 0.01f), (int)(SampleRate * 0.05f), 520f, 90f, 0.14f, true);
+        // 纸面闷击
+        int hit = (int)(SampleRate * 0.048f);
+        WriteTone(buf, hit, (int)(SampleRate * 0.05f), 88f, 0.55f, true, false, 36f, 0.42f);
+        WriteTone(buf, hit, (int)(SampleRate * 0.036f), 168f, 0.28f, true, false, 18f, 0.28f);
+        // 橡胶啪 + 金属印记叮
+        WriteTone(buf, hit + (int)(SampleRate * 0.004f), (int)(SampleRate * 0.08f), 659.25f, 0.22f, true, false, 8f, 0.12f);
+        WriteTone(buf, hit + (int)(SampleRate * 0.006f), (int)(SampleRate * 0.055f), 987.77f, 0.12f, true, true);
+        for (int i = 0; i < buf.Length; i++)
+        {
+            float t = i / (float)SampleRate;
+            float slap = t < 0.048f ? 0f : Mathf.Exp(-(t - 0.048f) * 48f);
+            buf[i] += Noise(i, 71) * Sine(210f * t) * 0.12f * slap;
+            buf[i] += Noise(i, 29) * 0.05f * slap;
+        }
+        SoftClip(buf, 1.2f);
+        NormalizePeak(buf, 0.9f);
         return buf;
     }
 }

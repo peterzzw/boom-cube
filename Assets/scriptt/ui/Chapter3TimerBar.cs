@@ -19,7 +19,6 @@ public class Chapter3TimerBar : MonoBehaviour
     const float TopOffset = 32f;
     const int UrgentSeconds = 20;
     const string PulseTweenId = "Chapter3TimerPulse";
-    const string FontResourcePath = "Fonts/AlibabaPuHuiTi-3-55-Regular SDF";
 
     static readonly Color TrackColor = new Color(0.06f, 0.07f, 0.11f, 0.92f);
     static readonly Color FillNormal = new Color(0.28f, 0.82f, 0.95f, 1f);
@@ -306,25 +305,12 @@ public class Chapter3TimerBar : MonoBehaviour
         timeLabel.enableWordWrapping = false;
         timeLabel.overflowMode = TextOverflowModes.Overflow;
         timeLabel.text = "3:20";
-        ApplyNiceFont(timeLabel);
+        UiNumberFont.Apply(timeLabel);
         timeLabel.outlineWidth = 0.22f;
         timeLabel.outlineColor = new Color32(0, 0, 0, 180);
 
         built = true;
         canvasGo.SetActive(visible);
-    }
-
-    static void ApplyNiceFont(TextMeshProUGUI tmp)
-    {
-        var font = Resources.Load<TMP_FontAsset>(FontResourcePath);
-        if (font == null)
-            font = Resources.Load<TMP_FontAsset>("Fonts/NotoSansSC-Medium SDF");
-        if (font == null)
-            font = TMP_Settings.defaultFontAsset;
-        if (font == null) return;
-        tmp.font = font;
-        if (font.material != null)
-            tmp.fontSharedMaterial = font.material;
     }
 
     static Image CreateImage(Transform parent, string name, Color color)

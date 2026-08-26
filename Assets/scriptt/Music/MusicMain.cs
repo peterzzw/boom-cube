@@ -289,6 +289,52 @@ public class MusicMain : MonoBehaviour,MusicInterface
             PlayVictoryUiSfx(MitBitSfxRuntime.ClearGain, 0.7f, 1.2f);
     }
 
+    /// <summary>gold：技能换成金币那段，整体略高一度。</summary>
+    public void ScoreFlyWhoosh(bool gold = false)
+    {
+        MitBitSfxRuntime.EnsureLoaded();
+        PlayVictoryUiSfx(MitBitSfxRuntime.ScoreFlyWhoosh, gold ? 0.78f : 0.88f, gold ? 1.14f : 1f);
+    }
+
+    public void ScoreFlyPlus(bool gold = false)
+    {
+        MitBitSfxRuntime.EnsureLoaded();
+        PlayVictoryUiSfx(MitBitSfxRuntime.ScoreFlyPlus, gold ? 0.9f : 0.86f, gold ? 1.16f : 1f);
+    }
+
+    public void ScoreFlyRoll(bool gold = false)
+    {
+        MitBitSfxRuntime.EnsureLoaded();
+        PlayVictoryUiSfx(MitBitSfxRuntime.ScoreFlyRoll, gold ? 0.72f : 0.78f, gold ? 1.12f : 1f);
+    }
+
+    public void ScoreFlyPunch(bool gold = false)
+    {
+        MitBitSfxRuntime.EnsureLoaded();
+        PlayVictoryUiSfx(MitBitSfxRuntime.ScoreFlyPunch, gold ? 0.92f : 0.9f, gold ? 1.1f : 1f);
+    }
+
+    public void ScoreFlyDrop()
+    {
+        MitBitSfxRuntime.EnsureLoaded();
+        PlayVictoryUiSfx(MitBitSfxRuntime.ScoreFlyDrop, 0.9f, 1f);
+    }
+
+    /// <summary>过关成就盖章：后一枚略高一度。</summary>
+    public void AchievementStamp(int index = 0)
+    {
+        MitBitSfxRuntime.EnsureLoaded();
+        float pitch = 0.98f + 0.07f * Mathf.Max(0, index);
+        PlayVictoryUiSfx(MitBitSfxRuntime.AchievementStamp, 0.92f, pitch);
+    }
+
+    public static void PlayAchievementStamp(int index = 0)
+    {
+        MusicMain main = VictoryAudio();
+        if (main != null)
+            main.AchievementStamp(index);
+    }
+
     /// <summary>落稳后：喜悦胜利主题。</summary>
     public void VictoryUiJoyTheme()
     {

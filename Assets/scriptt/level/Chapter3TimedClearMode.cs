@@ -12,6 +12,7 @@ public static class Chapter3TimedClearMode
     public const int DefaultClearTarget = 30;
 
     static bool running;
+    static bool pendingVictory;
     static int clearCount;
     static int clearTarget;
     static float timeLimit = DefaultTimeLimitSeconds;
@@ -88,6 +89,7 @@ public static class Chapter3TimedClearMode
             timeLimit = DefaultTimeLimitSeconds;
 
         clearCount = 0;
+        pendingVictory = false;
         timeLeft = timeLimit;
         timedOut = false;
         running = true;
@@ -120,7 +122,16 @@ public static class Chapter3TimedClearMode
         LevelScorePanel.Instance?.Refresh();
 
         if (clearTarget > 0 && clearCount >= clearTarget)
-            TriggerVictory();
+            pendingVictory = true;
+    }
+
+    /// <summary>等本次消除加分后再通关。</summary>
+    public static void FlushPendingVictory()
+    {
+        if (!pendingVictory)
+            return;
+        pendingVictory = false;
+        TriggerVictory();
     }
 
     public static void End()

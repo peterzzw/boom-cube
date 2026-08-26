@@ -106,6 +106,36 @@ public class MusicManager : MonoBehaviour
         if (musicMain != null) musicMain.VictoryUiLand();
     }
 
+    public void ScoreFlyWhoosh(bool gold = false)
+    {
+        if (musicMain != null) musicMain.ScoreFlyWhoosh(gold);
+    }
+
+    public void ScoreFlyPlus(bool gold = false)
+    {
+        if (musicMain != null) musicMain.ScoreFlyPlus(gold);
+    }
+
+    public void ScoreFlyRoll(bool gold = false)
+    {
+        if (musicMain != null) musicMain.ScoreFlyRoll(gold);
+    }
+
+    public void ScoreFlyPunch(bool gold = false)
+    {
+        if (musicMain != null) musicMain.ScoreFlyPunch(gold);
+    }
+
+    public void ScoreFlyDrop()
+    {
+        if (musicMain != null) musicMain.ScoreFlyDrop();
+    }
+
+    public void AchievementStamp(int index = 0)
+    {
+        if (musicMain != null) musicMain.AchievementStamp(index);
+    }
+
     public void VictoryUiJoyTheme()
     {
         if (musicMain != null) musicMain.VictoryUiJoyTheme();

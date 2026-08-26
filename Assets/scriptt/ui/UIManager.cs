@@ -50,6 +50,7 @@ public class UIManager : MonoBehaviour
     private void Awake()
     {
         Instance = this;
+        VictoryPanelStyle.DismissOverlay();
 
         // 构建 key -> GameObject 映射表
         foreach (var entry in panelList)
@@ -321,6 +322,11 @@ public class UIManager : MonoBehaviour
         if (key == "main" || key == "level")
             EndlessMode.End();
 
+        if (key != "victory")
+        {
+            VictoryPanelStyle.DismissOverlay();
+        }
+
         // MusicManager.Instance.ButtonChioseMusic();
         foreach (var panel in panelDict.Values)
         {
@@ -338,7 +344,7 @@ public class UIManager : MonoBehaviour
                 EventSystem.current.sendNavigationEvents = false;
             }
             StripGameplayUiExceptSettings();
-            LevelScorePanel.EnsureVisible();
+            LevelScorePanel.ShowForGameplay();
             LevelScorePanel.Instance?.RestoreAfterGuide();
             CollapseSettingKeyPanel(animated: false);
             return;
@@ -467,7 +473,7 @@ public class UIManager : MonoBehaviour
         var main = GetPanel("main");
         if (main == null || !main.activeInHierarchy)
             ShowOnly("main");
-        HtmlStyleHomeMenu.Instance?.ShowLeaderboard();
+        HtmlStyleHomeMenu.Instance?.ShowRankSelect();
     }
 
     /// <summary>进入无限模式：第三章整体气氛（无限不限时）+ 第 21 关玩法。</summary>
@@ -527,7 +533,7 @@ public class UIManager : MonoBehaviour
     {
         if (GetPanel("main") != null && !GetPanel("main").activeSelf)
             ShowOnly("main");
-        HtmlStyleHomeMenu.Instance?.ShowAchievementRank();
+        HtmlStyleHomeMenu.Instance?.ShowRankSelect();
     }
     public void OnResumeGameClicked()
     {
@@ -593,7 +599,7 @@ public class UIManager : MonoBehaviour
         GameUtils.ResetPlayColorsForNewGame(
             LevelManager.Instance != null ? LevelManager.Instance.playerController : PlayerController.Instance);
         LevelManager.Instance.LoadLevel(StatusContant.levelIndex);
-        LevelScorePanel.EnsureVisible();
+        LevelScorePanel.ShowForGameplay();
         // 开局即启动气氛圆进度（消除后会重置回 30 秒）
         HousePanelClearPressure.NotifyGameplayStarted();
         if (StatusContant.levelIndex != 1)
@@ -691,6 +697,8 @@ public class UIManager : MonoBehaviour
             Apply(nextLevelButton.gameObject);
 
         Transform path = victoryRoot != null ? victoryRoot.Find("start/bu/Button (1)") : null;
+        if (path == null && victoryRoot != null)
+            path = victoryRoot.Find("start/VictoryCard/bu/Button (1)");
         if (path != null)
             Apply(path.gameObject);
 
@@ -743,6 +751,11 @@ public class UIManager : MonoBehaviour
 
         // 确保面板显示出来
         panel.SetActive(true);
+        if (key == "victory")
+        {
+            VictoryPanelStyle.Apply(panel.transform);
+            VictoryPanelStyle.PresentOverlay(panel.transform);
+        }
 
         RectTransform rectTransform = panel.GetComponent<RectTransform>();
         rectTransform.localScale = Vector3.one;
@@ -775,41 +788,28 @@ public class UIManager : MonoBehaviour
             // 渐变显示
             // firstChild.DOFade(1f, 8f);  // 1.5秒淡入
         }
-        else if (key == "victory") // 胜利面板：下→冲到半屏高度 → 再从半屏高度落下回弹
+        else if (key == "victory") // 胜利面板：从下方弹到屏幕正中
         {
             DOTween.Kill(rectTransform);
             rectTransform.localScale = Vector3.one;
 
             Vector2 endPos = Vector2.zero;
             float screenH = Mathf.Max(Screen.height, 720f);
-            float belowY = -(screenH + 220f);   // 屏幕下方外
-            float midY = screenH * 0.5f;        // 屏幕一半高度（上升终点 = 下落起点）
+            float belowY = -(screenH + 220f);
 
-            // 上抛：先快后慢（重力减速），顶点略停，再下落
-            const float riseDur = 0.45f;
-            const float apexHang = 0.08f;
-            const float dropDur = 0.85f;
-            const float landAt = 0.55f;
-            float dropStartAt = riseDur + apexHang;
+            const float riseDur = 0.52f;
+            const float settleDur = 0.22f;
 
             rectTransform.anchoredPosition = new Vector2(endPos.x, belowY);
 
             AudioListener.pause = false;
             Sequence dropSeq = DOTween.Sequence().SetUpdate(true);
 
-            // 1) 上抛到半屏：OutCubic ≈ 初速大、被重力减速停住
             dropSeq.AppendCallback(() =>
             {
                 if (MusicManager.Instance != null && MusicManager.Instance.musicMain != null)
                     MusicManager.Instance.musicMain.VictoryUiJoyTheme();
             });
-            dropSeq.Append(
-                rectTransform
-                    .DOAnchorPos(new Vector2(endPos.x, midY), riseDur)
-                    .SetEase(Ease.OutCubic));
-            dropSeq.AppendInterval(apexHang);
-
-            // 2) 顶点停住后，从半屏高度往下 OutBounce
             dropSeq.AppendCallback(() =>
             {
                 if (MusicManager.Instance != null && MusicManager.Instance.musicMain != null)
@@ -817,27 +817,21 @@ public class UIManager : MonoBehaviour
             });
             dropSeq.Append(
                 rectTransform
-                    .DOAnchorPos(endPos, dropDur)
-                    .SetEase(Ease.OutBounce));
-            dropSeq.InsertCallback(dropStartAt + dropDur * landAt, () =>
+                    .DOAnchorPos(new Vector2(endPos.x, 18f), riseDur)
+                    .SetEase(Ease.OutCubic));
+            dropSeq.Append(
+                rectTransform
+                    .DOAnchorPos(endPos, settleDur)
+                    .SetEase(Ease.OutQuad));
+            dropSeq.InsertCallback(riseDur + settleDur * 0.35f, () =>
             {
                 if (MusicManager.Instance != null && MusicManager.Instance.musicMain != null)
                     MusicManager.Instance.musicMain.VictoryUiLand();
             });
             dropSeq.OnComplete(() =>
             {
-                Transform victoryIcon = rectTransform.Find("start/VictoryIcon");
-                if (victoryIcon == null) return;
-
-                Sequence iconSeq = DOTween.Sequence().SetUpdate(true);
-                const int vibrateCount = 3;
-                const float scaleFactor = 1.2f;
-                const float duration = 0.3f;
-                for (int i = 0; i < vibrateCount; i++)
-                {
-                    iconSeq.Append(victoryIcon.DOScale(scaleFactor, duration).SetEase(Ease.OutQuad));
-                    iconSeq.Append(victoryIcon.DOScale(1f, duration).SetEase(Ease.InQuad));
-                }
+                VictoryPanelStyle.PlayAchievementStamps(panel.transform);
+                VictoryScoreFlyFx.DropIntoScoreSlot();
             });
         }
         else

@@ -23,95 +23,53 @@ public class victoryRemark : MonoBehaviour
     }
     void OnEnable()
     {
-        textbox.gameObject.SetActive(false);
-        for (int i = contentParent.childCount - 1; i >= 0; i--)
+        StripToAchievementsAndScore();
+        if (textbox != null)
+            textbox.gameObject.SetActive(false);
+        if (contentParent != null)
         {
-            Transform child = contentParent.GetChild(i);
-            Destroy(child.gameObject);
+            for (int i = contentParent.childCount - 1; i >= 0; i--)
+                Destroy(contentParent.GetChild(i).gameObject);
+            contentParent.gameObject.SetActive(false);
         }
+        VictoryPanelStyle.Apply(transform);
         SetPanelText();
-        DOVirtual.DelayedCall(1f, () =>
-        {
-            List<Achievement> totalPanels = AchievementManager.Instance.GetAllcompletedThisGame();
-            
-            if (totalPanels.Count==0)
-            {
-                textbox.gameObject.SetActive(true);
-                return;
-            }
-            else
-            {
-                textbox.gameObject.SetActive(false);
-            }
-            Sequence sequence = DOTween.Sequence();
-            List<GameObject> panelList = new List<GameObject>();
-            for (int i = 0; i < totalPanels.Count; i++)
-            {
-                GameObject panel = Instantiate(panelPrefab, contentParent);
-                panel.SetActive(false);
-                panelList.Add(panel);
-                panel.transform.localScale = Vector3.one*3;
-                Transform disc = System.Array.Find(
-                    panel.GetComponentsInChildren<Transform>(true),
-                    t => t.name == "disc"
-                );
-                if (disc != null)
-                {
-                    TextMeshProUGUI txt = disc.GetComponentInChildren<TextMeshProUGUI>();
-                    if (txt != null)
-                    {
-                        // LocalizationManager.GetText(totalPanels[i].name,totalPanels[i].num).ToString();
-                        txt.text = LocalizationManager.GetText(totalPanels[i].name,totalPanels[i].num).ToString();
-                    }
-                }
-                Transform icon = panel.transform.Find("Button/icon");
-                SetAchievementIcon(icon,totalPanels[i].type);
-                Transform btn = panel.transform.Find("Button");
-                if (totalPanels[i].current==totalPanels[i].target)
-                {
-                    Image img = btn.GetComponent<Image>();
-                    img.color = new Color(1f,1f, 1f);
-                }
-                else if (totalPanels[i].current==0)
-                {
-                    Image img = btn.GetComponent<Image>();
-                    img.color = new Color(0f,0f, 0f);
-                }
-                else
-                {
-                    Image img = btn.GetComponent<Image>();
-                    img.color = new Color(.3f,.3f, .3f);
-                }
-               
-            }
-            for (int i = 0; i < 4; i++)
-            {
-                GameObject panel = panelList[i];
-
-                sequence.AppendCallback(() =>
-                {
-                    panel.SetActive(true);
-                    panel.transform.localScale = Vector3.one * 3f;
-                });
-
-                sequence.Append(panel.transform.DOScale(1f, 0.25f).SetEase(Ease.OutBack).OnComplete(() =>
-                {
-                    MusicManager.Instance.VectoryBoomMusic();
-                }));
-                sequence.AppendInterval(0.05f);
-            }
-            // 可选：动画完成回调
-            sequence.OnComplete(() =>
-            {
-                Debug.Log("所有面板飞入完成！");
-            });
-        });
     }
     void SetPanelText()
     {
-        SocreText.text = ""+Score2Manager.Instance.getScore();
-        TotalText.text = ""+StatusContant.score;
-        RankingText.text = ""+345;
+        if (SocreText != null)
+            SocreText.text = "";
+        HideField(TotalText);
+        HideField(RankingText);
+    }
+
+    public void ApplyLandedScore(int amount)
+    {
+        if (SocreText == null) return;
+        SocreText.gameObject.SetActive(true);
+        VictoryPanelStyle.FitLandedScore(SocreText, amount);
+    }
+
+    void StripToAchievementsAndScore()
+    {
+        HideField(TotalText);
+        HideField(RankingText);
+        Transform[] all = GetComponentsInChildren<Transform>(true);
+        for (int i = 0; i < all.Length; i++)
+        {
+            if (all[i] != null && all[i].name == "VictoryIcon")
+                all[i].gameObject.SetActive(false);
+        }
+    }
+
+    void HideField(TextMeshProUGUI t)
+    {
+        if (t == null) return;
+        Transform p = t.transform.parent;
+        if (p != null && (SocreText == null || p != SocreText.transform.parent))
+            p.gameObject.SetActive(false);
+        else
+            t.gameObject.SetActive(false);
     }
     void SetAchievementIcon(Transform iconRoot, AchievementType type)
     {

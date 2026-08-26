@@ -22,8 +22,8 @@ public class CubeParticleBurstFx : MonoBehaviour
     public const float DefaultColorBoost = 2.8f;
     /// <summary>逐层爆炸间隔（从上到下）。</summary>
     public const float LayerStaggerSec = 0.1f;
-    /// <summary>全部层炸完后、进成功界面前的停顿。</summary>
-    public const float AfterBurstPauseSec = 2f;
+    /// <summary>全部层炸完后、把分加进左上分数栏前的短停顿。</summary>
+    public const float AfterBurstPauseSec = 0.4f;
     const float Gravity = 8.5f;
     const float DragCoeff = 2.2f;
     const float GroundY = 0.02f;
@@ -39,6 +39,81 @@ public class CubeParticleBurstFx : MonoBehaviour
     public static int ParticleCount = DefaultParticleCount;
     public static float ColorBoost = DefaultColorBoost;
     public static bool BloomEnabled = true;
+
+    /// <summary>通关场上剩余块按高度基数累计的加分；飞进本局得分后再滚动加上。</summary>
+    public static int LastVictoryBurstBonus { get; private set; }
+    /// <summary>本局是否已经走过通关爆炸（即使场上 0 块）。</summary>
+    public static bool DidVictoryBurst { get; private set; }
+
+    public static void ResetVictoryBurst()
+    {
+        LastVictoryBurstBonus = 0;
+        DidVictoryBurst = false;
+    }
+
+    /// <summary>没走过通关爆炸时，把场上剩余块按基数记进爆炸加分（供本局得分滚动）。</summary>
+    public static void CaptureRemainingAsBurstBonus()
+    {
+        if (DidVictoryBurst)
+            return;
+
+        DidVictoryBurst = true;
+        LastVictoryBurstBonus = SumLeftoverScore(CollectLeftoverPlayCubes());
+    }
+
+    /// <summary>通关瞬间记下剩余块分数，避免毛玻璃期间物体被回收后加分为 0。</summary>
+    public static void ArmVictoryLeftovers(IList<GameObject> blocks)
+    {
+        LastVictoryBurstBonus = SumLeftoverScore(blocks);
+        Debug.Log($"[VictoryBurst] armed leftover={(blocks != null ? blocks.Count : 0)} bonus={LastVictoryBurstBonus}");
+    }
+
+    /// <summary>通关清场：场上还亮着的玩法方块（含 Find 兜底）。</summary>
+    public static List<GameObject> CollectLeftoverPlayCubes()
+    {
+        var set = new HashSet<GameObject>();
+        List<GameObject> fromPc = GameUtils.CollectFieldBlocks();
+        for (int i = 0; i < fromPc.Count; i++)
+        {
+            if (fromPc[i] != null && fromPc[i].activeInHierarchy)
+                set.Add(fromPc[i]);
+        }
+
+        Cube[] cubes = Object.FindObjectsOfType<Cube>();
+        for (int i = 0; i < cubes.Length; i++)
+        {
+            if (cubes[i] == null) continue;
+            GameObject go = cubes[i].gameObject;
+            if (!go.activeInHierarchy) continue;
+            if (go.transform.position.y < -0.4f) continue;
+            set.Add(go);
+        }
+
+        var pc = PlayerController.Instance;
+        if (pc != null && pc.tsCubes != null)
+        {
+            for (int i = 0; i < pc.tsCubes.Count; i++)
+            {
+                if (pc.tsCubes[i] != null)
+                    set.Remove(pc.tsCubes[i]);
+            }
+        }
+
+        return new List<GameObject>(set);
+    }
+
+    static int SumLeftoverScore(IList<GameObject> blocks)
+    {
+        int extra = 0;
+        if (blocks == null) return 0;
+        for (int i = 0; i < blocks.Count; i++)
+        {
+            GameObject b = blocks[i];
+            if (b == null) continue;
+            extra += TetrisChecker.HeightBaseFromY(Mathf.RoundToInt(b.transform.position.y)) * 10;
+        }
+        return extra;
+    }
 
     class Burst
     {
@@ -487,6 +562,11 @@ public class CubeParticleBurstFx : MonoBehaviour
                 if (blocks[i] != null) list.Add(blocks[i]);
         }
 
+        DidVictoryBurst = true;
+        if (LastVictoryBurstBonus <= 0)
+            LastVictoryBurstBonus = SumLeftoverScore(list);
+        Debug.Log($"[VictoryBurst] explode count={list.Count} bonus={LastVictoryBurstBonus}");
+
         if (list.Count == 0)
         {
             onComplete?.Invoke();
@@ -564,5 +644,26 @@ public class CubeParticleBurstFx : MonoBehaviour
         seq.AppendCallback(() => instance?.EndBloom());
         seq.OnComplete(() => onComplete?.Invoke());
         return seq;
+    }
+
+    /// <summary>毛玻璃揭开后：清场分滚进左上分数栏，再开始总结飞分。</summary>
+    public static void CreditBurstToHudThen(System.Action done)
+    {
+        int burst = LastVictoryBurstBonus;
+        Debug.Log($"[VictoryBurst] HUD +{burst}");
+        LevelScorePanel.EnsureVisible();
+        LevelScorePanel.BringHudToFront();
+        if (burst > 0 && Score2Manager.Instance != null)
+        {
+            LevelScorePanel.ShowVictoryBonus(burst);
+            Score2Manager.Instance.AddScore(burst, allowDuringVictory: true, animate: true);
+        }
+
+        float wait = burst > 0 ? 1.05f : 0.05f;
+        DOVirtual.DelayedCall(wait, () =>
+        {
+            Score2Manager.Instance?.SnapDisplayToLogical();
+            done?.Invoke();
+        }).SetUpdate(true);
     }
 }

@@ -35,6 +35,22 @@ public static class SkillLoadout
 
     public static bool IsFull => picks.Count >= MaxPicks;
 
+    public static int GetSelectedCost()
+    {
+        int n = 0;
+        for (int i = 0; i < picks.Count; i++)
+            n += SkillCatalog.GetUseCost(picks[i]);
+        return n;
+    }
+
+    public static int GetRemainingGoldValue()
+    {
+        int n = 0;
+        for (int i = 0; i < remaining.Count; i++)
+            n += SkillCatalog.GetUseCost(remaining[i]);
+        return n;
+    }
+
     public static void Clear()
     {
         picks.Clear();

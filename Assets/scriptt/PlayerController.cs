@@ -3304,6 +3304,8 @@ public class PlayerController : MonoBehaviour
             clones.Remove(b);
             PlayBlockPool.ReturnCube(b);
         }
+        LevelClearPass.FlushPendingVictory();
+        Chapter3TimedClearMode.FlushPendingVictory();
     }
 
     /// <summary>

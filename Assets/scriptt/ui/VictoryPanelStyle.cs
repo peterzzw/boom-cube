@@ -1,0 +1,1372 @@
+// SPDX-License-Identifier: MIT
+using TMPro;
+using DG.Tweening;
+using UnityEngine;
+using UnityEngine.UI;
+
+/// <summary>通关弹窗运行时收成 demo 样式：正中卡片、成就 + 本局得分。不改场景 YAML。</summary>
+public static class VictoryPanelStyle
+{
+    const string CardName = "VictoryCard";
+    const float CardW = 560f;
+
+    static readonly Color Overlay = new Color(0.008f, 0.024f, 0.055f, 0.48f);
+    static readonly Color CardFill = new Color(0.055f, 0.094f, 0.149f, 0.96f);
+    static readonly Color CardLine = new Color(0f, 0.941f, 1f, 0.28f);
+    static readonly Color Boom = new Color(0f, 0.941f, 1f, 1f);
+    static readonly Color Cube = new Color(0f, 0.867f, 0.094f, 1f);
+    static readonly Color Hot = new Color(1f, 0.922f, 0.016f, 1f);
+    static readonly Color Muted = new Color(0.745f, 0.843f, 0.922f, 0.62f);
+    static readonly Color DockFill = new Color(0.22f, 0.18f, 0.04f, 0.82f);
+    static readonly Color DockLine = new Color(1f, 0.922f, 0.016f, 0.38f);
+    static readonly Color GhostLine = new Color(1f, 1f, 1f, 0.22f);
+    static readonly Color GhostFill = new Color(0.05f, 0.09f, 0.16f, 0.72f);
+    static readonly Color NextFill = new Color(1f, 0.922f, 0.016f, 1f);
+    static readonly Color NextInk = new Color(0.102f, 0.078f, 0f, 1f);
+
+    static Sprite s_round22;
+    static Sprite s_round14;
+    static Sprite s_round12;
+    static Sprite s_yellowRound;
+    static Sprite s_ghostRound;
+    static Sprite s_accent;
+    static Sprite s_white;
+    static GameObject s_screenDim;
+
+    const int ScreenDimSort = 15000;
+    const int VictoryPanelSort = 15010;
+
+    public static void Apply(Transform victoryRoot)
+    {
+        if (victoryRoot == null) return;
+
+        DimOverlay(victoryRoot);
+        Transform start = victoryRoot.Find("start");
+        if (start == null) start = victoryRoot;
+
+        HideQuiet(start, "VictoryIcon");
+        HideQuiet(start, "StarStampAnimator ");
+        HideQuiet(start, "StarStampAnimator");
+        HideQuiet(start, "leftTIME");
+        HideQuiet(start, "rightTIME");
+        Transform stray = DirectChild(start, "Image");
+        if (stray != null)
+            stray.gameObject.SetActive(false);
+
+        RectTransform card = EnsureCard(start);
+        victoryRemark remark = victoryRoot.GetComponent<victoryRemark>();
+        if (remark == null)
+            remark = victoryRoot.GetComponentInChildren<victoryRemark>(true);
+
+        MoveIntoCard(card, DirectChild(start, "Image (1)"));
+        MoveIntoCard(card, DirectChild(start, "Image (2)"));
+        MoveIntoCard(card, DirectChild(start, "bu"));
+
+        Transform ach = card.Find("Image (1)") ?? DirectChild(start, "Image (1)");
+        Transform stats = card.Find("Image (2)") ?? DirectChild(start, "Image (2)");
+        Transform bu = card.Find("bu") ?? DirectChild(start, "bu");
+
+        StyleAchievements(ach as RectTransform, remark);
+        StyleScoreDock(stats as RectTransform, remark);
+        StyleButtons(bu as RectTransform);
+        RefreshTitles(card);
+        ApplyNumberFonts(remark);
+        LayoutRebuilder.ForceRebuildLayoutImmediate(card);
+        DOVirtual.DelayedCall(0f, () => Restyle(bu as RectTransform, stats as RectTransform, remark)).SetUpdate(true);
+        DOVirtual.DelayedCall(0.12f, () => Restyle(bu as RectTransform, stats as RectTransform, remark)).SetUpdate(true);
+        DOVirtual.DelayedCall(0.28f, () => Restyle(bu as RectTransform, stats as RectTransform, remark)).SetUpdate(true);
+    }
+
+    static void Restyle(RectTransform bu, RectTransform stats, victoryRemark remark)
+    {
+        if (stats != null)
+            StyleScoreDock(stats, remark);
+        if (bu != null)
+            StyleButtons(bu);
+    }
+
+    public static void StyleEmptyState(GameObject textbox)
+    {
+        if (textbox == null) return;
+        for (int i = 0; i < textbox.transform.childCount; i++)
+        {
+            var img = textbox.transform.GetChild(i).GetComponent<Image>();
+            if (img != null)
+                img.gameObject.SetActive(false);
+        }
+
+        var tmp = textbox.GetComponent<TextMeshProUGUI>();
+        if (tmp == null) return;
+        LocalizationManager.ApplyFont(tmp, LocalizationManager.GetCurrentFont());
+        tmp.text = Loc("Info_achievement_text_no", "本局暂无新成就");
+        tmp.fontSize = 14f;
+        tmp.color = Muted;
+        tmp.enableAutoSizing = false;
+        tmp.alignment = TextAlignmentOptions.Center;
+        tmp.enableWordWrapping = true;
+        tmp.overflowMode = TextOverflowModes.Ellipsis;
+        var rt = tmp.rectTransform;
+        rt.anchorMin = new Vector2(0f, 0f);
+        rt.anchorMax = new Vector2(1f, 1f);
+        rt.offsetMin = new Vector2(16f, 8f);
+        rt.offsetMax = new Vector2(-16f, -36f);
+        rt.localScale = Vector3.one;
+    }
+
+    static void DimOverlay(Transform victoryRoot)
+    {
+        Image overlay = victoryRoot.GetComponent<Image>();
+        if (overlay != null)
+        {
+            overlay.color = Overlay;
+            overlay.raycastTarget = true;
+        }
+    }
+
+    public static void PresentOverlay(Transform victoryRoot)
+    {
+        ShowScreenDim();
+        LevelScorePanel.HideForVictoryOverlay();
+
+        if (victoryRoot == null) return;
+        Canvas c = victoryRoot.GetComponent<Canvas>();
+        if (c == null)
+            c = victoryRoot.gameObject.AddComponent<Canvas>();
+        c.enabled = true;
+        c.overrideSorting = true;
+        c.sortingOrder = VictoryPanelSort;
+        if (victoryRoot.GetComponent<GraphicRaycaster>() == null)
+            victoryRoot.gameObject.AddComponent<GraphicRaycaster>();
+    }
+
+    public static void DismissOverlay()
+    {
+        HideScreenDim();
+        LevelScorePanel.ReleaseVictoryHide();
+        if (s_screenDim != null)
+            s_screenDim.SetActive(false);
+    }
+
+    public static void ShowScreenDim()
+    {
+        if (s_screenDim == null)
+        {
+            s_screenDim = new GameObject(
+                "VictoryScreenDim",
+                typeof(RectTransform),
+                typeof(Canvas),
+                typeof(CanvasScaler),
+                typeof(GraphicRaycaster),
+                typeof(CanvasRenderer),
+                typeof(Image));
+
+            var canvas = s_screenDim.GetComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            canvas.overrideSorting = true;
+            canvas.sortingOrder = ScreenDimSort;
+            canvas.pixelPerfect = false;
+
+            var scaler = s_screenDim.GetComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1920f, 1080f);
+            scaler.matchWidthOrHeight = 0.5f;
+
+            var img = s_screenDim.GetComponent<Image>();
+            img.sprite = WhiteSprite();
+            img.type = Image.Type.Simple;
+            img.color = Overlay;
+            img.raycastTarget = true;
+            s_screenDim.SetActive(false);
+        }
+
+        var dimCanvas = s_screenDim.GetComponent<Canvas>();
+        if (dimCanvas != null)
+        {
+            dimCanvas.enabled = true;
+            dimCanvas.overrideSorting = true;
+            dimCanvas.sortingOrder = ScreenDimSort;
+        }
+        s_screenDim.SetActive(true);
+    }
+
+    public static void HideScreenDim()
+    {
+        if (s_screenDim != null)
+            s_screenDim.SetActive(false);
+    }
+
+    static Sprite WhiteSprite()
+    {
+        if (s_white != null)
+            return s_white;
+        var tex = new Texture2D(1, 1, TextureFormat.RGBA32, false);
+        tex.SetPixel(0, 0, Color.white);
+        tex.Apply(false, true);
+        s_white = Sprite.Create(tex, new Rect(0f, 0f, 1f, 1f), new Vector2(0.5f, 0.5f), 1f);
+        s_white.name = "VictoryDimWhite";
+        return s_white;
+    }
+
+    static RectTransform EnsureCard(Transform start)
+    {
+        Transform exist = start.Find(CardName);
+        if (exist != null)
+            return exist as RectTransform;
+
+        var go = new GameObject(CardName, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(VerticalLayoutGroup), typeof(ContentSizeFitter));
+        go.transform.SetParent(start, false);
+        var rt = go.GetComponent<RectTransform>();
+        rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0.5f, 0.5f);
+        rt.sizeDelta = new Vector2(CardW, 480f);
+        rt.anchoredPosition = Vector2.zero;
+
+        var img = go.GetComponent<Image>();
+        PaintSliced(img, Round22(), CardFill);
+        img.raycastTarget = true;
+
+        var sh = go.AddComponent<Shadow>();
+        sh.effectColor = new Color(0f, 0f, 0f, 0.5f);
+        sh.effectDistance = new Vector2(0f, -10f);
+
+        var vlg = go.GetComponent<VerticalLayoutGroup>();
+        vlg.padding = new RectOffset(22, 22, 22, 18);
+        vlg.spacing = 12f;
+        vlg.childAlignment = TextAnchor.UpperCenter;
+        vlg.childControlWidth = true;
+        vlg.childControlHeight = true;
+        vlg.childForceExpandWidth = true;
+        vlg.childForceExpandHeight = false;
+
+        var fitter = go.GetComponent<ContentSizeFitter>();
+        fitter.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
+        fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+        var accent = new GameObject("Accent", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(LayoutElement));
+        accent.transform.SetParent(rt, false);
+        accent.GetComponent<LayoutElement>().ignoreLayout = true;
+        var accRt = accent.GetComponent<RectTransform>();
+        accRt.anchorMin = new Vector2(0.18f, 1f);
+        accRt.anchorMax = new Vector2(0.82f, 1f);
+        accRt.pivot = new Vector2(0.5f, 1f);
+        accRt.sizeDelta = new Vector2(0f, 3f);
+        accRt.anchoredPosition = Vector2.zero;
+        var accImg = accent.GetComponent<Image>();
+        accImg.sprite = Accent();
+        accImg.color = Color.white;
+        accImg.raycastTarget = false;
+
+        BuildTitles(rt);
+        return rt;
+    }
+
+    static void BuildTitles(RectTransform card)
+    {
+        var head = new GameObject("Head", typeof(RectTransform), typeof(LayoutElement), typeof(VerticalLayoutGroup));
+        head.transform.SetParent(card, false);
+        var le = head.GetComponent<LayoutElement>();
+        le.minHeight = 70f;
+        le.preferredHeight = 76f;
+        var vlg = head.GetComponent<VerticalLayoutGroup>();
+        vlg.spacing = 4f;
+        vlg.childAlignment = TextAnchor.MiddleCenter;
+        vlg.childForceExpandWidth = true;
+        vlg.childForceExpandHeight = false;
+
+        MakeTmp(head.transform, "Eyebrow", 12f, Boom, FontStyles.Bold, 18f);
+        MakeTmp(head.transform, "Title", 36f, Color.white, FontStyles.Bold, 48f);
+    }
+
+    static void RefreshTitles(RectTransform card)
+    {
+        Transform head = card.Find("Head");
+        if (head == null) return;
+        var eyebrow = head.Find("Eyebrow")?.GetComponent<TextMeshProUGUI>();
+        var title = head.Find("Title")?.GetComponent<TextMeshProUGUI>();
+        if (eyebrow != null)
+        {
+            UiNumberFont.Apply(eyebrow);
+            eyebrow.text = Loc("Victory_StageClear", "STAGE CLEAR");
+            eyebrow.color = Boom;
+            eyebrow.characterSpacing = 12f;
+        }
+        if (title != null)
+        {
+            LocalizationManager.ApplyFont(title, LocalizationManager.GetCurrentFont());
+            title.text = Loc("Victory_Title", "过关");
+            title.fontSize = 36f;
+            title.fontStyle = FontStyles.Bold;
+            title.characterSpacing = 14f;
+            title.enableVertexGradient = true;
+            title.colorGradient = new VertexGradient(
+                Color.white, Boom,
+                Boom, Hot);
+            title.color = Color.white;
+        }
+    }
+
+    static void StyleAchievements(RectTransform ach, victoryRemark remark)
+    {
+        if (ach == null) return;
+        StretchLayout(ach, 168f);
+        var img = ach.GetComponent<Image>();
+        if (img != null)
+            PaintSliced(img, Round14(), new Color(1f, 1f, 1f, 0.04f));
+
+        if (remark != null)
+        {
+            if (remark.textbox != null)
+                remark.textbox.gameObject.SetActive(false);
+            if (remark.contentParent != null)
+                remark.contentParent.gameObject.SetActive(false);
+        }
+
+        TextMeshProUGUI title = null;
+        TextMeshProUGUI[] tmps = ach.GetComponentsInChildren<TextMeshProUGUI>(true);
+        for (int i = 0; i < tmps.Length; i++)
+        {
+            if (tmps[i] == null) continue;
+            if (tmps[i].transform.parent == ach)
+            {
+                title = tmps[i];
+                break;
+            }
+        }
+        if (title != null)
+        {
+            LocalizationManager.ApplyFont(title, LocalizationManager.GetCurrentFont());
+            title.text = Loc("Info_achievement_text", "本局获得成就");
+            title.fontSize = 13f;
+            title.color = Muted;
+            title.enableAutoSizing = false;
+            title.alignment = TextAlignmentOptions.Left;
+            var titleRt = title.rectTransform;
+            titleRt.anchorMin = new Vector2(0f, 1f);
+            titleRt.anchorMax = new Vector2(1f, 1f);
+            titleRt.pivot = new Vector2(0f, 1f);
+            titleRt.anchoredPosition = new Vector2(10f, -6f);
+            titleRt.sizeDelta = new Vector2(-20f, 24f);
+            title.gameObject.SetActive(true);
+        }
+
+        for (int i = 0; i < ach.childCount; i++)
+        {
+            Transform child = ach.GetChild(i);
+            if (child == null) continue;
+            if (title != null && child == title.transform) continue;
+            if (child.name == "FakeAchs" || child.name == "EmptyAchs") continue;
+            child.gameObject.SetActive(false);
+        }
+
+        // 先预览空态；要看盖章假成就时把这个改回 true。
+        const bool previewUnlocked = false;
+        if (previewUnlocked)
+            FillFakeAchievements(ach);
+        else
+            ShowEmptyAchievements(ach);
+    }
+
+    static void FillFakeAchievements(RectTransform ach)
+    {
+        Transform rowT = ach.Find("FakeAchs");
+        RectTransform row;
+        if (rowT == null)
+        {
+            var go = new GameObject("FakeAchs", typeof(RectTransform), typeof(HorizontalLayoutGroup));
+            go.transform.SetParent(ach, false);
+            row = go.GetComponent<RectTransform>();
+        }
+        else
+        {
+            row = rowT as RectTransform;
+        }
+
+        row.gameObject.SetActive(true);
+        row.anchorMin = new Vector2(0f, 0f);
+        row.anchorMax = new Vector2(1f, 1f);
+        row.offsetMin = new Vector2(10f, 10f);
+        row.offsetMax = new Vector2(-10f, -32f);
+        var hlg = row.GetComponent<HorizontalLayoutGroup>();
+        hlg.spacing = 10f;
+        hlg.childAlignment = TextAnchor.MiddleCenter;
+        hlg.childControlWidth = true;
+        hlg.childControlHeight = true;
+        hlg.childForceExpandWidth = true;
+        hlg.childForceExpandHeight = true;
+        hlg.padding = new RectOffset(0, 0, 0, 0);
+
+        string[] names = { "连消达人", "三排齐消", "干净收官" };
+        string[] marks = { "★", "3", "√" };
+        Color[] colors = { Hot, Boom, Cube };
+
+        for (int i = 0; i < 3; i++)
+        {
+            string childName = "FakeAch_" + i;
+            Transform exist = row.Find(childName);
+            RectTransform card;
+            if (exist == null)
+            {
+                var go = new GameObject(childName, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(VerticalLayoutGroup), typeof(LayoutElement));
+                go.transform.SetParent(row, false);
+                card = go.GetComponent<RectTransform>();
+            }
+            else
+            {
+                card = exist as RectTransform;
+            }
+
+            card.gameObject.SetActive(true);
+            var cardImg = card.GetComponent<Image>();
+            PaintSliced(cardImg, Round14(), new Color(1f, 1f, 1f, 0.04f));
+            var ol = card.GetComponent<Outline>();
+            if (ol == null)
+                ol = card.gameObject.AddComponent<Outline>();
+            ol.effectColor = new Color(Boom.r, Boom.g, Boom.b, 0.22f);
+            ol.effectDistance = new Vector2(1f, -1f);
+
+            var vlg = card.GetComponent<VerticalLayoutGroup>();
+            vlg.spacing = 8f;
+            vlg.padding = new RectOffset(6, 6, 12, 10);
+            vlg.childAlignment = TextAnchor.MiddleCenter;
+            vlg.childControlWidth = true;
+            vlg.childControlHeight = true;
+            vlg.childForceExpandWidth = true;
+            vlg.childForceExpandHeight = false;
+
+            Transform badgeT = card.Find("Badge");
+            Image badge;
+            if (badgeT == null)
+            {
+                var bgo = new GameObject("Badge", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(LayoutElement));
+                bgo.transform.SetParent(card, false);
+                badge = bgo.GetComponent<Image>();
+                var ble = bgo.GetComponent<LayoutElement>();
+                ble.preferredWidth = 38f;
+                ble.preferredHeight = 38f;
+                ble.minWidth = 38f;
+                ble.minHeight = 38f;
+                ble.flexibleWidth = 0f;
+            }
+            else
+            {
+                badge = badgeT.GetComponent<Image>();
+            }
+            PaintSliced(badge, Round12(), new Color(0f, 0.94f, 1f, 0.18f));
+            badge.color = new Color(0.05f, 0.16f, 0.22f, 0.95f);
+
+            TextMeshProUGUI mark = badge.transform.Find("Mark")?.GetComponent<TextMeshProUGUI>();
+            if (mark == null)
+            {
+                var mgo = new GameObject("Mark", typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI));
+                mgo.transform.SetParent(badge.transform, false);
+                mark = mgo.GetComponent<TextMeshProUGUI>();
+                var mrt = mark.rectTransform;
+                mrt.anchorMin = Vector2.zero;
+                mrt.anchorMax = Vector2.one;
+                mrt.offsetMin = Vector2.zero;
+                mrt.offsetMax = Vector2.zero;
+            }
+            LocalizationManager.ApplyFont(mark, LocalizationManager.GetCurrentFont());
+            mark.text = marks[i];
+            mark.fontSize = 18f;
+            mark.color = colors[i];
+            mark.alignment = TextAlignmentOptions.Center;
+            mark.enableAutoSizing = false;
+            mark.raycastTarget = false;
+            var markRt = mark.rectTransform;
+            markRt.offsetMin = new Vector2(0f, -2f);
+            markRt.offsetMax = new Vector2(0f, -2f);
+
+            TextMeshProUGUI lab = card.Find("Label")?.GetComponent<TextMeshProUGUI>();
+            if (lab == null)
+            {
+                var lgo = new GameObject("Label", typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI), typeof(LayoutElement));
+                lgo.transform.SetParent(card, false);
+                lab = lgo.GetComponent<TextMeshProUGUI>();
+                var lle = lgo.GetComponent<LayoutElement>();
+                lle.preferredHeight = 32f;
+                lle.minHeight = 28f;
+            }
+            LocalizationManager.ApplyFont(lab, LocalizationManager.GetCurrentFont());
+            lab.text = names[i];
+            lab.fontSize = 12f;
+            lab.fontStyle = FontStyles.Bold;
+            lab.color = Color.white;
+            lab.alignment = TextAlignmentOptions.Center;
+            lab.enableAutoSizing = false;
+            lab.enableWordWrapping = true;
+            lab.overflowMode = TextOverflowModes.Ellipsis;
+            lab.raycastTarget = false;
+
+            badge.transform.SetSiblingIndex(0);
+            lab.transform.SetSiblingIndex(1);
+            PrepareStampPose(card);
+        }
+
+        Transform empty = ach.Find("EmptyAchs");
+        if (empty != null)
+            empty.gameObject.SetActive(false);
+
+        DOTween.Kill(StampTweenId, true);
+        DOVirtual.DelayedCall(1.05f, () => PlayAchievementStampsFrom(row))
+            .SetUpdate(true)
+            .SetId(StampTweenId);
+    }
+
+    static void ShowEmptyAchievements(RectTransform ach)
+    {
+        if (ach == null) return;
+        DOTween.Kill(StampTweenId, true);
+
+        Transform fake = ach.Find("FakeAchs");
+        if (fake != null)
+            fake.gameObject.SetActive(false);
+
+        Transform emptyT = ach.Find("EmptyAchs");
+        RectTransform empty;
+        if (emptyT == null)
+        {
+            var go = new GameObject("EmptyAchs", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Outline));
+            go.transform.SetParent(ach, false);
+            empty = go.GetComponent<RectTransform>();
+            var labGo = new GameObject("Label", typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI));
+            labGo.transform.SetParent(empty, false);
+        }
+        else
+        {
+            empty = emptyT as RectTransform;
+        }
+
+        empty.gameObject.SetActive(true);
+        empty.anchorMin = Vector2.zero;
+        empty.anchorMax = Vector2.one;
+        empty.offsetMin = new Vector2(10f, 10f);
+        empty.offsetMax = new Vector2(-10f, -32f);
+        empty.localScale = Vector3.one;
+
+        var img = empty.GetComponent<Image>();
+        PaintSliced(img, Round14(), new Color(1f, 1f, 1f, 0.03f));
+        img.raycastTarget = false;
+        var ol = empty.GetComponent<Outline>();
+        if (ol == null)
+            ol = empty.gameObject.AddComponent<Outline>();
+        ol.effectColor = new Color(1f, 1f, 1f, 0.16f);
+        ol.effectDistance = new Vector2(1f, -1f);
+
+        Transform labT = empty.Find("Label");
+        if (labT == null)
+        {
+            var labGo = new GameObject("Label", typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI));
+            labGo.transform.SetParent(empty, false);
+            labT = labGo.transform;
+        }
+        var tmp = labT.GetComponent<TextMeshProUGUI>();
+        StretchFull(tmp.rectTransform);
+        LocalizationManager.ApplyFont(tmp, LocalizationManager.GetCurrentFont());
+        tmp.text = Loc("Info_achievement_text_no", "本局游戏未取得任何成就....");
+        tmp.fontSize = 13f;
+        tmp.color = Muted;
+        tmp.fontStyle = FontStyles.Normal;
+        tmp.enableAutoSizing = false;
+        tmp.enableWordWrapping = true;
+        tmp.overflowMode = TextOverflowModes.Ellipsis;
+        tmp.alignment = TextAlignmentOptions.Center;
+        tmp.raycastTarget = false;
+    }
+
+    const string StampTweenId = "VictoryAchStamp";
+
+    static void PrepareStampPose(RectTransform card)
+    {
+        if (card == null) return;
+        card.DOKill(true);
+        card.pivot = new Vector2(0.5f, 0.5f);
+        card.localScale = Vector3.one * 2.25f;
+        card.localRotation = Quaternion.Euler(0f, 0f, 12f);
+        var cg = card.GetComponent<CanvasGroup>();
+        if (cg == null)
+            cg = card.gameObject.AddComponent<CanvasGroup>();
+        cg.alpha = 0f;
+        cg.interactable = false;
+        cg.blocksRaycasts = false;
+    }
+
+    public static void PlayAchievementStamps(Transform victoryRoot)
+    {
+        if (victoryRoot == null) return;
+        Transform row = null;
+        Transform[] all = victoryRoot.GetComponentsInChildren<Transform>(true);
+        for (int i = 0; i < all.Length; i++)
+        {
+            if (all[i] != null && all[i].name == "FakeAchs")
+            {
+                row = all[i];
+                break;
+            }
+        }
+        PlayAchievementStampsFrom(row as RectTransform);
+    }
+
+    static void PlayAchievementStampsFrom(RectTransform row)
+    {
+        if (row == null || !row.gameObject.activeSelf) return;
+        DOTween.Kill(StampTweenId, true);
+
+        var cards = new RectTransform[3];
+        int n = 0;
+        for (int i = 0; i < row.childCount && n < 3; i++)
+        {
+            Transform child = row.GetChild(i);
+            if (child == null || !child.gameObject.activeSelf) continue;
+            if (!child.name.StartsWith("FakeAch_")) continue;
+            cards[n++] = child as RectTransform;
+        }
+        if (n == 0) return;
+
+        Sequence seq = DOTween.Sequence().SetUpdate(true).SetId(StampTweenId);
+        for (int i = 0; i < n; i++)
+        {
+            RectTransform card = cards[i];
+            if (card == null) continue;
+            PrepareStampPose(card);
+            int index = i;
+            seq.AppendCallback(() => SlamStamp(card, index));
+            seq.AppendInterval(0.18f);
+        }
+    }
+
+    static void SlamStamp(RectTransform card, int index)
+    {
+        if (card == null) return;
+        card.DOKill(true);
+        var cg = card.GetComponent<CanvasGroup>();
+        if (cg == null)
+            cg = card.gameObject.AddComponent<CanvasGroup>();
+        cg.alpha = 0f;
+        card.localScale = new Vector3(2.35f, 2.35f, 1f);
+        card.localRotation = Quaternion.Euler(0f, 0f, 14f - index * 5f);
+
+        Sequence slam = DOTween.Sequence().SetUpdate(true).SetTarget(card);
+        slam.Append(cg.DOFade(1f, 0.05f));
+        slam.Join(card.DOScale(new Vector3(1.08f, 0.82f, 1f), 0.12f).SetEase(Ease.InCubic));
+        slam.Join(card.DOLocalRotate(Vector3.zero, 0.12f).SetEase(Ease.InCubic));
+        slam.AppendCallback(() =>
+        {
+            if (MusicManager.Instance != null)
+                MusicManager.Instance.AchievementStamp(index);
+            else
+                MusicMain.PlayAchievementStamp(index);
+        });
+        slam.Append(card.DOScale(Vector3.one, 0.14f).SetEase(Ease.OutBack));
+    }
+
+    static void StyleScoreDock(RectTransform stats, victoryRemark remark)
+    {
+        if (stats == null) return;
+        StretchLayout(stats, 78f);
+        var grid = stats.GetComponent<GridLayoutGroup>();
+        if (grid != null)
+            grid.enabled = false;
+        var oldHlg = stats.GetComponent<HorizontalLayoutGroup>();
+        if (oldHlg != null)
+            oldHlg.enabled = false;
+
+        var img = stats.GetComponent<Image>();
+        if (img != null)
+            PaintSliced(img, Round14(), DockFill);
+
+        var outline = stats.GetComponent<Outline>();
+        if (outline == null)
+            outline = stats.gameObject.AddComponent<Outline>();
+        outline.effectColor = DockLine;
+        outline.effectDistance = new Vector2(1.4f, -1.4f);
+
+        for (int i = 0; i < stats.childCount; i++)
+        {
+            Transform child = stats.GetChild(i);
+            if (child != null && child.name == "DockRow")
+                continue;
+            child.gameObject.SetActive(false);
+        }
+
+        Transform rowT = stats.Find("DockRow");
+        RectTransform row;
+        if (rowT == null)
+        {
+            var go = new GameObject("DockRow", typeof(RectTransform), typeof(HorizontalLayoutGroup));
+            go.transform.SetParent(stats, false);
+            row = go.GetComponent<RectTransform>();
+        }
+        else
+        {
+            row = rowT as RectTransform;
+        }
+
+        StretchFull(row);
+        row.gameObject.SetActive(true);
+        var hlg = row.GetComponent<HorizontalLayoutGroup>();
+        hlg.padding = new RectOffset(18, 16, 8, 8);
+        hlg.spacing = 10f;
+        hlg.childAlignment = TextAnchor.MiddleCenter;
+        hlg.childControlWidth = true;
+        hlg.childControlHeight = true;
+        hlg.childForceExpandWidth = false;
+        hlg.childForceExpandHeight = true;
+
+        TextMeshProUGUI label = row.Find("DockLabel")?.GetComponent<TextMeshProUGUI>();
+        if (label == null)
+        {
+            var labGo = new GameObject("DockLabel", typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI), typeof(LayoutElement));
+            labGo.transform.SetParent(row, false);
+            label = labGo.GetComponent<TextMeshProUGUI>();
+            var le = labGo.GetComponent<LayoutElement>();
+            le.flexibleWidth = 1f;
+            le.preferredHeight = 44f;
+        }
+        LocalizationManager.ApplyFont(label, LocalizationManager.GetCurrentFont());
+        label.text = Loc("Victory_Score", "本局得分");
+        label.fontSize = 15f;
+        label.color = Muted;
+        label.enableAutoSizing = false;
+        label.alignment = TextAlignmentOptions.MidlineLeft;
+        label.raycastTarget = false;
+
+        Transform rightT = row.Find("ScoreRight");
+        RectTransform right;
+        if (rightT == null)
+        {
+            var go = new GameObject("ScoreRight", typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
+            go.transform.SetParent(row, false);
+            right = go.GetComponent<RectTransform>();
+            var rle = go.GetComponent<LayoutElement>();
+            rle.flexibleWidth = 0f;
+            rle.minHeight = 44f;
+            rle.preferredHeight = 44f;
+            var rhlg = go.GetComponent<HorizontalLayoutGroup>();
+            rhlg.spacing = 8f;
+            rhlg.childAlignment = TextAnchor.MiddleRight;
+            rhlg.childControlWidth = true;
+            rhlg.childControlHeight = true;
+            rhlg.childForceExpandWidth = false;
+            rhlg.childForceExpandHeight = true;
+        }
+        else
+        {
+            right = rightT as RectTransform;
+        }
+        right.gameObject.SetActive(true);
+        var rightLe = right.GetComponent<LayoutElement>();
+        if (rightLe != null)
+        {
+            rightLe.minHeight = 44f;
+            rightLe.preferredHeight = 44f;
+        }
+        var rightHlg = right.GetComponent<HorizontalLayoutGroup>();
+        if (rightHlg != null)
+        {
+            rightHlg.spacing = 8f;
+            rightHlg.childAlignment = TextAnchor.MiddleRight;
+            rightHlg.childControlWidth = true;
+            rightHlg.childControlHeight = true;
+            rightHlg.childForceExpandWidth = false;
+            rightHlg.childForceExpandHeight = true;
+        }
+
+        Transform[] coins = stats.GetComponentsInChildren<Transform>(true);
+        Transform coin = null;
+        for (int i = coins.Length - 1; i >= 0; i--)
+        {
+            if (coins[i] == null || coins[i].name != "ScoreCoin")
+                continue;
+            if (coin == null)
+                coin = coins[i];
+            else
+                Object.Destroy(coins[i].gameObject);
+        }
+
+        Sprite coinSp = GoldCoinSprite();
+        if (coin == null)
+        {
+            var go = new GameObject("ScoreCoin", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(LayoutElement));
+            coin = go.transform;
+        }
+        Transform holdT = row.Find("ScoreCoinHold");
+        RectTransform hold;
+        if (holdT == null)
+        {
+            var holdGo = new GameObject("ScoreCoinHold", typeof(RectTransform), typeof(LayoutElement));
+            holdGo.transform.SetParent(row, false);
+            hold = holdGo.GetComponent<RectTransform>();
+        }
+        else
+        {
+            hold = holdT as RectTransform;
+        }
+        var holdLe = hold.GetComponent<LayoutElement>();
+        holdLe.preferredWidth = 26f;
+        holdLe.preferredHeight = 26f;
+        holdLe.minWidth = 26f;
+        holdLe.minHeight = 26f;
+        holdLe.flexibleWidth = 0f;
+        holdLe.flexibleHeight = 0f;
+
+        coin.SetParent(hold, false);
+        coin.gameObject.SetActive(true);
+        hold.gameObject.SetActive(true);
+        var coinRt = coin as RectTransform;
+        if (coinRt != null)
+        {
+            coinRt.localScale = Vector3.one;
+            coinRt.anchorMin = coinRt.anchorMax = coinRt.pivot = new Vector2(0.5f, 0.5f);
+            coinRt.sizeDelta = new Vector2(26f, 26f);
+            coinRt.anchoredPosition = new Vector2(0f, -2f);
+        }
+        var coinLe = coin.GetComponent<LayoutElement>();
+        if (coinLe == null)
+            coinLe = coin.gameObject.AddComponent<LayoutElement>();
+        coinLe.ignoreLayout = true;
+        coinLe.preferredWidth = 26f;
+        coinLe.preferredHeight = 26f;
+        coinLe.minWidth = 26f;
+        coinLe.minHeight = 26f;
+        coinLe.flexibleWidth = 0f;
+        coinLe.flexibleHeight = 0f;
+        var coinImg = coin.GetComponent<Image>();
+        if (coinImg != null)
+        {
+            coinImg.enabled = true;
+            coinImg.sprite = coinSp;
+            coinImg.color = Color.white;
+            coinImg.preserveAspect = true;
+            coinImg.raycastTarget = false;
+            coinImg.canvasRenderer.SetColor(Color.white);
+        }
+
+        if (remark != null && remark.SocreText != null)
+        {
+            TextMeshProUGUI value = remark.SocreText;
+            value.transform.SetParent(right, false);
+            value.gameObject.SetActive(true);
+            FitScoreValue(value);
+        }
+
+        label.transform.SetSiblingIndex(0);
+        right.SetSiblingIndex(1);
+        hold.SetSiblingIndex(2);
+        LayoutRebuilder.ForceRebuildLayoutImmediate(stats);
+    }
+
+    public static void FitLandedScore(TextMeshProUGUI value, int amount)
+    {
+        FitScoreValue(value);
+        if (value != null)
+            value.text = amount.ToString();
+    }
+
+    static void FitScoreValue(TextMeshProUGUI value)
+    {
+        if (value == null) return;
+        UiNumberFont.Apply(value);
+        value.fontSize = 34f;
+        value.color = Hot;
+        value.enableAutoSizing = false;
+        value.enableWordWrapping = false;
+        value.overflowMode = TextOverflowModes.Overflow;
+        value.alignment = TextAlignmentOptions.MidlineRight;
+        value.fontStyle = FontStyles.Bold;
+        value.extraPadding = false;
+        value.margin = new Vector4(0f, 10f, 0f, 2f);
+        value.characterSpacing = 0f;
+        value.lineSpacing = 0f;
+        value.raycastTarget = false;
+        value.canvasRenderer.SetColor(Color.white);
+
+        var rt = value.rectTransform;
+        rt.localScale = Vector3.one;
+        rt.localRotation = Quaternion.identity;
+        rt.anchorMin = new Vector2(0.5f, 0.5f);
+        rt.anchorMax = new Vector2(0.5f, 0.5f);
+        rt.pivot = new Vector2(0.5f, 0.5f);
+        rt.sizeDelta = new Vector2(120f, 44f);
+        rt.anchoredPosition = Vector2.zero;
+
+        var le = value.GetComponent<LayoutElement>();
+        if (le == null)
+            le = value.gameObject.AddComponent<LayoutElement>();
+        le.preferredWidth = 120f;
+        le.minWidth = 72f;
+        le.preferredHeight = 44f;
+        le.minHeight = 44f;
+        le.flexibleWidth = 0f;
+        le.flexibleHeight = 1f;
+        value.ForceMeshUpdate();
+    }
+
+    static void StyleButtons(RectTransform bu)
+    {
+        if (bu == null) return;
+        StretchLayout(bu, 50f);
+        var hlg = bu.GetComponent<HorizontalLayoutGroup>();
+        if (hlg == null)
+            hlg = bu.gameObject.AddComponent<HorizontalLayoutGroup>();
+        hlg.spacing = 10f;
+        hlg.childAlignment = TextAnchor.MiddleCenter;
+        hlg.childControlWidth = true;
+        hlg.childControlHeight = true;
+        hlg.childForceExpandWidth = true;
+        hlg.childForceExpandHeight = true;
+        hlg.padding = new RectOffset(0, 0, 0, 0);
+
+        Button[] buttons = bu.GetComponentsInChildren<Button>(true);
+        Button home = null, retry = null, next = null;
+        for (int i = 0; i < buttons.Length; i++)
+        {
+            Button btn = buttons[i];
+            if (IsLoc(btn, "Button_NextLevel") || btn.name.Contains("Button (1)"))
+                next = btn;
+            else if (IsLoc(btn, "Button_Retry") || btn.name.Contains("Button (2)"))
+                retry = btn;
+            else
+                home = btn;
+        }
+
+        if (home != null) home.transform.SetSiblingIndex(0);
+        if (next != null) next.transform.SetSiblingIndex(1);
+        if (retry != null)
+            retry.gameObject.SetActive(false);
+
+        if (home != null)
+        {
+            PaintButton(home, false);
+            SetButtonLoc(home, "Button_Back", "返回");
+        }
+        if (next != null)
+            PaintButton(next, true);
+    }
+
+    static void SetButtonLoc(Button btn, string key, string fallback)
+    {
+        if (btn == null) return;
+        LocalizedButtonText locBtn = btn.GetComponent<LocalizedButtonText>();
+        if (locBtn == null)
+            locBtn = btn.GetComponentInChildren<LocalizedButtonText>(true);
+        if (locBtn != null)
+            locBtn.localizationKey = key;
+        LocalizedText loc = btn.GetComponent<LocalizedText>();
+        if (loc == null)
+            loc = btn.GetComponentInChildren<LocalizedText>(true);
+        if (loc != null)
+            loc.localizationKey = key;
+        TextMeshProUGUI tmp = btn.GetComponentInChildren<TextMeshProUGUI>(true);
+        if (tmp != null)
+            tmp.text = Loc(key, fallback);
+    }
+
+    static void PaintButton(Button btn, bool primary)
+    {
+        if (btn == null) return;
+        var startBu = btn.GetComponent<StartBu>();
+        if (startBu != null)
+            Object.DestroyImmediate(startBu);
+
+        // ColorTint 写 CanvasRenderer，黄 * 场景蓝 = 绿。可见底放到不受 Tint 的子节点。
+        btn.transition = Selectable.Transition.None;
+        var colors = btn.colors;
+        colors.normalColor = Color.white;
+        colors.highlightedColor = Color.white;
+        colors.pressedColor = Color.white;
+        colors.selectedColor = Color.white;
+        colors.disabledColor = Color.white;
+        colors.colorMultiplier = 1f;
+        btn.colors = colors;
+
+        var rt = btn.transform as RectTransform;
+        if (rt != null)
+            rt.localScale = Vector3.one;
+
+        var le = btn.GetComponent<LayoutElement>();
+        if (le == null)
+            le = btn.gameObject.AddComponent<LayoutElement>();
+        le.minHeight = 46f;
+        le.preferredHeight = 46f;
+        le.flexibleWidth = primary ? 1.35f : 1f;
+
+        Image[] images = btn.GetComponentsInChildren<Image>(true);
+        for (int i = 0; i < images.Length; i++)
+        {
+            if (images[i] == null) continue;
+            if (images[i].gameObject == btn.gameObject) continue;
+            if (images[i].transform.name == "VictoryFill") continue;
+            if (images[i].GetComponent<TextMeshProUGUI>() != null) continue;
+            images[i].enabled = false;
+            images[i].gameObject.SetActive(false);
+        }
+
+        var img = btn.GetComponent<Image>();
+        if (img == null)
+            img = btn.gameObject.AddComponent<Image>();
+        img.material = null;
+        img.sprite = Round12();
+        img.type = Image.Type.Sliced;
+        img.color = Color.clear;
+        img.raycastTarget = true;
+        btn.targetGraphic = img;
+        img.CrossFadeColor(Color.clear, 0f, true, true);
+        img.canvasRenderer.SetColor(Color.clear);
+
+        var ol = btn.GetComponent<Outline>();
+        if (ol != null)
+            ol.enabled = false;
+
+        Image fill = EnsureButtonFill(btn.transform, primary);
+        TextMeshProUGUI tmp = btn.GetComponentInChildren<TextMeshProUGUI>(true);
+        if (tmp != null)
+        {
+            LocalizationManager.ApplyFont(tmp, LocalizationManager.GetCurrentFont());
+            tmp.enableAutoSizing = false;
+            tmp.fontSize = 16f;
+            tmp.fontStyle = FontStyles.Bold;
+            tmp.color = primary ? NextInk : Color.white;
+            tmp.faceColor = Color.white;
+            tmp.raycastTarget = false;
+            tmp.enableVertexGradient = false;
+            tmp.gameObject.SetActive(true);
+            tmp.transform.SetAsLastSibling();
+            tmp.canvasRenderer.SetColor(Color.white);
+        }
+
+        var lockPaint = btn.GetComponent<VictoryButtonPaintLock>();
+        if (lockPaint == null)
+            lockPaint = btn.gameObject.AddComponent<VictoryButtonPaintLock>();
+        lockPaint.fill = primary ? NextFill : GhostFill;
+        lockPaint.ink = primary ? NextInk : Color.white;
+        lockPaint.Bind(img, fill, tmp);
+    }
+
+    static Image EnsureButtonFill(Transform btn, bool primary)
+    {
+        Transform exist = btn.Find("VictoryFill");
+        Image fill;
+        if (exist == null)
+        {
+            var go = new GameObject("VictoryFill", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            go.transform.SetParent(btn, false);
+            fill = go.GetComponent<Image>();
+        }
+        else
+        {
+            fill = exist.GetComponent<Image>();
+        }
+
+        fill.transform.SetSiblingIndex(0);
+        StretchFull(fill.rectTransform);
+        fill.material = null;
+        fill.raycastTarget = false;
+        fill.sprite = primary ? YellowRound() : GhostRound();
+        fill.type = Image.Type.Sliced;
+        fill.color = Color.white;
+        fill.canvasRenderer.SetColor(Color.white);
+        fill.enabled = true;
+        fill.gameObject.SetActive(true);
+
+        var fol = fill.GetComponent<Outline>();
+        if (fol == null)
+            fol = fill.gameObject.AddComponent<Outline>();
+        fol.enabled = true;
+        fol.effectColor = primary ? new Color(Hot.r, Hot.g, Hot.b, 0.45f) : GhostLine;
+        fol.effectDistance = new Vector2(1.1f, -1.1f);
+        return fill;
+    }
+
+    static Sprite s_goldCoin;
+
+    static Sprite GoldCoinSprite()
+    {
+        if (s_goldCoin != null)
+            return s_goldCoin;
+
+        const int n = 64;
+        var tex = new Texture2D(n, n, TextureFormat.RGBA32, false);
+        tex.filterMode = FilterMode.Bilinear;
+        tex.wrapMode = TextureWrapMode.Clamp;
+        float cx = (n - 1) * 0.5f;
+        for (int y = 0; y < n; y++)
+        {
+            for (int x = 0; x < n; x++)
+            {
+                float dx = x - cx;
+                float dy = y - cx;
+                float r = Mathf.Sqrt(dx * dx + dy * dy);
+                Color c = Color.clear;
+                if (r <= 30f)
+                    c = new Color(0.62f, 0.42f, 0.05f, 1f);
+                if (r <= 28f)
+                    c = new Color(0.95f, 0.78f, 0.29f, 1f);
+                if (r <= 18f)
+                    c = new Color(1f, 0.86f, 0.38f, 1f);
+                tex.SetPixel(x, y, c);
+            }
+        }
+        tex.Apply(false, false);
+        s_goldCoin = Sprite.Create(tex, new Rect(0f, 0f, n, n), new Vector2(0.5f, 0.5f), 100f);
+        s_goldCoin.name = "VictoryGoldCoin";
+        return s_goldCoin;
+    }
+
+    static bool IsLoc(Button btn, string key)
+    {
+        LocalizedButtonText locBtn = btn.GetComponent<LocalizedButtonText>();
+        if (locBtn == null)
+            locBtn = btn.GetComponentInChildren<LocalizedButtonText>(true);
+        if (locBtn != null && locBtn.localizationKey == key)
+            return true;
+        LocalizedText loc = btn.GetComponent<LocalizedText>();
+        if (loc == null)
+            loc = btn.GetComponentInChildren<LocalizedText>(true);
+        return loc != null && loc.localizationKey == key;
+    }
+
+    static void ApplyNumberFonts(victoryRemark remark)
+    {
+        if (remark == null || remark.SocreText == null) return;
+        UiNumberFont.Apply(remark.SocreText);
+        remark.SocreText.fontSize = 38f;
+        remark.SocreText.color = Hot;
+        remark.SocreText.fontStyle = FontStyles.Bold;
+    }
+
+    static void MoveIntoCard(RectTransform card, Transform child)
+    {
+        if (card == null || child == null) return;
+        if (child.parent == card) return;
+        child.SetParent(card, false);
+    }
+
+    static void StretchLayout(RectTransform rt, float height)
+    {
+        var le = rt.GetComponent<LayoutElement>();
+        if (le == null)
+            le = rt.gameObject.AddComponent<LayoutElement>();
+        le.minHeight = height;
+        le.preferredHeight = height;
+        le.flexibleWidth = 1f;
+        rt.localScale = Vector3.one;
+    }
+
+    static void StretchFull(RectTransform rt)
+    {
+        if (rt == null) return;
+        rt.anchorMin = Vector2.zero;
+        rt.anchorMax = Vector2.one;
+        rt.offsetMin = Vector2.zero;
+        rt.offsetMax = Vector2.zero;
+        rt.localScale = Vector3.one;
+        rt.anchoredPosition = Vector2.zero;
+    }
+
+    static void PaintSliced(Image img, Sprite sprite, Color color)
+    {
+        img.sprite = sprite;
+        img.type = Image.Type.Sliced;
+        img.color = color;
+        img.pixelsPerUnitMultiplier = 1f;
+    }
+
+    static TextMeshProUGUI MakeTmp(Transform parent, string name, float size, Color color, FontStyles style, float height)
+    {
+        var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI), typeof(LayoutElement));
+        go.transform.SetParent(parent, false);
+        var le = go.GetComponent<LayoutElement>();
+        le.preferredHeight = height;
+        le.minHeight = height;
+        var tmp = go.GetComponent<TextMeshProUGUI>();
+        LocalizationManager.ApplyFont(tmp, LocalizationManager.GetCurrentFont());
+        tmp.fontSize = size;
+        tmp.color = color;
+        tmp.fontStyle = style;
+        tmp.alignment = TextAlignmentOptions.Center;
+        tmp.enableAutoSizing = false;
+        tmp.raycastTarget = false;
+        tmp.enableWordWrapping = false;
+        tmp.overflowMode = TextOverflowModes.Overflow;
+        return tmp;
+    }
+
+    static Transform DirectChild(Transform parent, string name)
+    {
+        if (parent == null) return null;
+        for (int i = 0; i < parent.childCount; i++)
+        {
+            Transform c = parent.GetChild(i);
+            if (c != null && c.name == name)
+                return c;
+        }
+        return null;
+    }
+
+    static void HideQuiet(Transform parent, string name)
+    {
+        Transform t = DirectChild(parent, name);
+        if (t != null)
+            t.gameObject.SetActive(false);
+    }
+
+    static Sprite Round22()
+    {
+        if (s_round22 == null) s_round22 = MakeRound(64, 18);
+        return s_round22;
+    }
+
+    static Sprite Round14()
+    {
+        if (s_round14 == null) s_round14 = MakeRound(64, 14);
+        return s_round14;
+    }
+
+    static Sprite Round12()
+    {
+        if (s_round12 == null) s_round12 = MakeRound(64, 12);
+        return s_round12;
+    }
+
+    static Sprite YellowRound()
+    {
+        if (s_yellowRound == null) s_yellowRound = MakeRound(64, 12, NextFill);
+        return s_yellowRound;
+    }
+
+    static Sprite GhostRound()
+    {
+        if (s_ghostRound == null) s_ghostRound = MakeRound(64, 12, GhostFill);
+        return s_ghostRound;
+    }
+
+    static Sprite MakeRound(int size, int radius)
+    {
+        return MakeRound(size, radius, Color.white);
+    }
+
+    static Sprite MakeRound(int size, int radius, Color color)
+    {
+        var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+        tex.wrapMode = TextureWrapMode.Clamp;
+        tex.filterMode = FilterMode.Bilinear;
+        var px = new Color32[size * size];
+        float r = radius;
+        float max = size - 1f;
+        for (int y = 0; y < size; y++)
+        {
+            for (int x = 0; x < size; x++)
+            {
+                float dx = 0f;
+                float dy = 0f;
+                if (x < r && y < r)
+                {
+                    dx = r - x;
+                    dy = r - y;
+                }
+                else if (x > max - r && y < r)
+                {
+                    dx = x - (max - r);
+                    dy = r - y;
+                }
+                else if (x < r && y > max - r)
+                {
+                    dx = r - x;
+                    dy = y - (max - r);
+                }
+                else if (x > max - r && y > max - r)
+                {
+                    dx = x - (max - r);
+                    dy = y - (max - r);
+                }
+                byte a = 255;
+                if (dx != 0f || dy != 0f)
+                {
+                    float d = Mathf.Sqrt(dx * dx + dy * dy);
+                    a = d <= r - 0.6f ? (byte)255 : d >= r + 0.6f ? (byte)0 : (byte)Mathf.Clamp(Mathf.RoundToInt((r + 0.6f - d) / 1.2f * 255f), 0, 255);
+                }
+                byte ar = (byte)Mathf.RoundToInt(color.r * 255f);
+                byte ag = (byte)Mathf.RoundToInt(color.g * 255f);
+                byte ab = (byte)Mathf.RoundToInt(color.b * 255f);
+                byte aa = (byte)Mathf.Clamp(Mathf.RoundToInt(a * color.a), 0, 255);
+                px[y * size + x] = new Color32(ar, ag, ab, aa);
+            }
+        }
+        tex.SetPixels32(px);
+        tex.Apply(false, true);
+        return Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect, new Vector4(radius, radius, radius, radius));
+    }
+
+    static Sprite Accent()
+    {
+        if (s_accent != null) return s_accent;
+        var tex = new Texture2D(64, 4, TextureFormat.RGBA32, false);
+        tex.wrapMode = TextureWrapMode.Clamp;
+        tex.filterMode = FilterMode.Bilinear;
+        for (int x = 0; x < 64; x++)
+        {
+            float t = x / 63f;
+            Color c;
+            if (t < 0.2f)
+                c = Color.Lerp(new Color(Hot.r, Hot.g, Hot.b, 0f), Hot, t / 0.2f);
+            else if (t < 0.5f)
+                c = Color.Lerp(Hot, Boom, (t - 0.2f) / 0.3f);
+            else if (t < 0.8f)
+                c = Color.Lerp(Boom, Cube, (t - 0.5f) / 0.3f);
+            else
+                c = Color.Lerp(Cube, new Color(Cube.r, Cube.g, Cube.b, 0f), (t - 0.8f) / 0.2f);
+            for (int y = 0; y < 4; y++)
+                tex.SetPixel(x, y, c);
+        }
+        tex.Apply(false, true);
+        s_accent = Sprite.Create(tex, new Rect(0, 0, 64, 4), new Vector2(0.5f, 0.5f), 100f);
+        return s_accent;
+    }
+
+    static string Loc(string key, string fallback)
+    {
+        string t = LocalizationManager.GetText(key);
+        return string.IsNullOrEmpty(t) || t == key ? fallback : t;
+    }
+}
+
+/// <summary>通关按钮每帧钉死配色，避免场景 ColorTint 把黄底乘成绿。</summary>
+public class VictoryButtonPaintLock : MonoBehaviour
+{
+    public Color fill = Color.white;
+    public Color ink = Color.white;
+    Image target;
+    Image fillImg;
+    TextMeshProUGUI tmp;
+    Button btn;
+
+    public void Bind(Image tintTarget, Image visibleFill, TextMeshProUGUI label)
+    {
+        target = tintTarget;
+        fillImg = visibleFill;
+        tmp = label;
+        btn = GetComponent<Button>();
+    }
+
+    void LateUpdate()
+    {
+        if (btn != null)
+            btn.transition = Selectable.Transition.None;
+        if (target != null)
+        {
+            target.color = Color.clear;
+            target.canvasRenderer.SetColor(Color.clear);
+        }
+        if (fillImg != null)
+        {
+            fillImg.color = Color.white;
+            fillImg.canvasRenderer.SetColor(Color.white);
+        }
+        if (tmp != null)
+        {
+            tmp.color = ink;
+            tmp.faceColor = Color.white;
+            tmp.canvasRenderer.SetColor(Color.white);
+        }
+    }
+}

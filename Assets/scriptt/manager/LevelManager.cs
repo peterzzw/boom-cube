@@ -133,6 +133,7 @@ public class LevelManager : MonoBehaviour
             currentLevelLogic = null;
         }
     }
+
     public void Victory(){
         
         
@@ -140,6 +141,19 @@ public class LevelManager : MonoBehaviour
         Chapter3TimedClearMode.End();
         SaveManager.UpdateLevelData(StatusContant.levelIndex,10,2,20);
         // }
+
+        if (Score2Manager.Instance != null)
+        {
+            if (!CubeParticleBurstFx.DidVictoryBurst)
+            {
+                CubeParticleBurstFx.CaptureRemainingAsBurstBonus();
+                int burst = CubeParticleBurstFx.LastVictoryBurstBonus;
+                if (burst > 0)
+                    Score2Manager.Instance.AddScore(burst, allowDuringVictory: true, animate: false);
+            }
+            Score2Manager.Instance.SnapDisplayToLogical();
+            StatusContant.score += Score2Manager.Instance.LogicalScore;
+        }
         
         StatusContant.UPDATEFLAG=2;
         StatusContant.FLAG=2;
@@ -148,7 +162,7 @@ public class LevelManager : MonoBehaviour
         try { ScreenWaterRippleFx.StopAll(); } catch { /* ignore */ }
         try { MistyForestAmbientBgm.NotifyGameplayEnded(); } catch { /* ignore */ }
         // 配音挂在 UIManager 胜利面板落下动画回调里（Fall → Land → Joy）
-        UIManager.Instance.ShowOnly("victory");
+        VictoryScoreFlyFx.PlayThenShowVictory(null);
         
         LevelData data = SaveManager.GetLevelData(StatusContant.levelIndex);
         gameComplate();

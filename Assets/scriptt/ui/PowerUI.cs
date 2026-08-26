@@ -313,9 +313,6 @@ public class PowerUI : MonoBehaviour
         if (StatusContant.FLAG == 2)
             return;
 
-        if (Score2Manager.Instance != null)
-            StatusContant.score += Score2Manager.Instance.getScore();
-
         ClearCountUI.Instance?.SetCount(ticks.Count);
         SlowBorderPowerController.Instance?.ForceEndSlowTime();
         HousePanelClearPressure.StopAndRestore();
@@ -325,7 +322,10 @@ public class PowerUI : MonoBehaviour
         try { ScreenWaterRippleFx.StopAll(); } catch { /* ignore */ }
         Debug.Log($"通关 ⚡ {reason}");
 
-        // 立刻停掉下落件 / 加速落 / 落地回调，避免通关演出中还有块在掉
+        // 先扫剩余块，再停手（Stop 会清 clones 列表，晚扫会漏）
+        var fieldBlocks = CubeParticleBurstFx.CollectLeftoverPlayCubes();
+        CubeParticleBurstFx.ArmVictoryLeftovers(fieldBlocks);
+        Debug.Log($"[PowerUI] 通关清场 leftover={fieldBlocks.Count}");
         PlayerController pcStop = playerController != null ? playerController : PlayerController.Instance;
         pcStop?.StopGameplayForVictory();
 
@@ -335,27 +335,13 @@ public class PowerUI : MonoBehaviour
             if (Camera.main != null)
                 Camera.main.transform.DOShakePosition(0.2f, 0.35f).SetUpdate(true);
 
-            var fieldBlocks = new List<GameObject>();
             PlayerController pc = playerController != null ? playerController : PlayerController.Instance;
-            if (pc != null)
+            if (pc != null && pc.tsCubes != null)
             {
-                if (pc.tsCubes != null)
+                foreach (GameObject ts in pc.tsCubes)
                 {
-                    foreach (GameObject ts in pc.tsCubes)
-                    {
-                        if (ts != null)
-                            ts.SetActive(false);
-                    }
-                }
-
-                if (pc.blocks != null)
-                {
-                    for (int i = 0; i < pc.blocks.Count; i++)
-                    {
-                        GameObject b = pc.blocks[i];
-                        if (b != null)
-                            fieldBlocks.Add(b);
-                    }
+                    if (ts != null)
+                        ts.SetActive(false);
                 }
             }
 
@@ -363,10 +349,13 @@ public class PowerUI : MonoBehaviour
             {
                 VictoryScreenFx.Hide();
                 VictoryScreenFx.ResumeAudioForVictoryUi();
-                if (AchievementManager.Instance != null)
-                    AchievementManager.Instance.victoryAction();
-                if (LevelManager.Instance != null)
-                    LevelManager.Instance.Victory();
+                CubeParticleBurstFx.CreditBurstToHudThen(() =>
+                {
+                    if (AchievementManager.Instance != null)
+                        AchievementManager.Instance.victoryAction();
+                    if (LevelManager.Instance != null)
+                        LevelManager.Instance.Victory();
+                });
             }, CubeParticleBurstFx.StaggerSec);
         });
     }
