@@ -6,9 +6,10 @@ using UnityEngine;
 using UnityEngine.Video;
 
 /// <summary>
-/// 背景视频按「本关得分进度」推进（无下落/倒退）：
-/// - 开局停在 1s
-/// - 进度 = 当前累计分 ÷ 本关目标总分
+/// 背景视频按「本关进度」推进（无下落/倒退）：
+/// - 每关进入时从 1s 起（0s 为黑帧）
+/// - 第一/二章：进度 = 当前得分 ÷ 过关分数
+/// - 第三章消除次数关：进度 = 已消除 ÷ clearTarget
 /// - 2-2-2-4 映射：0–20%→1–5s，20–40%→5–10s，40–60%→10–15s，≥60%→15–30s 高潮循环
 /// - 未到高潮前：有剩余可播区间就往后播，到点暂停
 /// </summary>
@@ -20,7 +21,7 @@ public class ClearFogScatterVideo : MonoBehaviour
     const string CacheNameLevel3 = "boomcube_chapter1_level3.mp4";
 
     const float StartTime = 1f;
-    /// <summary>得分比例 ≥ 此值进入高潮循环（对应目标分 60%）。</summary>
+    /// <summary>关卡进度比例 ≥ 此值进入高潮循环（对应 60%）。</summary>
     const float PeakScoreRatio = 0.6f;
     const float PeakLoopStart = 15f;
     const float PeakLoopEnd = 30f;
@@ -139,12 +140,14 @@ public class ClearFogScatterVideo : MonoBehaviour
         instance.ResetProgressInternal();
     }
 
-    /// <summary>按累计得分同步可播到的视频时间。</summary>
+    /// <summary>按本关进度同步可播到的视频时间。</summary>
     public static void SyncFromScore(int logicalScore)
     {
         if (instance == null || !instance.packageActive) return;
         instance.ApplyScoreProgress(logicalScore);
     }
+
+    public static void SyncFromLevelProgress() => SyncFromCurrentScore();
 
     public static void SyncFromCurrentScore()
     {
@@ -271,7 +274,7 @@ public class ClearFogScatterVideo : MonoBehaviour
     }
 
     /// <summary>
-    /// 2-2-2-4：得分比例 → 视频时间（秒）。开局停在 1s；≥60% 返回 <see cref="PeakLoopStart"/>。
+    /// 2-2-2-4：关卡进度比例 → 视频时间（秒）。开局停在 1s；≥60% 返回 <see cref="PeakLoopStart"/>。
     /// </summary>
     public static float MapScoreRatioToVideoTime(float ratio)
     {
@@ -319,6 +322,8 @@ public class ClearFogScatterVideo : MonoBehaviour
                 quadMr.material = mat;
             }
         }
+        playingWithCredit = false;
+        peakLooping = false;
         string needed = GetPlayPath();
         bool fileChanged = !string.IsNullOrEmpty(needed)
             && !string.IsNullOrEmpty(playUrl)
@@ -326,10 +331,7 @@ public class ClearFogScatterVideo : MonoBehaviour
         if (!ready || fileChanged)
             SetupHoldAtStart();
         else
-        {
             ResetProgressInternal();
-            SyncFromCurrentScore();
-        }
     }
 
     void ApplyBlackBackdropInternal()
@@ -467,10 +469,39 @@ public class ClearFogScatterVideo : MonoBehaviour
         if (player == null || !ready || !packageActive)
             return;
 
-        player.Pause();
-        player.isLooping = false;
-        player.time = StartTime;
+        SeekHoldToStart(player);
         ApplyVideoTex(player.texture != null ? (Texture)player.texture : rt);
+    }
+
+    static void SeekHoldToStart(VideoPlayer vp)
+    {
+        if (vp == null) return;
+        vp.isLooping = false;
+        if (vp.isPlaying)
+            vp.Pause();
+        try
+        {
+            vp.time = StartTime;
+        }
+        catch
+        {
+            /* 部分平台 seek 会抛，忽略后仍 Pause 在当前位置 */
+        }
+    }
+
+    static void GetLevelVideoProgress(out float ratio, out int cur, out int goal)
+    {
+        if (Chapter3TimedClearMode.UsesClearCountVictory)
+        {
+            goal = Chapter3TimedClearMode.ClearTarget;
+            cur = Chapter3TimedClearMode.ClearCount;
+            ratio = goal > 0 ? Mathf.Clamp01(cur / (float)goal) : 0f;
+            return;
+        }
+
+        goal = LevelGoalUtil.GetTargetScore();
+        cur = Score2Manager.Instance != null ? Score2Manager.Instance.LogicalScore : 0;
+        ratio = goal > 0 ? Mathf.Clamp01(cur / (float)goal) : 0f;
     }
 
     void ApplyScoreProgress(int logicalScore)
@@ -489,8 +520,7 @@ public class ClearFogScatterVideo : MonoBehaviour
         if (peakLooping)
             return;
 
-        int goal = LevelGoalUtil.GetTargetScore();
-        float ratio = goal > 0 ? (float)syncedScore / goal : 0f;
+        GetLevelVideoProgress(out float ratio, out int cur, out int goal);
 
         if (ratio >= PeakScoreRatio)
         {
@@ -500,7 +530,7 @@ public class ClearFogScatterVideo : MonoBehaviour
 
         allowedEndTime = MapScoreRatioToVideoTime(ratio);
         Debug.Log(
-            $"[ClearFogScatterVideo] 得分 {syncedScore}/{goal} ({ratio * 100f:0.#}%) → 可播至 {allowedEndTime:0.##}s（当前 {player.time:0.##}s）");
+            $"[ClearFogScatterVideo] 关卡进度 {cur}/{goal} ({ratio * 100f:0.#}%) → 可播至 {allowedEndTime:0.##}s（当前 {player.time:0.##}s）");
         ResumeIfHasCredit();
     }
 
@@ -890,10 +920,7 @@ public class ClearFogScatterVideo : MonoBehaviour
         }
 
         vp.Pause();
-        double hold = StartTime;
-        if (vp.length > 0.1 && hold > vp.length)
-            hold = 0;
-        vp.time = hold;
+        SeekHoldToStart(vp);
         ApplyVideoTex(rt);
         ready = true;
         allowedEndTime = StartTime;
@@ -908,7 +935,6 @@ public class ClearFogScatterVideo : MonoBehaviour
             standbyPrepRoutine = null;
         }
         Debug.Log($"[ClearFogScatterVideo] 就绪，停在 {StartTime:0.#}s（按得分比例推进）");
-        SyncFromCurrentScore();
     }
 
     void OnError(VideoPlayer vp, string msg)

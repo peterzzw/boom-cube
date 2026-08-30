@@ -175,12 +175,11 @@ public class FakeLoadingBarManager : MonoBehaviour
         }
     }
 
-    /// <summary>第 1 / 第 3 关 / 无限模式：进关前全屏说明页（场景 redme，非弹窗）。</summary>
+    /// <summary>第 1 关 / 无限模式：进关前全屏说明页（场景 redme，非弹窗）。</summary>
     static bool NeedsPreLoadingTipPage()
     {
         if (EndlessMode.Active) return true;
-        int lv = StatusContant.levelIndex;
-        return lv == 1 || lv == 3;
+        return StatusContant.levelIndex == 1;
     }
 
     /// <summary>
@@ -989,7 +988,7 @@ public class FakeLoadingBarManager : MonoBehaviour
         tipAdvanceStarted = false;
         // 贴图预读挪进 goonRoutine（方块动画出现之后），避免点按钮当帧卡
 
-        // 第 1 / 第 3 关 / 无限：先全屏说明页，点按钮后再进关 / loading
+        // 第 1 关 / 无限：先全屏说明页，点按钮后再进关 / loading
         if (NeedsPreLoadingTipPage())
         {
             splashMode = false;

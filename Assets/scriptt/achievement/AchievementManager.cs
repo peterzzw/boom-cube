@@ -61,11 +61,14 @@ public class AchievementManager : MonoBehaviour
 
         InitAchievements();
         LoadAchievements();
+        SyncDoubleDropUnlockFromSave();
     }
     void OnEnable()
     {
         if (Instance == null)
             Instance = this;
+        if (achievements != null && achievements.Count > 0)
+            SyncDoubleDropUnlockFromSave();
     }
 
     // 初始化成就
@@ -73,6 +76,15 @@ public class AchievementManager : MonoBehaviour
     {
         achievements = new List<Achievement>()
         {
+            new Achievement{
+                id="pass_3",
+                name="Achievement_UnlockDoubleDrop",
+                num=0,
+                type=AchievementType.PassLevel,
+                target=1,
+                allowedLevels=new List<int>{3}
+            },
+
             new Achievement{
                 id="pass_1",
                 name="Info_achievement_list_5",
@@ -156,14 +168,6 @@ public class AchievementManager : MonoBehaviour
                 maxLevel=20
             },
 
-            new Achievement{
-                id="pass_3",
-                name="Info_achievement_list_5",
-                num=3,
-                type=AchievementType.PassLevel,
-                target=1,
-                allowedLevels=new List<int>{3}
-            },
             new Achievement{
                 id="pass_15",
                 name="Info_achievement_list_5",
@@ -314,15 +318,32 @@ public class AchievementManager : MonoBehaviour
     {
         Debug.Log("成就完成: " + a.name);
         completedThisGame.Add(a);
-        // TODO:
-        // 弹窗
-        // 奖励
-        // 音效
+        if (a != null && a.id == "pass_3")
+            SkillCatalog.UnlockDoubleDrop();
+    }
+
+    /// <summary>已通关第 3 关的存档补发成就与二次掉落技能，不弹本局完成列表。</summary>
+    void SyncDoubleDropUnlockFromSave()
+    {
+        if (!DemoGate.IsLevelCleared(3)) return;
+        SkillCatalog.UnlockDoubleDrop();
+        if (achievements == null) return;
+        for (int i = 0; i < achievements.Count; i++)
+        {
+            Achievement a = achievements[i];
+            if (a == null || a.id != "pass_3" || a.completed) continue;
+            a.current = Mathf.Max(1, a.target);
+            a.completed = true;
+            SaveAchievements();
+            PlayerPrefs.Save();
+            break;
+        }
     }
 
     // 获取所有成就（给UI用）
     public List<Achievement> GetAllAchievements()
     {
+        SyncDoubleDropUnlockFromSave();
         return achievements;
     }
     public List<Achievement> GetAllcompletedThisGame()
@@ -361,13 +382,11 @@ public class AchievementManager : MonoBehaviour
             PlayerPrefs.DeleteKey(a.id + "_completed");
         }
         completedThisGame.Clear();
+        SkillCatalog.ClearDoubleDropUnlock();
         PlayerPrefs.Save();
     }
     public void victoryAction()
     {
-        if (StatusContant.levelIndex==1)
-        {
-            AddProgress(AchievementType.PassLevel,1);
-        }
+        AddProgress(AchievementType.PassLevel, 1);
     }
 }

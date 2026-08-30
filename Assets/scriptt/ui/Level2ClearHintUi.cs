@@ -1,0 +1,388 @@
+// SPDX-License-Identifier: MIT
+using System;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
+
+/// <summary>
+/// 第 2 关：第一组落地后出 toast；底边 2 秒进度条走完后再出「继续」。
+/// </summary>
+public class Level2ClearHintUi : MonoBehaviour
+{
+    static readonly Color ToastFill = new Color(0.06f, 0.08f, 0.16f, 0.94f);
+    static readonly Color ToastBorder = new Color(0.45f, 0.92f, 1f, 1f);
+    static readonly Color ProgressTrack = new Color(0.45f, 0.92f, 1f, 0.22f);
+    static readonly Color ButtonFill = new Color(0f, 0.75f, 0.85f, 1f);
+    static readonly Color DimFill = new Color(0f, 0f, 0f, 0.72f);
+    const float ProgressDur = 2f;
+    const float ProgressHeight = 3f;
+    const float ToastWidth = 980f;
+    const float ToastHeightMin = 120f;
+    const float ToastHeightMax = 480f;
+    const float TextPadX = 24f;
+    const float TextPadY = 16f;
+
+    static Level2ClearHintUi instance;
+    static Sprite whiteSprite;
+
+    GameObject root;
+    GameObject continueBtn;
+    RectTransform toastRt;
+    RectTransform progressFillRt;
+    Text toastLabel;
+    Text buttonLabel;
+    Action onContinue;
+    string bodyLocKey = "Info_yindi_Level2Clear";
+    string bodyFallback = "像经典俄罗斯方块一样，把相同的方块凑成一排就能消除，推进过关进度";
+    string[] bodyKeyActions;
+    bool visible;
+    bool busy;
+    bool waitingForProgress;
+    float progressT;
+    float ignoreInputUntil;
+
+    public static bool IsVisible =>
+        instance != null && instance.visible && instance.root != null && instance.root.activeInHierarchy;
+
+    public static void Show(Action onContinue)
+    {
+        Show(onContinue, "Info_yindi_Level2Clear",
+            "像经典俄罗斯方块一样，把相同的方块凑成一排就能消除，推进过关进度");
+    }
+
+    public static void Show(Action onContinue, string locKey, string fallback, params string[] keyActions)
+    {
+        if (instance == null)
+        {
+            var go = new GameObject("Level2ClearHintUi");
+            DontDestroyOnLoad(go);
+            instance = go.AddComponent<Level2ClearHintUi>();
+        }
+        instance.bodyLocKey = string.IsNullOrEmpty(locKey) ? "Info_yindi_Level2Clear" : locKey;
+        instance.bodyFallback = fallback;
+        instance.bodyKeyActions = keyActions;
+        instance.ShowInternal(onContinue);
+    }
+
+    public static void Hide()
+    {
+        if (instance == null)
+            return;
+        instance.HideInternal();
+    }
+
+    void OnEnable()
+    {
+        LocalizationManager.OnLanguageChanged += ApplyLocalizedTexts;
+    }
+
+    void OnDisable()
+    {
+        LocalizationManager.OnLanguageChanged -= ApplyLocalizedTexts;
+    }
+
+    void Update()
+    {
+        if (!visible || busy || root == null || !root.activeInHierarchy)
+            return;
+
+        if (waitingForProgress)
+        {
+            progressT += Time.unscaledDeltaTime / ProgressDur;
+            if (progressT >= 1f)
+            {
+                progressT = 1f;
+                waitingForProgress = false;
+                SetProgress(1f);
+                if (continueBtn != null)
+                    continueBtn.SetActive(true);
+                ignoreInputUntil = Time.unscaledTime + 0.15f;
+            }
+            else
+            {
+                SetProgress(progressT);
+            }
+            return;
+        }
+
+        if (Time.unscaledTime < ignoreInputUntil)
+            return;
+        if (!Input.GetKeyDown(KeyCode.Return)
+            && !Input.GetKeyDown(KeyCode.KeypadEnter))
+            return;
+        OnContinueClicked();
+    }
+
+    void ShowInternal(Action callback)
+    {
+        onContinue = callback;
+        busy = false;
+        waitingForProgress = true;
+        progressT = 0f;
+        ignoreInputUntil = float.PositiveInfinity;
+        EnsureEventSystem();
+        if (root == null)
+            BuildUi();
+        SetProgress(0f);
+        if (continueBtn != null)
+            continueBtn.SetActive(false);
+        root.SetActive(true);
+        visible = true;
+        ApplyLocalizedTexts();
+    }
+
+    void HideInternal()
+    {
+        visible = false;
+        busy = false;
+        waitingForProgress = false;
+        progressT = 0f;
+        onContinue = null;
+        if (root != null)
+            root.SetActive(false);
+    }
+
+    void BuildUi()
+    {
+        root = new GameObject("Level2ClearHintCanvas", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
+        DontDestroyOnLoad(root);
+        var canvas = root.GetComponent<Canvas>();
+        canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+        canvas.sortingOrder = 30050;
+        var scaler = root.GetComponent<CanvasScaler>();
+        scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+        scaler.referenceResolution = new Vector2(1920, 1080);
+
+        var rt = root.GetComponent<RectTransform>();
+        rt.anchorMin = Vector2.zero;
+        rt.anchorMax = Vector2.one;
+        rt.offsetMin = Vector2.zero;
+        rt.offsetMax = Vector2.zero;
+
+        var dimGo = new GameObject("Dim", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        dimGo.transform.SetParent(root.transform, false);
+        var dimRt = dimGo.GetComponent<RectTransform>();
+        dimRt.anchorMin = Vector2.zero;
+        dimRt.anchorMax = Vector2.one;
+        dimRt.offsetMin = Vector2.zero;
+        dimRt.offsetMax = Vector2.zero;
+        var dimImg = dimGo.GetComponent<Image>();
+        dimImg.sprite = WhiteSprite();
+        dimImg.color = DimFill;
+        dimImg.raycastTarget = true;
+
+        var toastGo = new GameObject("Toast", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        toastGo.transform.SetParent(root.transform, false);
+        toastRt = toastGo.GetComponent<RectTransform>();
+        toastRt.anchorMin = new Vector2(0.5f, 1f);
+        toastRt.anchorMax = new Vector2(0.5f, 1f);
+        toastRt.pivot = new Vector2(0.5f, 1f);
+        toastRt.anchoredPosition = new Vector2(0f, -120f);
+        toastRt.sizeDelta = new Vector2(ToastWidth, ToastHeightMin);
+        var toastImg = toastGo.GetComponent<Image>();
+        toastImg.sprite = WhiteSprite();
+        toastImg.color = ToastFill;
+        toastImg.raycastTarget = false;
+        var toastOutline = toastGo.AddComponent<Outline>();
+        toastOutline.effectColor = ToastBorder;
+        toastOutline.effectDistance = new Vector2(2f, -2f);
+
+        toastLabel = CreateLabel(
+            toastGo.transform, "Text", 28, Vector2.zero, Vector2.zero,
+            Vector2.zero, Vector2.one, Color.white, FontStyle.Bold, stretch: true, wrap: true);
+
+        var trackGo = new GameObject("ProgressTrack", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        trackGo.transform.SetParent(toastGo.transform, false);
+        var trackRt = trackGo.GetComponent<RectTransform>();
+        trackRt.anchorMin = new Vector2(0f, 0f);
+        trackRt.anchorMax = new Vector2(1f, 0f);
+        trackRt.pivot = new Vector2(0.5f, 0f);
+        trackRt.anchoredPosition = Vector2.zero;
+        trackRt.sizeDelta = new Vector2(0f, ProgressHeight);
+        var trackImg = trackGo.GetComponent<Image>();
+        trackImg.sprite = WhiteSprite();
+        trackImg.color = ProgressTrack;
+        trackImg.raycastTarget = false;
+
+        var fillGo = new GameObject("ProgressFill", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        fillGo.transform.SetParent(trackGo.transform, false);
+        progressFillRt = fillGo.GetComponent<RectTransform>();
+        progressFillRt.anchorMin = Vector2.zero;
+        progressFillRt.anchorMax = new Vector2(0f, 1f);
+        progressFillRt.pivot = new Vector2(0f, 0.5f);
+        progressFillRt.offsetMin = Vector2.zero;
+        progressFillRt.offsetMax = Vector2.zero;
+        var fillImg = fillGo.GetComponent<Image>();
+        fillImg.sprite = WhiteSprite();
+        fillImg.color = ToastBorder;
+        fillImg.raycastTarget = false;
+
+        continueBtn = new GameObject("ContinueBtn", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
+        continueBtn.transform.SetParent(root.transform, false);
+        continueBtn.SetActive(false);
+        var btnGo = continueBtn;
+        var btnRt = btnGo.GetComponent<RectTransform>();
+        btnRt.anchorMin = new Vector2(0.5f, 0f);
+        btnRt.anchorMax = new Vector2(0.5f, 0f);
+        btnRt.pivot = new Vector2(0.5f, 0f);
+        btnRt.anchoredPosition = new Vector2(0f, 72f);
+        btnRt.sizeDelta = new Vector2(280f, 64f);
+        var btnImg = btnGo.GetComponent<Image>();
+        btnImg.sprite = WhiteSprite();
+        btnImg.color = ButtonFill;
+        var btn = btnGo.GetComponent<Button>();
+        btn.targetGraphic = btnImg;
+        btn.onClick.AddListener(OnContinueClicked);
+
+        buttonLabel = CreateLabel(
+            btnGo.transform, "Label", 28, Vector2.zero, Vector2.zero,
+            Vector2.zero, Vector2.one, Color.white, FontStyle.Bold, stretch: true);
+    }
+
+    void ApplyLocalizedTexts()
+    {
+        Font font = LocalizationManager.GetCurrentOsFont(28);
+        if (toastLabel != null)
+        {
+            toastLabel.font = font;
+            toastLabel.text = FormatBody(Loc(bodyLocKey, bodyFallback));
+            FitToastToText();
+        }
+        if (buttonLabel != null)
+        {
+            buttonLabel.font = font;
+            buttonLabel.text = Loc("Button_Continue", "继续");
+        }
+    }
+
+    void FitToastToText()
+    {
+        if (toastRt == null || toastLabel == null)
+            return;
+
+        toastRt.sizeDelta = new Vector2(ToastWidth, ToastHeightMin);
+        Canvas.ForceUpdateCanvases();
+
+        float textWidth = Mathf.Max(1f, ToastWidth - TextPadX * 2f);
+        float preferred = toastLabel.preferredHeight;
+        if (preferred <= 0.01f)
+        {
+            TextGenerator gen = toastLabel.cachedTextGeneratorForLayout;
+            var settings = toastLabel.GetGenerationSettings(new Vector2(textWidth, 0f));
+            preferred = gen.GetPreferredHeight(toastLabel.text, settings) / toastLabel.pixelsPerUnit;
+        }
+
+        float needed = preferred + TextPadY * 2f + ProgressHeight;
+        float h = Mathf.Clamp(needed, ToastHeightMin, ToastHeightMax);
+        toastRt.sizeDelta = new Vector2(ToastWidth, h);
+    }
+
+    void SetProgress(float t)
+    {
+        if (progressFillRt == null)
+            return;
+        t = Mathf.Clamp01(t);
+        progressFillRt.anchorMin = Vector2.zero;
+        progressFillRt.anchorMax = new Vector2(t, 1f);
+        progressFillRt.offsetMin = Vector2.zero;
+        progressFillRt.offsetMax = Vector2.zero;
+    }
+
+    void OnContinueClicked()
+    {
+        if (!visible || busy || waitingForProgress)
+            return;
+        busy = true;
+        visible = false;
+        Action cb = onContinue;
+        onContinue = null;
+        if (root != null)
+            root.SetActive(false);
+        cb?.Invoke();
+    }
+
+    static string Loc(string key, string fallback)
+    {
+        string t = LocalizationManager.GetText(key);
+        return string.IsNullOrEmpty(t) || t == key ? fallback : t;
+    }
+
+    string FormatBody(string template)
+    {
+        if (string.IsNullOrEmpty(template) || bodyKeyActions == null || bodyKeyActions.Length == 0)
+            return template;
+        var glyphs = new object[bodyKeyActions.Length];
+        for (int i = 0; i < bodyKeyActions.Length; i++)
+            glyphs[i] = GameUtils.GetKeyDisplaySymbol(bodyKeyActions[i]);
+        try
+        {
+            return string.Format(template, glyphs);
+        }
+        catch
+        {
+            return template;
+        }
+    }
+
+    static void EnsureEventSystem()
+    {
+        if (EventSystem.current != null)
+            return;
+        var es = new GameObject("EventSystem", typeof(EventSystem), typeof(StandaloneInputModule));
+        DontDestroyOnLoad(es);
+    }
+
+    static Sprite WhiteSprite()
+    {
+        if (whiteSprite != null)
+            return whiteSprite;
+        Texture2D tex = Texture2D.whiteTexture;
+        whiteSprite = Sprite.Create(tex, new Rect(0f, 0f, tex.width, tex.height), new Vector2(0.5f, 0.5f), 100f);
+        return whiteSprite;
+    }
+
+    static Text CreateLabel(
+        Transform parent,
+        string name,
+        int fontSize,
+        Vector2 anchoredPos,
+        Vector2 size,
+        Vector2 anchorMin,
+        Vector2 anchorMax,
+        Color color,
+        FontStyle style,
+        bool stretch = false,
+        bool wrap = false)
+    {
+        var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
+        go.transform.SetParent(parent, false);
+        var rt = go.GetComponent<RectTransform>();
+        if (stretch)
+        {
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.offsetMin = new Vector2(TextPadX, TextPadY);
+            rt.offsetMax = new Vector2(-TextPadX, -TextPadY);
+        }
+        else
+        {
+            rt.anchorMin = anchorMin;
+            rt.anchorMax = anchorMax;
+            rt.pivot = (anchorMin + anchorMax) * 0.5f;
+            rt.anchoredPosition = anchoredPos;
+            rt.sizeDelta = size;
+        }
+
+        var label = go.GetComponent<Text>();
+        label.font = LocalizationManager.GetCurrentOsFont(fontSize);
+        label.fontSize = fontSize;
+        label.fontStyle = style;
+        label.alignment = TextAnchor.MiddleCenter;
+        label.color = color;
+        label.raycastTarget = false;
+        label.horizontalOverflow = wrap ? HorizontalWrapMode.Wrap : HorizontalWrapMode.Overflow;
+        label.verticalOverflow = VerticalWrapMode.Overflow;
+        label.supportRichText = false;
+        return label;
+    }
+}

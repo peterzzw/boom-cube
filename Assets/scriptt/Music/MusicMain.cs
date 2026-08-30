@@ -160,6 +160,8 @@ public class MusicMain : MonoBehaviour,MusicInterface
             if (audioSource != null && audioSource != victoryUiSource)
                 audioSource.Stop();
         }
+        RangeBlastArmedSfx.Stop();
+        BlockMergeMagnetSfx.Stop();
     }
     public void PlayDownMusic1(){
         MitBitSfxRuntime.EnsureLoaded();
@@ -265,28 +267,21 @@ public class MusicMain : MonoBehaviour,MusicInterface
         VictoryCyberSfx.CubeBurst(index);
     }
 
-    /// <summary>界面开始下落：仅短 whoosh，不播长胜利曲。</summary>
+    /// <summary>窗口开始上弹：上行 whoosh，贴 0.52s 升起。</summary>
     public void VictoryUiFall()
     {
         MitBitSfxRuntime.EnsureLoaded();
         AudioClip whoosh = MitBitSfxRuntime.VictoryWhoosh;
         if (whoosh == null)
             whoosh = MitBitSfxRuntime.Move;
-        PlayVictoryUiSfx(whoosh, 1f, 0.92f);
+        PlayVictoryUiSfx(whoosh, 0.9f, 1f);
     }
 
-    /// <summary>OutBounce 砸地：撞击 + 喜悦号角。</summary>
+    /// <summary>窗口卡进画面：短促落位，不叠砸地/号角。</summary>
     public void VictoryUiLand()
     {
         MitBitSfxRuntime.EnsureLoaded();
-        if (vectoryBoomClip != null)
-            PlayVictoryUiSfx(vectoryBoomClip, 1f, 1f);
-        else
-            PlayVictoryUiSfx(MitBitSfxRuntime.Land, 1f, 1f);
-
-        PlayVictoryUiSfx(MitBitSfxRuntime.VictoryJoy, 1f, 1.05f);
-        if (MitBitSfxRuntime.ClearGain != null)
-            PlayVictoryUiSfx(MitBitSfxRuntime.ClearGain, 0.7f, 1.2f);
+        PlayVictoryUiSfx(MitBitSfxRuntime.VictoryJoy, 0.88f, 1f);
     }
 
     /// <summary>gold：技能换成金币那段，整体略高一度。</summary>
@@ -317,7 +312,7 @@ public class MusicMain : MonoBehaviour,MusicInterface
     public void ScoreFlyDrop()
     {
         MitBitSfxRuntime.EnsureLoaded();
-        PlayVictoryUiSfx(MitBitSfxRuntime.ScoreFlyDrop, 0.9f, 1f);
+        PlayVictoryUiSfx(MitBitSfxRuntime.ScoreFlyDrop, 0.92f, 1f);
     }
 
     /// <summary>过关成就盖章：后一枚略高一度。</summary>
@@ -335,38 +330,19 @@ public class MusicMain : MonoBehaviour,MusicInterface
             main.AchievementStamp(index);
     }
 
-    /// <summary>落稳后：喜悦胜利主题。</summary>
+    /// <summary>落稳后：喜悦胜利主题（走音乐轨，不占用 UI 一发声道）。</summary>
     public void VictoryUiJoyTheme()
     {
-        MitBitSfxRuntime.EnsureLoaded();
-        // 再补一记明亮和弦，强调「过关喜悦」
-        if (MitBitSfxRuntime.ClearChord != null)
-            PlayVictoryUiSfx(MitBitSfxRuntime.ClearChord, 0.85f, 1.15f);
+        if (audioSources == null || audioSources.Length <= 4 || audioSources[4] == null)
+            return;
 
-        AudioClip themeClip = null;
-        if (audioSources != null && audioSources.Length > 4 && audioSources[4] != null)
-            themeClip = audioSources[4].clip;
-
-        AudioSource src = VictoryUiSource();
-        if (themeClip != null)
-        {
-            src.Stop();
-            src.clip = themeClip;
-            src.pitch = 1.08f;
-            src.volume = 0f;
-            src.Play();
-            StartCoroutine(CoFadeIn(src, 1f, 0.4f));
-        }
-        else if (audioSources != null && audioSources.Length > 4 && audioSources[4] != null)
-        {
-            // 回退：直接播原胜利轨
-            AudioSource theme = audioSources[4];
-            theme.ignoreListenerPause = true;
-            theme.spatialBlend = 0f;
-            theme.pitch = 1.08f;
-            theme.volume = 1f;
-            theme.Play();
-        }
+        AudioSource theme = audioSources[4];
+        theme.ignoreListenerPause = true;
+        theme.spatialBlend = 0f;
+        theme.pitch = 1.08f;
+        theme.volume = 0f;
+        theme.Play();
+        StartCoroutine(CoFadeIn(theme, 1f, 0.45f));
     }
 
     IEnumerator CoFadeIn(AudioSource src, float targetVol, float duration)
@@ -468,6 +444,7 @@ public class MusicMain : MonoBehaviour,MusicInterface
     AudioClip uiClickClip;
     AudioClip donotMp3Clip;
     AudioClip kill2Mp3Clip;
+    AudioClip kill3Mp3Clip;
 
     void EnsureUiMenuClips()
     {
@@ -527,6 +504,15 @@ public class MusicMain : MonoBehaviour,MusicInterface
             kill2Mp3Clip = Resources.Load<AudioClip>("Sfx/ui/kill2");
         if (kill2Mp3Clip != null)
             PlayVictoryUiSfx(kill2Mp3Clip, 1f);
+    }
+
+    /// <summary>使用技能：播放 music/main/kill3.mp3（暂停时也能响）。</summary>
+    public void PlayKill3Mp3()
+    {
+        if (kill3Mp3Clip == null)
+            kill3Mp3Clip = Resources.Load<AudioClip>("Sfx/ui/kill3");
+        if (kill3Mp3Clip != null)
+            PlayVictoryUiSfx(kill3Mp3Clip, 1f);
     }
     public void speedDownMusic(){
         MitBitSfxRuntime.EnsureLoaded();

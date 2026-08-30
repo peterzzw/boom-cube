@@ -96,6 +96,7 @@ public class UIManager : MonoBehaviour
             settingRoot.gameObject.SetActive(true);
 
         settingPanel.SetActive(true);
+        SettingKeyViewOnly.ApplyFromUiManager();
     }
 
     /// <summary>引导结束 / 开局：右侧「修改按键」先收起。</summary>
@@ -801,6 +802,7 @@ public class UIManager : MonoBehaviour
             const float settleDur = 0.22f;
 
             rectTransform.anchoredPosition = new Vector2(endPos.x, belowY);
+            rectTransform.localScale = Vector3.one * 0.92f;
 
             AudioListener.pause = false;
             Sequence dropSeq = DOTween.Sequence().SetUpdate(true);
@@ -819,15 +821,23 @@ public class UIManager : MonoBehaviour
                 rectTransform
                     .DOAnchorPos(new Vector2(endPos.x, 18f), riseDur)
                     .SetEase(Ease.OutCubic));
-            dropSeq.Append(
+            dropSeq.Join(
                 rectTransform
-                    .DOAnchorPos(endPos, settleDur)
-                    .SetEase(Ease.OutQuad));
-            dropSeq.InsertCallback(riseDur + settleDur * 0.35f, () =>
+                    .DOScale(1.03f, riseDur)
+                    .SetEase(Ease.OutCubic));
+            dropSeq.AppendCallback(() =>
             {
                 if (MusicManager.Instance != null && MusicManager.Instance.musicMain != null)
                     MusicManager.Instance.musicMain.VictoryUiLand();
             });
+            dropSeq.Append(
+                rectTransform
+                    .DOAnchorPos(endPos, settleDur)
+                    .SetEase(Ease.OutQuad));
+            dropSeq.Join(
+                rectTransform
+                    .DOScale(1f, settleDur)
+                    .SetEase(Ease.OutQuad));
             dropSeq.OnComplete(() =>
             {
                 VictoryPanelStyle.PlayAchievementStamps(panel.transform);

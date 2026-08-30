@@ -276,6 +276,7 @@ public class SteamManager : MonoBehaviour
         if (!m_bInitialized) return;
         SteamAPI.RunCallbacks();
     }
+
 #else
     public static bool Initialized => false;
     public static string LastInitError => "DISABLESTEAMWORKS";

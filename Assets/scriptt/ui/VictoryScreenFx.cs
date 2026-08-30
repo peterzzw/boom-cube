@@ -81,6 +81,7 @@ public class VictoryScreenFx : MonoBehaviour
 
         StatusContant.UPDATEFLAG = 2;
         StatusContant.FLAG = 2;
+        LevelPlayTimer.CaptureIfNeeded();
         var fieldBlocks = CubeParticleBurstFx.CollectLeftoverPlayCubes();
         CubeParticleBurstFx.ArmVictoryLeftovers(fieldBlocks);
         PlayerController.Instance?.StopGameplayForVictory();

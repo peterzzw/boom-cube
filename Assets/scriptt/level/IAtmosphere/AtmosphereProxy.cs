@@ -107,8 +107,8 @@ public static class AtmosphereProxy
         catch { /* ignore */ }
     }
 
-    /// <summary>单排 / 多排 / 连消步进 → BGM 反应。</summary>
-    public static void OnClearReact(int lineCount, int comboStep)
+    /// <summary>单排 / 多排 / 连消步进 → BGM 反应。过关进度按消除排数（方块数/10）累加。</summary>
+    public static void OnClearReact(int lineCount, int comboStep, int blockCount = -1)
     {
         // 无限模式不要第一章/分轨消除升档 BGM，只保留视觉特效
         if (!EndlessMode.Active && current != null)
@@ -119,11 +119,15 @@ public static class AtmosphereProxy
         if (ChapterUtil.IsChapter3 || EndlessMode.Active)
             Chapter3CurveBackdrop.OnClear(lineCount, comboStep);
 
-        // 第三章限时 / 第二关等：累计消除次数（无限模式不开）
+        int rows = blockCount >= 0 ? blockCount / 10 : lineCount;
+        if (rows < 0)
+            rows = 0;
+
+        // 第三章限时 / 第一二章：累计消除排数（无限模式不开）
         if (ChapterUtil.IsChapter3 && !EndlessMode.Active)
-            Chapter3TimedClearMode.OnClearEvent();
+            Chapter3TimedClearMode.OnClearEvent(rows);
         else
-            LevelClearPass.OnClearEvent();
+            LevelClearPass.OnClearEvent(rows);
 
         // 第 11 关（原第 5 关静图轮换）：每次消除切一张背景图
         if (LevelAtmosphereGate.UsesLevel5PhotoAtmosphere)
@@ -133,8 +137,8 @@ public static class AtmosphereProxy
         if (!LevelAtmosphereGate.UsesDawnFogAtmosphere)
             return;
 
-        // 已过 60% 目标分进入视频高潮循环：不升气氛，偶尔出彩色拖尾
-        // 视频进度改由得分比例驱动（Score2Manager → ClearFogScatterVideo.SyncFromScore）
+        // 已过 60% 关卡进度进入视频高潮循环：不升气氛，偶尔出彩色拖尾
+        // 视频进度跟消除排数（LevelClearPass → ClearFogScatterVideo）
         if (ClearFogScatterVideo.IsPeakLooping)
         {
             float chance = comboStep >= 2 ? 0.38f : 0.22f;

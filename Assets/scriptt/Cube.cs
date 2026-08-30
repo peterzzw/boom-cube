@@ -21,6 +21,9 @@ public class Cube : MonoBehaviour
     /// <summary>表面数字贴花：0–9；-1 表示无。</summary>
     public int faceDigit = -1;
 
+    /// <summary>本局金币列/排落地后已贴金币。</summary>
+    public bool goldCoinStamped;
+
     /// <summary>预制体材质原始底色（堆叠层次压暗前缓存）。</summary>
     public Color prefabRestColor = Color.white;
     public Color prefabRestEmission = Color.black;

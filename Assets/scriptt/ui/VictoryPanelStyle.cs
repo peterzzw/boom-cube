@@ -4,7 +4,7 @@ using DG.Tweening;
 using UnityEngine;
 using UnityEngine.UI;
 
-/// <summary>通关弹窗运行时收成 demo 样式：正中卡片、成就 + 本局得分。不改场景 YAML。</summary>
+/// <summary>通关弹窗运行时收成 demo 样式：正中卡片、成就 + 金币余额/本场获得。不改场景 YAML。</summary>
 public static class VictoryPanelStyle
 {
     const string CardName = "VictoryCard";
@@ -32,6 +32,7 @@ public static class VictoryPanelStyle
     static Sprite s_accent;
     static Sprite s_white;
     static GameObject s_screenDim;
+    static TextMeshProUGUI s_balanceValue;
 
     const int ScreenDimSort = 15000;
     const int VictoryPanelSort = 15010;
@@ -662,13 +663,16 @@ public static class VictoryPanelStyle
     static void StyleScoreDock(RectTransform stats, victoryRemark remark)
     {
         if (stats == null) return;
-        StretchLayout(stats, 78f);
-        var grid = stats.GetComponent<GridLayoutGroup>();
-        if (grid != null)
-            grid.enabled = false;
-        var oldHlg = stats.GetComponent<HorizontalLayoutGroup>();
-        if (oldHlg != null)
-            oldHlg.enabled = false;
+        StretchLayout(stats, 178f);
+        var vlg = ReplaceLayoutGroup<VerticalLayoutGroup>(stats.gameObject);
+        if (vlg == null) return;
+        vlg.padding = new RectOffset(0, 0, 4, 6);
+        vlg.spacing = 0f;
+        vlg.childAlignment = TextAnchor.UpperCenter;
+        vlg.childControlWidth = true;
+        vlg.childControlHeight = true;
+        vlg.childForceExpandWidth = true;
+        vlg.childForceExpandHeight = false;
 
         var img = stats.GetComponent<Image>();
         if (img != null)
@@ -683,10 +687,18 @@ public static class VictoryPanelStyle
         for (int i = 0; i < stats.childCount; i++)
         {
             Transform child = stats.GetChild(i);
-            if (child != null && child.name == "DockRow")
+            if (child == null) continue;
+            if (child.name == "DockRow" || child.name == "TimeRow" || child.name == "BalanceRow")
                 continue;
             child.gameObject.SetActive(false);
         }
+
+        s_balanceValue = EnsureGoldStatRow(
+            stats,
+            "BalanceRow",
+            Loc("Victory_GoldBalance", "金币余额"),
+            GoldWallet.Get().ToString(),
+            null);
 
         Transform rowT = stats.Find("DockRow");
         RectTransform row;
@@ -700,8 +712,14 @@ public static class VictoryPanelStyle
         {
             row = rowT as RectTransform;
         }
+        if (row == null) return;
 
-        StretchFull(row);
+        var rowLe = row.GetComponent<LayoutElement>();
+        if (rowLe == null)
+            rowLe = row.gameObject.AddComponent<LayoutElement>();
+        rowLe.minHeight = 52f;
+        rowLe.preferredHeight = 52f;
+        rowLe.flexibleWidth = 1f;
         row.gameObject.SetActive(true);
         var hlg = row.GetComponent<HorizontalLayoutGroup>();
         hlg.padding = new RectOffset(18, 16, 8, 8);
@@ -723,7 +741,7 @@ public static class VictoryPanelStyle
             le.preferredHeight = 44f;
         }
         LocalizationManager.ApplyFont(label, LocalizationManager.GetCurrentFont());
-        label.text = Loc("Victory_Score", "本局得分");
+        label.text = Loc("Victory_GoldEarned", "获得金币");
         label.fontSize = 15f;
         label.color = Muted;
         label.enableAutoSizing = false;
@@ -852,7 +870,244 @@ public static class VictoryPanelStyle
         label.transform.SetSiblingIndex(0);
         right.SetSiblingIndex(1);
         hold.SetSiblingIndex(2);
+        Transform balanceRow = stats.Find("BalanceRow");
+        if (balanceRow != null)
+            balanceRow.SetSiblingIndex(0);
+        Transform dock = stats.Find("DockRow");
+        if (dock != null)
+            dock.SetSiblingIndex(1);
+        StyleClearTimeRow(stats);
         LayoutRebuilder.ForceRebuildLayoutImmediate(stats);
+    }
+
+    static TextMeshProUGUI EnsureGoldStatRow(
+        RectTransform stats,
+        string rowName,
+        string labelText,
+        string valueText,
+        TextMeshProUGUI existingValue)
+    {
+        Transform rowT = stats.Find(rowName);
+        RectTransform row;
+        if (rowT == null)
+        {
+            var go = new GameObject(rowName, typeof(RectTransform), typeof(HorizontalLayoutGroup));
+            go.transform.SetParent(stats, false);
+            row = go.GetComponent<RectTransform>();
+        }
+        else
+        {
+            row = rowT as RectTransform;
+        }
+        if (row == null)
+            return existingValue;
+
+        var rowLe = row.GetComponent<LayoutElement>();
+        if (rowLe == null)
+            rowLe = row.gameObject.AddComponent<LayoutElement>();
+        rowLe.minHeight = 52f;
+        rowLe.preferredHeight = 52f;
+        rowLe.flexibleWidth = 1f;
+        row.gameObject.SetActive(true);
+        var hlg = row.GetComponent<HorizontalLayoutGroup>();
+        hlg.padding = new RectOffset(18, 16, 8, 8);
+        hlg.spacing = 10f;
+        hlg.childAlignment = TextAnchor.MiddleCenter;
+        hlg.childControlWidth = true;
+        hlg.childControlHeight = true;
+        hlg.childForceExpandWidth = false;
+        hlg.childForceExpandHeight = true;
+
+        TextMeshProUGUI label = row.Find("DockLabel")?.GetComponent<TextMeshProUGUI>();
+        if (label == null)
+        {
+            var labGo = new GameObject("DockLabel", typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI), typeof(LayoutElement));
+            labGo.transform.SetParent(row, false);
+            label = labGo.GetComponent<TextMeshProUGUI>();
+            var le = labGo.GetComponent<LayoutElement>();
+            le.flexibleWidth = 1f;
+            le.preferredHeight = 44f;
+        }
+        LocalizationManager.ApplyFont(label, LocalizationManager.GetCurrentFont());
+        label.text = labelText;
+        label.fontSize = 15f;
+        label.color = Muted;
+        label.enableAutoSizing = false;
+        label.alignment = TextAlignmentOptions.MidlineLeft;
+        label.raycastTarget = false;
+
+        Transform rightT = row.Find("ScoreRight");
+        RectTransform right;
+        if (rightT == null)
+        {
+            var go = new GameObject("ScoreRight", typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
+            go.transform.SetParent(row, false);
+            right = go.GetComponent<RectTransform>();
+            var rle = go.GetComponent<LayoutElement>();
+            rle.flexibleWidth = 0f;
+            rle.minHeight = 44f;
+            rle.preferredHeight = 44f;
+            var rhlg = go.GetComponent<HorizontalLayoutGroup>();
+            rhlg.spacing = 8f;
+            rhlg.childAlignment = TextAnchor.MiddleRight;
+            rhlg.childControlWidth = true;
+            rhlg.childControlHeight = true;
+            rhlg.childForceExpandWidth = false;
+            rhlg.childForceExpandHeight = true;
+        }
+        else
+        {
+            right = rightT as RectTransform;
+        }
+
+        TextMeshProUGUI value = existingValue;
+        if (value == null)
+            value = right.Find("BalanceValue")?.GetComponent<TextMeshProUGUI>();
+        if (value == null)
+        {
+            var valGo = new GameObject("BalanceValue", typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI), typeof(LayoutElement));
+            valGo.transform.SetParent(right, false);
+            value = valGo.GetComponent<TextMeshProUGUI>();
+        }
+        else
+        {
+            value.transform.SetParent(right, false);
+        }
+        value.gameObject.SetActive(true);
+        FitScoreValue(value);
+        value.text = valueText ?? "0";
+
+        Transform holdT = row.Find("ScoreCoinHold");
+        RectTransform hold;
+        if (holdT == null)
+        {
+            var holdGo = new GameObject("ScoreCoinHold", typeof(RectTransform), typeof(LayoutElement));
+            holdGo.transform.SetParent(row, false);
+            hold = holdGo.GetComponent<RectTransform>();
+        }
+        else
+        {
+            hold = holdT as RectTransform;
+        }
+        var holdLe = hold.GetComponent<LayoutElement>();
+        holdLe.preferredWidth = 26f;
+        holdLe.preferredHeight = 26f;
+        holdLe.minWidth = 26f;
+        holdLe.minHeight = 26f;
+        holdLe.flexibleWidth = 0f;
+
+        Transform coinT = hold.Find("ScoreCoin");
+        if (coinT == null)
+        {
+            var coinGo = new GameObject("ScoreCoin", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(LayoutElement));
+            coinGo.transform.SetParent(hold, false);
+            coinT = coinGo.transform;
+        }
+        var coinRt = coinT as RectTransform;
+        coinRt.anchorMin = coinRt.anchorMax = coinRt.pivot = new Vector2(0.5f, 0.5f);
+        coinRt.sizeDelta = new Vector2(26f, 26f);
+        coinRt.anchoredPosition = new Vector2(0f, -2f);
+        var coinImg = coinT.GetComponent<Image>();
+        coinImg.sprite = GoldCoinSprite();
+        coinImg.color = Color.white;
+        coinImg.preserveAspect = true;
+        coinImg.raycastTarget = false;
+        var coinLe = coinT.GetComponent<LayoutElement>();
+        if (coinLe == null)
+            coinLe = coinT.gameObject.AddComponent<LayoutElement>();
+        coinLe.ignoreLayout = true;
+
+        label.transform.SetSiblingIndex(0);
+        right.SetSiblingIndex(1);
+        hold.SetSiblingIndex(2);
+        return value;
+    }
+
+    public static void RefreshGoldBalance(int amount)
+    {
+        if (s_balanceValue == null)
+            return;
+        s_balanceValue.text = Mathf.Max(0, amount).ToString();
+        s_balanceValue.transform.DOKill();
+        s_balanceValue.transform.localScale = Vector3.one;
+        s_balanceValue.transform.DOPunchScale(Vector3.one * 0.12f, 0.35f, 6, 0.6f).SetUpdate(true);
+    }
+
+    public static void GrayEarnedGold(TextMeshProUGUI value)
+    {
+        if (value == null)
+            return;
+        Color gray = new Color(0.58f, 0.6f, 0.64f, 1f);
+        value.DOKill();
+        value.DOColor(gray, 0.28f).SetUpdate(true);
+    }
+
+    static void StyleClearTimeRow(RectTransform stats)
+    {
+        Transform rowT = stats.Find("TimeRow");
+        RectTransform row;
+        if (rowT == null)
+        {
+            var go = new GameObject("TimeRow", typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
+            go.transform.SetParent(stats, false);
+            row = go.GetComponent<RectTransform>();
+        }
+        else
+        {
+            row = rowT as RectTransform;
+        }
+        row.gameObject.SetActive(true);
+        var le = row.GetComponent<LayoutElement>();
+        if (le == null)
+            le = row.gameObject.AddComponent<LayoutElement>();
+        le.minHeight = 36f;
+        le.preferredHeight = 36f;
+        le.flexibleWidth = 1f;
+        var hlg = row.GetComponent<HorizontalLayoutGroup>();
+        hlg.padding = new RectOffset(18, 16, 0, 8);
+        hlg.spacing = 10f;
+        hlg.childAlignment = TextAnchor.MiddleCenter;
+        hlg.childControlWidth = true;
+        hlg.childControlHeight = true;
+        hlg.childForceExpandWidth = false;
+        hlg.childForceExpandHeight = true;
+
+        TextMeshProUGUI label = row.Find("TimeLabel")?.GetComponent<TextMeshProUGUI>();
+        if (label == null)
+        {
+            var labGo = new GameObject("TimeLabel", typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI), typeof(LayoutElement));
+            labGo.transform.SetParent(row, false);
+            label = labGo.GetComponent<TextMeshProUGUI>();
+            labGo.GetComponent<LayoutElement>().flexibleWidth = 1f;
+        }
+        LocalizationManager.ApplyFont(label, LocalizationManager.GetCurrentFont());
+        label.text = Loc("Victory_ClearTime", "通关时长");
+        label.fontSize = 15f;
+        label.color = Muted;
+        label.enableAutoSizing = false;
+        label.alignment = TextAlignmentOptions.MidlineLeft;
+        label.raycastTarget = false;
+
+        TextMeshProUGUI value = row.Find("TimeValue")?.GetComponent<TextMeshProUGUI>();
+        if (value == null)
+        {
+            var valGo = new GameObject("TimeValue", typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI), typeof(LayoutElement));
+            valGo.transform.SetParent(row, false);
+            value = valGo.GetComponent<TextMeshProUGUI>();
+            var vle = valGo.GetComponent<LayoutElement>();
+            vle.flexibleWidth = 0f;
+            vle.minWidth = 72f;
+        }
+        UiNumberFont.Apply(value);
+        value.text = LevelPlayTimer.Format(LevelPlayTimer.LastDuration);
+        value.fontSize = 22f;
+        value.color = Hot;
+        value.fontStyle = FontStyles.Bold;
+        value.enableAutoSizing = false;
+        value.enableWordWrapping = false;
+        value.alignment = TextAlignmentOptions.MidlineRight;
+        value.raycastTarget = false;
+        row.SetAsLastSibling();
     }
 
     public static void FitLandedScore(TextMeshProUGUI value, int amount)
@@ -905,9 +1160,8 @@ public static class VictoryPanelStyle
     {
         if (bu == null) return;
         StretchLayout(bu, 50f);
-        var hlg = bu.GetComponent<HorizontalLayoutGroup>();
-        if (hlg == null)
-            hlg = bu.gameObject.AddComponent<HorizontalLayoutGroup>();
+        var hlg = ReplaceLayoutGroup<HorizontalLayoutGroup>(bu.gameObject);
+        if (hlg == null) return;
         hlg.spacing = 10f;
         hlg.childAlignment = TextAnchor.MiddleCenter;
         hlg.childControlWidth = true;
@@ -1139,6 +1393,27 @@ public static class VictoryPanelStyle
         if (card == null || child == null) return;
         if (child.parent == card) return;
         child.SetParent(card, false);
+    }
+
+    static T ReplaceLayoutGroup<T>(GameObject go) where T : LayoutGroup
+    {
+        if (go == null) return null;
+        LayoutGroup[] groups = go.GetComponents<LayoutGroup>();
+        T keep = null;
+        for (int i = 0; i < groups.Length; i++)
+        {
+            LayoutGroup g = groups[i];
+            if (g == null) continue;
+            if (g is T typed)
+            {
+                keep = typed;
+                continue;
+            }
+            Object.DestroyImmediate(g);
+        }
+        if (keep == null)
+            keep = go.AddComponent<T>();
+        return keep;
     }
 
     static void StretchLayout(RectTransform rt, float height)

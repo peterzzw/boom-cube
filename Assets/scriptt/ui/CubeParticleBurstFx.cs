@@ -614,6 +614,7 @@ public class CubeParticleBurstFx : MonoBehaviour
                 // 一整层同时爆 + 一声层爆音效
                 VictoryCyberSfx.CubeBurstLayer(layerIndex);
 
+                var goldPts = new List<Vector3>(8);
                 for (int i = 0; i < layerBlocks.Count; i++)
                 {
                     GameObject b = layerBlocks[i];
@@ -625,6 +626,10 @@ public class CubeParticleBurstFx : MonoBehaviour
 
                     BurstAt(b.transform.position, c);
 
+                    if (GoldLaneRound.IsStamped(b)
+                        || (b.transform != null && b.transform.Find(GoldLaneRound.FaceRootName) != null))
+                        goldPts.Add(GoldLaneRound.VisualCenter(b.transform.position));
+
                     if (PlayerController.Instance != null)
                     {
                         PlayerController.Instance.blocks.Remove(b);
@@ -633,6 +638,9 @@ public class CubeParticleBurstFx : MonoBehaviour
 
                     PlayBlockPool.ReturnCube(b);
                 }
+
+                if (goldPts.Count > 0)
+                    GoldCoinBurstFx.PlayFromWorldPoints(goldPts, true);
             });
 
             if (li < layerKeys.Count - 1)
@@ -646,24 +654,11 @@ public class CubeParticleBurstFx : MonoBehaviour
         return seq;
     }
 
-    /// <summary>毛玻璃揭开后：清场分滚进左上分数栏，再开始总结飞分。</summary>
+    /// <summary>毛玻璃揭开后：等清场金币飞完，再开始总结。</summary>
     public static void CreditBurstToHudThen(System.Action done)
     {
-        int burst = LastVictoryBurstBonus;
-        Debug.Log($"[VictoryBurst] HUD +{burst}");
         LevelScorePanel.EnsureVisible();
         LevelScorePanel.BringHudToFront();
-        if (burst > 0 && Score2Manager.Instance != null)
-        {
-            LevelScorePanel.ShowVictoryBonus(burst);
-            Score2Manager.Instance.AddScore(burst, allowDuringVictory: true, animate: true);
-        }
-
-        float wait = burst > 0 ? 1.05f : 0.05f;
-        DOVirtual.DelayedCall(wait, () =>
-        {
-            Score2Manager.Instance?.SnapDisplayToLogical();
-            done?.Invoke();
-        }).SetUpdate(true);
+        GoldCoinBurstFx.WaitUntilIdle(() => done?.Invoke());
     }
 }

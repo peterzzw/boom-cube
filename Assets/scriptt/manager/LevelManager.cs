@@ -139,7 +139,9 @@ public class LevelManager : MonoBehaviour
         
         // int score = TimerManager.Instance.timeLeft
         Chapter3TimedClearMode.End();
-        SaveManager.UpdateLevelData(StatusContant.levelIndex,10,2,20);
+        float clearTime = LevelPlayTimer.CaptureIfNeeded();
+        if (!EndlessMode.Active)
+            SaveManager.UpdateLevelData(StatusContant.levelIndex, clearTime, 2, 20);
         // }
 
         if (Score2Manager.Instance != null)
@@ -171,6 +173,8 @@ public class LevelManager : MonoBehaviour
     }
     public void Defeat(){
         Chapter3TimedClearMode.End();
+        LevelPlayTimer.Reset();
+        GoldWallet.BeginRun();
         if (PowerUI.Instance != null)
             PowerUI.Instance.reset();
         StatusContant.UPDATEFLAG=2;

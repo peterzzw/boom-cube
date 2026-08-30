@@ -110,4 +110,10 @@ public static class DemoGate
     {
         Application.OpenURL(SteamStoreUrl);
     }
+
+    /// <summary>成就页：Steam 已启动则在客户端打开商店页，否则打开浏览器。</summary>
+    public static void OpenWishlistPage()
+    {
+        SteamWishlist.OpenStorePage();
+    }
 }

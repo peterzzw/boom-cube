@@ -119,7 +119,7 @@ public class LanguageSettingsPageUi : MonoBehaviour
         if (subTmp != null)
         {
             LocalizationManager.ApplyFont(subTmp, titleFont);
-            subTmp.text = Loc("Button_Settings", "语言设置");
+            subTmp.text = Loc("Button_LanguageSettings", "语言设置");
         }
         if (backLabelTmp != null)
         {
@@ -244,7 +244,7 @@ public class LanguageSettingsPageUi : MonoBehaviour
         {
             UiButtonClickSfx.PlayClick();
             SetVisible(false);
-            HtmlStyleHomeMenu.Instance?.ShowMainMenuButtons();
+            HtmlStyleHomeMenu.Instance?.ShowLanguageSettings();
         });
         backLabelTmp = Tmp(back.transform, "L", 22f, Cyan, false);
         Stretch(backLabelTmp.rectTransform);

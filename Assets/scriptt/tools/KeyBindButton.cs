@@ -20,8 +20,14 @@ public class KeyBindButton : MonoBehaviour
     }
     private void OnEnable() {
         button = GetComponent<Button>();
-        button.onClick.AddListener(StartKeyBind);
         LoadKeyBind();
+        if (SettingKeyViewOnly.Enabled)
+        {
+            if (button != null)
+                button.interactable = false;
+            return;
+        }
+        button.onClick.AddListener(StartKeyBind);
     }
     private void OnDisable()
     {
@@ -55,7 +61,8 @@ public class KeyBindButton : MonoBehaviour
 
     void StartKeyBind()
     {
-        
+        if (SettingKeyViewOnly.Enabled)
+            return;
         StatusContant.ACTIONNAME = actionName;
         if (waitingForKey) return; // 避免重复启动
 

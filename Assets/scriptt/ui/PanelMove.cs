@@ -19,6 +19,11 @@ public class PanelMove : MonoBehaviour
     static readonly Vector2 CollapsedPos = Vector2.zero;
     Tween delayTween;
 
+    void Start()
+    {
+        SettingKeyViewOnly.Apply(this);
+    }
+
     void Awake()
     {
         if (panel == null)
@@ -45,6 +50,7 @@ public class PanelMove : MonoBehaviour
         panel.anchoredPosition = CollapsedPos;
         if (button1 != null) button1.SetActive(true);
         if (button2 != null) button2.SetActive(false);
+        SettingKeyViewOnly.RefreshIcons(this);
     }
 
     public void ForceCollapse(bool immediate = true)
@@ -87,6 +93,7 @@ public class PanelMove : MonoBehaviour
             {
                 if (button1 != null) button1.SetActive(false);
                 if (button2 != null) button2.SetActive(true);
+                SettingKeyViewOnly.RefreshIcons(this);
                 panel.DOAnchorPosY(CollapsedPos.y + ExpandY, AnimDur)
                     .SetUpdate(true)
                     .SetId(panel);
@@ -112,6 +119,7 @@ public class PanelMove : MonoBehaviour
             {
                 if (button1 != null) button1.SetActive(true);
                 if (button2 != null) button2.SetActive(false);
+                SettingKeyViewOnly.RefreshIcons(this);
                 panel.DOAnchorPosX(CollapsedPos.x, AnimDur)
                     .SetUpdate(true)
                     .SetId(panel)

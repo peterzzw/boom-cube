@@ -34,8 +34,19 @@ public static class MainManager
 
     public static void PlayBoom(List<GameObject> list, int combo, int lineCount, List<int> lineHeightBases)
     {
+        PlayBoom(list, combo, lineCount, lineHeightBases, true);
+    }
+
+    /// <summary>技能爆炸等：只播消除表现，不加消行分、不通关。</summary>
+    public static void PlayBoomFx(List<GameObject> list)
+    {
+        PlayBoom(list, 1, 0, null, false);
+    }
+
+    public static void PlayBoom(List<GameObject> list, int combo, int lineCount, List<int> lineHeightBases, bool awardLineScore)
+    {
         bool inLevel1Tutorial = Level1.IsClearTutorialRunning || Level1.IsTutorialFlowActive;
-        if (!inLevel1Tutorial)
+        if (awardLineScore && !inLevel1Tutorial)
         {
             if (lineHeightBases == null || lineHeightBases.Count == 0)
             {
@@ -56,13 +67,17 @@ public static class MainManager
         }
         PowerUI.Instance?.OnBlocksEliminated(list != null ? list.Count : 0);
         HousePanelClearPressure.NotifyClear();
+        GoldCoinBurstFx.PlayFromBlocks(list);
         ile.PlayBoom(list);
         AchievementManager.Instance.AddProgress(AchievementType.ClearCount, (list != null ? list.Count : 0) / 10);
+        if (!awardLineScore)
+            return;
         // 0.12s：等调用方 ReturnCube 完再通关。DelayedCall(0) 会在同一 DOTween 帧里抢在 ReturnCube 前开火。
         DOVirtual.DelayedCall(0.12f, () =>
         {
             LevelClearPass.FlushPendingVictory();
             Chapter3TimedClearMode.FlushPendingVictory();
+            Score2Manager.Instance?.FlushPendingVictory();
         }).SetUpdate(true);
     }
 

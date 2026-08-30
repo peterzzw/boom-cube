@@ -926,7 +926,11 @@ public static class GameUtils
         {
             Transform child = parent.GetChild(i);
             if (child == null) continue;
-            if (child.name == FaceDigitChildName)
+            if (child.name == FaceDigitChildName
+                || child.name == GoldLaneRound.FaceRootName
+                || child.name == DoubleDropFace.RootName
+                || child.name == RangeBlastFace.RootName
+                || child.name == BlockMergeFace.RootName)
                 continue;
             child.gameObject.SetActive(child.name == childNameToShow);
         }
@@ -1789,6 +1793,7 @@ public static class GameUtils
         DOTween.Kill(blockRoot, "FlashRed");
         DOTween.Kill(blockRoot, "LandingHighlight");
         DOTween.Kill(blockRoot, "ClearRowFlash");
+        DOTween.Kill(blockRoot, "ClearStyleFlash");
     }
 
     /// <summary>消除行立刻刷成随机主题色（粒子/碎块取色用）。第一关跳过。</summary>
@@ -1882,12 +1887,17 @@ public static class GameUtils
         ForceSetBlockVisualColor(blockRoot, play, ForceGrayBlocks ? ThemeEmissionScale : 0f);
     }
 
-    public static void PlayLandingHighlight(Transform blockRoot, float duration = 0.4f, float emissionScale = 1.6f)
+    public const float LandingHighlightDuration = 0.4f;
+    public const float StampFlashDuration = 1f;
+    public const string SkillFaceDelayId = "SkillFaceDelay";
+    public const string GoldStampDelayId = "GoldStampDelay";
+
+    public static void PlayLandingHighlight(Transform blockRoot, float duration = 0.4f, float emissionScale = 1.6f, bool force = false)
     {
         if (blockRoot == null)
             return;
-        // 第 3 关 Cube0 / 第二三章：不做落地闪色
-        if (Cube0GlossyStyle.KeepPrefabMaterial || ChapterUtil.KeepsPrefabBlockMaterial)
+        // 第 3 关 Cube0 / 第二三章：普通落地闪色关掉；金币/技能贴图前仍强制闪一下
+        if (!force && (Cube0GlossyStyle.KeepPrefabMaterial || ChapterUtil.KeepsPrefabBlockMaterial))
             return;
 
         CaptureBlockRestColor(blockRoot);
@@ -1911,8 +1921,9 @@ public static class GameUtils
             string baseProp = GetBaseColorProperty(mat);
             Color originalBase = restColor;
             Color originalEmission = originalBase * BlockRimEmissionScale;
-            Color highlightEmission = originalBase * emissionScale;
-            Color peakBase = Color.Lerp(originalBase, Color.white, 0.25f);
+            // 贴图闪：跟消除方块一样瞬间拉成白 + Emission * 3
+            Color peakBase = force ? Color.white : Color.Lerp(originalBase, Color.white, 0.25f);
+            Color highlightEmission = force ? Color.white * 3f : originalBase * emissionScale;
 
             ApplyMaterialColors(mat, originalBase, originalEmission);
 
@@ -1953,6 +1964,376 @@ public static class GameUtils
             foreach (var restore in restoreActions)
                 restore();
         });
+    }
+
+    /// <summary>瞬间贴上贴图，方块亮度跟消除闪白一样（白底 + Emission×3），再 1 秒过渡回正常。</summary>
+    public static void StampWithFlash(IList<GameObject> blocks, System.Action stamp)
+    {
+        if (blocks != null)
+        {
+            for (int i = 0; i < blocks.Count; i++)
+            {
+                GameObject b = blocks[i];
+                if (b == null) continue;
+                ShowBlockVisual(b.transform);
+                CaptureBlockRestColor(b.transform);
+            }
+        }
+        stamp?.Invoke();
+        if (blocks == null) return;
+        for (int i = 0; i < blocks.Count; i++)
+        {
+            GameObject b = blocks[i];
+            if (b == null) continue;
+            RevealFaceDecals(b.transform);
+            PlayClearStyleFlash(b.transform, StampFlashDuration);
+        }
+    }
+
+    /// <summary>与消除闪白同一套：visual 根下 Renderer，白 + Emission×3，并写进 MPB。</summary>
+    public static void PlayClearStyleFlash(Transform blockRoot, float duration = 1f)
+    {
+        if (blockRoot == null) return;
+        DOTween.Kill(blockRoot, "FlashRed");
+        DOTween.Kill(blockRoot, "LandingHighlight");
+        DOTween.Kill(blockRoot, "ClearStyleFlash");
+
+        Color rest = GetBlockRestColor(blockRoot);
+        Color restEmis = rest * (ForceGrayBlocks ? ThemeEmissionScale : BlockRimEmissionScale);
+        Color peak = Color.white;
+        Color peakEmis = Color.white * 3f;
+
+        Transform visual = GetBlockVisualRoot(blockRoot);
+        Renderer[] rs = visual != null
+            ? visual.GetComponentsInChildren<Renderer>(true)
+            : blockRoot.GetComponentsInChildren<Renderer>(true);
+        if (rs == null || rs.Length == 0)
+            return;
+
+        WriteClearStyleColors(rs, peak, peakEmis);
+
+        Sequence seq = DOTween.Sequence().SetUpdate(true).SetId("ClearStyleFlash").SetTarget(blockRoot);
+        seq.Append(DOVirtual.Float(0f, 1f, Mathf.Max(0.05f, duration), t =>
+        {
+            WriteClearStyleColors(rs, Color.Lerp(peak, rest, t), Color.Lerp(peakEmis, restEmis, t));
+        }).SetEase(Ease.OutQuad));
+        seq.OnKill(() => RestoreAfterClearStyleFlash(blockRoot, rest));
+        seq.OnComplete(() => RestoreAfterClearStyleFlash(blockRoot, rest));
+    }
+
+    static void WriteClearStyleColors(Renderer[] rs, Color baseCol, Color emis)
+    {
+        if (rs == null) return;
+        baseCol.a = 1f;
+        var mpb = new MaterialPropertyBlock();
+        for (int i = 0; i < rs.Length; i++)
+        {
+            Renderer r = rs[i];
+            if (r == null || r is SpriteRenderer || r is ParticleSystemRenderer || IsFaceDecalRenderer(r))
+                continue;
+            r.enabled = true;
+            Material mat = r.material;
+            if (mat == null) continue;
+            mat.enableInstancing = false;
+            ApplyMaterialColors(mat, baseCol, emis);
+            if (mat.HasProperty("_EmissionColor"))
+            {
+                mat.EnableKeyword("_EMISSION");
+                mat.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
+            }
+            r.GetPropertyBlock(mpb);
+            if (mat.HasProperty("_BaseColor"))
+                mpb.SetColor("_BaseColor", baseCol);
+            if (mat.HasProperty("_Color"))
+                mpb.SetColor("_Color", baseCol);
+            mpb.SetColor("_EmissionColor", emis);
+            r.SetPropertyBlock(mpb);
+        }
+    }
+
+    static void RestoreAfterClearStyleFlash(Transform blockRoot, Color rest)
+    {
+        if (blockRoot == null) return;
+        ForceSetBlockVisualColorRaw(blockRoot, rest, ForceGrayBlocks ? ThemeEmissionScale : BlockRimEmissionScale, skipPrefabKeep: true);
+        RevealFaceDecals(blockRoot);
+    }
+
+    static readonly Dictionary<string, Texture2D> s_stampTex = new Dictionary<string, Texture2D>();
+
+    public static Texture2D LoadSkillFaceTexture(string resourcesPath)
+    {
+        if (string.IsNullOrEmpty(resourcesPath))
+            return null;
+        if (s_stampTex.TryGetValue(resourcesPath, out Texture2D cached) && cached != null)
+            return cached;
+        Texture2D src = Resources.Load<Texture2D>(resourcesPath);
+        if (src == null)
+        {
+            Sprite sp = Resources.Load<Sprite>(resourcesPath);
+            if (sp != null)
+                src = sp.texture;
+        }
+        if (src == null)
+            return null;
+        Texture2D stamp = MakeStampTexture(src);
+        s_stampTex[resourcesPath] = stamp;
+        return stamp;
+    }
+
+    /// <summary>白底线稿抠白、已有透明通道则原样拷贝，避免透明像素 RGB=黑被不透明着色器画成黑块。</summary>
+    static Texture2D MakeStampTexture(Texture2D src)
+    {
+        Color32[] px;
+        try
+        {
+            px = src.GetPixels32();
+        }
+        catch
+        {
+            return src;
+        }
+
+        int n = px.Length;
+        bool anyClear = false;
+        for (int i = 0; i < n; i++)
+        {
+            if (px[i].a < 8)
+            {
+                anyClear = true;
+                break;
+            }
+        }
+
+        if (!anyClear)
+        {
+            int corner = (px[0].r + px[0].g + px[0].b) / 3;
+            bool lightBg = corner > 180;
+            for (int i = 0; i < n; i++)
+            {
+                Color32 c = px[i];
+                int l = (c.r + c.g + c.b) / 3;
+                if (lightBg)
+                {
+                    float t = Mathf.InverseLerp(200f, 40f, l);
+                    byte a = (byte)Mathf.Clamp(Mathf.RoundToInt(t * 255f), 0, 255);
+                    px[i] = new Color32(255, 255, 255, a);
+                }
+                else
+                {
+                    float t = Mathf.InverseLerp(20f, 80f, l);
+                    byte a = (byte)Mathf.Clamp(Mathf.RoundToInt(t * 255f), 0, 255);
+                    px[i] = new Color32(c.r, c.g, c.b, a);
+                }
+            }
+        }
+
+        var tex = new Texture2D(src.width, src.height, TextureFormat.RGBA32, false);
+        tex.filterMode = FilterMode.Bilinear;
+        tex.wrapMode = TextureWrapMode.Clamp;
+        tex.name = src.name + "_stamp";
+        tex.SetPixels32(px);
+        tex.Apply(false, false);
+        return tex;
+    }
+
+    /// <summary>技能/金币面贴：Unlit 四方形片贴在方块外侧，避免 SpriteRenderer 在 3D 里看不见。</summary>
+    public static void ApplyBlockFaceDecals(Transform blockRoot, string rootName, Texture tex, float faceSize = 0.92f, float eps = 0.08f)
+    {
+        if (blockRoot == null || tex == null || string.IsNullOrEmpty(rootName))
+            return;
+        Transform root = EnsureFaceDecalRoot(blockRoot, rootName);
+        GetBlockFaceLayout(blockRoot, out Vector3 center, out Vector3 ext);
+        Material mat = MakeFaceDecalMat(tex, rootName);
+        PlaceFaceDecal(root, "Z+", mat, faceSize, center + new Vector3(0f, 0f, ext.z + eps), Quaternion.LookRotation(Vector3.forward));
+        PlaceFaceDecal(root, "Z-", mat, faceSize, center + new Vector3(0f, 0f, -ext.z - eps), Quaternion.LookRotation(Vector3.back));
+        PlaceFaceDecal(root, "X+", mat, faceSize, center + new Vector3(ext.x + eps, 0f, 0f), Quaternion.LookRotation(Vector3.right));
+        PlaceFaceDecal(root, "X-", mat, faceSize, center + new Vector3(-ext.x - eps, 0f, 0f), Quaternion.LookRotation(Vector3.left));
+        PlaceFaceDecal(root, "Y+", mat, faceSize, center + new Vector3(0f, ext.y + eps, 0f), Quaternion.LookRotation(Vector3.up));
+        root.gameObject.SetActive(true);
+    }
+
+    public static void RevealFaceDecals(Transform blockRoot)
+    {
+        if (blockRoot == null) return;
+        ActivateNamedChild(blockRoot, DoubleDropFace.RootName);
+        ActivateNamedChild(blockRoot, RangeBlastFace.RootName);
+        ActivateNamedChild(blockRoot, BlockMergeFace.RootName);
+        ActivateNamedChild(blockRoot, GoldLaneRound.FaceRootName);
+    }
+
+    static void ActivateNamedChild(Transform parent, string childName)
+    {
+        if (parent == null || string.IsNullOrEmpty(childName)) return;
+        Transform t = parent.Find(childName);
+        if (t != null)
+            t.gameObject.SetActive(true);
+    }
+
+    static bool IsFaceDecalRenderer(Renderer r)
+    {
+        Transform t = r != null ? r.transform : null;
+        while (t != null)
+        {
+            string n = t.name;
+            if (n == DoubleDropFace.RootName || n == RangeBlastFace.RootName
+                || n == BlockMergeFace.RootName || n == GoldLaneRound.FaceRootName)
+                return true;
+            t = t.parent;
+        }
+        return false;
+    }
+
+    static Transform EnsureFaceDecalRoot(Transform blockRoot, string rootName)
+    {
+        Transform root = blockRoot.Find(rootName);
+        if (root != null)
+        {
+            root.gameObject.SetActive(true);
+            return root;
+        }
+        var go = new GameObject(rootName);
+        go.layer = blockRoot.gameObject.layer;
+        go.transform.SetParent(blockRoot, false);
+        go.transform.localPosition = Vector3.zero;
+        go.transform.localRotation = Quaternion.identity;
+        go.transform.localScale = Vector3.one;
+        return go.transform;
+    }
+
+    static void PlaceFaceDecal(Transform root, string faceName, Material mat, float faceSize, Vector3 localPos, Quaternion localRot)
+    {
+        Transform face = root.Find(faceName);
+        MeshFilter mf;
+        MeshRenderer mr;
+        if (face == null)
+        {
+            var go = new GameObject(faceName);
+            go.layer = root.gameObject.layer;
+            face = go.transform;
+            face.SetParent(root, false);
+            mf = go.AddComponent<MeshFilter>();
+            mr = go.AddComponent<MeshRenderer>();
+        }
+        else
+        {
+            face.gameObject.SetActive(true);
+            mf = face.GetComponent<MeshFilter>();
+            if (mf == null) mf = face.gameObject.AddComponent<MeshFilter>();
+            mr = face.GetComponent<MeshRenderer>();
+            if (mr == null) mr = face.gameObject.AddComponent<MeshRenderer>();
+            var sr = face.GetComponent<SpriteRenderer>();
+            if (sr != null)
+                sr.enabled = false;
+        }
+
+        face.localPosition = localPos;
+        face.localRotation = localRot;
+        face.localScale = new Vector3(faceSize, faceSize, faceSize);
+        mf.sharedMesh = GetFaceDecalQuad();
+        mr.sharedMaterial = mat;
+        mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        mr.receiveShadows = false;
+        mr.enabled = true;
+    }
+
+    static Mesh s_faceDecalQuad;
+    static Mesh GetFaceDecalQuad()
+    {
+        if (s_faceDecalQuad != null)
+            return s_faceDecalQuad;
+        var mesh = new Mesh { name = "SkillFaceQuad" };
+        mesh.vertices = new[]
+        {
+            new Vector3(-0.5f, -0.5f, 0f),
+            new Vector3( 0.5f, -0.5f, 0f),
+            new Vector3(-0.5f,  0.5f, 0f),
+            new Vector3( 0.5f,  0.5f, 0f),
+        };
+        mesh.uv = new[]
+        {
+            new Vector2(0f, 0f),
+            new Vector2(1f, 0f),
+            new Vector2(0f, 1f),
+            new Vector2(1f, 1f),
+        };
+        mesh.triangles = new[] { 0, 2, 1, 2, 3, 1 };
+        mesh.RecalculateNormals();
+        mesh.RecalculateBounds();
+        s_faceDecalQuad = mesh;
+        return s_faceDecalQuad;
+    }
+
+    static Material MakeFaceDecalMat(Texture tex, string name)
+    {
+        Shader sh = Shader.Find("Custom/UnlitStampAlpha");
+        if (sh == null) sh = Shader.Find("Sprites/Default");
+        if (sh == null) sh = Shader.Find("Custom/UnlitTextureNoFog");
+        if (sh == null) sh = Shader.Find("Universal Render Pipeline/Unlit");
+        if (sh == null) sh = Shader.Find("Unlit/Texture");
+        Material mat;
+        if (sh != null)
+            mat = new Material(sh) { name = name + "Decal" };
+        else
+            mat = PlayerShaderUtil.NewTextureMat(tex, name + "Decal");
+        if (mat == null) return null;
+        if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", Color.white);
+        if (mat.HasProperty("_Color")) mat.SetColor("_Color", Color.white);
+        mat.color = Color.white;
+        if (tex != null)
+        {
+            if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", tex);
+            if (mat.HasProperty("_MainTex")) mat.SetTexture("_MainTex", tex);
+            mat.mainTexture = tex;
+        }
+        mat.renderQueue = 3000;
+        return mat;
+    }
+
+    static void GetBlockFaceLayout(Transform blockRoot, out Vector3 center, out Vector3 ext)
+    {
+        center = Vector3.zero;
+        ext = new Vector3(0.5f, 0.5f, 0.5f);
+        Renderer[] rs = GetBlockVisualRenderers(blockRoot);
+        bool any = false;
+        Bounds localBounds = new Bounds(Vector3.zero, Vector3.one);
+        for (int i = 0; i < rs.Length; i++)
+        {
+            Renderer r = rs[i];
+            if (r == null || r is SpriteRenderer || IsFaceDecalRenderer(r)) continue;
+            MeshFilter mf = r.GetComponent<MeshFilter>();
+            if (mf == null || mf.sharedMesh == null) continue;
+            Bounds mb = mf.sharedMesh.bounds;
+            Transform tr = r.transform;
+            Vector3 e = mb.extents;
+            Vector3[] corners =
+            {
+                mb.center + new Vector3( e.x,  e.y,  e.z),
+                mb.center + new Vector3( e.x,  e.y, -e.z),
+                mb.center + new Vector3( e.x, -e.y,  e.z),
+                mb.center + new Vector3( e.x, -e.y, -e.z),
+                mb.center + new Vector3(-e.x,  e.y,  e.z),
+                mb.center + new Vector3(-e.x,  e.y, -e.z),
+                mb.center + new Vector3(-e.x, -e.y,  e.z),
+                mb.center + new Vector3(-e.x, -e.y, -e.z),
+            };
+            for (int c = 0; c < corners.Length; c++)
+            {
+                Vector3 local = blockRoot.InverseTransformPoint(tr.TransformPoint(corners[c]));
+                if (!any)
+                {
+                    localBounds = new Bounds(local, Vector3.zero);
+                    any = true;
+                }
+                else
+                    localBounds.Encapsulate(local);
+            }
+        }
+        if (!any) return;
+        center = localBounds.center;
+        ext = localBounds.extents;
+        if (ext.x < 0.05f) ext.x = 0.5f;
+        if (ext.y < 0.05f) ext.y = 0.5f;
+        if (ext.z < 0.05f) ext.z = 0.5f;
     }
 
     public static void PlayLandingScreenShake()
@@ -2003,11 +2384,19 @@ public static class GameUtils
             attr.setBlockColorType(candy);
             EndlessFaceOverlay.ClearFromBlock(block);
             BlockFaceDigit.Clear(block);
+            GoldLaneRound.ClearFromBlock(block);
+            DoubleDropFace.ClearFromBlock(block);
+            RangeBlastFace.ClearFromBlock(block);
+            BlockMergeFace.ClearFromBlock(block);
             return;
         }
 
         EndlessFaceOverlay.ClearFromBlock(block);
         BlockFaceDigit.Clear(block);
+        GoldLaneRound.ClearFromBlock(block);
+        DoubleDropFace.ClearFromBlock(block);
+        RangeBlastFace.ClearFromBlock(block);
+        BlockMergeFace.ClearFromBlock(block);
 
         // 主题色锁定时直接用 ForcedPlayColor；否则再尝试对齐场上
         Color playColor = ForceGrayBlocks
@@ -2341,6 +2730,16 @@ public static class GameUtils
                     return parsedKey;
                 return GetDefaultKeyForAction(actionName);
         }
+    }
+
+    /// <summary>按键设置面板上的字符：已改绑用存档符号，否则用默认（左右旋转默认 ← →）。</summary>
+    public static string GetKeyDisplaySymbol(string actionName)
+    {
+        string saved = PlayerPrefs.GetString("KeyBind_" + actionName, "");
+        if (!string.IsNullOrEmpty(saved))
+            return saved;
+        KeyCode key = GetDefaultKeyForAction(actionName);
+        return key != KeyCode.None ? TextBlinkTMP.ToSymbol(key) : actionName;
     }
 
     /// <summary>与 TextBlinkTMP / KeyBindButton 默认一致，避免未写入 PlayerPrefs 时读到 None。</summary>
@@ -2760,5 +3159,159 @@ public static class GameUtils
 
         return result;
     }
+
+    /// <summary>
+    /// 第 2 关开局：预设块全部贴场地边（x=-4/5 或 z=-4/5）。
+    /// 每条边最多 5 格，不会直接凑满 10 格消除。
+    /// </summary>
+    public static List<BlockSpawnData> GenerateLevel2ClusterBlocks()
+    {
+        var result = new List<BlockSpawnData>();
+        var used = new HashSet<Vector3Int>();
+        BlockColorType[] palette =
+        {
+            BlockColorType.Red,
+            BlockColorType.Blue,
+            BlockColorType.Green,
+        };
+        int colorI = 0;
+        const int min = -4;
+        const int max = 5;
+
+        void Add(int x, int y, int z)
+        {
+            var p = new Vector3Int(x, y, z);
+            if (!used.Add(p))
+                return;
+            result.Add(new BlockSpawnData
+            {
+                pos = p,
+                color = palette[colorI % palette.Length]
+            });
+            colorI++;
+        }
+
+        // 前边 z=-4：5 格，角落加一层
+        for (int x = min; x <= min + 4; x++)
+        {
+            Add(x, 0, min);
+            if (x <= min + 2)
+                Add(x, 1, min);
+        }
+
+        // 左边 x=-4：再贴 4 格（角已占）
+        for (int z = min + 1; z <= min + 4; z++)
+        {
+            Add(min, 0, z);
+            if (z <= min + 2)
+                Add(min, 1, z);
+        }
+
+        // 后边 z=5：偏右 5 格
+        for (int x = max - 4; x <= max; x++)
+        {
+            Add(x, 0, max);
+            if (x >= max - 1)
+                Add(x, 1, max);
+        }
+
+        // 右边 x=5：中间 5 格
+        for (int z = -2; z <= 2; z++)
+            Add(max, 0, z);
+
+        return result;
+    }
+
+    /// <summary>
+    /// 第 3 关开局：一块连在一起的预设堆，最高两层，不含不可消除块。
+    /// </summary>
+    public static List<BlockSpawnData> GenerateLevel3ClusterBlocks()
+    {
+        var result = new List<BlockSpawnData>();
+        var used = new HashSet<Vector3Int>();
+        BlockColorType[] colors = StatusContant.colorTypes;
+        if (colors == null || colors.Length == 0)
+            colors = new[] { BlockColorType.Blue, BlockColorType.Green, BlockColorType.Red };
+
+        const int min = -4;
+        const int max = 5;
+        const int maxY = 1;
+        const int target = 30;
+
+        Vector3Int[] hz =
+        {
+            Vector3Int.right,
+            Vector3Int.left,
+            new Vector3Int(0, 0, 1),
+            new Vector3Int(0, 0, -1)
+        };
+
+        var start = new Vector3Int(Random.Range(min + 1, max - 1), 0, Random.Range(min + 1, max - 1));
+        var cells = new List<Vector3Int> { start };
+        used.Add(start);
+
+        int guard = 0;
+        while (cells.Count < target && guard++ < 2500)
+        {
+            Vector3Int basePos = cells[Random.Range(0, cells.Count)];
+            Vector3Int dir;
+            if (basePos.y == 0 && Random.value < 0.3f)
+                dir = Vector3Int.up;
+            else
+                dir = hz[Random.Range(0, hz.Length)];
+
+            Vector3Int np = basePos + dir;
+            if (np.y < 0 || np.y > maxY)
+                continue;
+            if (np.x < min || np.x > max || np.z < min || np.z > max)
+                continue;
+            if (np.y == 1 && !used.Contains(new Vector3Int(np.x, 0, np.z)))
+                continue;
+            if (!used.Add(np))
+                continue;
+            cells.Add(np);
+        }
+
+        var painted = new HashSet<Vector3Int>();
+        int colorI = 0;
+        for (int i = 0; i < cells.Count; i++)
+        {
+            Vector3Int seed = cells[i];
+            if (!painted.Add(seed))
+                continue;
+
+            BlockColorType color = colors[colorI % colors.Length];
+            colorI++;
+            int groupSize = Random.Range(2, 5);
+            var q = new List<Vector3Int> { seed };
+            result.Add(new BlockSpawnData { pos = seed, color = color });
+
+            int qi = 0;
+            while (q.Count < groupSize && qi < q.Count)
+            {
+                Vector3Int cur = q[qi++];
+                for (int d = 0; d < hz.Length; d++)
+                {
+                    if (q.Count >= groupSize)
+                        break;
+                    Vector3Int n = cur + hz[d];
+                    if (!used.Contains(n) || painted.Contains(n))
+                        continue;
+                    painted.Add(n);
+                    q.Add(n);
+                    result.Add(new BlockSpawnData { pos = n, color = color });
+                }
+                Vector3Int up = cur + Vector3Int.up;
+                if (q.Count < groupSize && used.Contains(up) && painted.Add(up))
+                {
+                    q.Add(up);
+                    result.Add(new BlockSpawnData { pos = up, color = color });
+                }
+            }
+        }
+
+        return result;
+    }
+
     // 更多工具方法你可以继续往里加
 }

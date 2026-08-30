@@ -2,12 +2,12 @@ using System;
 using System.Collections.Generic;
 
 /// <summary>
-/// 本局进关前选择的技能槽。1–5 关 0 个，6–10 关 1 个，11–15 关 2 个，16 关起 3 个；必须选满才能出发。
-/// 进关后 Remaining 为尚未使用的技能；Tab 使用会从 Remaining 里扣掉。
+/// 本局进关前选择的技能槽。所有关卡均为 5 槽。
+/// 可以不满；完全不选时会提示确认。进关后 Remaining 为尚未使用的技能；Tab 使用会从 Remaining 里扣掉。
 /// </summary>
 public static class SkillLoadout
 {
-    public const int MaxPicksCap = 3;
+    public const int MaxPicksCap = 5;
 
     static readonly List<int> picks = new List<int>(MaxPicksCap);
     static readonly List<int> remaining = new List<int>(MaxPicksCap);
@@ -17,10 +17,7 @@ public static class SkillLoadout
 
     public static int GetMaxPicksForLevel(int levelId)
     {
-        if (levelId <= 5) return 0;
-        if (levelId <= 10) return 1;
-        if (levelId <= 15) return 2;
-        return 3;
+        return MaxPicksCap;
     }
 
     public static int MaxPicks => GetMaxPicksForLevel(StatusContant.levelIndex);

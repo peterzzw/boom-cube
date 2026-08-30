@@ -1342,7 +1342,15 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         {
             string carry = SkillCarryLine(id);
             string tip = st == "full" ? L("Info_MengCeng_1") : ChapterTip(chapterIndex);
-            levelTipTmp.text = $"<color=#{ColorUtility.ToHtmlStringRGB(Hot)}>{carry}</color>\n{tip}";
+            string last = "";
+            if (st == "done")
+            {
+                LevelData data = SaveManager.GetLevelData(id);
+                float t = data != null ? data.lastClearTime : 0f;
+                if (t > 0.05f)
+                    last = $"<color=#{ColorUtility.ToHtmlStringRGB(Cube)}>{L("Select_LastClearTime", LevelPlayTimer.Format(t))}</color>\n";
+            }
+            levelTipTmp.text = last + $"<color=#{ColorUtility.ToHtmlStringRGB(Hot)}>{carry}</color>\n{tip}";
         }
         if (levelStatusTmp != null)
         {

@@ -8,7 +8,7 @@ using UnityEngine.InputSystem;
 /// <summary>
 /// 游戏中 Tab：暂停（含音乐音效），半透明蒙层，居中横排本关剩余技能。
 /// 无剩余技能时不蒙层，只在屏幕中间偏上弹出「无技能可用」并在 1 秒内渐隐。
-/// 左右选择、Enter 用掉一个（效果稍后做）。剩余数量 HUD 由 LevelScorePanel 在左下角显示。
+/// 左右选择、Enter 用掉一个。二次掉落会给当前下落件贴箭头并在悬空续掉后揭掉。剩余数量 HUD 由 LevelScorePanel 在左下角显示。
 /// </summary>
 public class SkillUseOverlayUi : MonoBehaviour
 {
@@ -199,9 +199,12 @@ public class SkillUseOverlayUi : MonoBehaviour
             return;
         }
         selected = Mathf.Clamp(selected, 0, n - 1);
+        int skill = SkillLoadout.Remaining[selected];
         PlayConfirmSfx();
         SkillLoadout.TryConsumeRemainingAt(selected);
         Close();
+        if (PlayerController.Instance != null)
+            PlayerController.Instance.ApplySkillFromLoadout(skill);
     }
 
     void Close()
@@ -344,7 +347,7 @@ public class SkillUseOverlayUi : MonoBehaviour
         try
         {
             if (MusicManager.Instance != null && MusicManager.Instance.musicMain != null)
-                MusicManager.Instance.musicMain.PlayKill2Mp3();
+                MusicManager.Instance.musicMain.PlayKill3Mp3();
         }
         catch { /* ignore */ }
     }

@@ -30,7 +30,7 @@ public class SkillPickPageUi : MonoBehaviour
     const float RightPad = 16f;
     const float RightW = CellW + RightPad * 2f;
     const float SlotGap = 8f;
-    const int SlotVisualRows = 5;
+    const int SlotVisualRows = SkillLoadout.MaxPicksCap;
 
     static readonly Color Ink = new Color(0.918f, 0.965f, 1f, 1f);
     static readonly Color Muted = new Color(0.745f, 0.843f, 0.922f, 0.62f);
@@ -78,6 +78,11 @@ public class SkillPickPageUi : MonoBehaviour
     Text payDeductValue;
     Text payEnterLabel;
     Text payCancelLabel;
+    GameObject emptyDlg;
+    Text emptyTitle;
+    Text emptyBody;
+    Text emptyContinueLabel;
+    Text emptyCancelLabel;
     Image payTotalIcon;
     Image payDeductIcon;
     readonly CellUi[] leftCells = new CellUi[SkillCatalog.Count];
@@ -160,6 +165,11 @@ public class SkillPickPageUi : MonoBehaviour
                 HidePayDlg();
                 return;
             }
+            if (emptyDlg != null && emptyDlg.activeSelf)
+            {
+                HideEmptyDlg();
+                return;
+            }
             Cancel();
         }
     }
@@ -220,6 +230,7 @@ public class SkillPickPageUi : MonoBehaviour
             backLabel.text = Loc("Button_Back", "返回");
         }
         RefreshPayDlgTexts();
+        RefreshEmptyDlgTexts();
         RefreshLeft();
         RefreshRight();
         RefreshPreview();
@@ -382,12 +393,12 @@ public class SkillPickPageUi : MonoBehaviour
 
     void Confirm()
     {
-        if (!SkillLoadout.IsFull)
+        UiButtonClickSfx.PlayClick();
+        if (SkillLoadout.MaxPicks > 0 && SkillLoadout.Count == 0)
         {
-            Ping(string.Format(Loc("SkillPick_ToastNeedFull", "本关必须选择 {0} 个技能，不能少选"), SkillLoadout.MaxPicks));
+            ShowEmptyDlg();
             return;
         }
-        UiButtonClickSfx.PlayClick();
         ShowPayDlg();
     }
 
@@ -402,6 +413,25 @@ public class SkillPickPageUi : MonoBehaviour
     {
         if (payDlg != null)
             payDlg.SetActive(false);
+    }
+
+    void ShowEmptyDlg()
+    {
+        if (emptyDlg == null) return;
+        RefreshEmptyDlgTexts();
+        emptyDlg.SetActive(true);
+    }
+
+    void HideEmptyDlg()
+    {
+        if (emptyDlg != null)
+            emptyDlg.SetActive(false);
+    }
+
+    void ContinueWithoutSkills()
+    {
+        HideEmptyDlg();
+        EnterAfterPay();
     }
 
     void EnterAfterPay()
@@ -477,6 +507,33 @@ public class SkillPickPageUi : MonoBehaviour
         }
         RebuildPayRow(payTotalCaption);
         RebuildPayRow(payDeductCaption);
+    }
+
+    void RefreshEmptyDlgTexts()
+    {
+        Font titleFont = LocalizationManager.GetCurrentOsFont(28);
+        Font bodyFont = LocalizationManager.GetCurrentOsFont(20);
+        Font btnFont = LocalizationManager.GetCurrentOsFont(18);
+        if (emptyTitle != null)
+        {
+            if (titleFont != null) emptyTitle.font = titleFont;
+            emptyTitle.text = Loc("SkillPick_EmptyTitle", "未选择技能");
+        }
+        if (emptyBody != null)
+        {
+            if (bodyFont != null) emptyBody.font = bodyFont;
+            emptyBody.text = Loc("SkillPick_EmptyConfirm", "未选择任何技能，是否继续？");
+        }
+        if (emptyContinueLabel != null)
+        {
+            if (btnFont != null) emptyContinueLabel.font = btnFont;
+            emptyContinueLabel.text = Loc("SkillPick_EmptyContinue", "继续");
+        }
+        if (emptyCancelLabel != null)
+        {
+            if (btnFont != null) emptyCancelLabel.font = btnFont;
+            emptyCancelLabel.text = Loc("SkillPick_DlgCancel", "取消");
+        }
     }
 
     static void RebuildPayRow(Text t)
@@ -639,6 +696,43 @@ public class SkillPickPageUi : MonoBehaviour
         payCancelLabel = MakeGhost(card.transform, "Cancel", Boom, 0.5f, 0f, 0.5f, 0f, -(BtnW * 0.5f + 10f), 28f, BtnW, BtnH, HidePayDlg);
         payEnterLabel = MakeHot(card.transform, "Enter", 0.5f, 0f, 0.5f, 0f, BtnW * 0.5f + 10f, 28f, BtnW, BtnH, EnterAfterPay);
         payDlg.SetActive(false);
+
+        BuildEmptyDlg(parent);
+    }
+
+    void BuildEmptyDlg(Transform parent)
+    {
+        emptyDlg = new GameObject("EmptyDlg", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        emptyDlg.transform.SetParent(parent, false);
+        Stretch(emptyDlg.GetComponent<RectTransform>());
+        var dim = emptyDlg.GetComponent<Image>();
+        dim.color = new Color(0.008f, 0.016f, 0.039f, 0.78f);
+        dim.raycastTarget = true;
+
+        var card = new GameObject("Card", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        card.transform.SetParent(emptyDlg.transform, false);
+        Place(card.GetComponent<RectTransform>(), 0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, 560f, 260f);
+        var cardImg = card.GetComponent<Image>();
+        cardImg.color = new Color(0.016f, 0.039f, 0.071f, 0.98f);
+        cardImg.raycastTarget = true;
+        var cardOl = card.AddComponent<Outline>();
+        cardOl.effectColor = new Color(Boom.r, Boom.g, Boom.b, 0.55f);
+        cardOl.effectDistance = new Vector2(1.6f, -1.6f);
+
+        emptyTitle = UiText(card.transform, "Title", 26, Ink, TextAnchor.MiddleCenter);
+        emptyTitle.fontStyle = FontStyle.Bold;
+        Place(emptyTitle.rectTransform, 0.5f, 1f, 0.5f, 1f, 0f, -28f, 500f, 36f);
+
+        emptyBody = UiText(card.transform, "Body", 20, Muted, TextAnchor.MiddleCenter);
+        emptyBody.horizontalOverflow = HorizontalWrapMode.Wrap;
+        emptyBody.verticalOverflow = VerticalWrapMode.Overflow;
+        Place(emptyBody.rectTransform, 0.5f, 0.5f, 0.5f, 0.5f, 0f, 12f, 480f, 72f);
+
+        const float BtnW = 188f;
+        const float BtnH = 48f;
+        emptyCancelLabel = MakeGhost(card.transform, "Cancel", Boom, 0.5f, 0f, 0.5f, 0f, -(BtnW * 0.5f + 10f), 28f, BtnW, BtnH, HideEmptyDlg);
+        emptyContinueLabel = MakeHot(card.transform, "Continue", 0.5f, 0f, 0.5f, 0f, BtnW * 0.5f + 10f, 28f, BtnW, BtnH, ContinueWithoutSkills);
+        emptyDlg.SetActive(false);
     }
 
     void MakePayRow(Transform parent, float y, out Image icon, out Text caption, out Text value)
@@ -679,7 +773,7 @@ public class SkillPickPageUi : MonoBehaviour
         valLe.minHeight = 26f;
         valLe.preferredHeight = 26f;
 
-        icon = MakeCoinAfterNumber(row.transform, 26f, -3f);
+        icon = MakeCoinAfterNumber(row.transform, 26f, 2f);
     }
 
     static Image MakeCoinAfterNumber(Transform parent, float size, float yOffset)
@@ -723,7 +817,7 @@ public class SkillPickPageUi : MonoBehaviour
         labLe.flexibleWidth = 0f;
         labLe.minHeight = 18f;
         labLe.preferredHeight = 18f;
-        icon = MakeCoinAfterNumber(row.transform, 18f, -3f);
+        icon = MakeCoinAfterNumber(row.transform, 18f, 2f);
     }
 
     void BindCost(Image icon, Text label, int cost)
@@ -931,6 +1025,7 @@ public class SkillPickPageUi : MonoBehaviour
                 toastGroup.gameObject.SetActive(false);
             }
             HidePayDlg();
+            HideEmptyDlg();
         }
     }
 

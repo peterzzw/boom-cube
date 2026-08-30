@@ -30,6 +30,7 @@ public class HtmlStyleHomeMenu : MonoBehaviour
     bool playModeSelectOpen;
     bool achRankSelectOpen;
     bool rankSelectOpen;
+    bool settingsSelectOpen;
     RectTransform goldHeader;
     TextMeshProUGUI goldTmp;
     Image goldIcon;
@@ -88,7 +89,7 @@ public class HtmlStyleHomeMenu : MonoBehaviour
 
     public void ShowMainMenuButtons()
     {
-        LanguageSettingsPageUi.Hide();
+        HideSettingsPages();
         EndlessLeaderboardPageUi.Hide();
         ScoreRulesPageUi.Hide();
         AchievementRankPageUi.Hide();
@@ -96,6 +97,7 @@ public class HtmlStyleHomeMenu : MonoBehaviour
         playModeSelectOpen = false;
         achRankSelectOpen = false;
         rankSelectOpen = false;
+        settingsSelectOpen = false;
         RestoreEndlessSceneButtons();
         SetSceneMenuButtonsVisible(true);
         SetLogoVisible(true);
@@ -133,7 +135,7 @@ public class HtmlStyleHomeMenu : MonoBehaviour
     /// <summary>开始游戏后：无限模式 / 关卡模式 / 返回。</summary>
     public void ShowPlayModeSelect()
     {
-        LanguageSettingsPageUi.Hide();
+        HideSettingsPages();
         EndlessLeaderboardPageUi.Hide();
         ScoreRulesPageUi.Hide();
         AchievementRankPageUi.Hide();
@@ -142,6 +144,7 @@ public class HtmlStyleHomeMenu : MonoBehaviour
         playModeSelectOpen = true;
         achRankSelectOpen = false;
         rankSelectOpen = false;
+        settingsSelectOpen = false;
         SetLogoVisible(true);
         SetCubeAtmosphereVisible(true);
         if (subpageRoot != null)
@@ -171,7 +174,7 @@ public class HtmlStyleHomeMenu : MonoBehaviour
         SetLogoVisible(false);
         SetMainMenuButtonsInteractableSafe(false);
         SetCubeAtmosphereVisible(false);
-        LanguageSettingsPageUi.Hide();
+        HideSettingsPages();
         EndlessLeaderboardPageUi.Hide();
         AchievementRankPageUi.Hide();
         SkillListPageUi.Hide();
@@ -183,7 +186,7 @@ public class HtmlStyleHomeMenu : MonoBehaviour
     /// <summary>个人中心：成就、技能列表、得分说明、返回。</summary>
     public void ShowAchRankSelect()
     {
-        LanguageSettingsPageUi.Hide();
+        HideSettingsPages();
         EndlessLeaderboardPageUi.Hide();
         ScoreRulesPageUi.Hide();
         AchievementRankPageUi.Hide();
@@ -192,6 +195,7 @@ public class HtmlStyleHomeMenu : MonoBehaviour
         playModeSelectOpen = false;
         achRankSelectOpen = true;
         rankSelectOpen = false;
+        settingsSelectOpen = false;
         SetLogoVisible(true);
         SetCubeAtmosphereVisible(true);
         if (subpageRoot != null)
@@ -221,7 +225,7 @@ public class HtmlStyleHomeMenu : MonoBehaviour
         SetLogoVisible(false);
         SetMainMenuButtonsInteractableSafe(false);
         SetCubeAtmosphereVisible(false);
-        LanguageSettingsPageUi.Hide();
+        HideSettingsPages();
         EndlessLeaderboardPageUi.Hide();
         ScoreRulesPageUi.Hide();
         SkillListPageUi.Hide();
@@ -234,7 +238,7 @@ public class HtmlStyleHomeMenu : MonoBehaviour
         SetLogoVisible(false);
         SetMainMenuButtonsInteractableSafe(false);
         SetCubeAtmosphereVisible(false);
-        LanguageSettingsPageUi.Hide();
+        HideSettingsPages();
         EndlessLeaderboardPageUi.Hide();
         ScoreRulesPageUi.Hide();
         AchievementRankPageUi.Hide();
@@ -248,6 +252,7 @@ public class HtmlStyleHomeMenu : MonoBehaviour
         playModeSelectOpen = false;
         achRankSelectOpen = false;
         rankSelectOpen = false;
+        settingsSelectOpen = false;
         ApplyMainStyle();
         if (subpageRoot != null)
             subpageRoot.gameObject.SetActive(false);
@@ -259,7 +264,7 @@ public class HtmlStyleHomeMenu : MonoBehaviour
     /// <summary>排行：总得分排行、无限模式排行、返回。</summary>
     public void ShowRankSelect()
     {
-        LanguageSettingsPageUi.Hide();
+        HideSettingsPages();
         EndlessLeaderboardPageUi.Hide();
         ScoreRulesPageUi.Hide();
         AchievementRankPageUi.Hide();
@@ -268,6 +273,7 @@ public class HtmlStyleHomeMenu : MonoBehaviour
         playModeSelectOpen = false;
         achRankSelectOpen = false;
         rankSelectOpen = true;
+        settingsSelectOpen = false;
         SetLogoVisible(true);
         SetCubeAtmosphereVisible(true);
         if (subpageRoot != null)
@@ -297,7 +303,7 @@ public class HtmlStyleHomeMenu : MonoBehaviour
         SetLogoVisible(false);
         SetMainMenuButtonsInteractableSafe(false);
         SetCubeAtmosphereVisible(false);
-        LanguageSettingsPageUi.Hide();
+        HideSettingsPages();
         ScoreRulesPageUi.Hide();
         AchievementRankPageUi.Hide();
         SkillListPageUi.Hide();
@@ -310,14 +316,56 @@ public class HtmlStyleHomeMenu : MonoBehaviour
         SetLogoVisible(false);
         SetMainMenuButtonsInteractableSafe(false);
         SetCubeAtmosphereVisible(false);
-        LanguageSettingsPageUi.Hide();
+        HideSettingsPages();
         ScoreRulesPageUi.Hide();
         AchievementRankPageUi.Hide();
         SkillListPageUi.Hide();
         EndlessLeaderboardPageUi.ShowTotalScore();
     }
 
+    static void HideSettingsPages()
+    {
+        LanguageSettingsPageUi.Hide();
+        SettingsHubPageUi.Hide();
+        KeyBindSettingsPageUi.Hide();
+    }
+
     public void ShowLanguageSettings()
+    {
+        HideSettingsPages();
+        EndlessLeaderboardPageUi.Hide();
+        ScoreRulesPageUi.Hide();
+        AchievementRankPageUi.Hide();
+        SkillListPageUi.Hide();
+        RestoreEndlessSceneButtons();
+        playModeSelectOpen = false;
+        achRankSelectOpen = false;
+        rankSelectOpen = false;
+        settingsSelectOpen = true;
+        SetLogoVisible(true);
+        SetCubeAtmosphereVisible(true);
+        if (subpageRoot != null)
+            subpageRoot.gameObject.SetActive(false);
+        var main = UIManager.Instance != null ? UIManager.Instance.GetPanel("main") : null;
+        if (main != null)
+        {
+            var mainRt = main.transform as RectTransform;
+            EnsureSolidBackdrop(mainRt);
+            EnsureWorldBackdrop(mainRt);
+            EnsureUiCubes(mainRt);
+        }
+        EnsureExtraMenuButtons();
+        LayoutMainMenuColumn();
+        if (layoutRoutine != null)
+            StopCoroutine(layoutRoutine);
+        layoutRoutine = StartCoroutine(LayoutMainMenuNextFrame());
+        SetMainMenuButtonsInteractableSafe(true);
+        RegisterKeyboardNav();
+        if (main != null)
+            RaiseMenuUiAboveDim(main.transform as RectTransform);
+    }
+
+    public void OpenLanguageSettingsPage()
     {
         SetSceneMenuButtonsVisible(false);
         SetLogoVisible(false);
@@ -327,7 +375,24 @@ public class HtmlStyleHomeMenu : MonoBehaviour
         ScoreRulesPageUi.Hide();
         AchievementRankPageUi.Hide();
         SkillListPageUi.Hide();
+        SettingsHubPageUi.Hide();
+        KeyBindSettingsPageUi.Hide();
         LanguageSettingsPageUi.Show();
+    }
+
+    public void OpenKeyBindSettingsPage()
+    {
+        SetSceneMenuButtonsVisible(false);
+        SetLogoVisible(false);
+        SetMainMenuButtonsInteractableSafe(false);
+        SetCubeAtmosphereVisible(false);
+        EndlessLeaderboardPageUi.Hide();
+        ScoreRulesPageUi.Hide();
+        AchievementRankPageUi.Hide();
+        SkillListPageUi.Hide();
+        SettingsHubPageUi.Hide();
+        LanguageSettingsPageUi.Hide();
+        KeyBindSettingsPageUi.Show();
     }
 
     enum SubpageKind { Endless, Leaderboard }
@@ -371,6 +436,8 @@ public class HtmlStyleHomeMenu : MonoBehaviour
         "Button_TotalScoreRank",
         "Button_EndlessRank",
         "Button_Leaderboard",
+        "Button_LanguageSettings",
+        "Button_KeySettings",
         "Button_Back",
         "Button_Tutorial",
         "Button_PersonalCenter",
@@ -403,14 +470,23 @@ public class HtmlStyleHomeMenu : MonoBehaviour
             || key == "Button_Back";
     }
 
-    static bool ShouldShowOnCurrentMenu(string key, bool playModeSelect, bool achRankSelect, bool rankSelect)
+    static bool IsSettingsSelectKey(string key)
+    {
+        return key == "Button_LanguageSettings"
+            || key == "Button_KeySettings"
+            || key == "Button_Back";
+    }
+
+    static bool ShouldShowOnCurrentMenu(string key, bool playModeSelect, bool achRankSelect, bool rankSelect, bool settingsSelect)
     {
         if (string.IsNullOrEmpty(key)) return false;
         if (playModeSelect) return IsPlayModeSelectKey(key);
         if (achRankSelect) return IsAchRankSelectKey(key);
         if (rankSelect) return IsRankSelectKey(key);
+        if (settingsSelect) return IsSettingsSelectKey(key);
         if (key == "Button_Leaderboard" || key == "Button_EndlessRank" || key == "Button_TotalScoreRank"
-            || key == "Button_Achievements" || key == "Button_SkillList" || key == "Button_ScoreRules")
+            || key == "Button_Achievements" || key == "Button_SkillList" || key == "Button_ScoreRules"
+            || key == "Button_LanguageSettings" || key == "Button_KeySettings")
             return false;
         return !IsPlayModeSelectKey(key);
     }
@@ -897,6 +973,20 @@ public class HtmlStyleHomeMenu : MonoBehaviour
             Loc("Button_Back", "返回"),
             ShowMainMenuButtons);
 
+        EnsureClonedMenuButton(
+            main.transform,
+            "LanguageSettingsButton",
+            "Button_LanguageSettings",
+            Loc("Button_LanguageSettings", "语言设置"),
+            OpenLanguageSettingsPage);
+
+        EnsureClonedMenuButton(
+            main.transform,
+            "KeySettingsButton",
+            "Button_KeySettings",
+            Loc("Button_KeySettings", "按键设置"),
+            OpenKeyBindSettingsPage);
+
         BindHomeStartButton(main.transform);
         if (FindMenuButtonByKey(main.transform, "Button_Tutorial") == null)
         {
@@ -1190,7 +1280,7 @@ public class HtmlStyleHomeMenu : MonoBehaviour
         {
             var btn = buttons[i];
             if (btn == null) continue;
-            bool show = ShouldShowOnCurrentMenu(MenuKeyOf(btn), playModeSelectOpen, achRankSelectOpen, rankSelectOpen);
+            bool show = ShouldShowOnCurrentMenu(MenuKeyOf(btn), playModeSelectOpen, achRankSelectOpen, rankSelectOpen, settingsSelectOpen);
             btn.gameObject.SetActive(show);
             if (show) active.Add(btn);
         }

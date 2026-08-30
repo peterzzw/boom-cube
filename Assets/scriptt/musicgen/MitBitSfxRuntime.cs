@@ -33,17 +33,18 @@ public static class MitBitSfxRuntime
     public static AudioClip ScoreFlyPunch { get; private set; }
     public static AudioClip ScoreFlyDrop { get; private set; }
     public static AudioClip AchievementStamp { get; private set; }
+    public static AudioClip CoinBurst { get; private set; }
 
     public static void EnsureLoaded()
     {
-        if (ready && VictoryWhoosh != null && VictoryJoy != null
+        if (ready && ClipNamed(VictoryWhoosh, "whoosh_v2") && ClipNamed(VictoryJoy, "joy_v2")
             && FrostFlash != null && CubeBurst != null
             && CollapseQuake != null && CollapseFall != null
             && CountdownTick != null && CountdownGo != null
             && WaterScaleDrum != null
             && ScoreFlyWhoosh != null && ScoreFlyPlus != null
             && ScoreFlyRoll != null && ScoreFlyPunch != null
-            && ScoreFlyDrop != null && AchievementStamp != null)
+            && ClipNamed(ScoreFlyDrop, "drop_v2") && AchievementStamp != null)
             return;
 
         if (!ready)
@@ -67,10 +68,10 @@ public static class MitBitSfxRuntime
             CountdownTick = Gen(MitBitSfxGen.Kind.CountdownTick, "countdown_tick");
         if (CountdownGo == null)
             CountdownGo = Gen(MitBitSfxGen.Kind.CountdownGo, "countdown_go");
-        if (VictoryWhoosh == null)
-            VictoryWhoosh = Gen(MitBitSfxGen.Kind.VictoryWhoosh, "victory_whoosh");
-        if (VictoryJoy == null)
-            VictoryJoy = Gen(MitBitSfxGen.Kind.VictoryJoy, "victory_joy");
+        if (VictoryWhoosh == null || !ClipNamed(VictoryWhoosh, "whoosh_v2"))
+            VictoryWhoosh = Gen(MitBitSfxGen.Kind.VictoryWhoosh, "victory_whoosh_v2");
+        if (VictoryJoy == null || !ClipNamed(VictoryJoy, "joy_v2"))
+            VictoryJoy = Gen(MitBitSfxGen.Kind.VictoryJoy, "victory_joy_v2");
         if (FrostFlash == null)
             FrostFlash = Gen(MitBitSfxGen.Kind.FrostFlash, "frost_flash");
         if (CubeBurst == null)
@@ -91,8 +92,8 @@ public static class MitBitSfxRuntime
             ScoreFlyRoll = Gen(MitBitSfxGen.Kind.ScoreFlyRoll, "score_fly_roll");
         if (ScoreFlyPunch == null)
             ScoreFlyPunch = Gen(MitBitSfxGen.Kind.ScoreFlyPunch, "score_fly_punch");
-        if (ScoreFlyDrop == null)
-            ScoreFlyDrop = Gen(MitBitSfxGen.Kind.ScoreFlyDrop, "score_fly_drop");
+        if (ScoreFlyDrop == null || !ClipNamed(ScoreFlyDrop, "drop_v2"))
+            ScoreFlyDrop = Gen(MitBitSfxGen.Kind.ScoreFlyDrop, "score_fly_drop_v2");
         if (AchievementStamp == null)
             AchievementStamp = Gen(MitBitSfxGen.Kind.AchievementStamp, "achievement_stamp");
         ready = true;
@@ -117,6 +118,7 @@ public static class MitBitSfxRuntime
         ScoreFlyPunch = null;
         ScoreFlyDrop = null;
         AchievementStamp = null;
+        CoinBurst = null;
         EnsureLoaded();
     }
 
@@ -125,6 +127,14 @@ public static class MitBitSfxRuntime
     {
         FrostFlash = Gen(MitBitSfxGen.Kind.FrostFlash, "frost_flash");
         CubeBurst = Gen(MitBitSfxGen.Kind.CubeBurst, "cube_burst");
+        VictoryWhoosh = Gen(MitBitSfxGen.Kind.VictoryWhoosh, "victory_whoosh_v2");
+        VictoryJoy = Gen(MitBitSfxGen.Kind.VictoryJoy, "victory_joy_v2");
+        ScoreFlyDrop = Gen(MitBitSfxGen.Kind.ScoreFlyDrop, "score_fly_drop_v2");
+    }
+
+    static bool ClipNamed(AudioClip clip, string token)
+    {
+        return clip != null && clip.name.IndexOf(token, System.StringComparison.Ordinal) >= 0;
     }
 
     static AudioClip Gen(MitBitSfxGen.Kind kind, string fileName)

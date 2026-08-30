@@ -112,12 +112,15 @@ public static class Chapter3TimedClearMode
         Debug.Log($"[Chapter3TimedClearMode] begin time={timeLimit}s scoreWin={!UsesClearCountVictory} clears={clearTarget}");
     }
 
-    public static void OnClearEvent()
+    public static void OnClearEvent(int rows = 1)
     {
         if (!Active) return;
         if (StatusContant.FLAG == 2 || StatusContant.UPDATEFLAG == 2) return;
 
-        clearCount++;
+        int add = Mathf.Max(0, rows);
+        if (add <= 0) return;
+
+        clearCount += add;
         RefreshProgressUi();
         LevelScorePanel.Instance?.Refresh();
 

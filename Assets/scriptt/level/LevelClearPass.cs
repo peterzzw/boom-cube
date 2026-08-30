@@ -1,9 +1,8 @@
 using UnityEngine;
 
 /// <summary>
-/// 按「消除次数」通关：每次消除 +1。第一章/第二章默认 20 次（第 10 关 20）。
-/// 得分仍走 n×m 规则，只用于下方面板与视频进度，不作为通关条件。
-/// 第三章限时+得分关除外。
+/// 第三章「消除次数通关」关卡：本次进度 = 消除方块数 / 10。
+/// 第一章/第二章改为目标分通关；本类不再拦得分、也不再靠排数过关。
 /// </summary>
 public static class LevelClearPass
 {
@@ -14,18 +13,14 @@ public static class LevelClearPass
 
     public static int Count => count;
 
-    /// <summary>本关是否靠消除次数通关。</summary>
+    /// <summary>本关是否靠消除排数/次数通关（目前仅第三章未配 targetScore 的限时关）。</summary>
     public static bool UsesClearPassVictory
     {
         get
         {
             if (EndlessMode.Active)
                 return false;
-            if (Chapter3TimedClearMode.UsesClearCountVictory)
-                return true;
-            if (ChapterUtil.IsChapter3)
-                return false;
-            return GetTarget() > 0;
+            return Chapter3TimedClearMode.UsesClearCountVictory;
         }
     }
 
@@ -58,7 +53,7 @@ public static class LevelClearPass
         pendingVictory = false;
     }
 
-    public static void OnClearEvent()
+    public static void OnClearEvent(int rows = 1)
     {
         if (EndlessMode.Active)
             return;
@@ -71,9 +66,14 @@ public static class LevelClearPass
         if (Level1.IsTutorialFlowActive || Level1.IsClearTutorialRunning)
             return;
 
-        count++;
+        int add = Mathf.Max(0, rows);
+        if (add <= 0)
+            return;
+
+        count += add;
         LevelScorePanel.EnsureVisible();
         LevelScorePanel.Instance?.Refresh();
+        ClearFogScatterVideo.SyncFromLevelProgress();
 
         int goal = GetTarget();
         if (goal > 0 && count >= goal)
@@ -94,7 +94,7 @@ public static class LevelClearPass
     {
         Debug.Log($"[LevelClearPass] 消除达线 {count}/{goal}，启动通关");
         if (PowerUI.Instance != null)
-            PowerUI.Instance.BeginVictory("消除次数");
+            PowerUI.Instance.BeginVictory("消除排数");
         else
             VictoryScreenFx.PlayFullVictoryFallback();
     }

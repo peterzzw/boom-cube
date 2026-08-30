@@ -108,25 +108,35 @@ public static class SaveManager
         {
             LevelData level = GetLevelData(i);
             if (level == null || level.stars <= 0)
-                UpdateLevelData(i, 60f, 1, 120f);
+                UpdateLevelData(i, 60f, 1, 120f, recordClearTime: false);
         }
         Debug.Log($"[SaveManager] 已解锁至可玩第 {levelId} 关（cleared≥{needCleared}）");
     }
 
 
-    public static void UpdateLevelData(int levelIndex, float completionTime, int stars,float timeLimit)
+    public static void UpdateLevelData(int levelIndex, float completionTime, int stars, float timeLimit, bool recordClearTime = true)
     {
         LevelData level = CurrentData.levels.Find(l => l.levelIndex == levelIndex);
         if (level == null)
         {
-            level = new LevelData { levelIndex = levelIndex, bestTime = completionTime, stars = stars,timeLimit=timeLimit };
+            level = new LevelData
+            {
+                levelIndex = levelIndex,
+                bestTime = recordClearTime ? completionTime : 0f,
+                lastClearTime = recordClearTime ? completionTime : 0f,
+                stars = stars,
+                timeLimit = timeLimit
+            };
             CurrentData.levels.Add(level);
         }
         else
         {
-            // 保留最佳成绩
-            if (completionTime < level.bestTime || level.bestTime <= 0f)
-                level.bestTime = completionTime;
+            if (recordClearTime && completionTime > 0f)
+            {
+                level.lastClearTime = completionTime;
+                if (completionTime < level.bestTime || level.bestTime <= 0f)
+                    level.bestTime = completionTime;
+            }
 
             level.stars = Mathf.Max(level.stars, stars);
         }

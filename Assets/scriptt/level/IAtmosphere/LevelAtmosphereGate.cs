@@ -104,6 +104,8 @@ public static class LevelAtmosphereGate
             Level1BlackBackdrop.Clear();
 
         ClearFogScatterVideo.SetPackageActive(fog);
+        if (fog)
+            ClearFogScatterVideo.ResetProgress();
         // 第三章用 Quad3，不要把第一章视频板刷成黑底盖住
         if (!fog && !rainGlass && !photoCycle && !ChapterUtil.IsChapter3)
             ClearFogScatterVideo.ApplySolidBlackBackdrop();

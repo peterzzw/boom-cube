@@ -183,6 +183,7 @@ public class PlayerController : MonoBehaviour
         AllBlocks.Clear();
         blocks.Clear();
         reosXz.Clear();
+        GoldLaneRound.Clear();
     }
 
     public void ClearTutorialBlocksOnly()
@@ -411,6 +412,7 @@ public class PlayerController : MonoBehaviour
     public void go(){
         
         // setEvelCubes();
+        GoldLaneRound.BeginNewRound();
         downCubeType = yCubeDownFlag;
         if (!Level1.IsClearTutorialRunning && !Level1.IsMoveKeyGuideRunning)
             clearTutorialPauseAutoFall = false;
@@ -423,8 +425,12 @@ public class PlayerController : MonoBehaviour
         }else{
             CreateBox();
         }
-        
-       
+    }
+
+    /// <summary>消除链结束后再开下一组下落件。</summary>
+    public void SpawnNextFallingGroup()
+    {
+        CreateBox();
     }
     void Autogenerate(){
         downCubeType = yCubeDownFlag;
@@ -627,7 +633,8 @@ public class PlayerController : MonoBehaviour
         }
 
         if (PowerUI.Instance != null && PowerUI.Instance.isSucssese
-            && !LevelClearPass.BlocksScoreVictory)
+            && !LevelClearPass.BlocksScoreVictory
+            && LevelGoalUtil.GetTargetScore() <= 0)
         {
             PowerUI.Instance.OnPowerFull();
             return;
@@ -640,7 +647,19 @@ public class PlayerController : MonoBehaviour
         if (!Level1.IsClearTutorialRunning && !Level1.IsMoveKeyGuideRunning)
             clearTutorialPauseAutoFall = false;
         DOTween.Kill("LandingFallback");
+        DOTween.Kill("RangeBlast");
+        DOTween.Kill("BlockMerge");
+        DOTween.Kill("BlockMergePulse");
+        DOTween.Kill(GameUtils.SkillFaceDelayId);
+        DOTween.Kill(GameUtils.GoldStampDelayId);
+        BlockMergeMagnetSfx.Stop();
         downCubeType =yCubeDownFlag;
+        DoubleDropFace.ClearFromBlocks(clones);
+        DoubleDropFace.Disarm();
+        RangeBlastFace.ClearFromBlocks(clones);
+        RangeBlastFace.Disarm();
+        BlockMergeFace.ClearFromBlocks(clones);
+        BlockMergeFace.Disarm();
         frameTime = 0;
         boxIndex = 0;
         shakeNum = 0;
@@ -683,8 +702,8 @@ public class PlayerController : MonoBehaviour
         StatusContant.UPDATEFLAG = 1;
         if (!Level1.IsClearTutorialRunning && !Level1.IsMoveKeyGuideRunning)
             clearTutorialPauseAutoFall = false;
-        
-        // foreach(GameObject tsCube in tsCubes){
+
+        Level1.NotifyFallingPieceAxis(clonesType);
         //     tsCube.SetActive(true);
         // } 
         // updateTS();
@@ -837,16 +856,41 @@ public class PlayerController : MonoBehaviour
             goonCreate();
         }
     }
+    public void ApplySkillFromLoadout(int skillIndex)
+    {
+        if (skillIndex == 0)
+            changeDoingCubeType(3);
+        else if (skillIndex == 1)
+            changeDoingCubeType(4);
+        else if (skillIndex == 2)
+            changeDoingCubeType(6);
+    }
+
     public void changeDoingCubeType(int type){
         downCubeType=type;
+        if (type == 3)
+        {
+            DoubleDropFace.Arm(clones);
+            return;
+        }
+        if (type == 4)
+        {
+            RangeBlastFace.Arm(clones);
+            return;
+        }
+        if (type == 6)
+        {
+            BlockMergeFace.Arm(clones);
+            return;
+        }
+        if (clones == null || clones.Count == 0)
+            return;
         Vector3 currentP = clones[0].transform.position;
         foreach (GameObject clone in clones)
         {
             if (clone != null)
             {
-                if(type==3){
-                    GameUtils.SetBlockVisualMaterial(clone.transform, doomMaterial);
-                }else if(type==4){
+                if(type==4){
                     randomArray = GameUtils.cubeCombox();
                     GameUtils.SetBlockVisualMaterial(clone.transform, collisionMaterial);
                     Sequence sequence = DOTween.Sequence();
@@ -935,7 +979,11 @@ public class PlayerController : MonoBehaviour
         else
         {
             ints = StatusContant.levelConfig?.difficultyObject?.paramsData?.shapeProbability;
-            if (ints == null || ints.Length < 3)
+            if (!EndlessMode.Active && StatusContant.levelIndex == 3)
+                ints = new float[] { 0f, 0.8f, 0.2f };
+            else if (!EndlessMode.Active && StatusContant.levelIndex == 4)
+                ints = new float[] { 0.1f, 0.2f, 0.7f };
+            else if (ints == null || ints.Length < 3)
                 ints = ChapterUtil.IsChapter3 ? new float[] { 0f, 1f, 1f } : new float[] { 1f, 1f, 1f };
         }
         int indx=GameUtils.GetRandom123(ints[0],ints[1],ints[2]);
@@ -1437,6 +1485,8 @@ public class PlayerController : MonoBehaviour
     
     
     void cubeDownEnd(float distance){
+        if (!DoubleDropFace.Armed)
+            GoldLaneRound.StampLanded(clones);
         GameUtils.ApplyLandingBounceFromScore(this);
         EnableLandedBlockShadows();
         ScheduleLandingFallback();
@@ -2128,18 +2178,512 @@ public class PlayerController : MonoBehaviour
             if (clone == null) continue;
             GameUtils.CaptureBlockRestColor(clone.transform);
             GameUtils.ShowBlockVisual(clone.transform);
+            if (!DoubleDropFace.Armed && GoldLaneRound.MatchesLane(clone.transform.position))
+                continue;
             GameUtils.PlayLandingHighlight(clone.transform);
         }
         EnableLandedBlockShadows();
         GameUtils.RefreshPrefabStackDepth(blocks);
         ClampBlocksAboveGround();
+        if (!DoubleDropFace.Armed)
+            GoldLaneRound.StampLanded(clones);
     }
+
+    void SettleDoubleDropThenLand(float distance)
+    {
+        StatusContant.GAMESTATUS = 2;
+        SnapClonesToGrid();
+
+        var piece = new List<GameObject>(clones.Count);
+        for (int i = 0; i < clones.Count; i++)
+        {
+            if (clones[i] != null)
+                piece.Add(clones[i]);
+        }
+        piece.Sort((a, b) => a.transform.position.y.CompareTo(b.transform.position.y));
+
+        var occ = new HashSet<(int x, int y, int z)>();
+        for (int i = 0; i < blocks.Count; i++)
+        {
+            GameObject b = blocks[i];
+            if (b == null || piece.Contains(b)) continue;
+            Vector3 p = b.transform.position;
+            occ.Add((Mathf.RoundToInt(p.x), Mathf.RoundToInt(p.y), Mathf.RoundToInt(p.z)));
+        }
+
+        Sequence seq = DOTween.Sequence().SetUpdate(true).SetId("DoubleDropSettle");
+        bool any = false;
+        for (int i = 0; i < piece.Count; i++)
+        {
+            GameObject go = piece[i];
+            Vector3 p = go.transform.position;
+            int x = Mathf.RoundToInt(p.x);
+            int y = Mathf.RoundToInt(p.y);
+            int z = Mathf.RoundToInt(p.z);
+            int support = -1;
+            for (int ty = 0; ty < y; ty++)
+            {
+                if (occ.Contains((x, ty, z)))
+                    support = ty;
+            }
+            int targetY = Mathf.Max(0, support + 1);
+            occ.Add((x, targetY, z));
+            if (targetY >= y)
+                continue;
+
+            any = true;
+            GameObject landed = go;
+            int toY = targetY;
+            seq.Join(landed.transform.DOMoveY(toY, 0.16f).SetEase(Ease.InQuad).OnComplete(() =>
+            {
+                Vector3 q = landed.transform.position;
+                q.x = Mathf.Round(q.x);
+                q.y = toY;
+                q.z = Mathf.Round(q.z);
+                landed.transform.position = q;
+            }));
+        }
+
+        if (!any)
+        {
+            FinishDoubleDropThenLand(distance);
+            return;
+        }
+
+        seq.OnComplete(() => FinishDoubleDropThenLand(distance));
+    }
+
+    void SnapClonesToGrid()
+    {
+        for (int i = 0; i < clones.Count; i++)
+        {
+            GameObject c = clones[i];
+            if (c == null) continue;
+            Vector3 p = c.transform.position;
+            c.transform.position = new Vector3(Mathf.Round(p.x), Mathf.Max(0f, Mathf.Round(p.y)), Mathf.Round(p.z));
+        }
+    }
+
+    void FinishDoubleDropThenLand(float distance)
+    {
+        DoubleDropFace.ClearFromBlocks(clones);
+        DoubleDropFace.Disarm();
+        cubeDownEnd(distance);
+    }
+
+
+    const float RangeBlastRingDelay = 0.2f;
+    const int RangeBlastMaxDist = 3;
+
+    void StartRangeBlast()
+    {
+        RangeBlastFace.StopPulseAndReset(clones);
+        StatusContant.GAMESTATUS = 2;
+        SnapClonesToGrid();
+        var origins = new List<Vector3>();
+        for (int i = 0; i < clones.Count; i++)
+        {
+            if (clones[i] == null) continue;
+            Vector3 p = clones[i].transform.position;
+            origins.Add(new Vector3(Mathf.Round(p.x), Mathf.Round(p.y), Mathf.Round(p.z)));
+        }
+        ScheduleLandingFallback(4f);
+        Dictionary<(int, int, int), int> cellDist = BuildRangeBlastCellDist(origins);
+        RangeBlastRing(cellDist, 0, new List<Vector3>(), new HashSet<GameObject>(), new HashSet<(int, int, int)>());
+    }
+
+    static readonly Vector3Int[] RangeBlastDirs =
+    {
+        Vector3Int.right, Vector3Int.left, Vector3Int.up, Vector3Int.down,
+        new Vector3Int(0, 0, 1), new Vector3Int(0, 0, -1)
+    };
+
+    Dictionary<(int x, int y, int z), int> BuildRangeBlastCellDist(List<Vector3> origins)
+    {
+        var distMap = new Dictionary<(int x, int y, int z), int>();
+        var q = new Queue<(int x, int y, int z)>();
+        if (origins == null) return distMap;
+        for (int i = 0; i < origins.Count; i++)
+        {
+            Vector3 p = origins[i];
+            var key = (Mathf.RoundToInt(p.x), Mathf.RoundToInt(p.y), Mathf.RoundToInt(p.z));
+            if (distMap.ContainsKey(key)) continue;
+            distMap[key] = 0;
+            q.Enqueue(key);
+        }
+        while (q.Count > 0)
+        {
+            var c = q.Dequeue();
+            int d = distMap[c];
+            if (d >= RangeBlastMaxDist) continue;
+            for (int i = 0; i < RangeBlastDirs.Length; i++)
+            {
+                Vector3Int dir = RangeBlastDirs[i];
+                var n = (c.x + dir.x, c.y + dir.y, c.z + dir.z);
+                if (distMap.ContainsKey(n)) continue;
+                distMap[n] = d + 1;
+                q.Enqueue(n);
+            }
+        }
+        return distMap;
+    }
+
+    void RangeBlastRing(
+        Dictionary<(int x, int y, int z), int> cellDist,
+        int dist,
+        List<Vector3> cleared,
+        HashSet<GameObject> blasted,
+        HashSet<(int x, int y, int z)> blastedCells)
+    {
+        List<GameObject> victims = CollectRangeBlastVictims(cellDist, dist, blasted, blastedCells);
+        if (victims.Count > 0)
+        {
+            BlockExplosion fx = EnsureExplosionController();
+            for (int i = 0; i < victims.Count; i++)
+            {
+                GameObject b = victims[i];
+                if (b == null) continue;
+                Vector3 p = b.transform.position;
+                int cx = Mathf.RoundToInt(p.x);
+                int cy = Mathf.RoundToInt(p.y);
+                int cz = Mathf.RoundToInt(p.z);
+                blasted.Add(b);
+                blastedCells.Add((cx, cy, cz));
+                cleared.Add(new Vector3(cx, cy, cz));
+                if (fx != null)
+                    fx.ExplodeAtPosition(
+                        p,
+                        GameUtils.GetBlockVisualColor(b.transform),
+                        4f,
+                        -1f,
+                        0.5f,
+                        0.3f);
+            }
+            MainManager.KillMusic(dist + 1);
+            AwardRangeBlastScore(victims.Count, dist);
+            MainManager.PlayBoomFx(victims);
+            for (int i = 0; i < victims.Count; i++)
+            {
+                GameObject b = victims[i];
+                if (b == null) continue;
+                while (blocks.Remove(b)) { }
+                clones.Remove(b);
+                PlayBlockPool.ReturnCube(b);
+            }
+        }
+
+        if (dist < RangeBlastMaxDist)
+        {
+            DOVirtual.DelayedCall(RangeBlastRingDelay, () => RangeBlastRing(cellDist, dist + 1, cleared, blasted, blastedCells))
+                .SetUpdate(true)
+                .SetId("RangeBlast");
+            return;
+        }
+
+        FinishRangeBlast(cleared);
+    }
+
+    List<GameObject> CollectRangeBlastVictims(
+        Dictionary<(int x, int y, int z), int> cellDist,
+        int dist,
+        HashSet<GameObject> blasted,
+        HashSet<(int x, int y, int z)> blastedCells)
+    {
+        var list = new List<GameObject>();
+        var unique = new HashSet<GameObject>();
+        IList<GameObject> source = dist == 0 ? clones : blocks;
+        if (source == null || cellDist == null) return list;
+
+        for (int i = 0; i < source.Count; i++)
+        {
+            GameObject b = source[i];
+            if (b == null || blasted.Contains(b) || !unique.Add(b))
+                continue;
+            if (dist > 0 && GameUtils.IsIndestructible(b))
+                continue;
+            Vector3 p = b.transform.position;
+            var cell = (Mathf.RoundToInt(p.x), Mathf.RoundToInt(p.y), Mathf.RoundToInt(p.z));
+            if (blastedCells.Contains(cell))
+                continue;
+            if (!cellDist.TryGetValue(cell, out int d) || d != dist)
+                continue;
+            list.Add(b);
+        }
+        return list;
+    }
+
+    void AwardRangeBlastScore(int blockCount, int dist)
+    {
+        if (blockCount <= 0) return;
+        int n = blockCount;
+        int m = Mathf.Max(1, RangeBlastMaxDist + 1 - dist);
+        int gained = n * m;
+        GameUtils.ShowBlockClearScore(gained, 1, m, 1);
+        LevelScorePanel.ShowClearFormula(n, 1, m, gained);
+        if (Score2Manager.Instance != null)
+            Score2Manager.Instance.AddScore(gained);
+        DOVirtual.DelayedCall(0.12f, () =>
+        {
+            Score2Manager.Instance?.FlushPendingVictory();
+        }).SetUpdate(true);
+    }
+
+    void FinishRangeBlast(List<Vector3> cleared)
+    {
+        RangeBlastFace.Disarm();
+        DOTween.Kill("RangeBlast");
+        if (cleared == null || cleared.Count == 0)
+        {
+            FinishLanding();
+            return;
+        }
+        QueueLocalColumnFallAfterClear(cleared);
+    }
+
+    bool blockMergeFinishing;
+
+    void StartBlockMerge()
+    {
+        blockMergeFinishing = false;
+        BlockMergeFace.StopPulseAndReset(clones);
+        StatusContant.GAMESTATUS = 2;
+        SnapClonesToGrid();
+        ScheduleLandingFallback(5f);
+
+        var cores = new List<GameObject>();
+        var originCells = new HashSet<(int x, int y, int z)>();
+        var originXs = new HashSet<int>();
+        var originYs = new HashSet<int>();
+        var originZs = new HashSet<int>();
+        var originPos = new List<Vector3>();
+        if (clones != null)
+        {
+            for (int i = 0; i < clones.Count; i++)
+            {
+                GameObject b = clones[i];
+                if (b == null || cores.Contains(b)) continue;
+                cores.Add(b);
+                Vector3 p = b.transform.position;
+                int cx = Mathf.RoundToInt(p.x);
+                int cy = Mathf.RoundToInt(p.y);
+                int cz = Mathf.RoundToInt(p.z);
+                originCells.Add((cx, cy, cz));
+                originXs.Add(cx);
+                originYs.Add(cy);
+                originZs.Add(cz);
+                originPos.Add(new Vector3(cx, cy, cz));
+            }
+        }
+
+        List<GameObject> pulled = CollectBlockMergeVictims(cores, originCells, originXs, originYs, originZs);
+        if (pulled.Count == 0)
+        {
+            FinishBlockMerge(cores, pulled);
+            return;
+        }
+
+        pulled.Sort((a, b) =>
+        {
+            float da = (a.transform.position - NearestOrigin(a.transform.position, originPos)).sqrMagnitude;
+            float db = (b.transform.position - NearestOrigin(b.transform.position, originPos)).sqrMagnitude;
+            return da.CompareTo(db);
+        });
+
+        int pending = pulled.Count;
+        for (int i = 0; i < pulled.Count; i++)
+        {
+            GameObject b = pulled[i];
+            if (b == null)
+            {
+                pending--;
+                continue;
+            }
+            Vector3 from = b.transform.position;
+            Vector3 dest = NearestOrigin(from, originPos);
+            const float dur = 0.5f;
+            float delay = i * 0.04f;
+            GameObject captured = b;
+            DOVirtual.DelayedCall(delay, () =>
+            {
+                if (blockMergeFinishing)
+                    return;
+                if (captured == null)
+                {
+                    pending--;
+                    if (pending <= 0)
+                        FinishBlockMerge(cores, pulled);
+                    return;
+                }
+                BlockMergeMagnetSfx.PlaySnap();
+                captured.transform.DOMove(dest, dur)
+                    .SetEase(Ease.InExpo)
+                    .SetUpdate(true)
+                    .SetId("BlockMerge")
+                    .OnComplete(() =>
+                    {
+                        pending--;
+                        if (pending <= 0)
+                            FinishBlockMerge(cores, pulled);
+                    });
+            }).SetUpdate(true).SetId("BlockMerge");
+        }
+        if (pending <= 0)
+            FinishBlockMerge(cores, pulled);
+    }
+
+    static Vector3 NearestOrigin(Vector3 from, List<Vector3> origins)
+    {
+        if (origins == null || origins.Count == 0) return from;
+        Vector3 best = origins[0];
+        float bestD = (from - best).sqrMagnitude;
+        for (int i = 1; i < origins.Count; i++)
+        {
+            float d = (from - origins[i]).sqrMagnitude;
+            if (d < bestD)
+            {
+                bestD = d;
+                best = origins[i];
+            }
+        }
+        return best;
+    }
+
+    List<GameObject> CollectBlockMergeVictims(
+        List<GameObject> cores,
+        HashSet<(int x, int y, int z)> originCells,
+        HashSet<int> originXs,
+        HashSet<int> originYs,
+        HashSet<int> originZs)
+    {
+        var list = new List<GameObject>();
+        var unique = new HashSet<GameObject>();
+        var cells = new HashSet<(int x, int y, int z)>();
+        if (blocks == null) return list;
+        for (int i = 0; i < blocks.Count; i++)
+        {
+            GameObject b = blocks[i];
+            if (b == null || cores.Contains(b) || !unique.Add(b))
+                continue;
+            if (GameUtils.IsIndestructible(b))
+                continue;
+            Vector3 p = b.transform.position;
+            var cell = (Mathf.RoundToInt(p.x), Mathf.RoundToInt(p.y), Mathf.RoundToInt(p.z));
+            if (originCells.Contains(cell) || !cells.Add(cell))
+                continue;
+            bool sameY = originYs.Contains(cell.Item2);
+            bool sameRowOrCol = originXs.Contains(cell.Item1) || originZs.Contains(cell.Item3);
+            if (!sameY || !sameRowOrCol)
+                continue;
+            list.Add(b);
+        }
+        return list;
+    }
+
+    void FinishBlockMerge(List<GameObject> cores, List<GameObject> pulled)
+    {
+        if (blockMergeFinishing) return;
+        blockMergeFinishing = true;
+        DOTween.Kill("BlockMerge");
+        BlockMergeMagnetSfx.Stop();
+        var victims = new List<GameObject>();
+        var seen = new HashSet<GameObject>();
+        var cleared = new List<Vector3>();
+        var cells = new HashSet<(int, int, int)>();
+
+        void AddVictim(GameObject b)
+        {
+            if (b == null || !seen.Add(b)) return;
+            victims.Add(b);
+            Vector3 p = b.transform.position;
+            var cell = (Mathf.RoundToInt(p.x), Mathf.RoundToInt(p.y), Mathf.RoundToInt(p.z));
+            if (cells.Add(cell))
+                cleared.Add(new Vector3(cell.Item1, cell.Item2, cell.Item3));
+        }
+
+        if (cores != null)
+        {
+            for (int i = 0; i < cores.Count; i++)
+                AddVictim(cores[i]);
+        }
+        if (pulled != null)
+        {
+            for (int i = 0; i < pulled.Count; i++)
+                AddVictim(pulled[i]);
+        }
+
+        BlockMergeFace.ClearFromBlocks(victims);
+        BlockMergeFace.Disarm();
+
+        if (victims.Count == 0)
+        {
+            FinishLanding();
+            return;
+        }
+
+        BlockExplosion fx = EnsureExplosionController();
+        for (int i = 0; i < victims.Count; i++)
+        {
+            GameObject b = victims[i];
+            if (b == null || fx == null) continue;
+            fx.ExplodeAtPosition(
+                b.transform.position,
+                GameUtils.GetBlockVisualColor(b.transform),
+                4f,
+                -1f,
+                0.5f,
+                0.3f);
+        }
+        MainManager.KillMusic(1);
+        AwardBlockMergeScore(victims.Count);
+        MainManager.PlayBoomFx(victims);
+        for (int i = 0; i < victims.Count; i++)
+        {
+            GameObject b = victims[i];
+            if (b == null) continue;
+            while (blocks.Remove(b)) { }
+            clones.Remove(b);
+            PlayBlockPool.ReturnCube(b);
+        }
+        QueueLocalColumnFallAfterClear(cleared);
+    }
+
+    void AwardBlockMergeScore(int blockCount)
+    {
+        if (blockCount <= 0) return;
+        int n = blockCount;
+        int m = 1;
+        int gained = n * m;
+        GameUtils.ShowBlockClearScore(gained, 1, m, 1);
+        LevelScorePanel.ShowClearFormula(n, 1, m, gained);
+        if (Score2Manager.Instance != null)
+            Score2Manager.Instance.AddScore(gained);
+        DOVirtual.DelayedCall(0.12f, () =>
+        {
+            Score2Manager.Instance?.FlushPendingVictory();
+        }).SetUpdate(true);
+    }
+
     void cubeDownEndType2(float distance){
         if (!Level1.IsClearTutorialRunning && !Level1.IsMoveKeyGuideRunning)
             HideTsCube();
         blockdown2();
         maxfill();
         ScheduleLandingFallback();
+        if (DoubleDropFace.Armed)
+        {
+            SettleDoubleDropThenLand(distance);
+            return;
+        }
+        if (RangeBlastFace.Armed)
+        {
+            StartRangeBlast();
+            return;
+        }
+        if (BlockMergeFace.Armed)
+        {
+            StartBlockMerge();
+            return;
+        }
         if(downCubeType==1){
             cubeDownEnd(distance);
         }else if(downCubeType==3){
@@ -3047,7 +3591,7 @@ public class PlayerController : MonoBehaviour
         killCount++;
         // 旧技能链路径：按块数粗估行数，并驱动 BGM
         int approxLines = Mathf.Max(1, desList.Count / 10);
-        AtmosphereProxy.OnClearReact(approxLines, killCount);
+        AtmosphereProxy.OnClearReact(approxLines, killCount, desList.Count);
         // 仅连消才刷统一色；首次普通消除不变色
         if (killCount >= 2)
         {
@@ -3161,7 +3705,7 @@ public class PlayerController : MonoBehaviour
         ScheduleBoomFallback();
 
         killCount++;
-        AtmosphereProxy.OnClearReact(Mathf.Max(1, lineCount), killCount);
+        AtmosphereProxy.OnClearReact(Mathf.Max(1, lineCount), killCount, desList != null ? desList.Count : 0);
 
         int distinctYs = 0;
         if (desList != null && desList.Count > 0)
@@ -3194,6 +3738,7 @@ public class PlayerController : MonoBehaviour
             if (b == null) continue;
             fxData.Add((b.transform.position, ResolveClearBoomColor(b)));
         }
+        GoldCoinBurstFx.PlayFromBlocks(desList);
 
         Color clearColor = Color.white;
         if (shouldThemeRecolor)
@@ -3306,6 +3851,7 @@ public class PlayerController : MonoBehaviour
         }
         LevelClearPass.FlushPendingVictory();
         Chapter3TimedClearMode.FlushPendingVictory();
+        Score2Manager.Instance?.FlushPendingVictory();
     }
 
     /// <summary>

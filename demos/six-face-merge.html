@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Boom Cube — 四向合块</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #fff;
+      color: #111;
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    .hud {
+      position: fixed;
+      left: 20px;
+      top: 18px;
+      z-index: 2;
+      pointer-events: none;
+    }
+    .hud .brand {
+      font-size: 11px;
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+      color: #888;
+      margin-bottom: 8px;
+    }
+    .hud h1 {
+      font-size: 22px;
+      font-weight: 700;
+      margin-bottom: 6px;
+    }
+    .hud p {
+      font-size: 13px;
+      color: #666;
+      line-height: 1.5;
+    }
+    .controls {
+      position: fixed;
+      right: 16px;
+      bottom: 16px;
+      z-index: 2;
+      width: min(260px, calc(100vw - 32px));
+      padding: 14px 16px 12px;
+      border: 1px solid #ddd;
+      background: #fff;
+      font-size: 12px;
+    }
+    .controls h2 {
+      font-size: 10px;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: #888;
+      margin-bottom: 10px;
+    }
+    .row {
+      display: grid;
+      grid-template-columns: 48px 1fr 40px;
+      gap: 8px;
+      align-items: center;
+      margin-bottom: 8px;
+    }
+    .row label { color: #666; }
+    .row .val { text-align: right; font-variant-numeric: tabular-nums; }
+    input[type="range"] { width: 100%; accent-color: #111; }
+    .check {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      color: #666;
+      margin: 8px 0 2px;
+    }
+    .actions { display: flex; gap: 8px; margin-top: 10px; }
+    .actions button {
+      flex: 1;
+      border: 1px solid #111;
+      background: #fff;
+      color: #111;
+      font-family: inherit;
+      font-size: 12px;
+      padding: 9px 8px;
+      cursor: pointer;
+    }
+    .actions button.primary {
+      background: #111;
+      color: #fff;
+    }
+    .actions button:hover { filter: brightness(1.08); }
+    .stage {
+      position: fixed;
+      inset: 0;
+      display: grid;
+      place-items: center;
+    }
+    .field {
+      position: relative;
+      width: 360px;
+      height: 360px;
+    }
+    .arrow {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 56px;
+      height: 28px;
+      margin: -14px 0 0 -28px;
+      color: #000;
+      pointer-events: none;
+    }
+    .arrow svg { display: block; width: 100%; height: 100%; }
+    .square {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 72px;
+      height: 72px;
+      margin: -36px 0 0 -36px;
+      border: 4px solid #000;
+      background: transparent;
+      opacity: 0;
+      transform: scale(0.2);
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="hud">
+    <div class="brand">Boom Cube</div>
+    <h1>四向合块</h1>
+    <p>四个黑箭头移向中心，中心变成黑色空心方块。空格 / 点「播放」重播。</p>
+  </div>
+
+  <aside class="controls">
+    <h2>2D</h2>
+    <div class="row">
+      <label>间距</label>
+      <input id="gap" type="range" min="80" max="160" step="4" value="120" />
+      <span class="val" id="gapVal">120</span>
+    </div>
+    <div class="row">
+      <label>时长</label>
+      <input id="dur" type="range" min="0.3" max="1.6" step="0.05" value="0.7" />
+      <span class="val" id="durVal">0.70</span>
+    </div>
+    <label class="check"><input id="loop" type="checkbox" /> 自动循环</label>
+    <div class="actions">
+      <button type="button" class="primary" id="play">播放</button>
+      <button type="button" id="reset">复位</button>
+    </div>
+  </aside>
+
+  <div class="stage">
+    <div class="field" id="field">
+      <div class="arrow" data-dir="right"></div>
+      <div class="arrow" data-dir="left"></div>
+      <div class="arrow" data-dir="down"></div>
+      <div class="arrow" data-dir="up"></div>
+      <div class="square" id="square"></div>
+    </div>
+  </div>
+
+  <script>
+    const ARROW_SVG = `
+      <svg viewBox="0 0 56 28" aria-hidden="true">
+        <polygon points="0,8 28,8 28,0 56,14 28,28 28,20 0,20" fill="currentColor"/>
+      </svg>`;
+
+    const dirs = {
+      right: { rot: 180,  axis: 'x', sign:  1 },
+      left:  { rot: 0,    axis: 'x', sign: -1 },
+      down:  { rot: -90,  axis: 'y', sign:  1 },
+      up:    { rot: 90,   axis: 'y', sign: -1 },
+    };
+
+    const arrows = [...document.querySelectorAll('.arrow')];
+    arrows.forEach((el) => { el.innerHTML = ARROW_SVG; });
+
+    const square = document.getElementById('square');
+    const gapEl = document.getElementById('gap');
+    const durEl = document.getElementById('dur');
+    const loopEl = document.getElementById('loop');
+    const gapVal = document.getElementById('gapVal');
+    const durVal = document.getElementById('durVal');
+
+    let playing = false;
+    let done = false;
+    let t0 = 0;
+    let holdUntil = 0;
+    let raf = 0;
+
+    function easeInOut(t) {
+      return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+    }
+
+    function place(progress, squareT) {
+      const gap = Number(gapEl.value);
+      arrows.forEach((el) => {
+        const d = dirs[el.dataset.dir];
+        const dist = gap * (1 - progress);
+        const x = d.axis === 'x' ? d.sign * dist : 0;
+        const y = d.axis === 'y' ? d.sign * dist : 0;
+        const fade = progress > 0.82 ? 1 - (progress - 0.82) / 0.18 : 1;
+        el.style.opacity = String(Math.max(0, fade));
+        el.style.transform = `translate(${x}px, ${y}px) rotate(${d.rot}deg)`;
+      });
+      const s = squareT * squareT * (3 - 2 * squareT);
+      square.style.opacity = String(s);
+      square.style.transform = `scale(${0.2 + 0.8 * s})`;
+    }
+
+    function resetPose() {
+      playing = false;
+      done = false;
+      holdUntil = 0;
+      place(0, 0);
+    }
+
+    function play() {
+      playing = true;
+      done = false;
+      t0 = performance.now();
+      holdUntil = 0;
+      place(0, 0);
+    }
+
+    function tick(now) {
+      raf = requestAnimationFrame(tick);
+      const moveMs = Number(durEl.value) * 1000;
+      const squareMs = 220;
+      if (playing) {
+        const elapsed = now - t0;
+        const moveU = Math.min(1, elapsed / moveMs);
+        const after = elapsed - moveMs;
+        const sqU = after <= 0 ? 0 : Math.min(1, after / squareMs);
+        place(easeInOut(moveU), sqU);
+        if (moveU >= 1 && sqU >= 1) {
+          playing = false;
+          done = true;
+          holdUntil = now + 800;
+        }
+      } else if (done && loopEl.checked && now >= holdUntil) {
+        play();
+      }
+    }
+
+    gapEl.addEventListener('input', () => {
+      gapVal.textContent = gapEl.value;
+      if (!playing && !done) place(0, 0);
+    });
+    durEl.addEventListener('input', () => {
+      durVal.textContent = Number(durEl.value).toFixed(2);
+    });
+    document.getElementById('play').addEventListener('click', play);
+    document.getElementById('reset').addEventListener('click', resetPose);
+    addEventListener('keydown', (e) => {
+      if (e.code === 'Space') {
+        e.preventDefault();
+        play();
+      }
+    });
+
+    resetPose();
+    raf = requestAnimationFrame(tick);
+    play();
+  </script>
+</body>
+</html>

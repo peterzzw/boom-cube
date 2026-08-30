@@ -278,7 +278,7 @@ public class Level1ChallengeOffer : MonoBehaviour
         try
         {
             Level1.MarkLevel1TutorialFlowDone();
-            SaveManager.UpdateLevelData(1, 10f, 3, 20f);
+            SaveManager.UpdateLevelData(1, 10f, 3, 20f, recordClearTime: false);
 
             StatusContant.levelIndex = 2;
             StatusContant.FILDTYPE = 1;

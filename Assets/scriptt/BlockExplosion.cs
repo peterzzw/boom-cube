@@ -150,6 +150,18 @@ public class BlockExplosion : MonoBehaviour
         ExplodeAtPosition(position, fircolor, length, blockCount, blockSize, applyLegacyOffset: true, useAtmosphereTint: false, unscaledTime: false);
     }
 
+    public void ExplodeAtPosition(Vector3 position, Color fircolor, float length, float emissionIntensity)
+    {
+        ExplodeAtPosition(position, fircolor, length, emissionIntensity, 0.5f, 1f);
+    }
+
+    public void ExplodeAtPosition(Vector3 position, Color fircolor, float length, float emissionIntensity, float fragmentSize, float duration)
+    {
+        float size = fragmentSize > 0.01f ? fragmentSize : 0.5f;
+        float dur = duration > 0.01f ? duration : 1f;
+        ExplodeAtPosition(position, fircolor, length, 2, size, true, false, false, emissionIntensity, dur);
+    }
+
     /// <param name="applyLegacyOffset">消行路径需要的格子居中偏移；菜单等自由坐标传 false。</param>
     /// <param name="useAtmosphereTint">是否用氛围灯改色；菜单装饰可关，保留传入色。</param>
     public void ExplodeAtPosition(
@@ -160,9 +172,14 @@ public class BlockExplosion : MonoBehaviour
         float blockSize,
         bool applyLegacyOffset,
         bool useAtmosphereTint,
-        bool unscaledTime)
+        bool unscaledTime,
+        float emissionIntensity = -1f,
+        float duration = 1f)
     {
         EnsureInitialized();
+
+        if (emissionIntensity < 0f)
+            emissionIntensity = FragmentEmissionIntensity;
 
         if (applyLegacyOffset)
         {
@@ -202,7 +219,7 @@ public class BlockExplosion : MonoBehaviour
 
                     Renderer renderer = cube.GetComponent<Renderer>();
                     if (renderer != null)
-                        ApplyFragmentMaterial(renderer, fragmentColor);
+                        ApplyFragmentMaterial(renderer, fragmentColor, emissionIntensity);
 
                     Vector3 direction = (cube.transform.position - position);
                     if (direction.sqrMagnitude < 0.0001f)
@@ -210,15 +227,16 @@ public class BlockExplosion : MonoBehaviour
                     direction.Normalize();
                     Vector3 crackTarget = cube.transform.position + direction * Random.Range(crackMin, crackMax);
 
+                    float animDuration = duration > 0.01f ? duration : 1f;
                     Sequence sequence = DOTween.Sequence();
                     sequence.SetUpdate(unscaledTime);
-                    sequence.Append(cube.transform.DOMove(crackTarget, 1f).SetEase(Ease.OutSine).SetUpdate(unscaledTime));
-                    sequence.Join(cube.transform.DOScale(Vector3.zero, 1f).SetEase(Ease.InSine).SetUpdate(unscaledTime));
+                    sequence.Append(cube.transform.DOMove(crackTarget, animDuration).SetEase(Ease.OutSine).SetUpdate(unscaledTime));
+                    sequence.Join(cube.transform.DOScale(Vector3.zero, animDuration).SetEase(Ease.InSine).SetUpdate(unscaledTime));
                     sequence.Join(cube.transform.DORotate(new Vector3(
                         Random.Range(10, 45),
                         Random.Range(10, 45),
                         Random.Range(10, 45)
-                    ), 1f, RotateMode.LocalAxisAdd).SetUpdate(unscaledTime));
+                    ), animDuration, RotateMode.LocalAxisAdd).SetUpdate(unscaledTime));
                     sequence.OnComplete(() =>
                     {
                         cubeCout--;
@@ -231,12 +249,13 @@ public class BlockExplosion : MonoBehaviour
 
     const float FragmentEmissionIntensity = 20f;
 
-    static void ApplyFragmentMaterial(Renderer renderer, Color color)
+    static void ApplyFragmentMaterial(Renderer renderer, Color color, float emissionIntensity = -1f)
     {
         Material mat = renderer.material;
         Color baseColor = color;
         baseColor.a = 1f;
-        Color emission = baseColor * FragmentEmissionIntensity;
+        float intensity = emissionIntensity > 0f ? emissionIntensity : FragmentEmissionIntensity;
+        Color emission = baseColor * intensity;
 
         if (mat.HasProperty("_BaseColor"))
             mat.SetColor("_BaseColor", baseColor);

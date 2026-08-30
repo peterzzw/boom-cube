@@ -6,6 +6,7 @@ public class LevelData
 {
     public int levelIndex;
     public float bestTime;  // 最佳通关时间（秒）
+    public float lastClearTime; // 上次过关用时（秒）
     public int stars;       // 星数（1-3颗）
     public float timeLimit;
 }

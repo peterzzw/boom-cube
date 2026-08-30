@@ -189,6 +189,10 @@ public class CubewuManager : MonoBehaviour
         BlockFaceDigit.Clear(cube);
         EndlessFaceOverlay.ClearFromBlock(cube);
         EndlessSpecialBlocks.Unregister(cube);
+        GoldLaneRound.ClearFromBlock(cube);
+        DoubleDropFace.ClearFromBlock(cube);
+        RangeBlastFace.ClearFromBlock(cube);
+        BlockMergeFace.ClearFromBlock(cube);
         cube.SetActive(false);
         cubePool.Enqueue(cube);
         activeCubes.Remove(cube);

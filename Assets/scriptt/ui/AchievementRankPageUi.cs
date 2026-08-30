@@ -126,9 +126,9 @@ public class AchievementRankPageUi : MonoBehaviour
         if (demoTitle != null)
             demoTitle.text = Loc("Select_DemoLockedTitle", "试玩版未开放");
         if (demoBody != null)
-            demoBody.text = Loc("Achievement_DemoLockedBody", "完整成就将在正式版解锁，前往 Steam 主页体验正式版。");
+            demoBody.text = Loc("Achievement_DemoLockedBody", "完整成就将在正式版解锁，点击按钮即可加入 Steam 心愿单。");
         if (demoSteamLabel != null)
-            demoSteamLabel.text = Loc("Select_DemoGoSteam", "前往 Steam 主页");
+            demoSteamLabel.text = Loc("Achievement_DemoAddWishlist", "加入心愿单");
         FillAchievements();
     }
 
@@ -428,11 +428,11 @@ public class AchievementRankPageUi : MonoBehaviour
         demoBody = UiText(go.transform, "Body", 22, Ink, TextAnchor.MiddleCenter);
         Place(demoBody.rectTransform, 0.5f, 0.5f, 0.5f, 0.5f, 0f, -6f, 820f, 80f);
         demoBody.horizontalOverflow = HorizontalWrapMode.Wrap;
-        demoBody.text = Loc("Achievement_DemoLockedBody", "完整成就将在正式版解锁，前往 Steam 主页体验正式版。");
+        demoBody.text = Loc("Achievement_DemoLockedBody", "完整成就将在正式版解锁，点击按钮即可加入 Steam 心愿单。");
 
         var steam = new GameObject("SteamBtn", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
         steam.transform.SetParent(go.transform, false);
-        Place(steam.GetComponent<RectTransform>(), 0.5f, 0.5f, 0.5f, 0.5f, 0f, -92f, 320f, 56f);
+        Place(steam.GetComponent<RectTransform>(), 0.5f, 0.5f, 0.5f, 0.5f, 0f, -92f, 400f, 56f);
         var sImg = steam.GetComponent<Image>();
         sImg.color = new Color(0f, 0.941f, 1f, 0.22f);
         var ol = steam.AddComponent<Outline>();
@@ -441,18 +441,20 @@ public class AchievementRankPageUi : MonoBehaviour
         var btn = steam.GetComponent<Button>();
         btn.targetGraphic = sImg;
         btn.transition = Selectable.Transition.None;
-        btn.onClick.AddListener(() =>
-        {
-            UiButtonClickSfx.PlayClick();
-            DemoGate.OpenSteamPage();
-        });
+        btn.onClick.AddListener(OnWishlistClicked);
         demoSteamLabel = UiText(steam.transform, "L", 24, Cyan, TextAnchor.MiddleCenter);
         Stretch(demoSteamLabel.rectTransform);
         demoSteamLabel.raycastTarget = false;
-        demoSteamLabel.text = Loc("Select_DemoGoSteam", "前往 Steam 主页");
+        demoSteamLabel.text = Loc("Achievement_DemoAddWishlist", "加入心愿单");
 
         go.transform.SetAsLastSibling();
         go.SetActive(true);
+    }
+
+    void OnWishlistClicked()
+    {
+        UiButtonClickSfx.PlayClick();
+        DemoGate.OpenWishlistPage();
     }
 
     GameObject MakeScroll(Transform parent, string name, out RectTransform content)

@@ -5,26 +5,26 @@ alwaysApply: true
 
 # Level Score → Background Video Progress
 
-**通关看消除次数**（`clearTarget`，每次消除 +1）。第一章/第二章默认 20 次；第 10 关 20 次。左上角上框显示 `已消除/目标`。得分不触发通关。
+**通关看过关分数**（`targetScore` / `LevelGoalUtil.GetTargetScore()`）。当前得分达到过关分即通关。左上角显示 `当前分/过关分`。能量满格不触发通关。
 
-每一关另有独立 **目标总分**（`DifficultyParams.targetScore` / 关卡 JSON `paramsData.targetScore`），只驱动背景视频，不是过关条件。
+第三章未配 `targetScore`、走消除次数的限时关除外（仍看 `clearTarget`）。
 
-玩家每次消除得分不固定。系统用：
+第一章 / 第二章背景视频跟 **当前得分**：
 
-`进度 = 当前累计得分 ÷ 本关目标总分`
+`进度 = 当前得分 ÷ 本关 targetScore`
 
 按 **2-2-2-4** 阶段比例映射背景视频播放进度，实时推动场景状态。
 
 ## 映射表
 
-| 得分进度（相对目标分） | 视频区间 |
+| 关卡进度（当前分/过关分） | 视频区间 |
 |------------------------|----------|
 | 0% – 20% | 1 – 5 秒（开局停在 1s） |
 | 20% – 40% | 5 – 10 秒 |
 | 40% – 60% | 10 – 15 秒 |
 | ≥ 60% | 15 – 30 秒高潮循环 |
 
-阶段权重 2:2:2:4 = 前三段各占目标分 20%，高潮段占 40%（≥60% 即进入）。
+阶段权重 2:2:2:4 = 前三段各占关卡进度 20%，高潮段占 40%（≥60% 即进入）。
 
 ## 消分行计分
 
@@ -39,9 +39,9 @@ alwaysApply: true
 
 ## 实现入口
 
-- 读目标分：`LevelGoalUtil.GetTargetScore()`
+- 读目标分 / 通关：`LevelGoalUtil.GetTargetScore()` → `Score2Manager.AddScore` 达线后 `FlushPendingVictory`
 - 映射：`ClearFogScatterVideo.MapScoreRatioToVideoTime`
-- 同步：`Score2Manager.AddScore` → `ClearFogScatterVideo.SyncFromScore`
+- 同步：`Score2Manager.AddScore` → `ClearFogScatterVideo.SyncFromScore`（进度 = 当前分 / 过关分）
 - 消分行计分：`MainManager.GetClearScoreParts` / `PlayBoom`
 - 公式 UI：`LevelScorePanel.ShowClearFormula`（同尺寸黑半透明底、白字、左右 scaleX 展开、RectMask2D 不超出）
 - 调大小/亮度：`FormulaScale`（≤1）/ `FormulaBright`
@@ -57,7 +57,7 @@ alwaysApply: true
 | 1 | 20 | 40秒–1分钟 | 教学，理解移动和消除 |
 | 2 | 30 | 1–1分30秒 | 学会控制方向 |
 | 3 | 40 | 1分30秒–2分钟 | 第一次空间规划 |
-| 4 | 50 | 2–2分30秒 | 开始有压力 |
+| 4 | 200 | 2–2分30秒 | 开始有压力 |
 | 5 | 70 | 2分30秒–3分钟 | 三方向混合 |
 | 6 | 90 | 3–4分钟 | 熟练操作 |
 | 7 | 120 | 4–5分钟 | 需要规划 |
@@ -67,9 +67,10 @@ alwaysApply: true
 
 ## 注意
 
-- 通关看 `clearTarget`（消除次数），不要改回用目标分通关（第一章/第二章）。
+- 第一/二章通关看 `targetScore`（当前得分达线），不要改回用 `clearTarget` 排数通关。
 - 不要改回「每次消除 +1s」额度制。
-- 未配置 `targetScore`（≤0）时，回退为 `sum(segmentCounts) * 10`（仅视频进度）。
+- 未配置 `targetScore`（≤0）时，回退为 `sum(segmentCounts) * 10`。
 - 雾林视频仅在 `LevelAtmosphereGate` 开启的关卡生效；经典 house4 关不受影响。
-- 调过关次数改 JSON 的 `clearTarget`；调视频节奏改 `targetScore`。
-- 第 6–10 关若尚未进 pack，新建关卡 JSON 时按上表填 `targetScore`，并设 `clearTarget`（第 10 关 20）。
+- 调过关分数改 JSON 的 `targetScore`。
+- 第三章消除次数关仍用 `clearTarget`，视频也跟消除次数。
+

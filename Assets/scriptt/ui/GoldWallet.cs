@@ -1,11 +1,16 @@
 using UnityEngine;
 
-/// <summary>玩家金币余额，存档在 PlayerPrefs。</summary>
+/// <summary>
+/// 总金币存档在 PlayerPrefs。关内另记本局金币：每关从 0 起，过关才并入总额。
+/// </summary>
 public static class GoldWallet
 {
     const string PrefKey = "BoomCube.Gold";
     const string Seeded20kKey = "BoomCube.Gold.Seeded20k";
     const int StartGold = 20000;
+
+    static int s_runGold;
+    static bool s_runCommitted;
 
     public static int Get()
     {
@@ -16,6 +21,42 @@ public static class GoldWallet
             return StartGold;
         }
         return Mathf.Max(0, PlayerPrefs.GetInt(PrefKey, StartGold));
+    }
+
+    /// <summary>本局已飞到的金币（未过关不进总额）。</summary>
+    public static int GetRun() => Mathf.Max(0, s_runGold);
+
+    public static void BeginRun()
+    {
+        s_runGold = 0;
+        s_runCommitted = false;
+    }
+
+    public static void AddRun(int delta)
+    {
+        if (delta <= 0)
+            return;
+        s_runGold += delta;
+        if (s_runCommitted)
+            Add(delta);
+    }
+
+    /// <summary>过关结算：本局金币 + 技能兑换，一次性加进总额。重复调用无效。</summary>
+    public static int CommitRunWithBonus(int bonus)
+    {
+        if (s_runCommitted)
+            return 0;
+        s_runCommitted = true;
+        int n = Mathf.Max(0, s_runGold) + Mathf.Max(0, bonus);
+        if (n > 0)
+            Add(n);
+        return n;
+    }
+
+    /// <summary>过关结算：把本局金币一次性加进总额。重复调用无效。</summary>
+    public static int CommitRun()
+    {
+        return CommitRunWithBonus(0);
     }
 
     public static void Set(int amount)
@@ -63,5 +104,11 @@ public static class GoldWallet
         s_coinSprite = Sprite.Create(tex, new Rect(0f, 0f, tex.width, tex.height), new Vector2(0.5f, 0.5f), 100f);
         s_coinSprite.name = "skill_coin";
         return s_coinSprite;
+    }
+
+    public static Texture2D GetCoinTexture()
+    {
+        Sprite s = GetCoinSprite();
+        return s != null ? s.texture : null;
     }
 }

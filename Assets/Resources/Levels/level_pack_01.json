@@ -96,7 +96,7 @@
           "shapeProbability": [
             0,
             1,
-            1
+            0
           ],
           "segmentCounts": [
             2,
@@ -163,9 +163,9 @@
             0.1
           ],
           "shapeProbability": [
-            0.2,
-            0.5,
-            0.5
+            0,
+            0.8,
+            0.2
           ],
           "energyDecayMultiplier": [
             0.1,
@@ -219,61 +219,63 @@
         "id": "D4",
         "description": "极限节奏，挑战极大",
         "paramsData": {
-          "targetScore": 50,
+          "targetScore": 200,
           "clearTarget": 20,
           "highCountdownDuration": [
-            5,
-            5,
-            5,
-            5
+            30,
+            30,
+            20,
+            10
           ],
           "energyGainMultiplier": [
-            0.08,
+            0.01,
             0.3,
-            0.2,
-            0.2
+            0.01,
+            0.1
           ],
           "shapeProbability": [
-            1,
+            0.1,
+            0.2,
+            0.7
+          ],
+          "energyDecayMultiplier": [
+            0.1,
+            0.1,
             1,
             1
           ],
           "segmentCounts": [
-            5,
-            5,
-            5,
-            5
+            10,
+            6,
+            2,
+            2
           ],
           "downSpeed1": [
-            0.02,
+            0.01,
             0.02,
             0.02,
             0.02
           ],
           "downSpeed2": [
-            40,
-            40,
-            40,
-            40
-          ],
-          "energyDecayMultiplier": [
-            1,
-            2,
-            4,
-            8
+            50,
+            50,
+            10,
+            10
           ],
           "comboWindow": 0.7,
           "colorTypes": [
-            "Red",
             "Blue",
             "Green",
-            "Yellow"
+            "Red",
+            "Yellow",
+            "Purple"
           ],
           "colorProbabilities": [
             1,
-            0.3,
             0.5,
-            0.2
+            0.5,
+            0.05,
+            0.05
           ]
         }
       }

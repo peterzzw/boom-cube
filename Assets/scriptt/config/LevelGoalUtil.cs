@@ -12,7 +12,7 @@ public static class LevelGoalUtil
         20,  // 1
         30,  // 2
         40,  // 3
-        50,  // 4
+        200,  // 4
         70,  // 5
         90,  // 6
         120, // 7

@@ -19,10 +19,25 @@ public class TextBlinkTMP : MonoBehaviour
         // LoadKeyBind();
     }
     private void OnEnable() {
-        // button = GetComponent<Button>();
-        // button.onClick.AddListener(StartKeyBind);
-        StartKeyBind();
         LoadKeyBind();
+        if (SettingKeyViewOnly.Enabled)
+        {
+            CancelRebindWait();
+            return;
+        }
+        StartKeyBind();
+    }
+
+    public void CancelRebindWait()
+    {
+        waitingForKey = false;
+        if (blinkCoroutine != null)
+        {
+            StopCoroutine(blinkCoroutine);
+            blinkCoroutine = null;
+        }
+        if (keyText != null)
+            keyText.alpha = 1f;
     }
     private void OnDisable()
     {
@@ -56,7 +71,8 @@ public class TextBlinkTMP : MonoBehaviour
 
     void StartKeyBind()
     {
-        
+        if (SettingKeyViewOnly.Enabled)
+            return;
         
         if (waitingForKey) return; // 避免重复启动
 

@@ -17,10 +17,12 @@ public class Score2Manager : MonoBehaviour
     private int targetScore = 0;
 
     private Tween scoreTween;
+    private bool pendingVictory;
 
     void Awake()
     {
         Instance = this;
+        HideLegacyScoreText();
     }
 
     public void resetScore()
@@ -30,8 +32,11 @@ public class Score2Manager : MonoBehaviour
 
         displayScore = 0;
         targetScore = 0;
+        pendingVictory = false;
         CubeParticleBurstFx.ResetVictoryBurst();
         LevelClearPass.Reset();
+        GoldWallet.BeginRun();
+        HideLegacyScoreText();
         SkillLoadout.CommitForPlay();
         UpdateScoreUI();
         ClearFogScatterVideo.ResetProgress();
@@ -99,7 +104,7 @@ public class Score2Manager : MonoBehaviour
             UpdateScoreUI();
             PulseScoreText();
             GameUtils.ApplyLandingBounceFromScore(PlayerController.Instance);
-            TriggerGoalVictory(goal);
+            pendingVictory = true;
             return;
         }
 
@@ -154,6 +159,16 @@ public class Score2Manager : MonoBehaviour
             t.SetUpdate(true);
     }
 
+    /// <summary>等本次消除方块回收后再通关，避免最后一行被 FLAG 挡掉。</summary>
+    public void FlushPendingVictory()
+    {
+        if (!pendingVictory)
+            return;
+        pendingVictory = false;
+        int goal = LevelGoalUtil.GetTargetScore();
+        TriggerGoalVictory(goal > 0 ? goal : targetScore);
+    }
+
     void TriggerGoalVictory(int goal)
     {
         Debug.Log($"[Score2Manager] 得分达线 {goal}/{goal}，启动通关");
@@ -182,7 +197,7 @@ public class Score2Manager : MonoBehaviour
 
     bool HasScoreText()
     {
-        return scoreText != null;
+        return false;
     }
 
     void UpdateScoreUI()
@@ -192,13 +207,20 @@ public class Score2Manager : MonoBehaviour
         if (!EndlessMode.Active && !LevelClearPass.BlocksScoreVictory && goal > 0 && shown > goal)
             shown = goal;
 
-        if (HasScoreText())
-        {
-            UiNumberFont.Apply(scoreText);
-            scoreText.text = shown.ToString();
-        }
+        HideLegacyScoreText();
 
         LevelScorePanel.EnsureVisible();
         LevelScorePanel.Instance?.Refresh();
+    }
+
+    void HideLegacyScoreText()
+    {
+        if (scoreText == null)
+            return;
+        if (scoreText.gameObject.activeSelf)
+            scoreText.gameObject.SetActive(false);
+        Transform p = scoreText.transform.parent;
+        if (p != null && p != transform && p.childCount <= 2)
+            p.gameObject.SetActive(false);
     }
 }
