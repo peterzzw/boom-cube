@@ -559,6 +559,34 @@ public class ClearFogScatterVideo : MonoBehaviour
         SetupHoldAtStart();
     }
 
+    /// <summary>加载期间先建 1080p RT，避免倒计时里 Create 卡一帧。</summary>
+    public static void PrewarmHardware()
+    {
+        if (instance == null) Bootstrap();
+        if (instance == null) return;
+        instance.EnsureRenderTarget();
+    }
+
+    public static IEnumerator CoWaitReady()
+    {
+        if (instance == null || !instance.packageActive)
+            yield break;
+        float t = 0f;
+        while (!instance.ready && t < 3f)
+        {
+            t += Time.unscaledDeltaTime;
+            yield return null;
+        }
+        yield return null;
+    }
+
+    void EnsureRenderTarget()
+    {
+        if (rt != null) return;
+        rt = new RenderTexture(1920, 1080, 0);
+        rt.Create();
+    }
+
     void SetupHoldAtStart()
     {
         if (!FindQuad())
@@ -575,10 +603,7 @@ public class ClearFogScatterVideo : MonoBehaviour
         }
 
         if (rt == null)
-        {
-            rt = new RenderTexture(1920, 1080, 0);
-            rt.Create();
-        }
+            EnsureRenderTarget();
 
         if (mat == null)
         {

@@ -131,6 +131,7 @@ public class MusicMain : MonoBehaviour,MusicInterface
             victoryUiSource.loop = false;
             victoryUiSource.ignoreListenerPause = true; // 通关 AudioListener.pause 时仍可播
             victoryUiSource.volume = 1f;
+            victoryUiSource.priority = 64;
         }
         victoryUiSource.mute = false;
         victoryUiSource.volume = 1f;
@@ -473,6 +474,18 @@ public class MusicMain : MonoBehaviour,MusicInterface
         // 只做轻量点缀，避免盖过 KillMusic 连消变调
         PlaySfx(fall, 0.28f);
     }
+
+    /// <summary>合并吸走后上方块塌落：下坠扫频 + 闷响，比通关崩落更清楚。</summary>
+    public void MergeFallMusic()
+    {
+        MitBitSfxRuntime.EnsureLoaded();
+        AudioClip fall = MitBitSfxRuntime.CollapseFall != null
+            ? MitBitSfxRuntime.CollapseFall
+            : MitBitSfxRuntime.SoftDropWhoosh;
+        if (fall == null)
+            fall = MitBitSfxRuntime.Land;
+        PlaySfx(fall, 0.82f);
+    }
     public void donotMusic(){
         MitBitSfxRuntime.EnsureLoaded();
         if (MitBitSfxRuntime.Wall != null)
@@ -534,7 +547,7 @@ public class MusicMain : MonoBehaviour,MusicInterface
     /// <summary>倒计时 3/2/1：咚</summary>
     public void CountdownTickMusic(float pitch = 1f)
     {
-        MitBitSfxRuntime.EnsureLoaded();
+        MitBitSfxRuntime.EnsureCountdownClips();
         AudioClip clip = MitBitSfxRuntime.CountdownTick != null
             ? MitBitSfxRuntime.CountdownTick
             : MitBitSfxRuntime.Ui;
@@ -544,7 +557,7 @@ public class MusicMain : MonoBehaviour,MusicInterface
     /// <summary>倒计时 GO：丁</summary>
     public void CountdownGoMusic()
     {
-        MitBitSfxRuntime.EnsureLoaded();
+        MitBitSfxRuntime.EnsureCountdownClips();
         AudioClip clip = MitBitSfxRuntime.CountdownGo != null
             ? MitBitSfxRuntime.CountdownGo
             : MitBitSfxRuntime.Ui;

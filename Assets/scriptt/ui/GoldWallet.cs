@@ -1,13 +1,15 @@
 using UnityEngine;
 
 /// <summary>
-/// 总金币存档在 PlayerPrefs。关内另记本局金币：每关从 0 起，过关才并入总额。
+/// 总金币存档在 PlayerPrefs。关内另记本局金币：每关从 0 起；小节/过关才并入总额。
 /// </summary>
 public static class GoldWallet
 {
     const string PrefKey = "BoomCube.Gold";
     const string Seeded20kKey = "BoomCube.Gold.Seeded20k";
+    const string LocalForceKey = "BoomCube.Gold.Local3232323";
     const int StartGold = 20000;
+    const int LocalForceGold = 3232323;
 
     static int s_runGold;
     static bool s_runCommitted;
@@ -20,6 +22,14 @@ public static class GoldWallet
             Set(StartGold);
             return StartGold;
         }
+
+        if (PlayerPrefs.GetInt(LocalForceKey, 0) == 0)
+        {
+            PlayerPrefs.SetInt(LocalForceKey, 1);
+            Set(LocalForceGold);
+            return LocalForceGold;
+        }
+
         return Mathf.Max(0, PlayerPrefs.GetInt(PrefKey, StartGold));
     }
 
@@ -39,6 +49,22 @@ public static class GoldWallet
         s_runGold += delta;
         if (s_runCommitted)
             Add(delta);
+    }
+
+    /// <summary>
+    /// 小节结算：把本节金币从本局未入账划进总额。
+    /// 不结束本局，技能折现仍等整次 Run 结束。
+    /// </summary>
+    public static int CommitSection(int amount)
+    {
+        if (s_runCommitted)
+            return 0;
+        amount = Mathf.Clamp(amount, 0, s_runGold);
+        if (amount <= 0)
+            return 0;
+        s_runGold -= amount;
+        Add(amount);
+        return amount;
     }
 
     /// <summary>过关结算：本局金币 + 技能兑换，一次性加进总额。重复调用无效。</summary>

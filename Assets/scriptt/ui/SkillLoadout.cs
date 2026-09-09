@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 
 /// <summary>
-/// 本局进关前选择的技能槽。所有关卡均为 5 槽。
+/// 本局进关前选择的技能槽。第 4 关起 5 槽；第 1–3 关不带技能。
 /// 可以不满；完全不选时会提示确认。进关后 Remaining 为尚未使用的技能；Tab 使用会从 Remaining 里扣掉。
 /// </summary>
 public static class SkillLoadout
@@ -17,6 +17,8 @@ public static class SkillLoadout
 
     public static int GetMaxPicksForLevel(int levelId)
     {
+        if (levelId <= 3 || levelId == RoguelikeMap.EncounterLevelId)
+            return 0;
         return MaxPicksCap;
     }
 
@@ -32,6 +34,52 @@ public static class SkillLoadout
 
     public static bool IsFull => picks.Count >= MaxPicks;
 
+    public static bool IsSupplyEdit { get; private set; }
+
+    public static int SupplyLockedCount { get; private set; }
+
+    public static bool IsSupplySlotLocked(int slot)
+    {
+        return IsSupplyEdit && slot >= 0 && slot < SupplyLockedCount;
+    }
+
+    public static int GetSupplyAddedCost()
+    {
+        int n = 0;
+        for (int i = SupplyLockedCount; i < picks.Count; i++)
+            n += SkillCatalog.GetUseCost(picks[i]);
+        return n;
+    }
+
+    /// <summary>关内补给：用当前剩余槽打开选技能页，已有槽不能删。</summary>
+    public static void BeginSupplyEdit()
+    {
+        picks.Clear();
+        for (int i = 0; i < remaining.Count; i++)
+            picks.Add(remaining[i]);
+        SupplyLockedCount = remaining.Count;
+        IsSupplyEdit = true;
+    }
+
+    public static void CancelSupplyEdit()
+    {
+        IsSupplyEdit = false;
+        SupplyLockedCount = 0;
+        picks.Clear();
+        for (int i = 0; i < remaining.Count; i++)
+            picks.Add(remaining[i]);
+    }
+
+    public static void CommitSupplyEdit()
+    {
+        remaining.Clear();
+        for (int i = 0; i < picks.Count; i++)
+            remaining.Add(picks[i]);
+        IsSupplyEdit = false;
+        SupplyLockedCount = 0;
+        OnRemainingChanged?.Invoke();
+    }
+
     public static int GetSelectedCost()
     {
         int n = 0;
@@ -46,6 +94,14 @@ public static class SkillLoadout
         for (int i = 0; i < remaining.Count; i++)
             n += SkillCatalog.GetUseCost(remaining[i]);
         return n;
+    }
+
+    /// <summary>通关兑现：剩余技能折成金币后清空，HUD 归零。</summary>
+    public static void CashOutRemaining()
+    {
+        if (remaining.Count == 0) return;
+        remaining.Clear();
+        OnRemainingChanged?.Invoke();
     }
 
     public static void Clear()
@@ -64,7 +120,7 @@ public static class SkillLoadout
     public static void CommitForPlay()
     {
         remaining.Clear();
-        if (!EndlessMode.Active)
+        if (!EndlessMode.Active && MaxPicks > 0)
         {
             for (int i = 0; i < picks.Count; i++)
                 remaining.Add(picks[i]);
@@ -84,6 +140,7 @@ public static class SkillLoadout
     public static bool RemoveAt(int slot)
     {
         if (slot < 0 || slot >= picks.Count) return false;
+        if (IsSupplySlotLocked(slot)) return false;
         picks.RemoveAt(slot);
         return true;
     }
@@ -92,6 +149,17 @@ public static class SkillLoadout
     {
         if (remainingIndex < 0 || remainingIndex >= remaining.Count) return false;
         remaining.RemoveAt(remainingIndex);
+        OnRemainingChanged?.Invoke();
+        return true;
+    }
+
+    /// <summary>关内补给：把技能加进本局剩余槽（最多 5）。</summary>
+    public static bool TryAddRemaining(int skillIndex)
+    {
+        if (skillIndex < 0 || skillIndex >= SkillCatalog.Count) return false;
+        if (!SkillCatalog.IsOwned(skillIndex)) return false;
+        if (remaining.Count >= MaxPicksCap) return false;
+        remaining.Add(skillIndex);
         OnRemainingChanged?.Invoke();
         return true;
     }

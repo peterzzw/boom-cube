@@ -103,8 +103,8 @@ public class Chapter3CurveBackdrop : MonoBehaviour
         }
     }
 
-    /// <summary>第三章关卡，或无限模式（同用第三章曲线画布）。</summary>
-    static bool ShouldRun => ChapterUtil.IsChapter3 || EndlessMode.Active;
+    /// <summary>第三章关卡、先跟第三章同一套场景的第二章，或无限模式（同用 Quad3）。</summary>
+    static bool ShouldRun => ChapterUtil.UsesChapter3Scene || EndlessMode.Active;
 
     /// <summary>最近一次消除画出的曲线颜色（方块跟这条线同色）。</summary>
     public static Color LastStrokeColor
@@ -147,6 +147,13 @@ public class Chapter3CurveBackdrop : MonoBehaviour
         if (!instance.retractArmed) return;
         instance.retractArmed = false;
         instance.BeginRetract();
+    }
+
+    /// <summary>加载期间先分配 Quad3 画布，避免倒计时里 new Texture2D 卡一帧。</summary>
+    public static void PrewarmCanvas()
+    {
+        var fx = EnsureInstance();
+        fx.AllocCanvasBuffers();
     }
 
     void Activate()
@@ -521,6 +528,28 @@ public class Chapter3CurveBackdrop : MonoBehaviour
         canvas.Apply(false, false);
     }
 
+    void AllocCanvasBuffers()
+    {
+        if (canvas != null && canvas.width == TexW && canvas.height == TexH)
+            return;
+        if (canvas != null)
+        {
+            Destroy(canvas);
+            canvas = null;
+        }
+        canvas = new Texture2D(TexW, TexH, TextureFormat.RGBA32, false);
+        canvas.name = "Chapter3CurveCanvas";
+        canvas.wrapMode = TextureWrapMode.Clamp;
+        canvas.filterMode = FilterMode.Bilinear;
+        pixels = new Color32[TexW * TexH];
+        clearColor = new Color32(22, 24, 32, 255);
+        clearTemplate = new Color32[TexW * TexH];
+        for (int i = 0; i < clearTemplate.Length; i++)
+            clearTemplate[i] = clearColor;
+        ClearPixels();
+        Upload();
+    }
+
     bool EnsureQuadAndCanvas()
     {
         if (boundQuad == null || !boundQuad)
@@ -536,20 +565,7 @@ public class Chapter3CurveBackdrop : MonoBehaviour
         }
 
         if (canvas == null)
-        {
-            canvas = new Texture2D(TexW, TexH, TextureFormat.RGBA32, false);
-            canvas.name = "Chapter3CurveCanvas";
-            canvas.wrapMode = TextureWrapMode.Clamp;
-            canvas.filterMode = FilterMode.Bilinear;
-            pixels = new Color32[TexW * TexH];
-            // 深色底，不抢方块视觉
-            clearColor = new Color32(22, 24, 32, 255);
-            clearTemplate = new Color32[TexW * TexH];
-            for (int i = 0; i < clearTemplate.Length; i++)
-                clearTemplate[i] = clearColor;
-            ClearPixels();
-            Upload();
-        }
+            AllocCanvasBuffers();
 
         if (runtimeMat == null)
         {

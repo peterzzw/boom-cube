@@ -4,7 +4,7 @@ using UnityEngine;
 using UnityEngine.Rendering;
 
 /// <summary>
-/// 方块合并：下落件贴磁铁图；落地后同排同列吸过来重合再消除。
+/// 方块合并：下落件贴磁铁图；落地后同排、同列、同纵吸过来重合。
 /// </summary>
 public static class BlockMergeFace
 {
@@ -16,7 +16,7 @@ public static class BlockMergeFace
 
     static Sprite s_sprite;
 
-    /// <summary>本件已发动方块合并，落地后吸合同排同列。</summary>
+    /// <summary>本件已发动方块合并，落地后吸合同排同列同纵。</summary>
     public static bool Armed { get; private set; }
 
     public static void Arm(IList<GameObject> blocks)

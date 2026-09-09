@@ -24,16 +24,21 @@ public static class DemoGate
         return chapterIndex0 >= 0 && chapterIndex0 < OpenChapterCount;
     }
 
-    /// <summary>选关 UI 里第 4、5 章等：显示蒙层。</summary>
+    /// <summary>
+    /// 选关 UI 蒙层：第四章可进（原第二章玩法）；第五章未开放。
+    /// 第二章为肉鸽节点图，不再蒙层。
+    /// </summary>
     public static bool IsChapterComingSoon(int chapterIndex0)
     {
         if (!IsDemo) return false;
+        if (chapterIndex0 == ChapterUtil.UiChapter4Index) return false;
         return chapterIndex0 >= OpenChapterCount;
     }
 
     public static bool IsLevelInDemo(int levelId)
     {
         if (!IsDemo) return true;
+        if (levelId == RoguelikeMap.EncounterLevelId) return true;
         if (levelId < 1) return false;
         int ch = (levelId - 1) / ChapterUtil.LevelsPerChapter;
         int slot = (levelId - 1) % ChapterUtil.LevelsPerChapter;
@@ -78,6 +83,8 @@ public static class DemoGate
     /// <summary>通关页「下一关」：试玩里第 3/13/23 关之后的顺序关未开放则隐藏。</summary>
     public static bool ShouldShowVictoryNextButton(int currentLevelId)
     {
+        if (currentLevelId == RoguelikeMap.EncounterLevelId)
+            return false;
         int nextId = currentLevelId + 1;
         if (IsDemo && !IsLevelInDemo(nextId))
             return false;
@@ -89,6 +96,7 @@ public static class DemoGate
     /// </summary>
     public static bool CanEnterLevel(int levelId)
     {
+        if (levelId == RoguelikeMap.EncounterLevelId) return true;
         if (levelId < 1) return false;
         if (LevelConfigLoader.Instance != null && !LevelConfigLoader.Instance.HasLevel(levelId))
             return false;

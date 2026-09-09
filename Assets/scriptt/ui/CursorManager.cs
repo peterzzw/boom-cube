@@ -7,6 +7,10 @@ public class CursorManager : MonoBehaviour
     public GameObject panel;
     void Update()
     {
+        if (HouseSupplyUi.IsOpen)
+            return;
+        if (SkillUseOverlayUi.IsOpen)
+            return;
         // Tab键进入键盘导航模式
         if (Input.GetKeyDown(KeyCode.Tab))
         {

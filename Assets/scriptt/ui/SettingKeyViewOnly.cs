@@ -20,6 +20,7 @@ public static class SettingKeyViewOnly
             return;
 
         HideRebindHints(move);
+        HideResetButton(move);
         SwapToInfoIcon(move.button1);
         SwapToInfoIcon(move.button2);
         RestoreIconScale(move);
@@ -74,6 +75,58 @@ public static class SettingKeyViewOnly
         }
     }
 
+    static void HideResetButton(PanelMove move)
+    {
+        Transform root = move.panel != null ? move.panel : move.transform;
+        Button[] buttons = root.GetComponentsInChildren<Button>(true);
+        for (int i = 0; i < buttons.Length; i++)
+        {
+            Button btn = buttons[i];
+            if (btn == null)
+                continue;
+            if (move.button1 != null && btn.gameObject == move.button1)
+                continue;
+            if (move.button2 != null && btn.gameObject == move.button2)
+                continue;
+            if (IsResetButton(btn))
+                btn.gameObject.SetActive(false);
+        }
+    }
+
+    static bool IsResetButton(Button btn)
+    {
+        int n = btn.onClick.GetPersistentEventCount();
+        for (int i = 0; i < n; i++)
+        {
+            string method = btn.onClick.GetPersistentMethodName(i);
+            if (method == "clearCahce" || method == "AddScore")
+                return true;
+        }
+
+        string name = btn.gameObject.name ?? "";
+        if (name.IndexOf("reset", System.StringComparison.OrdinalIgnoreCase) >= 0
+            || name.IndexOf("cache", System.StringComparison.OrdinalIgnoreCase) >= 0
+            || name.Contains("重置"))
+            return true;
+
+        LocalizedText loc = btn.GetComponentInChildren<LocalizedText>(true);
+        if (loc != null && !string.IsNullOrEmpty(loc.localizationKey)
+            && loc.localizationKey.IndexOf("Reset", System.StringComparison.OrdinalIgnoreCase) >= 0)
+            return true;
+
+        TMP_Text tmp = btn.GetComponentInChildren<TMP_Text>(true);
+        if (tmp != null && !string.IsNullOrEmpty(tmp.text)
+            && (tmp.text.Contains("重置") || tmp.text.IndexOf("Reset", System.StringComparison.OrdinalIgnoreCase) >= 0))
+            return true;
+
+        Text uiText = btn.GetComponentInChildren<Text>(true);
+        if (uiText != null && !string.IsNullOrEmpty(uiText.text)
+            && (uiText.text.Contains("重置") || uiText.text.IndexOf("Reset", System.StringComparison.OrdinalIgnoreCase) >= 0))
+            return true;
+
+        return false;
+    }
+
     static void SwapToInfoIcon(GameObject button)
     {
         if (button == null)
@@ -87,6 +140,8 @@ public static class SettingKeyViewOnly
         {
             Image img = images[i];
             if (img == null || IsBuiltinUiSprite(img.sprite))
+                continue;
+            if (img.gameObject.name == "SettingsGearExpandHintBubble")
                 continue;
             img.sprite = info;
             img.color = Color.white;

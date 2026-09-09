@@ -7,11 +7,18 @@ using UnityEngine.Rendering;
 /// </summary>
 public static class BlockFaceDigit
 {
-    const string RootName = "FaceDigit";
+    public const string RootName = "FaceDigit";
     /// <summary>数字只用 TMP 默认/西文字体，避免中文 SDF atlas 不可读导致刷屏 NRE。</summary>
     const string IconResourcePath = "Endless/IndestructibleFace";
     const float SurfaceEpsilon = 0.02f;
+    const float SurfaceEpsilonOnGold = 0.07f;
     const float FaceSize = 0.55f;
+    const float DigitFaceSize = 0.74f;
+    const string GoldBadgeName = "GoldStackBadge";
+
+    /// <summary>金币叠数字：深可可底 + 金边圈，数字用浅金，和金币贴图、白字得分区分开。</summary>
+    static readonly Color GoldStackInk = new Color(1f, 0.93f, 0.55f, 1f);
+    static readonly Color GoldStackOutline = new Color(0.12f, 0.04f, 0.01f, 1f);
 
     static readonly string[] FaceNames = { "Z+", "Z-", "X+", "X-", "Y+" };
 
@@ -19,6 +26,7 @@ public static class BlockFaceDigit
     static Texture2D cachedIcon;
     static Material cachedIconMat;
     static Mesh quadMesh;
+    static Sprite goldStackBadge;
 
     public static void ApplyRandom(GameObject block)
     {
@@ -28,8 +36,18 @@ public static class BlockFaceDigit
 
     public static void ApplyDigit(GameObject block, int digit)
     {
+        ApplyDigit(block, digit, Color.white, 0f);
+    }
+
+    public static void ApplyDigit(GameObject block, int digit, Color ink)
+    {
+        ApplyDigit(block, digit, ink, 0f);
+    }
+
+    public static void ApplyDigit(GameObject block, int digit, Color ink, float glow)
+    {
         if (block == null) return;
-        digit = Mathf.Clamp(digit, 0, 9);
+        digit = Mathf.Clamp(digit, 0, 99);
 
         Cube cube = block.GetComponent<Cube>();
         if (cube != null)
@@ -38,15 +56,35 @@ public static class BlockFaceDigit
         Transform root = EnsureRoot(block.transform);
         if (root == null) return;
         root.gameObject.SetActive(true);
+        root.SetAsLastSibling();
 
+        bool goldStack = HasGoldUnderlay(block);
+        Color useInk = goldStack ? GoldStackInk : ink;
+        float useGlow = goldStack ? 0.18f : glow;
+        float eps = goldStack ? SurfaceEpsilonOnGold : SurfaceEpsilon;
         GetFaceLayout(block.transform, out Vector3 center, out Vector3 ext);
-        PlaceDigitFace(root, "Z+", digit, center + new Vector3(0f, 0f, ext.z + SurfaceEpsilon), Quaternion.LookRotation(Vector3.back));
-        PlaceDigitFace(root, "Z-", digit, center + new Vector3(0f, 0f, -ext.z - SurfaceEpsilon), Quaternion.LookRotation(Vector3.forward));
-        PlaceDigitFace(root, "X+", digit, center + new Vector3(ext.x + SurfaceEpsilon, 0f, 0f), Quaternion.LookRotation(Vector3.left));
-        PlaceDigitFace(root, "X-", digit, center + new Vector3(-ext.x - SurfaceEpsilon, 0f, 0f), Quaternion.LookRotation(Vector3.right));
-        // 顶面：TMP 朝 local -Z，LookRotation(下) 使字朝上
-        PlaceDigitFace(root, "Y+", digit, center + new Vector3(0f, ext.y + SurfaceEpsilon, 0f), Quaternion.LookRotation(Vector3.down));
+        PlaceDigitFace(root, "Z+", digit, useInk, useGlow, goldStack, center + new Vector3(0f, 0f, ext.z + eps), Quaternion.LookRotation(Vector3.back));
+        PlaceDigitFace(root, "Z-", digit, useInk, useGlow, goldStack, center + new Vector3(0f, 0f, -ext.z - eps), Quaternion.LookRotation(Vector3.forward));
+        PlaceDigitFace(root, "X+", digit, useInk, useGlow, goldStack, center + new Vector3(ext.x + eps, 0f, 0f), Quaternion.LookRotation(Vector3.left));
+        PlaceDigitFace(root, "X-", digit, useInk, useGlow, goldStack, center + new Vector3(-ext.x - eps, 0f, 0f), Quaternion.LookRotation(Vector3.right));
+        PlaceDigitFace(root, "Y+", digit, useInk, useGlow, goldStack, center + new Vector3(0f, ext.y + eps, 0f), Quaternion.LookRotation(Vector3.down));
         SetIconFacesActive(root, false);
+    }
+
+    /// <summary>金币贴完后把已有数字再盖回最上层（金币叠数字走圆牌样式）。</summary>
+    public static void RestackAboveGold(GameObject block)
+    {
+        if (block == null) return;
+        Cube cube = block.GetComponent<Cube>();
+        if (cube == null || cube.faceDigit < 0) return;
+        ApplyDigit(block, cube.faceDigit);
+    }
+
+    static bool HasGoldUnderlay(GameObject block)
+    {
+        if (block == null) return false;
+        if (GoldLaneRound.IsStamped(block)) return true;
+        return block.transform.Find(GoldLaneRound.FaceRootName) != null;
     }
 
     /// <summary>四面贴禁止符贴图，位置与数字一致。</summary>
@@ -82,7 +120,11 @@ public static class BlockFaceDigit
 
         Transform root = block.transform.Find(RootName);
         if (root != null)
+        {
+            SetDigitFacesActive(root, false);
+            SetIconFacesActive(root, false);
             root.gameObject.SetActive(false);
+        }
     }
 
     static void GetFaceLayout(Transform blockRoot, out Vector3 center, out Vector3 ext)
@@ -129,7 +171,15 @@ public static class BlockFaceDigit
         }
     }
 
-    static void PlaceDigitFace(Transform root, string faceName, int digit, Vector3 localPos, Quaternion localRot)
+    static void PlaceDigitFace(
+        Transform root,
+        string faceName,
+        int digit,
+        Color ink,
+        float glow,
+        bool goldBadge,
+        Vector3 localPos,
+        Quaternion localRot)
     {
         if (root == null) return;
 
@@ -158,7 +208,7 @@ public static class BlockFaceDigit
 
         face.localPosition = localPos;
         face.localRotation = localRot;
-        face.localScale = new Vector3(FaceSize, FaceSize, FaceSize);
+        face.localScale = new Vector3(DigitFaceSize, DigitFaceSize, DigitFaceSize);
 
         TMP_FontAsset font = ResolveDigitFont();
         if (font != null)
@@ -179,24 +229,187 @@ public static class BlockFaceDigit
         tmp.enableWordWrapping = false;
         tmp.richText = false;
         tmp.fontStyle = FontStyles.Bold;
-        tmp.fontSize = 8f;
+        tmp.fontSize = goldBadge
+            ? (digit >= 10 ? 5.8f : 8.6f)
+            : (digit >= 10 ? 6.8f : 10.4f);
         tmp.overflowMode = TextOverflowModes.Overflow;
         tmp.enableAutoSizing = false;
-        tmp.outlineWidth = 0f;
+        tmp.outlineWidth = goldBadge ? 0.22f : 0f;
+        tmp.outlineColor = GoldStackOutline;
         tmp.text = digit.ToString();
-        tmp.color = Color.white;
-        tmp.faceColor = Color.white;
+        Color inkLit = ink;
+        if (!goldBadge && glow > 0.01f)
+        {
+            float boost = 1f + 0.55f * Mathf.Clamp01(glow);
+            inkLit = new Color(
+                Mathf.Min(ink.r * boost, 1.8f),
+                Mathf.Min(ink.g * boost, 1.8f),
+                Mathf.Min(ink.b * boost, 1.8f),
+                1f);
+        }
+        tmp.color = inkLit;
+        tmp.faceColor = inkLit;
         if (tmp.renderer != null)
         {
-            tmp.renderer.sortingOrder = 20;
-            // 黑身方块上数字保持纯白
+            tmp.renderer.sortingOrder = 130;
             var mat = tmp.fontMaterial;
             if (mat != null)
             {
                 if (mat.HasProperty(ShaderUtilities.ID_FaceColor))
-                    mat.SetColor(ShaderUtilities.ID_FaceColor, Color.white);
+                    mat.SetColor(ShaderUtilities.ID_FaceColor, inkLit);
+                ApplyDigitGlow(mat, goldBadge ? 0f : glow, inkLit);
+                ApplyDigitOutline(mat, goldBadge);
             }
         }
+
+        PlaceGoldStackBadge(face, goldBadge);
+    }
+
+    static void PlaceGoldStackBadge(Transform face, bool on)
+    {
+        if (face == null) return;
+        Transform badge = face.Find(GoldBadgeName);
+        if (!on)
+        {
+            if (badge != null)
+                badge.gameObject.SetActive(false);
+            return;
+        }
+
+        Sprite sprite = GetGoldStackBadgeSprite();
+        if (sprite == null) return;
+
+        SpriteRenderer sr;
+        if (badge == null)
+        {
+            var go = new GameObject(GoldBadgeName);
+            badge = go.transform;
+            badge.SetParent(face, false);
+            sr = go.AddComponent<SpriteRenderer>();
+        }
+        else
+        {
+            sr = badge.GetComponent<SpriteRenderer>();
+            if (sr == null)
+                sr = badge.gameObject.AddComponent<SpriteRenderer>();
+            badge.gameObject.SetActive(true);
+        }
+
+        badge.localPosition = new Vector3(0f, 0f, -0.012f);
+        badge.localRotation = Quaternion.identity;
+        badge.localScale = Vector3.one * 0.94f;
+        sr.sprite = sprite;
+        sr.color = Color.white;
+        sr.drawMode = SpriteDrawMode.Simple;
+        sr.sortingOrder = 124;
+        sr.shadowCastingMode = ShadowCastingMode.Off;
+        sr.receiveShadows = false;
+        badge.SetAsFirstSibling();
+    }
+
+    static Sprite GetGoldStackBadgeSprite()
+    {
+        if (goldStackBadge != null)
+            return goldStackBadge;
+
+        const int size = 128;
+        var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+        tex.wrapMode = TextureWrapMode.Clamp;
+        tex.filterMode = FilterMode.Bilinear;
+        tex.name = "GoldStackDigitBadgeTex";
+
+        float cx = (size - 1) * 0.5f;
+        float rOuter = size * 0.49f;
+        float rRingIn = size * 0.40f;
+        float rFill = size * 0.38f;
+        var px = new Color32[size * size];
+        for (int y = 0; y < size; y++)
+        {
+            for (int x = 0; x < size; x++)
+            {
+                float dx = x - cx;
+                float dy = y - cx;
+                float d = Mathf.Sqrt(dx * dx + dy * dy);
+                Color c = Color.clear;
+                if (d <= rOuter + 0.8f)
+                {
+                    float edge = Mathf.Clamp01((rOuter + 0.8f - d) / 1.6f);
+                    if (d >= rRingIn)
+                    {
+                        float hi = Mathf.Clamp01((-dx + dy) / (size * 0.9f) * 0.5f + 0.5f);
+                        Color ring = Color.Lerp(
+                            new Color(0.72f, 0.38f, 0.04f, 1f),
+                            new Color(1f, 0.86f, 0.32f, 1f),
+                            hi);
+                        ring = Color.Lerp(ring, new Color(1f, 0.95f, 0.7f, 1f), Mathf.Clamp01(hi - 0.55f) * 1.4f);
+                        c = ring;
+                        c.a = edge;
+                    }
+                    else if (d <= rFill)
+                    {
+                        float n = Mathf.Clamp01(d / rFill);
+                        c = Color.Lerp(
+                            new Color(0.42f, 0.16f, 0.04f, 1f),
+                            new Color(0.14f, 0.05f, 0.02f, 1f),
+                            n);
+                    }
+                    else
+                    {
+                        c = new Color(1f, 0.78f, 0.18f, 1f);
+                    }
+                }
+                px[y * size + x] = c;
+            }
+        }
+
+        tex.SetPixels32(px);
+        tex.Apply(false, true);
+        goldStackBadge = Sprite.Create(tex, new Rect(0f, 0f, size, size), new Vector2(0.5f, 0.5f), size);
+        goldStackBadge.name = "GoldStackDigitBadge";
+        return goldStackBadge;
+    }
+
+    static void ApplyDigitOutline(Material mat, bool goldBadge)
+    {
+        if (mat == null) return;
+        if (goldBadge)
+        {
+            mat.EnableKeyword("OUTLINE_ON");
+            if (mat.HasProperty(ShaderUtilities.ID_OutlineColor))
+                mat.SetColor(ShaderUtilities.ID_OutlineColor, GoldStackOutline);
+            if (mat.HasProperty(ShaderUtilities.ID_OutlineWidth))
+                mat.SetFloat(ShaderUtilities.ID_OutlineWidth, 0.22f);
+        }
+        else
+        {
+            mat.DisableKeyword("OUTLINE_ON");
+            if (mat.HasProperty(ShaderUtilities.ID_OutlineWidth))
+                mat.SetFloat(ShaderUtilities.ID_OutlineWidth, 0f);
+        }
+    }
+
+    static void ApplyDigitGlow(Material mat, float glow, Color face)
+    {
+        if (mat == null) return;
+        bool on = glow > 0.01f;
+        if (on)
+            mat.EnableKeyword("GLOW_ON");
+        else
+            mat.DisableKeyword("GLOW_ON");
+
+        if (mat.HasProperty(ShaderUtilities.ID_GlowColor))
+        {
+            Color g = on
+                ? new Color(face.r, face.g, face.b, Mathf.Clamp01(0.45f + glow * 0.4f))
+                : new Color(0f, 0f, 0f, 0f);
+            mat.SetColor(ShaderUtilities.ID_GlowColor, g);
+        }
+        if (mat.HasProperty(ShaderUtilities.ID_GlowPower))
+            mat.SetFloat(ShaderUtilities.ID_GlowPower, on ? Mathf.Lerp(0.5f, 0.95f, Mathf.Clamp01(glow)) : 0f);
+        if (mat.HasProperty(ShaderUtilities.ID_GlowOuter))
+            mat.SetFloat(ShaderUtilities.ID_GlowOuter, on ? 0.42f : 0f);
+        if (mat.HasProperty(ShaderUtilities.ID_GlowOffset))
+            mat.SetFloat(ShaderUtilities.ID_GlowOffset, on ? 0.18f : 0f);
     }
 
     static void PlaceIconFace(Transform root, string faceName, Vector3 localPos, Quaternion localRot)

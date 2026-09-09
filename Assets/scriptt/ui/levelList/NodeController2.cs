@@ -45,7 +45,7 @@ public class NodeController2 : MonoBehaviour
     {
         EndlessMode.End();
         Debug.Log("点击了按钮 index = " + index);
-        int nums = (chapterIndex - 1) * ChapterUtil.LevelsPerChapter + index;
+        int nums = ChapterUtil.LevelIdOf(chapterIndex - 1, index) - 1;
         // 未解锁关不可进
         if (nums > this.index)
             return;
@@ -134,7 +134,7 @@ public class NodeController2 : MonoBehaviour
             TMP_Text tmp3 = yes2.GetComponentInChildren<TMP_Text>();
             tmp3.text =  chapterIndex+"-"+(1 + i);
            
-           int nums = (chapterIndex - 1) * ChapterUtil.LevelsPerChapter + i;
+           int nums = ChapterUtil.LevelIdOf(chapterIndex - 1, i) - 1;
             if (nums < index)
             {
                 yes.gameObject.SetActive(true);
@@ -162,17 +162,18 @@ public class NodeController2 : MonoBehaviour
     public void SetIndex()
     {
         int unlockedLevel = SaveManager.GetMaxUnlockedLevel();
-        // 第 2 / 3 章至少开放第 1 关（进度比较值 = (chapter-1)*10）
-        if (chapterIndex >= 2)
+        int uiChapter0 = chapterIndex - 1;
+        // 第 3 / 4 章至少开放第 1 关（第四章映射到原第二章 21）
+        if (chapterIndex >= 3)
         {
-            int chapterFirstProgress = (chapterIndex - 1) * ChapterUtil.LevelsPerChapter;
+            int chapterFirstProgress = ChapterUtil.LevelIdOf(uiChapter0, 0) - 1;
             if (unlockedLevel < chapterFirstProgress)
                 unlockedLevel = chapterFirstProgress;
         }
-        // 第二章额外开放第 2 关（levelId=12 → progress index 11）
-        if (chapterIndex == 2)
+        // 第四章（原第二章玩法）额外开放第 2 关
+        if (uiChapter0 == ChapterUtil.UiChapter4Index)
         {
-            int chapterSecondProgress = (chapterIndex - 1) * ChapterUtil.LevelsPerChapter + 1;
+            int chapterSecondProgress = ChapterUtil.LevelIdOf(uiChapter0, 1) - 1;
             if (unlockedLevel < chapterSecondProgress)
                 unlockedLevel = chapterSecondProgress;
         }

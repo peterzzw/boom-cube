@@ -1,0 +1,930 @@
+using System;
+using System.Collections.Generic;
+using DG.Tweening;
+using UnityEngine;
+using UnityEngine.UI;
+
+/// <summary>
+/// 第六关房子补给。弹窗挂在和左上角分数同一块 Canvas 上，
+/// 只有窗口真正显示时才拦住操作，避免“没窗却卡住”。
+/// </summary>
+public class HouseSupplyUi : MonoBehaviour
+{
+    public static HouseSupplyUi Instance { get; private set; }
+
+    public static bool IsOpen => Instance != null && Instance.sessionOpen;
+
+    const float CardW = 520f;
+    const float CardH = 372f;
+    const float PopGrowDuration = 0.5f;
+    const float IconFlyDuration = 0.5f;
+    const float IconShakeDuration = 0.2f;
+    const float IconRestSize = 96f;
+    const float ShopW = 640f;
+    const float ShopH = 560f;
+
+    static readonly Color Dim = new Color(0.01f, 0.02f, 0.04f, 0.68f);
+    static readonly Color CardFill = new Color(0.055f, 0.094f, 0.149f, 0.96f);
+    static readonly Color Ink = new Color(0.94f, 0.97f, 1f, 1f);
+    static readonly Color Muted = new Color(0.75f, 0.84f, 0.92f, 0.82f);
+    static readonly Color ConfirmFill = new Color(1f, 0.902f, 0.290f, 1f);
+    static readonly Color ConfirmInk = new Color(0.086f, 0.071f, 0f, 1f);
+    static readonly Color GhostFill = new Color(0.05f, 0.09f, 0.16f, 0.9f);
+    static readonly Color GhostLine = new Color(1f, 1f, 1f, 0.22f);
+    static readonly Color Accent = new Color(1f, 0.902f, 0.29f, 1f);
+    static readonly Color HintFill = new Color(1f, 1f, 1f, 0.045f);
+    static readonly Color BadgeFill = new Color(0.03f, 0.06f, 0.12f, 0.95f);
+    static readonly Color SuccessFill = new Color(0.08f, 0.48f, 0.26f, 0.94f);
+    static readonly Color SuccessInk = new Color(0.55f, 1f, 0.68f, 1f);
+    static readonly Color SuccessBorder = new Color(0.78f, 1f, 0.86f, 1f);
+    static readonly Color SuccessGlow = new Color(0.42f, 1f, 0.62f, 0.55f);
+    static readonly Color DeniedFill = new Color(0.62f, 0.12f, 0.14f, 0.94f);
+    static readonly Color DeniedInk = new Color(1f, 0.78f, 0.78f, 1f);
+    static readonly Color DeniedBorder = new Color(1f, 0.62f, 0.64f, 1f);
+    static readonly Color DeniedGlow = new Color(1f, 0.28f, 0.32f, 0.48f);
+
+    GameObject root;
+    GameObject offerGo;
+    Image dimImg;
+    GameObject shopGo;
+    Transform shopList;
+    Text offerEyebrow;
+    Text offerTitle;
+    Text offerBody;
+    Text offerYes;
+    Text offerNo;
+    Text shopTitle;
+    Text shopGold;
+    Text shopHint;
+    Text toastLabel;
+    GameObject toastGo;
+    GameObject successGo;
+    CanvasGroup successGroup;
+    Image successBg;
+    Image successFrame;
+    Image successHalo;
+    Text successLabel;
+    Tween successTween;
+    Sequence flySeq;
+    RectTransform flyIconRt;
+    Vector3 pendingFlyWorld;
+    bool queued;
+    bool sessionOpen;
+    static Sprite whiteSprite;
+    static Sprite round22;
+    static Sprite round12;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+    static void Boot()
+    {
+        if (Instance != null) return;
+        var go = new GameObject(nameof(HouseSupplyUi));
+        DontDestroyOnLoad(go);
+        go.AddComponent<HouseSupplyUi>();
+    }
+
+    void Awake()
+    {
+        if (Instance != null && Instance != this)
+        {
+            Destroy(gameObject);
+            return;
+        }
+        Instance = this;
+    }
+
+    void OnDestroy()
+    {
+        if (Instance == this) Instance = null;
+    }
+
+    public static void NotifyCleared(IList<GameObject> blocks, int gained = 0)
+    {
+        try
+        {
+            HouseSupplyUi ui = Ensure();
+            if (ui != null)
+                ui.NotifyClearedInternal(blocks, gained);
+        }
+        catch (Exception e)
+        {
+            Debug.LogException(e);
+        }
+    }
+
+    public static void CancelForVictory()
+    {
+        HouseSupplyUi ui = Instance;
+        if (ui == null) return;
+        ui.CancelQueuedInternal();
+    }
+
+    static HouseSupplyUi Ensure()
+    {
+        if (Instance != null) return Instance;
+        Boot();
+        return Instance;
+    }
+
+    void NotifyClearedInternal(IList<GameObject> blocks, int gained)
+    {
+        if (queued || IsOpen) return;
+        if (Score2Manager.WouldReachGoal(gained)) return;
+        if (blocks == null) return;
+        bool hit = false;
+        for (int i = 0; i < blocks.Count; i++)
+        {
+            if (!HouseSupplyPad.IsStamped(blocks[i])) continue;
+            pendingFlyWorld = HouseSupplyPad.HudFlyWorld(blocks[i]);
+            hit = true;
+            break;
+        }
+        if (!hit) return;
+        HouseSupplyPad.ConsumeStamped(blocks);
+        queued = true;
+        CancelInvoke(nameof(WaitFliesThenShow));
+        CancelInvoke(nameof(ShowOffer));
+        Invoke(nameof(WaitFliesThenShow), 0.25f);
+    }
+
+    void CancelQueuedInternal()
+    {
+        queued = false;
+        CancelInvoke(nameof(WaitFliesThenShow));
+        CancelInvoke(nameof(ShowOffer));
+        KillFlyIcon();
+        if (sessionOpen)
+            CloseAll();
+    }
+
+    void WaitFliesThenShow()
+    {
+        bool goldDone = false;
+        bool scoreDone = false;
+        void tryShow()
+        {
+            if (!goldDone || !scoreDone) return;
+            PlayHouseArriveThenOffer();
+        }
+        GoldCoinBurstFx.WaitUntilIdle(() => { goldDone = true; tryShow(); });
+        ScoreNumberBurstFx.WaitUntilIdle(() => { scoreDone = true; tryShow(); });
+    }
+
+    void Update()
+    {
+        if (!IsOpen) return;
+        UnityEngine.Cursor.visible = true;
+        UnityEngine.Cursor.lockState = CursorLockMode.None;
+        if (flyIconRt != null && flyIconRt.gameObject.activeSelf)
+            return;
+        bool shopOn = shopGo != null && shopGo.activeSelf;
+        if (shopOn)
+        {
+            if (Input.GetKeyDown(KeyCode.Escape) || Input.GetKeyDown(KeyCode.N))
+                CloseAll();
+            return;
+        }
+        if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter)
+            || Input.GetKeyDown(KeyCode.Y))
+            OnYes();
+        else if (Input.GetKeyDown(KeyCode.Escape) || Input.GetKeyDown(KeyCode.N))
+            OnNo();
+    }
+
+    void PlayHouseArriveThenOffer()
+    {
+        if (Score2Manager.WouldReachGoal(0))
+        {
+            CancelQueuedInternal();
+            return;
+        }
+        queued = false;
+        sessionOpen = true;
+        CancelInvoke(nameof(WaitFliesThenShow));
+        CancelInvoke(nameof(ShowOffer));
+        if (!EnsureUi())
+        {
+            ShowOffer();
+            return;
+        }
+        if (flyIconRt == null)
+        {
+            ShowOffer();
+            return;
+        }
+
+        Sprite house = HouseSupplyPad.GetHouseSprite();
+        Image img = flyIconRt.GetComponent<Image>();
+        if (house != null && img != null)
+        {
+            img.sprite = house;
+            img.preserveAspect = true;
+            img.color = Color.white;
+        }
+
+        flyIconRt.DOKill();
+        if (flySeq != null && flySeq.IsActive())
+            flySeq.Kill();
+        flyIconRt.gameObject.SetActive(true);
+        flyIconRt.SetAsLastSibling();
+        flyIconRt.anchoredPosition = WorldToHudLocal(pendingFlyWorld);
+        flyIconRt.localRotation = Quaternion.identity;
+        flyIconRt.localScale = new Vector3(2f, 2f, 1f);
+
+        Vector2 center = HudCenterLocal();
+        HouseSupplySfx.PlayFly();
+        flySeq = DOTween.Sequence().SetUpdate(true).SetTarget(flyIconRt);
+        flySeq.Append(flyIconRt.DOAnchorPos(center, IconFlyDuration).SetEase(Ease.OutCubic));
+        flySeq.Join(flyIconRt.DOScale(1f, IconFlyDuration).SetEase(Ease.OutCubic));
+        flySeq.InsertCallback(IconFlyDuration, () => HouseSupplySfx.PlaySpark());
+        flySeq.Append(flyIconRt.DOPunchRotation(new Vector3(0f, 0f, 16f), IconShakeDuration, 10, 0.7f));
+        flySeq.Join(flyIconRt.DOPunchScale(Vector3.one * 0.16f, IconShakeDuration, 8, 0.55f));
+        flySeq.OnComplete(() =>
+        {
+            flySeq = null;
+            if (flyIconRt != null)
+                flyIconRt.gameObject.SetActive(false);
+            ShowOffer();
+        });
+        UnityEngine.Cursor.visible = true;
+    }
+
+    Vector2 WorldToHudLocal(Vector3 world)
+    {
+        RectTransform parent = flyIconRt != null ? flyIconRt.parent as RectTransform : null;
+        if (parent == null)
+            return Vector2.zero;
+        Camera worldCam = Camera.main;
+        Vector3 screen = worldCam != null
+            ? worldCam.WorldToScreenPoint(world)
+            : new Vector3(Screen.width * 0.5f, Screen.height * 0.5f, 0.1f);
+        if (screen.z < 0f)
+            screen.z = 0.1f;
+        RectTransformUtility.ScreenPointToLocalPointInRectangle(parent, screen, HudUiCamera(parent), out Vector2 local);
+        return local;
+    }
+
+    Vector2 HudCenterLocal()
+    {
+        RectTransform parent = flyIconRt != null ? flyIconRt.parent as RectTransform : null;
+        if (parent == null)
+            return Vector2.zero;
+        Vector2 screen = new Vector2(Screen.width * 0.5f, Screen.height * 0.5f);
+        RectTransformUtility.ScreenPointToLocalPointInRectangle(parent, screen, HudUiCamera(parent), out Vector2 local);
+        return local;
+    }
+
+    static Camera HudUiCamera(RectTransform parent)
+    {
+        Canvas canvas = parent != null ? parent.GetComponentInParent<Canvas>() : null;
+        if (canvas == null || canvas.renderMode == RenderMode.ScreenSpaceOverlay)
+            return null;
+        return canvas.worldCamera != null ? canvas.worldCamera : Camera.main;
+    }
+
+    void ShowOffer()
+    {
+        if (Score2Manager.WouldReachGoal(0))
+        {
+            CancelQueuedInternal();
+            return;
+        }
+        queued = false;
+        sessionOpen = true;
+        CancelInvoke(nameof(ShowOffer));
+        CancelInvoke(nameof(WaitFliesThenShow));
+        if (!EnsureUi())
+        {
+            Debug.LogWarning("[HouseSupplyUi] 找不到游戏 Canvas，无法弹出技能补给");
+            return;
+        }
+        RefreshTexts();
+        if (shopGo != null) shopGo.SetActive(false);
+        if (offerGo != null) offerGo.SetActive(true);
+        root.SetActive(true);
+        root.transform.SetAsLastSibling();
+        if (flyIconRt != null)
+            flyIconRt.SetAsLastSibling();
+        PlayOfferPopIn();
+        UnityEngine.Cursor.visible = true;
+    }
+
+    void PlayOfferPopIn()
+    {
+        if (offerGo == null) return;
+        Transform card = offerGo.transform;
+        DOTween.Kill(card);
+        card.localScale = new Vector3(0.08f, 0.08f, 1f);
+        card.DOScale(1f, PopGrowDuration).SetEase(Ease.OutCubic).SetUpdate(true).SetTarget(card);
+        if (dimImg != null)
+        {
+            DOTween.Kill(dimImg);
+            Color c = Dim;
+            c.a = 0f;
+            dimImg.color = c;
+            dimImg.DOFade(Dim.a, PopGrowDuration).SetEase(Ease.OutQuad).SetUpdate(true);
+        }
+        HouseSupplySfx.PlayPop();
+    }
+
+    void ShowShop()
+    {
+        if (!EnsureUi()) return;
+        RebuildShop();
+        RefreshTexts();
+        if (offerGo != null) offerGo.SetActive(false);
+        if (shopGo != null) shopGo.SetActive(true);
+        root.SetActive(true);
+    }
+
+    void OnYes()
+    {
+        if (SkillLoadout.RemainingCount >= SkillLoadout.MaxPicksCap)
+        {
+            ShowSlotsFull();
+            return;
+        }
+        if (root != null)
+            root.SetActive(false);
+        UiButtonClickSfx.PlayClick();
+        SkillPickPageUi.ShowSupply(CloseAll, CloseAll);
+    }
+
+    void OnNo()
+    {
+        UiButtonClickSfx.PlayClick();
+        CloseAll();
+    }
+
+    void TryBuy(int skill)
+    {
+        if (SkillLoadout.RemainingCount >= SkillLoadout.MaxPicksCap)
+        {
+            ShowSlotsFull();
+            return;
+        }
+        int cost = SkillCatalog.GetUseCost(skill);
+        if (!GoldWallet.TrySpend(cost))
+        {
+            Ping(Loc("HouseSupply_NoGold", "金币不足"));
+            return;
+        }
+        if (!SkillLoadout.TryAddRemaining(skill))
+        {
+            GoldWallet.Add(cost);
+            ShowSlotsFull();
+            return;
+        }
+        SkillSupplySfx.PlayUpgrade();
+        ShowBuySuccess();
+        CloseAll();
+    }
+
+    void CloseAll()
+    {
+        queued = false;
+        sessionOpen = false;
+        CancelInvoke(nameof(WaitFliesThenShow));
+        CancelInvoke(nameof(ShowOffer));
+        KillFlyIcon();
+        if (root != null)
+            root.SetActive(false);
+        if (shopGo != null)
+            shopGo.SetActive(false);
+        if (offerGo != null)
+        {
+            DOTween.Kill(offerGo.transform);
+            offerGo.transform.localScale = Vector3.one;
+            offerGo.SetActive(false);
+        }
+        if (dimImg != null)
+            DOTween.Kill(dimImg);
+        SkillPickPageUi.Hide();
+        if (SkillLoadout.IsSupplyEdit)
+            SkillLoadout.CancelSupplyEdit();
+    }
+
+    void Ping(string msg, bool denied = false)
+    {
+        if (denied)
+            SkillSupplySfx.PlayDenied();
+        UiButtonClickSfx.SuppressClick();
+        if (toastLabel == null || toastGo == null) return;
+        toastLabel.text = msg;
+        toastGo.SetActive(true);
+        CancelInvoke(nameof(HideToast));
+        Invoke(nameof(HideToast), 1.4f);
+    }
+
+    void HideToast()
+    {
+        if (toastGo != null)
+            toastGo.SetActive(false);
+    }
+
+    bool EnsureUi()
+    {
+        Transform parent = LevelScorePanel.HudCanvasRoot();
+        if (parent == null && LevelScorePanel.Instance != null)
+            parent = LevelScorePanel.Instance.transform.parent;
+        if (parent == null) return false;
+
+        if (root != null)
+        {
+            if (root.transform.parent != parent)
+                root.transform.SetParent(parent, false);
+            if (successGo == null)
+                BuildSuccessToast(parent);
+            else if (successGo.transform.parent != parent)
+                successGo.transform.SetParent(parent, false);
+            if (flyIconRt == null)
+                BuildFlyIcon(parent);
+            else if (flyIconRt.parent != parent)
+                flyIconRt.SetParent(parent, false);
+            return true;
+        }
+
+        root = new GameObject("HouseSupplyOverlay", typeof(RectTransform));
+        root.transform.SetParent(parent, false);
+        Stretch(root.GetComponent<RectTransform>());
+        root.transform.SetAsLastSibling();
+
+        dimImg = Img(root.transform, "Dim", Dim, true);
+        Stretch(dimImg.rectTransform);
+
+        BuildOfferCard(root.transform);
+
+        shopGo = Card(root.transform, "Shop", ShopW, ShopH);
+        shopTitle = Label(shopGo.transform, "Title", 26, Ink, FontStyle.Bold, TextAnchor.MiddleCenter);
+        Place(shopTitle.rectTransform, 0.5f, 1f, 0.5f, 1f, 0f, -22f, 560f, 36f);
+        shopGold = Label(shopGo.transform, "Gold", 20, ConfirmFill, FontStyle.Bold, TextAnchor.MiddleRight);
+        Place(shopGold.rectTransform, 1f, 1f, 1f, 1f, -24f, -22f, 180f, 32f);
+        shopHint = Label(shopGo.transform, "Hint", 16, Muted, FontStyle.Normal, TextAnchor.MiddleCenter);
+        Place(shopHint.rectTransform, 0.5f, 1f, 0.5f, 1f, 0f, -58f, 580f, 28f);
+        var listGo = new GameObject("List", typeof(RectTransform));
+        listGo.transform.SetParent(shopGo.transform, false);
+        shopList = listGo.transform;
+        Place(listGo.GetComponent<RectTransform>(), 0.5f, 1f, 0.5f, 1f, 0f, -92f, 580f, 380f);
+        Btn(shopGo.transform, "Close", GhostFill, Ink, 0f, () =>
+        {
+            UiButtonClickSfx.PlayClick();
+            CloseAll();
+        });
+        shopGo.SetActive(false);
+
+        toastGo = new GameObject("Toast", typeof(RectTransform));
+        toastGo.transform.SetParent(root.transform, false);
+        Place(toastGo.GetComponent<RectTransform>(), 0.5f, 0.5f, 0.5f, 0.5f, 0f, 200f, 640f, 48f);
+        toastLabel = Label(toastGo.transform, "T", 22, ConfirmFill, FontStyle.Bold, TextAnchor.MiddleCenter);
+        Stretch(toastLabel.rectTransform);
+        toastGo.SetActive(false);
+
+        BuildSuccessToast(parent);
+        BuildFlyIcon(parent);
+
+        root.SetActive(false);
+        return true;
+    }
+
+    void BuildFlyIcon(Transform parent)
+    {
+        if (flyIconRt != null) return;
+        var go = new GameObject("HouseSupplyFlyIcon", typeof(RectTransform), typeof(Canvas), typeof(Image));
+        go.transform.SetParent(parent, false);
+        flyIconRt = go.GetComponent<RectTransform>();
+        Place(flyIconRt, 0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, IconRestSize, IconRestSize);
+        var overlay = go.GetComponent<Canvas>();
+        overlay.overrideSorting = true;
+        overlay.sortingOrder = 5910;
+        var img = go.GetComponent<Image>();
+        img.raycastTarget = false;
+        img.preserveAspect = true;
+        img.color = Color.white;
+        Sprite house = HouseSupplyPad.GetHouseSprite();
+        if (house != null)
+        {
+            img.sprite = house;
+            img.type = Image.Type.Simple;
+        }
+        go.SetActive(false);
+    }
+
+    void KillFlyIcon()
+    {
+        if (flySeq != null && flySeq.IsActive())
+        {
+            flySeq.Kill();
+            flySeq = null;
+        }
+        if (flyIconRt != null)
+        {
+            flyIconRt.DOKill();
+            flyIconRt.gameObject.SetActive(false);
+        }
+    }
+
+    void BuildSuccessToast(Transform parent)
+    {
+        if (successGo != null && successFrame == null)
+        {
+            Destroy(successGo);
+            successGo = null;
+            successGroup = null;
+            successBg = null;
+            successLabel = null;
+            successHalo = null;
+        }
+        if (successGo != null) return;
+        successGo = new GameObject("HouseSupplySuccess", typeof(RectTransform), typeof(CanvasGroup), typeof(Canvas));
+        successGo.transform.SetParent(parent, false);
+        Place(successGo.GetComponent<RectTransform>(), 0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, 528f, 72f);
+        successGroup = successGo.GetComponent<CanvasGroup>();
+        successGroup.blocksRaycasts = false;
+        successGroup.interactable = false;
+        var overlay = successGo.GetComponent<Canvas>();
+        overlay.overrideSorting = true;
+        overlay.sortingOrder = 5900;
+
+        successHalo = Img(successGo.transform, "Halo", SuccessGlow, false);
+        PaintSliced(successHalo, Round12(), SuccessGlow);
+        StretchOut(successHalo.rectTransform, 6f);
+
+        successFrame = Img(successGo.transform, "Frame", SuccessBorder, false);
+        PaintSliced(successFrame, Round12(), SuccessBorder);
+        Stretch(successFrame.rectTransform);
+
+        successBg = Img(successGo.transform, "Bg", SuccessFill, false);
+        PaintSliced(successBg, Round12(), SuccessFill);
+        StretchPad(successBg.rectTransform, 3f);
+
+        successLabel = Label(successGo.transform, "T", 24, SuccessInk, FontStyle.Bold, TextAnchor.MiddleCenter);
+        StretchPad(successLabel.rectTransform, 6f);
+        successGo.SetActive(false);
+    }
+
+    public static void ShowBuySuccess()
+    {
+        HouseSupplyUi ui = Ensure();
+        if (ui != null)
+            ui.ShowHudToast(Loc("HouseSupply_BuyOk", "购买成功"), SuccessInk, denied: false);
+    }
+
+    public static void ShowSlotsFull()
+    {
+        HouseSupplyUi ui = Ensure();
+        if (ui != null)
+            ui.ShowHudToast(
+                Loc("HouseSupply_SlotsFull", "技能槽已满，先将已有技能使用"),
+                DeniedInk, denied: true);
+    }
+
+    void ShowHudToast(string msg, Color ink, bool denied)
+    {
+        if (!EnsureUi() || successGo == null || successGroup == null) return;
+        UiButtonClickSfx.SuppressClick();
+        if (denied)
+            SkillSupplySfx.PlayDenied();
+        PaintToastChrome(denied);
+        if (successLabel != null)
+        {
+            successLabel.color = ink;
+            successLabel.text = msg;
+        }
+        successGo.SetActive(true);
+        successGo.transform.SetAsLastSibling();
+        if (successTween != null && successTween.IsActive())
+            successTween.Kill();
+        successGo.transform.DOKill();
+        successGo.transform.localScale = new Vector3(0.92f, 0.92f, 1f);
+        successGo.transform.DOScale(1f, 0.16f).SetEase(Ease.OutBack).SetUpdate(true);
+        successGroup.alpha = 1f;
+        successTween = DOTween.Sequence().SetUpdate(true)
+            .AppendInterval(1f)
+            .Append(successGroup.DOFade(0f, 0.5f).SetEase(Ease.OutQuad))
+            .OnComplete(() =>
+            {
+                if (successGo != null)
+                    successGo.SetActive(false);
+                if (successGroup != null)
+                    successGroup.alpha = 1f;
+                if (successGo != null)
+                    successGo.transform.localScale = Vector3.one;
+            });
+    }
+
+    void PaintToastChrome(bool denied)
+    {
+        Color fill = denied ? DeniedFill : SuccessFill;
+        Color frame = denied ? DeniedBorder : SuccessBorder;
+        Color halo = denied ? DeniedGlow : SuccessGlow;
+        if (successHalo != null)
+            PaintSliced(successHalo, Round12(), halo);
+        if (successFrame != null)
+            PaintSliced(successFrame, Round12(), frame);
+        if (successBg != null)
+            PaintSliced(successBg, Round12(), fill);
+    }
+
+    void RebuildShop()
+    {
+        if (shopList == null) return;
+        for (int i = shopList.childCount - 1; i >= 0; i--)
+            Destroy(shopList.GetChild(i).gameObject);
+        int row = 0;
+        for (int i = 0; i < SkillCatalog.UnlockedCount; i++)
+        {
+            if (!SkillCatalog.IsOwned(i)) continue;
+            int skill = i;
+            var go = new GameObject("S" + i, typeof(RectTransform), typeof(Image), typeof(Button));
+            go.transform.SetParent(shopList, false);
+            Place(go.GetComponent<RectTransform>(), 0.5f, 1f, 0.5f, 1f, 0f, -8f - row * 58f, 560f, 52f);
+            var img = go.GetComponent<Image>();
+            img.sprite = White();
+            img.color = GhostFill;
+            img.raycastTarget = true;
+            var btn = go.GetComponent<Button>();
+            btn.targetGraphic = img;
+            btn.transition = Selectable.Transition.None;
+            btn.onClick.AddListener(() => TryBuy(skill));
+            var name = Label(go.transform, "N", 20, Ink, FontStyle.Bold, TextAnchor.MiddleLeft);
+            Place(name.rectTransform, 0f, 0.5f, 0f, 0.5f, 16f, 0f, 320f, 40f);
+            name.text = SkillCatalog.GetName(skill);
+            var cost = Label(go.transform, "C", 20, ConfirmFill, FontStyle.Bold, TextAnchor.MiddleRight);
+            Place(cost.rectTransform, 1f, 0.5f, 1f, 0.5f, -16f, 0f, 160f, 40f);
+            cost.text = "-" + SkillCatalog.GetUseCost(skill);
+            row++;
+        }
+    }
+
+    void RefreshTexts()
+    {
+        if (offerEyebrow != null)
+        {
+            UiNumberFont.Apply(offerEyebrow);
+            offerEyebrow.text = Loc("HouseSupply_Eyebrow", "SUPPLY");
+        }
+        if (offerTitle != null) offerTitle.text = Loc("HouseSupply_Title", "技能补给");
+        if (offerBody != null) offerBody.text = Loc("HouseSupply_Body", "消除了房子方块，可以打开技能补给购买技能。");
+        if (offerYes != null) offerYes.text = Loc("HouseSupply_Yes", "打开");
+        if (offerNo != null) offerNo.text = Loc("HouseSupply_No", "稍后再说");
+        if (shopTitle != null) shopTitle.text = Loc("HouseSupply_ShopTitle", "技能补给");
+        if (shopHint != null) shopHint.text = Loc("HouseSupply_ShopHint", "点一项技能，花费金币加入本关技能槽");
+        if (shopGold != null)
+        {
+            try { shopGold.text = GoldWallet.Get().ToString(); }
+            catch { shopGold.text = ""; }
+        }
+        if (shopGo != null)
+        {
+            Transform close = shopGo.transform.Find("Close/L");
+            if (close != null)
+            {
+                Text t = close.GetComponent<Text>();
+                if (t != null) t.text = Loc("HouseSupply_Close", "关闭");
+            }
+        }
+    }
+
+    void BuildOfferCard(Transform parent)
+    {
+        var go = new GameObject("Offer", typeof(RectTransform), typeof(Image), typeof(Shadow));
+        go.transform.SetParent(parent, false);
+        offerGo = go;
+        var rt = go.GetComponent<RectTransform>();
+        Place(rt, 0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, CardW, CardH);
+        PaintSliced(go.GetComponent<Image>(), Round22(), CardFill);
+        var shadow = go.GetComponent<Shadow>();
+        shadow.effectColor = new Color(0f, 0f, 0f, 0.52f);
+        shadow.effectDistance = new Vector2(0f, -12f);
+
+        var accent = Img(go.transform, "Accent", Accent, false);
+        Place(accent.rectTransform, 0.5f, 1f, 0.5f, 1f, 0f, -10f, 168f, 3f);
+        PaintSliced(accent, Round12(), Accent);
+
+        var badge = Img(go.transform, "Badge", BadgeFill, false);
+        Place(badge.rectTransform, 0.5f, 1f, 0.5f, 1f, 0f, -28f, 72f, 72f);
+        PaintSliced(badge, Round22(), BadgeFill);
+        var badgeLine = badge.gameObject.AddComponent<Outline>();
+        badgeLine.effectColor = new Color(Accent.r, Accent.g, Accent.b, 0.7f);
+        badgeLine.effectDistance = new Vector2(1.2f, -1.2f);
+        var icon = Img(badge.transform, "House", Color.white, false);
+        Place(icon.rectTransform, 0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, 56f, 56f);
+        Sprite house = HouseSupplyPad.GetHouseSprite();
+        if (house != null)
+        {
+            icon.sprite = house;
+            icon.type = Image.Type.Simple;
+            icon.preserveAspect = true;
+            icon.color = Color.white;
+        }
+
+        offerEyebrow = Label(go.transform, "Eyebrow", 13, Accent, FontStyle.Bold, TextAnchor.MiddleCenter);
+        Place(offerEyebrow.rectTransform, 0.5f, 1f, 0.5f, 1f, 0f, -108f, 440f, 22f);
+        offerEyebrow.horizontalOverflow = HorizontalWrapMode.Overflow;
+
+        offerTitle = Label(go.transform, "Title", 32, Ink, FontStyle.Bold, TextAnchor.MiddleCenter);
+        Place(offerTitle.rectTransform, 0.5f, 1f, 0.5f, 1f, 0f, -132f, 460f, 42f);
+
+        var hint = Img(go.transform, "Hint", HintFill, false);
+        Place(hint.rectTransform, 0.5f, 1f, 0.5f, 1f, 0f, -184f, 456f, 72f);
+        PaintSliced(hint, Round12(), HintFill);
+        offerBody = Label(hint.transform, "Body", 18, Muted, FontStyle.Normal, TextAnchor.MiddleCenter);
+        Place(offerBody.rectTransform, 0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, 420f, 56f);
+
+        offerNo = OfferBtn(go.transform, "No", GhostFill, Ink, -118f, false, OnNo);
+        offerYes = OfferBtn(go.transform, "Yes", ConfirmFill, ConfirmInk, 118f, true, OnYes);
+    }
+
+    static Text OfferBtn(Transform parent, string name, Color fill, Color ink, float x, bool primary, UnityEngine.Events.UnityAction click)
+    {
+        var go = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(Button));
+        go.transform.SetParent(parent, false);
+        Place(go.GetComponent<RectTransform>(), 0.5f, 0f, 0.5f, 0f, x, 24f, primary ? 208f : 188f, 48f);
+        var img = go.GetComponent<Image>();
+        PaintSliced(img, Round12(), fill);
+        var btn = go.GetComponent<Button>();
+        btn.targetGraphic = img;
+        btn.transition = Selectable.Transition.ColorTint;
+        ColorBlock colors = btn.colors;
+        colors.normalColor = Color.white;
+        colors.highlightedColor = new Color(1.08f, 1.08f, 1.08f, 1f);
+        colors.pressedColor = new Color(0.86f, 0.86f, 0.86f, 1f);
+        colors.fadeDuration = 0.08f;
+        btn.colors = colors;
+        btn.onClick.AddListener(click);
+        if (!primary)
+        {
+            var ol = go.AddComponent<Outline>();
+            ol.effectColor = GhostLine;
+            ol.effectDistance = new Vector2(1.1f, -1.1f);
+        }
+        var t = Label(go.transform, "L", 20, ink, FontStyle.Bold, TextAnchor.MiddleCenter);
+        Stretch(t.rectTransform);
+        return t;
+    }
+
+    static Image Img(Transform parent, string name, Color c, bool raycast)
+    {
+        var go = new GameObject(name, typeof(RectTransform), typeof(Image));
+        go.transform.SetParent(parent, false);
+        var img = go.GetComponent<Image>();
+        img.sprite = White();
+        img.color = c;
+        img.raycastTarget = raycast;
+        return img;
+    }
+
+    static GameObject Card(Transform parent, string name, float w, float h)
+    {
+        var go = new GameObject(name, typeof(RectTransform), typeof(Image));
+        go.transform.SetParent(parent, false);
+        Place(go.GetComponent<RectTransform>(), 0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, w, h);
+        PaintSliced(go.GetComponent<Image>(), Round22(), CardFill);
+        return go;
+    }
+
+    static Text Btn(Transform parent, string name, Color fill, Color ink, float x, UnityEngine.Events.UnityAction click)
+    {
+        var go = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(Button));
+        go.transform.SetParent(parent, false);
+        Place(go.GetComponent<RectTransform>(), 0.5f, 0f, 0.5f, 0f, x, 28f, 188f, 48f);
+        var img = go.GetComponent<Image>();
+        PaintSliced(img, Round12(), fill);
+        img.raycastTarget = true;
+        var btn = go.GetComponent<Button>();
+        btn.targetGraphic = img;
+        btn.transition = Selectable.Transition.None;
+        btn.onClick.AddListener(click);
+        var t = Label(go.transform, "L", 22, ink, FontStyle.Bold, TextAnchor.MiddleCenter);
+        Stretch(t.rectTransform);
+        return t;
+    }
+
+    static Text Label(Transform parent, string name, int size, Color c, FontStyle style, TextAnchor anchor)
+    {
+        var go = new GameObject(name, typeof(RectTransform), typeof(Text));
+        go.transform.SetParent(parent, false);
+        var t = go.GetComponent<Text>();
+        t.font = LocalizationManager.GetCurrentOsFont(size);
+        if (t.font == null)
+            t.font = Resources.GetBuiltinResource<Font>("Arial.ttf");
+        t.fontSize = size;
+        t.fontStyle = style;
+        t.color = c;
+        t.alignment = anchor;
+        t.horizontalOverflow = HorizontalWrapMode.Wrap;
+        t.verticalOverflow = VerticalWrapMode.Overflow;
+        t.raycastTarget = false;
+        t.supportRichText = false;
+        return t;
+    }
+
+    static Sprite White()
+    {
+        if (whiteSprite != null) return whiteSprite;
+        var tex = new Texture2D(1, 1, TextureFormat.RGBA32, false);
+        tex.SetPixel(0, 0, Color.white);
+        tex.Apply(false, true);
+        whiteSprite = Sprite.Create(tex, new Rect(0f, 0f, 1f, 1f), new Vector2(0.5f, 0.5f), 100f);
+        return whiteSprite;
+    }
+
+    static void PaintSliced(Image img, Sprite sprite, Color color)
+    {
+        img.sprite = sprite;
+        img.type = Image.Type.Sliced;
+        img.color = color;
+        img.pixelsPerUnitMultiplier = 1f;
+    }
+
+    static Sprite Round22()
+    {
+        if (round22 == null) round22 = MakeRound(64, 18);
+        return round22;
+    }
+
+    static Sprite Round12()
+    {
+        if (round12 == null) round12 = MakeRound(64, 12);
+        return round12;
+    }
+
+    static Sprite MakeRound(int size, int radius)
+    {
+        var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+        tex.wrapMode = TextureWrapMode.Clamp;
+        tex.filterMode = FilterMode.Bilinear;
+        var px = new Color32[size * size];
+        float r = radius;
+        float max = size - 1f;
+        for (int y = 0; y < size; y++)
+        {
+            for (int x = 0; x < size; x++)
+            {
+                float dx = 0f;
+                float dy = 0f;
+                if (x < r && y < r) { dx = r - x; dy = r - y; }
+                else if (x > max - r && y < r) { dx = x - (max - r); dy = r - y; }
+                else if (x < r && y > max - r) { dx = r - x; dy = y - (max - r); }
+                else if (x > max - r && y > max - r) { dx = x - (max - r); dy = y - (max - r); }
+                byte a = 255;
+                if (dx != 0f || dy != 0f)
+                {
+                    float d = Mathf.Sqrt(dx * dx + dy * dy);
+                    a = d <= r - 0.6f ? (byte)255 : d >= r + 0.6f ? (byte)0 : (byte)Mathf.Clamp(Mathf.RoundToInt((r + 0.6f - d) / 1.2f * 255f), 0, 255);
+                }
+                px[y * size + x] = new Color32(255, 255, 255, a);
+            }
+        }
+        tex.SetPixels32(px);
+        tex.Apply(false, true);
+        var sp = Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect, new Vector4(radius, radius, radius, radius));
+        sp.name = "HouseSupplyRound" + radius;
+        return sp;
+    }
+
+    static void Place(RectTransform rt, float ax, float ay, float px, float py, float x, float y, float w, float h)
+    {
+        rt.anchorMin = rt.anchorMax = new Vector2(ax, ay);
+        rt.pivot = new Vector2(px, py);
+        rt.anchoredPosition = new Vector2(x, y);
+        rt.sizeDelta = new Vector2(w, h);
+    }
+
+    static void Stretch(RectTransform rt)
+    {
+        rt.anchorMin = Vector2.zero;
+        rt.anchorMax = Vector2.one;
+        rt.offsetMin = rt.offsetMax = Vector2.zero;
+    }
+
+    static void StretchPad(RectTransform rt, float pad)
+    {
+        rt.anchorMin = Vector2.zero;
+        rt.anchorMax = Vector2.one;
+        rt.offsetMin = new Vector2(pad, pad);
+        rt.offsetMax = new Vector2(-pad, -pad);
+    }
+
+    static void StretchOut(RectTransform rt, float extra)
+    {
+        rt.anchorMin = Vector2.zero;
+        rt.anchorMax = Vector2.one;
+        rt.offsetMin = new Vector2(-extra, -extra);
+        rt.offsetMax = new Vector2(extra, extra);
+    }
+
+    static string Loc(string key, string fallback)
+    {
+        try
+        {
+            string t = LocalizationManager.GetText(key);
+            if (string.IsNullOrEmpty(t) || t == key) return fallback;
+            return t;
+        }
+        catch
+        {
+            return fallback;
+        }
+    }
+}

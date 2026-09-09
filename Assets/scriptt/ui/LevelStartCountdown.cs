@@ -21,6 +21,49 @@ public class LevelStartCountdown : MonoBehaviour
     TextMeshProUGUI numberText;
     Coroutine running;
     bool busy;
+    static bool gameplayWarmed;
+
+    public static bool GameplayWarmed => gameplayWarmed;
+
+    public static void ResetWarm()
+    {
+        gameplayWarmed = false;
+    }
+
+    /// <summary>启动白屏期间预热：倒计时字形、音效、视频 RT、第三章画布、房子贴图。</summary>
+    public static IEnumerator CoBootPrewarm()
+    {
+        Prewarm();
+        yield return null;
+        ClearFogScatterVideo.PrewarmHardware();
+        yield return null;
+        Chapter3CurveBackdrop.PrewarmCanvas();
+        yield return null;
+        HouseSupplyPad.Prewarm();
+        yield return null;
+        MitBitSfxRuntime.EnsureCountdownClips();
+        yield return null;
+        Level5PhotoBackdrop.PreloadForGameplay();
+        QuadRainGlassBackdrop.PreloadForGameplay();
+        yield return null;
+    }
+
+    /// <summary>加载遮罩下切气氛、载音轨；启动期已预热的不再等。</summary>
+    public static IEnumerator CoWarmGameplay()
+    {
+        if (gameplayWarmed)
+            yield break;
+        if (Instance == null) Bootstrap();
+        Instance.EnsureUi();
+        Instance.PrewarmGlyphs();
+        MitBitSfxRuntime.EnsureCountdownClips();
+
+        yield return LevelAtmosphereGate.CoApplyForCurrentLevel();
+        LevelAtmosphereGate.StartLevelAudioIfNeeded();
+        yield return null;
+        yield return AtmosphereProxy.CoWaitTracksIdle();
+        gameplayWarmed = true;
+    }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Bootstrap()
@@ -76,13 +119,18 @@ public class LevelStartCountdown : MonoBehaviour
     {
         busy = true;
         EnsureUi();
+        HideImmediate();
+        PrewarmGlyphs();
+        MitBitSfxRuntime.EnsureCountdownClips();
+
+        if (!gameplayWarmed)
+            yield return CoWarmGameplay();
+        else
+            yield return LevelAtmosphereGate.CoApplyForCurrentLevel();
+
         canvas.gameObject.SetActive(true);
         dim.color = new Color(0f, 0f, 0f, 0.55f);
         numberText.gameObject.SetActive(true);
-
-        // 倒计时遮罩下预热气氛/音轨，避免 GO 后同帧卡死
-        StartCoroutine(WarmAtmosphereDuringCountdown());
-
         string[] steps = { "3", "2", "1" };
         float[] tickPitches = { 0.92f, 1f, 1.08f };
         for (int i = 0; i < steps.Length; i++)
@@ -102,26 +150,31 @@ public class LevelStartCountdown : MonoBehaviour
         onDone?.Invoke();
     }
 
-    /// <summary>
-    /// 分帧：切场景 → Apply 气氛 → 异步载音轨（关卡 JSON 在点进入时已读好，不是这里卡）。
-    /// </summary>
-    static IEnumerator WarmAtmosphereDuringCountdown()
+    /// <summary>加载动画期间预热 Canvas / 字形，避免第一个「3」卡顿。</summary>
+    public static void Prewarm()
     {
-        yield return null;
-        if (StatusContant.levelConfig != null)
-            ChapterSceneRouter.SwitchForCurrentLevel(StatusContant.levelConfig.scene);
-        yield return null;
+        if (Instance == null) Bootstrap();
+        Instance.EnsureUi();
+        Instance.PrewarmGlyphs();
+        MitBitSfxRuntime.EnsureCountdownClips();
+    }
 
-        // 含静图关：内部会 Apply Quad2 + LoadTracksIfReady
-        LevelAtmosphereGate.ApplyForCurrentLevel();
-        yield return null;
-
-        if (StatusContant.levelConfig != null
-            && !LevelAtmosphereGate.UsesLevel5PhotoAtmosphere)
-            AtmosphereProxy.LoadLevelTracks(StatusContant.levelConfig.music);
-
-        if (LevelAtmosphereGate.UsesDawnFogAtmosphere)
-            MistyForestAmbientBgm.NotifyGameplayStarted();
+    void PrewarmGlyphs()
+    {
+        if (numberText == null) return;
+        bool wasOn = numberText.gameObject.activeSelf;
+        Color c = numberText.color;
+        numberText.gameObject.SetActive(true);
+        numberText.color = new Color(c.r, c.g, c.b, 0f);
+        string[] glyphs = { "3", "2", "1", "GO" };
+        for (int i = 0; i < glyphs.Length; i++)
+        {
+            numberText.text = glyphs[i];
+            numberText.ForceMeshUpdate(true);
+        }
+        numberText.text = "";
+        numberText.color = c;
+        numberText.gameObject.SetActive(wasOn);
     }
 
     void ShowStep(string label, Color color)

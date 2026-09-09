@@ -154,7 +154,10 @@ public class SettingsGearExpandHint : MonoBehaviour
         if (gear == null)
             return;
 
-        Transform existing = gear.Find(HintName);
+        Transform holder = gear.parent != null ? gear.parent : gear;
+        ClearStrayBubbles(holder, gear);
+
+        Transform existing = holder.Find(HintName);
         GameObject go;
         if (existing != null)
         {
@@ -163,7 +166,7 @@ public class SettingsGearExpandHint : MonoBehaviour
         else
         {
             go = new GameObject(HintName, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(CanvasGroup));
-            go.transform.SetParent(gear, false);
+            go.transform.SetParent(holder, false);
         }
 
         bubbleRt = go.GetComponent<RectTransform>();
@@ -175,6 +178,8 @@ public class SettingsGearExpandHint : MonoBehaviour
         bg.sprite = WhiteSprite();
         bg.color = new Color(0f, 0f, 0f, 0.72f);
         bg.raycastTarget = false;
+        bg.preserveAspect = false;
+        bg.type = Image.Type.Simple;
 
         Transform textTr = go.transform.Find("Text");
         GameObject textGo = textTr != null ? textTr.gameObject : null;
@@ -218,15 +223,53 @@ public class SettingsGearExpandHint : MonoBehaviour
         if (bubbleRt == null)
             return;
         Transform gear = ResolveGear();
-        if (gear != null && bubbleRt.parent != gear)
-            bubbleRt.SetParent(gear, false);
+        if (gear == null)
+            return;
 
-        bubbleRt.anchorMin = bubbleRt.anchorMax = new Vector2(0f, 0.5f);
-        bubbleRt.pivot = new Vector2(1f, 0.5f);
-        bubbleRt.anchoredPosition = new Vector2(-8f, 0f);
-        bubbleRt.sizeDelta = new Vector2(220f, 30f);
-        bubbleRt.localScale = Vector3.one;
+        Transform holder = gear.parent != null ? gear.parent : gear;
+        if (bubbleRt.parent != holder)
+            bubbleRt.SetParent(holder, false);
+
+        var gearRt = gear as RectTransform;
+        var holderRt = holder as RectTransform;
         bubbleRt.localRotation = Quaternion.identity;
+        bubbleRt.localScale = Vector3.one;
+        bubbleRt.sizeDelta = new Vector2(220f, 30f);
+        bubbleRt.pivot = new Vector2(1f, 0.5f);
+
+        if (gearRt == null || holderRt == null)
+        {
+            bubbleRt.anchorMin = bubbleRt.anchorMax = new Vector2(0f, 0.5f);
+            bubbleRt.anchoredPosition = new Vector2(-8f, 0f);
+            return;
+        }
+
+        bubbleRt.anchorMin = gearRt.anchorMin;
+        bubbleRt.anchorMax = gearRt.anchorMax;
+        float left = gearRt.anchoredPosition.x - gearRt.rect.width * gearRt.pivot.x;
+        bubbleRt.anchoredPosition = new Vector2(left - 8f, gearRt.anchoredPosition.y);
+    }
+
+    void ClearStrayBubbles(Transform holder, Transform gear)
+    {
+        DestroyNamedChild(holder, HintName);
+        if (gear != null)
+            DestroyNamedChild(gear, HintName);
+        if (panelMove == null)
+            return;
+        if (panelMove.button1 != null)
+            DestroyNamedChild(panelMove.button1.transform, HintName);
+        if (panelMove.button2 != null)
+            DestroyNamedChild(panelMove.button2.transform, HintName);
+    }
+
+    static void DestroyNamedChild(Transform parent, string childName)
+    {
+        if (parent == null)
+            return;
+        Transform t = parent.Find(childName);
+        if (t != null)
+            Object.Destroy(t.gameObject);
     }
 
     Transform ResolveGear()

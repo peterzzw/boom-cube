@@ -163,6 +163,10 @@ public class MusicManager : MonoBehaviour
     public void CollapseFallMusic(){
         musicMain.CollapseFallMusic();
     }
+    public void MergeFallMusic(){
+        if (musicMain != null)
+            musicMain.MergeFallMusic();
+    }
     public  void xiyinEndMusic(){
         musicMain.xiyinEndMusic();
     }

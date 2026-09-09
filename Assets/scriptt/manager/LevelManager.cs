@@ -142,6 +142,8 @@ public class LevelManager : MonoBehaviour
         float clearTime = LevelPlayTimer.CaptureIfNeeded();
         if (!EndlessMode.Active)
             SaveManager.UpdateLevelData(StatusContant.levelIndex, clearTime, 2, 20);
+        if (RoguelikeMap.ActiveEncounter)
+            RoguelikeMap.CompletePendingIfAny();
         // }
 
         if (Score2Manager.Instance != null)
@@ -198,6 +200,15 @@ public class LevelManager : MonoBehaviour
             return;
         }
 
+        if (ChapterUtil.IsRoguelikeEncounter)
+        {
+            UIManager.Instance?.HideAllRegisteredPanels();
+            Chapter2DefeatUi.Show();
+            Debug.Log("[LevelManager] 第二章征途失败 → 独立失败页");
+            return;
+        }
+
+        Chapter2DefeatUi.Hide();
         UIManager.Instance.ShowOnly("defeat");
         Debug.Log("时间结束，游戏失败！");
     }

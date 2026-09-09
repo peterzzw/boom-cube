@@ -7,7 +7,7 @@ using UnityEngine.InputSystem;
 using UnityEngine.UI;
 
 /// <summary>
-/// 通关金币：中心从 0 起 → 本场金币飞入 → 剩余技能换成金币再飞入 → 中心数字留在最上层。
+/// 通关金币：中心从 0 起 → 本场金币飞入 → 剩余技能换成金币飞入 → 分数 1:1 换成金币飞入。
 /// 成功界面落下后，该数字飞进「获得金币」；落地后加进总余额并变灰。
 /// </summary>
 public class VictoryScoreFlyFx : MonoBehaviour
@@ -30,15 +30,16 @@ public class VictoryScoreFlyFx : MonoBehaviour
     RectTransform flyNumberRt;
     Text flyNumber;
     Sequence seq;
+    Sequence landSeq;
     Text hudSkillRemainLabel;
     Color hudSkillRemainColor = Color.white;
-    string hudSkillRemainText = "0";
     Text hudGoldLabel;
     Color hudGoldColor = Color.white;
     CanvasGroup flyGroup;
     CanvasGroup plusGroup;
     Action pendingReady;
     int pendingSkillGold;
+    int pendingScoreGold;
     bool pendingCommit;
     public static int LastShownTotal { get; private set; }
 
@@ -76,15 +77,27 @@ public class VictoryScoreFlyFx : MonoBehaviour
         return Input.GetKeyDown(KeyCode.J);
     }
 
+    /// <summary>通关分数按 1:1 换成金币。无限模式不转。第二章把整次征途分算上。</summary>
+    static int GetEndScoreGold()
+    {
+        if (EndlessMode.Active)
+            return 0;
+        int score = Score2Manager.Instance != null ? Score2Manager.Instance.LogicalScore : 0;
+        if (ChapterUtil.IsRoguelikeEncounter)
+            score += RoguelikeMap.RunScore;
+        return Mathf.Max(0, score);
+    }
+
     /// <summary>J / 正式通关：播完金币结算后把中心数字留在最上层，再出成功界面。</summary>
     public static void PlayKeepThenShowVictory()
     {
         if (instance == null) Bootstrap();
         int runGold = GoldWallet.GetRun();
         int skillGold = SkillLoadout.GetRemainingGoldValue();
-        if (runGold <= 0 && skillGold <= 0)
+        int scoreGold = GetEndScoreGold();
+        if (runGold <= 0 && skillGold <= 0 && scoreGold <= 0)
             runGold = DemoScoreIfZero;
-        instance.PlayInternal(runGold, skillGold, keepCenter: true, commitOnLand: false, onReady: () =>
+        instance.PlayInternal(runGold, skillGold, scoreGold, keepCenter: true, commitOnLand: false, onReady: () =>
         {
             if (UIManager.Instance != null)
                 UIManager.Instance.ShowOnly("victory");
@@ -102,7 +115,8 @@ public class VictoryScoreFlyFx : MonoBehaviour
         if (instance == null) Bootstrap();
         int runGold = GoldWallet.GetRun();
         int skillGold = EndlessMode.Active ? 0 : SkillLoadout.GetRemainingGoldValue();
-        instance.PlayInternal(runGold, skillGold, keepCenter: true, commitOnLand: !EndlessMode.Active, onReady: () =>
+        int scoreGold = GetEndScoreGold();
+        instance.PlayInternal(runGold, skillGold, scoreGold, keepCenter: true, commitOnLand: !EndlessMode.Active, onReady: () =>
         {
             extraBeforePanel?.Invoke();
             if (UIManager.Instance != null)
@@ -110,23 +124,46 @@ public class VictoryScoreFlyFx : MonoBehaviour
         });
     }
 
-    void PlayInternal(int runGold, int skillGold, bool keepCenter, bool commitOnLand, Action onReady)
+    /// <summary>小节金币：HUD 飞入中心滚动后，落到指定栏。不折现技能、不结束本局。</summary>
+    public static void PlaySectionThenLand(int gold, RectTransform landSlot, Action onComplete)
+    {
+        if (instance == null) Bootstrap();
+        gold = Mathf.Max(0, gold);
+        if (gold <= 0)
+        {
+            onComplete?.Invoke();
+            return;
+        }
+
+        instance.PlayInternal(
+            gold,
+            0,
+            0,
+            keepCenter: true,
+            commitOnLand: false,
+            onReady: () => instance.DropIntoCustomSlot(landSlot, onComplete),
+            restoreHudOnReady: false);
+    }
+
+    void PlayInternal(int runGold, int skillGold, int scoreGold, bool keepCenter, bool commitOnLand, Action onReady, bool restoreHudOnReady = true)
     {
         EnsureUi();
         StopAndRestoreHud();
         pendingReady = onReady;
         pendingSkillGold = Mathf.Max(0, skillGold);
+        pendingScoreGold = Mathf.Max(0, scoreGold);
         pendingCommit = commitOnLand;
         runGold = Mathf.Max(0, runGold);
         skillGold = pendingSkillGold;
-        int earned = runGold + skillGold;
+        scoreGold = pendingScoreGold;
+        int earned = runGold + scoreGold + skillGold;
 
         canvas.sortingOrder = 32000;
 
         canvas.gameObject.SetActive(true);
         rootGroup.alpha = 1f;
         plusLabel.gameObject.SetActive(false);
-        plusLabel.text = "+" + (runGold > 0 ? runGold : skillGold);
+        plusLabel.text = "+" + (runGold > 0 ? runGold : (skillGold > 0 ? skillGold : scoreGold));
         plusLabel.color = PlusColor;
         plusGroup.alpha = 1f;
         plusLabel.rectTransform.anchoredPosition = new Vector2(130f, 70f);
@@ -139,6 +176,7 @@ public class VictoryScoreFlyFx : MonoBehaviour
         centerLabel.rectTransform.localScale = Vector3.one * 0.45f;
 
         bool doRunGold = runGold > 0;
+        bool doScoreGold = scoreGold > 0;
         bool doSkillGold = skillGold > 0;
 
         Text goldLabel = LevelScorePanel.TryGetGoldHudLabel();
@@ -193,14 +231,12 @@ public class VictoryScoreFlyFx : MonoBehaviour
 
         if (doSkillGold)
         {
-            seq.AppendInterval(0.22f);
+            seq.AppendInterval(doRunGold ? 0.22f : 0f);
             seq.AppendCallback(() =>
             {
                 PrepareSkillGoldFly(skillGold);
-                PlayFlySfx(FlySfx.Plus, true);
+                PlayFlySfx(FlySfx.Whoosh, true);
             });
-            seq.Append(flyNumberRt.DOScale(1.15f, 0.22f).SetEase(Ease.OutBack));
-            seq.AppendCallback(() => PlayFlySfx(FlySfx.Whoosh, true));
             seq.Append(flyNumberRt.DOAnchorPos(Vector2.zero, FlyDuration).SetEase(Ease.InOutCubic));
             seq.Join(flyNumberRt.DOScale(2.2f, FlyDuration).SetEase(Ease.OutQuad));
             seq.AppendCallback(() =>
@@ -226,13 +262,58 @@ public class VictoryScoreFlyFx : MonoBehaviour
                         shown = x;
                         centerLabel.text = Mathf.RoundToInt(x).ToString();
                     },
-                    earned,
+                    runGold + skillGold,
                     RollDuration)
                 .SetEase(Ease.OutCubic)
                 .SetUpdate(true));
             seq.Join(plusLabel.rectTransform.DOAnchorPosY(140f, RollDuration).SetEase(Ease.OutQuad));
             seq.Join(plusGroup.DOFade(0f, RollDuration).SetEase(Ease.InQuad));
             seq.AppendCallback(() => PlayFlySfx(FlySfx.Punch, true));
+            seq.Append(centerLabel.rectTransform.DOPunchScale(Vector3.one * 0.12f, 0.35f, 6, 0.6f));
+        }
+
+        if (doScoreGold)
+        {
+            seq.AppendInterval((doRunGold || doSkillGold) ? 0.22f : 0f);
+            seq.AppendCallback(() =>
+            {
+                PrepareScoreGoldFly(scoreGold);
+                PlayFlySfx(FlySfx.Plus, false);
+            });
+            seq.Append(flyNumberRt.DOScale(1.15f, 0.22f).SetEase(Ease.OutBack));
+            seq.AppendCallback(() => PlayFlySfx(FlySfx.Whoosh, false));
+            seq.Append(flyNumberRt.DOAnchorPos(Vector2.zero, FlyDuration).SetEase(Ease.InOutCubic));
+            seq.Join(flyNumberRt.DOScale(2.2f, FlyDuration).SetEase(Ease.OutQuad));
+            seq.AppendCallback(() =>
+            {
+                plusLabel.DOKill();
+                plusLabel.rectTransform.DOKill();
+                plusGroup.DOKill();
+                plusLabel.gameObject.SetActive(true);
+                plusLabel.text = "+" + scoreGold;
+                plusLabel.color = PlusColor;
+                plusGroup.alpha = 1f;
+                plusLabel.rectTransform.anchoredPosition = new Vector2(130f, 70f);
+                plusLabel.rectTransform.localScale = Vector3.one * 0.4f;
+                PlayFlySfx(FlySfx.Plus, false);
+            });
+            seq.Append(plusLabel.rectTransform.DOScale(1f, 0.22f).SetEase(Ease.OutBack));
+            seq.Join(flyGroup.DOFade(0f, 0.22f));
+            seq.AppendCallback(() => PlayFlySfx(FlySfx.Roll, false));
+            seq.Append(DOTween.To(
+                    () => shown,
+                    x =>
+                    {
+                        shown = x;
+                        centerLabel.text = Mathf.RoundToInt(x).ToString();
+                    },
+                    earned,
+                    RollDuration)
+                .SetEase(Ease.OutCubic)
+                .SetUpdate(true));
+            seq.Join(plusLabel.rectTransform.DOAnchorPosY(140f, RollDuration).SetEase(Ease.OutQuad));
+            seq.Join(plusGroup.DOFade(0f, RollDuration).SetEase(Ease.InQuad));
+            seq.AppendCallback(() => PlayFlySfx(FlySfx.Punch, false));
             seq.Append(centerLabel.rectTransform.DOPunchScale(Vector3.one * 0.12f, 0.35f, 6, 0.6f));
         }
 
@@ -247,8 +328,11 @@ public class VictoryScoreFlyFx : MonoBehaviour
                     flyNumberRt.gameObject.SetActive(false);
                 if (plusLabel != null)
                     plusLabel.gameObject.SetActive(false);
-                RestoreHudGoldDigits();
-                RestoreHudSkillRemain();
+                if (restoreHudOnReady)
+                {
+                    RestoreHudGoldDigits();
+                    RestoreHudSkillRemain();
+                }
                 var cb = pendingReady;
                 pendingReady = null;
                 cb?.Invoke();
@@ -266,7 +350,7 @@ public class VictoryScoreFlyFx : MonoBehaviour
             });
         }
 
-        Debug.Log($"[VictoryScoreFlyFx] 金币结算 本场={runGold} 技能={skillGold} 合计={earned} commit={commitOnLand}");
+        Debug.Log($"[VictoryScoreFlyFx] 金币结算 本场={runGold} 分数={scoreGold} 技能={skillGold} 合计={earned} commit={commitOnLand}");
     }
 
     Vector2 ResolveHudStartLocal(RectTransform from)
@@ -283,36 +367,43 @@ public class VictoryScoreFlyFx : MonoBehaviour
         return local;
     }
 
-    void PrepareSkillGoldFly(int goldAdd)
+    void PrepareScoreGoldFly(int goldAdd)
     {
-        ZeroHudSkillRemain();
-        Text remainLabel = LevelScorePanel.TryGetSkillRemainLabel();
-        RectTransform fromRt = remainLabel != null
-            ? remainLabel.rectTransform
-            : LevelScorePanel.TryGetSkillRemainIconRect();
-        Vector2 startLocal = ResolveHudStartLocal(fromRt) + new Vector2(0f, 42f);
+        Text scoreLabel = LevelScorePanel.TryGetScoreLabel();
+        RectTransform fromRt = scoreLabel != null
+            ? scoreLabel.rectTransform
+            : LevelScorePanel.TryGetScoreBoxRect();
+        Vector2 startLocal = ResolveHudStartLocal(fromRt);
         flyNumberRt.DOKill();
         flyGroup.DOKill();
         flyNumber.text = goldAdd.ToString();
-        flyNumber.fontSize = 32;
+        flyNumber.fontSize = scoreLabel != null ? scoreLabel.fontSize : 32;
         UiNumberFont.Apply(flyNumber);
         flyNumberRt.gameObject.SetActive(true);
         flyNumberRt.anchoredPosition = startLocal;
         flyNumberRt.localScale = Vector3.one * 0.4f;
         flyGroup.alpha = 1f;
+        if (Score2Manager.Instance != null)
+            Score2Manager.Instance.ZeroHudForGoldConvert();
     }
 
-    void ZeroHudSkillRemain()
+    void PrepareSkillGoldFly(int goldAdd)
     {
-        RestoreHudSkillRemain();
-        hudSkillRemainLabel = LevelScorePanel.TryGetSkillRemainLabel();
-        if (hudSkillRemainLabel == null) return;
-
-        hudSkillRemainColor = hudSkillRemainLabel.color;
-        hudSkillRemainText = hudSkillRemainLabel.text;
-        hudSkillRemainLabel.DOKill();
-        hudSkillRemainLabel.color = hudSkillRemainColor;
-        hudSkillRemainLabel.text = "0";
+        Text remainLabel = LevelScorePanel.TryGetSkillRemainLabel();
+        RectTransform fromRt = remainLabel != null
+            ? remainLabel.rectTransform
+            : LevelScorePanel.TryGetSkillRemainIconRect();
+        Vector2 startLocal = ResolveHudStartLocal(fromRt);
+        flyNumberRt.DOKill();
+        flyGroup.DOKill();
+        flyNumber.text = goldAdd.ToString();
+        flyNumber.fontSize = remainLabel != null ? remainLabel.fontSize : 32;
+        UiNumberFont.Apply(flyNumber);
+        flyNumberRt.gameObject.SetActive(true);
+        flyNumberRt.anchoredPosition = startLocal;
+        flyNumberRt.localScale = Vector3.one;
+        flyGroup.alpha = 1f;
+        SkillLoadout.CashOutRemaining();
     }
 
     void RestoreHudSkillRemain()
@@ -320,9 +411,7 @@ public class VictoryScoreFlyFx : MonoBehaviour
         if (hudSkillRemainLabel == null) return;
         hudSkillRemainLabel.DOKill();
         hudSkillRemainLabel.color = hudSkillRemainColor;
-        hudSkillRemainLabel.text = string.IsNullOrEmpty(hudSkillRemainText)
-            ? SkillLoadout.RemainingCount.ToString()
-            : hudSkillRemainText;
+        hudSkillRemainLabel.text = SkillLoadout.RemainingCount.ToString();
         hudSkillRemainLabel = null;
     }
 
@@ -363,23 +452,60 @@ public class VictoryScoreFlyFx : MonoBehaviour
         if (remark.SocreText != null)
             remark.SocreText.text = "";
 
+        FlyCenterIntoSlot(slot, () =>
+        {
+            FinishGoldLand(remark);
+            HideImmediate();
+        });
+    }
+
+    void DropIntoCustomSlot(RectTransform slot, Action onComplete)
+    {
+        if (slot == null || centerLabel == null || canvas == null || !canvas.gameObject.activeSelf)
+        {
+            RestoreHudGoldDigits();
+            RestoreHudSkillRemain();
+            HideImmediate();
+            onComplete?.Invoke();
+            return;
+        }
+
+        FlyCenterIntoSlot(slot, () =>
+        {
+            RestoreHudGoldDigits();
+            RestoreHudSkillRemain();
+            HideImmediate();
+            onComplete?.Invoke();
+        });
+    }
+
+    void FlyCenterIntoSlot(RectTransform slot, Action onLanded)
+    {
+        if (centerLabel == null || slot == null)
+        {
+            onLanded?.Invoke();
+            return;
+        }
+
         Vector2 dest = ResolveHudStartLocal(slot);
         centerLabel.rectTransform.DOKill();
         PlayFlySfx(FlySfx.Drop, true);
-        Sequence land = DOTween.Sequence().SetUpdate(true);
-        land.Append(centerLabel.rectTransform.DOAnchorPos(dest, 0.5f).SetEase(Ease.InCubic));
-        land.Join(centerLabel.rectTransform.DOScale(0.28f, 0.5f).SetEase(Ease.InQuad));
-        land.Append(centerLabel.rectTransform.DOPunchScale(Vector3.one * 0.1f, 0.16f, 4, 0.55f));
-        land.OnComplete(() =>
+        if (landSeq != null && landSeq.IsActive())
+            landSeq.Kill();
+        landSeq = DOTween.Sequence().SetUpdate(true);
+        landSeq.Append(centerLabel.rectTransform.DOAnchorPos(dest, 0.5f).SetEase(Ease.InCubic));
+        landSeq.Join(centerLabel.rectTransform.DOScale(0.28f, 0.5f).SetEase(Ease.InQuad));
+        landSeq.Append(centerLabel.rectTransform.DOPunchScale(Vector3.one * 0.1f, 0.16f, 4, 0.55f));
+        landSeq.OnComplete(() =>
         {
-            FinishGoldLand(remark);
+            landSeq = null;
             if (centerLabel != null)
             {
                 centerLabel.DOKill();
                 centerLabel.rectTransform.DOKill();
                 centerLabel.gameObject.SetActive(false);
             }
-            HideImmediate();
+            onLanded?.Invoke();
         });
     }
 
@@ -402,7 +528,7 @@ public class VictoryScoreFlyFx : MonoBehaviour
         if (instance != null && instance.pendingCommit)
         {
             instance.pendingCommit = false;
-            GoldWallet.CommitRunWithBonus(instance.pendingSkillGold);
+            GoldWallet.CommitRunWithBonus(instance.pendingSkillGold + instance.pendingScoreGold);
             VictoryPanelStyle.RefreshGoldBalance(GoldWallet.Get());
         }
 
@@ -439,6 +565,9 @@ public class VictoryScoreFlyFx : MonoBehaviour
         if (seq != null && seq.IsActive())
             seq.Kill();
         seq = null;
+        if (landSeq != null && landSeq.IsActive())
+            landSeq.Kill();
+        landSeq = null;
         RestoreHudGoldDigits();
         RestoreHudSkillRemain();
     }

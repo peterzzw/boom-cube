@@ -41,6 +41,15 @@ public class FourStemMusicController4 : MonoBehaviour,IAtmosphereController
     bool useSingleTrack;
     Coroutine loadTracksRoutine;
     bool silenced;
+    public bool IsLoadingTracks => loadTracksRoutine != null;
+    static AudioClip cachedEmptyClip;
+
+    static AudioClip EmptyClip()
+    {
+        if (cachedEmptyClip == null)
+            cachedEmptyClip = AudioClip.Create("EmptyStem", 1, 1, 44100, false);
+        return cachedEmptyClip;
+    }
 
     private void Awake()
     {
@@ -184,7 +193,7 @@ public class FourStemMusicController4 : MonoBehaviour,IAtmosphereController
 
             if (clip == null)
             {
-                clip = AudioClip.Create($"Empty{i}", 1, 1, 44100, false);
+                clip = EmptyClip();
                 Debug.LogWarning($"音轨{i}未找到，使用空音频占位: {paths[i]}");
             }
 
@@ -217,7 +226,7 @@ public class FourStemMusicController4 : MonoBehaviour,IAtmosphereController
                 tracks[i] = gameObject.AddComponent<AudioSource>();
 
             tracks[i].Stop();
-            tracks[i].clip = i == 0 ? mainClip : AudioClip.Create($"Empty{i}", 1, 1, 44100, false);
+            tracks[i].clip = i == 0 ? mainClip : EmptyClip();
             tracks[i].loop = true;
             tracks[i].playOnAwake = false;
             tracks[i].volume = 0f;

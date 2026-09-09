@@ -12,8 +12,8 @@ public static class Cube0GlossyStyle
     /// <summary>已停用：不再套 Lit/AO，避免改坏默认材质。</summary>
     public static bool ShouldApply => false;
 
-    /// <summary>第二章 Cube0 预制体默认材质；第三章跟第一章一样用 Cube1 +「普通」。</summary>
-    public static bool KeepPrefabMaterial => ChapterUtil.IsChapter2;
+    /// <summary>第二章已改跟第三章：Cube1 +「普通」，不再保留 Cube0 预制体材质。</summary>
+    public static bool KeepPrefabMaterial => false;
 
     public static bool TryApplyToBlock(GameObject block, BlockColorType colorType, bool castShadows)
     {

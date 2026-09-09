@@ -81,6 +81,8 @@ public class PlayerController : MonoBehaviour
     public List<List<Vector3>> randomArrayTemp;
     public int mangDownType=3;
     private int boxIndex=0;
+    /// <summary>本关已生成的方块组数（含预览），第五关前三组用来指定田字朝向。</summary>
+    int levelSpawnSeq;
     private int[] elvels = new int[] { 11, 12,21};
     int elvelIndex = -1;
     private bool eventFlag = true;  // 控制是否触发事件
@@ -127,6 +129,7 @@ public class PlayerController : MonoBehaviour
     Vector3 hitPos = new Vector3(0, 5, -45);
     /// <summary>默认机位（与场景 Main Camera local 对齐；开局会再从相机采样）。</summary>
     Vector3 normalPos = new Vector3(0, 6, -50);
+    Quaternion normalRot = Quaternion.identity;
     /// <summary>相对常位的推近：Y-1、Z+5，对应 (0,6,-50)→(0,5,-45)。</summary>
     static readonly Vector3 CamClearPunchDelta = new Vector3(0f, -1f, 5f);
     bool cameraHomeCaptured;
@@ -134,10 +137,31 @@ public class PlayerController : MonoBehaviour
     const string CamClearHoldId = "CamClearHold";
     /// <summary>消除推近 / 回位：OutBack 先冲过再回弹，带刹车感。</summary>
     const float CamClearMoveDuration = 0.42f;
-    /// <summary>拉近到位后停留再回退。</summary>
-    const float CamClearHoldSeconds = 1f;
+    /// <summary>飞分/飞币还没排上时，推近后再等这一小段再判空闲。</summary>
+    const float CamClearFlyGraceSeconds = 0.18f;
     const float CamClearReturnDuration = 0.5f;
     const float CamClearOvershoot = 1.45f;
+    int camClearEpoch;
+
+    /// <summary>消除回退用的默认机位（开局从相机采样）。</summary>
+    public Vector3 CameraHomeLocalPos
+    {
+        get
+        {
+            CaptureCameraHomeIfNeeded();
+            return normalPos;
+        }
+    }
+
+    /// <summary>默认机位朝向（开局从相机采样）。</summary>
+    public Quaternion CameraHomeLocalRot
+    {
+        get
+        {
+            CaptureCameraHomeIfNeeded();
+            return normalRot;
+        }
+    }
     public Image kill3Bar;
     public Image kill4Bar;
     public Image killtotalBar;
@@ -184,6 +208,9 @@ public class PlayerController : MonoBehaviour
         blocks.Clear();
         reosXz.Clear();
         GoldLaneRound.Clear();
+        HouseSupplyPad.Clear();
+        boxIndex = 0;
+        levelSpawnSeq = 0;
     }
 
     public void ClearTutorialBlocksOnly()
@@ -206,6 +233,8 @@ public class PlayerController : MonoBehaviour
         if (clone.GetComponent<Cube>() == null)
             clone.AddComponent<Cube>();
         GameUtils.InitializeBlockVisual(clone, color, true);
+        GoldLaneRound.StampLanded(new[] { clone });
+        HouseSupplyPad.StampLanded(new[] { clone });
         return clone;
     }
 
@@ -413,6 +442,7 @@ public class PlayerController : MonoBehaviour
         
         // setEvelCubes();
         GoldLaneRound.BeginNewRound();
+        HouseSupplyPad.Begin();
         downCubeType = yCubeDownFlag;
         if (!Level1.IsClearTutorialRunning && !Level1.IsMoveKeyGuideRunning)
             clearTutorialPauseAutoFall = false;
@@ -471,7 +501,7 @@ public class PlayerController : MonoBehaviour
             clonesFront.Clear();
             randomArray = randomArrayTemp;
             randomArrayTemp = GetRandomFirstArray1(type,groupObj.id);
-            var nowArray = randomArrayTemp[boxIndex];
+            var nowArray = PickSpawnRotation(randomArrayTemp);
             if (nowArray != null)
             {
                 float previewLift = GetPreviewYLift();
@@ -496,7 +526,7 @@ public class PlayerController : MonoBehaviour
             }
         }else{
             randomArrayTemp = GetRandomFirstArray1(type,groupObj.id);
-            var nowArray = randomArrayTemp[boxIndex];
+            var nowArray = PickSpawnRotation(randomArrayTemp);
             if (nowArray != null)
             {
                 float previewLift = GetPreviewYLift();
@@ -650,6 +680,8 @@ public class PlayerController : MonoBehaviour
         DOTween.Kill("RangeBlast");
         DOTween.Kill("BlockMerge");
         DOTween.Kill("BlockMergePulse");
+        DOTween.Kill(OmniClearLineFx.TweenId);
+        DOTween.Kill("OmniClearFx");
         DOTween.Kill(GameUtils.SkillFaceDelayId);
         DOTween.Kill(GameUtils.GoldStampDelayId);
         BlockMergeMagnetSfx.Stop();
@@ -660,6 +692,13 @@ public class PlayerController : MonoBehaviour
         RangeBlastFace.Disarm();
         BlockMergeFace.ClearFromBlocks(clones);
         BlockMergeFace.Disarm();
+        RangeMergeFace.ClearFromBlocks(clones);
+        RangeMergeFace.Disarm();
+        OmniClearFace.ClearFromBlocks(clones);
+        OmniClearFace.Disarm();
+        GlobalCollapseFace.ClearFromBlocks(clones);
+        GlobalCollapseFace.Disarm();
+        OmniClearLineFx.Cancel();
         frameTime = 0;
         boxIndex = 0;
         shakeNum = 0;
@@ -772,7 +811,48 @@ public class PlayerController : MonoBehaviour
         return StatusContant.levelIndex > 50 ? 35f : 25f;
     }
 
+    public int CurrentFallAxis() => clonesType;
+
+    void ReplaceFrontPreviewIfLevel2Forced()
+    {
+        if (!Level1.HasLevel2ForcedFallAxis())
+            return;
+
+        for (int i = 0; i < clonesFront.Count; i++)
+        {
+            GameObject c = clonesFront[i];
+            if (c == null) continue;
+            AllBlocks.Remove(c);
+            PlayBlockPool.ReturnCube(c);
+        }
+        clonesFront.Clear();
+
+        randomArrayTemp = GetRandomFirstArray();
+        var nowArray = PickSpawnRotation(randomArrayTemp);
+        if (nowArray == null)
+            return;
+
+        float previewLift = GetPreviewYLift();
+        GameUtils.BeginEndlessScheme2PieceColor();
+        foreach (Vector3 v in nowArray)
+        {
+            Vector3 vtemp = v;
+            vtemp.y += previewLift;
+            GameObject clone = PlayBlockPool.GetCube(vtemp, Quaternion.identity);
+            clone.transform.localScale = Vector3.one;
+            AllBlocks.Add(clone);
+            BlockColorType ColorType = GameUtils.GetRandomType(
+                StatusContant.colorTypes,
+                StatusContant.levelConfig.difficultyObject.paramsData.colorProbabilities);
+            GameUtils.InitializeBlockVisual(clone, ColorType, false);
+            clonesFront.Add(clone);
+        }
+        GameUtils.EndEndlessScheme2PieceColor();
+        setInitCube(nowArray);
+    }
+
     void  goonCreate(){
+        ReplaceFrontPreviewIfLevel2Forced();
         if(clonesFront.Count>0){
             // Color nextColor = GameUtils.GetRandomBrightColor();
             float activateDrop = GetActivateYDrop();
@@ -798,7 +878,7 @@ public class PlayerController : MonoBehaviour
             clonesFront.Clear();
             randomArray = randomArrayTemp;
             randomArrayTemp = GetRandomFirstArray();
-            var nowArray = randomArrayTemp[boxIndex];
+            var nowArray = PickSpawnRotation(randomArrayTemp);
             if (nowArray != null)
             {
                 float previewLift = GetPreviewYLift();
@@ -832,7 +912,7 @@ public class PlayerController : MonoBehaviour
             }
         }else{
             randomArrayTemp = GetRandomFirstArray();
-            var nowArray = randomArrayTemp[boxIndex];
+            var nowArray = PickSpawnRotation(randomArrayTemp);
             if (nowArray != null)
             {
                 float previewLift = GetPreviewYLift();
@@ -856,6 +936,15 @@ public class PlayerController : MonoBehaviour
             goonCreate();
         }
     }
+    public bool CurrentFallingHasSkill()
+    {
+        if (DoubleDropFace.Armed || RangeBlastFace.Armed || BlockMergeFace.Armed
+            || RangeMergeFace.Armed || OmniClearFace.Armed || GlobalCollapseFace.Armed)
+            return true;
+        return downCubeType == 3 || downCubeType == 4 || downCubeType == 6 || downCubeType == 7
+            || downCubeType == 8 || downCubeType == 9;
+    }
+
     public void ApplySkillFromLoadout(int skillIndex)
     {
         if (skillIndex == 0)
@@ -864,6 +953,12 @@ public class PlayerController : MonoBehaviour
             changeDoingCubeType(4);
         else if (skillIndex == 2)
             changeDoingCubeType(6);
+        else if (skillIndex == 3)
+            changeDoingCubeType(7);
+        else if (skillIndex == 4)
+            changeDoingCubeType(8);
+        else if (skillIndex == 5)
+            changeDoingCubeType(9);
     }
 
     public void changeDoingCubeType(int type){
@@ -881,6 +976,21 @@ public class PlayerController : MonoBehaviour
         if (type == 6)
         {
             BlockMergeFace.Arm(clones);
+            return;
+        }
+        if (type == 7)
+        {
+            OmniClearFace.Arm(clones);
+            return;
+        }
+        if (type == 8)
+        {
+            RangeMergeFace.Arm(clones);
+            return;
+        }
+        if (type == 9)
+        {
+            GlobalCollapseFace.Arm(clones);
             return;
         }
         if (clones == null || clones.Count == 0)
@@ -962,17 +1072,13 @@ public class PlayerController : MonoBehaviour
     }
     List<List<Vector3>> GetRandomFirstArray()
     {
-        // 定义方块类型
-        BlockType[] types = { BlockType.TYPE_L, BlockType.TYPE_T, BlockType.TYPE_Z,BlockType.TYPE_I };
+        BlockType[] types = { BlockType.TYPE_L, BlockType.TYPE_T, BlockType.TYPE_Z, BlockType.TYPE_I, BlockType.TYPE_O };
         System.Random random = new System.Random();
-        
-        // 随机获取方块类型
         BlockType randomType = types[random.Next(types.Length)];
 
         float[] ints;
         if (EndlessMode.Active)
         {
-            // 无限：按场上最高层动态调 [Y躺地, X竖板, Z侧墙]
             int maxLayer = GetSettledMaxLayer();
             ints = EndlessMode.GetShapeProbabilityByHeight(maxLayer);
         }
@@ -986,20 +1092,46 @@ public class PlayerController : MonoBehaviour
             else if (ints == null || ints.Length < 3)
                 ints = ChapterUtil.IsChapter3 ? new float[] { 0f, 1f, 1f } : new float[] { 1f, 1f, 1f };
         }
-        int indx=GameUtils.GetRandom123(ints[0],ints[1],ints[2]);
+        int indx;
+        if (Level1.TryGetLevel2Spawn(out int forcedAxis, out float[] level2Weights))
+        {
+            ints = level2Weights;
+            indx = forcedAxis > 0
+                ? forcedAxis
+                : GameUtils.GetRandom123(level2Weights[0], level2Weights[1], level2Weights[2]);
+        }
+        else
+        {
+            indx = GameUtils.GetRandom123(ints[0], ints[1], ints[2]);
+        }
+
+        // 第五关前三块：田字 × 躺地 / 竖板 / 侧墙
+        if (!EndlessMode.Active && StatusContant.levelIndex == 5 && levelSpawnSeq < 3)
+        {
+            randomType = BlockType.TYPE_O;
+            indx = levelSpawnSeq + 1;
+        }
+        levelSpawnSeq++;
+
         clonesFrontType = indx;
         tempGroup.id = indx;
         tempGroup.blockType = randomType.ToString();
-        if(indx == 1){
-            yCubeDownFlag=1;
+        yCubeDownFlag = 1;
+        if (indx == 1)
             return BlockDataY.GetBlockData(randomType);
-        }else if(indx==2){
-            yCubeDownFlag=1;
+        if (indx == 2)
             return BlockDataX.GetBlockData(randomType);
-        }else{
-            yCubeDownFlag=1;
-            return BlockDataZ.GetBlockData(randomType);
-        } 
+        return BlockDataZ.GetBlockData(randomType);
+    }
+
+    List<Vector3> PickSpawnRotation(List<List<Vector3>> sets)
+    {
+        if (sets == null || sets.Count == 0)
+            return null;
+        int i = boxIndex;
+        if (i < 0 || i >= sets.Count)
+            i = 0;
+        return sets[i];
     }
     void changeCube() {
         if (randomArray == null || randomArray.Count == 0)
@@ -1167,6 +1299,7 @@ public class PlayerController : MonoBehaviour
         Camera cam = Camera.main;
         if (cam == null) return;
         normalPos = cam.transform.localPosition;
+        normalRot = cam.transform.localRotation;
         hitPos = normalPos + CamClearPunchDelta;
         cameraHomeCaptured = true;
     }
@@ -1486,7 +1619,10 @@ public class PlayerController : MonoBehaviour
     
     void cubeDownEnd(float distance){
         if (!DoubleDropFace.Armed)
+        {
             GoldLaneRound.StampLanded(clones);
+            HouseSupplyPad.StampLanded(clones);
+        }
         GameUtils.ApplyLandingBounceFromScore(this);
         EnableLandedBlockShadows();
         ScheduleLandingFallback();
@@ -2186,7 +2322,10 @@ public class PlayerController : MonoBehaviour
         GameUtils.RefreshPrefabStackDepth(blocks);
         ClampBlocksAboveGround();
         if (!DoubleDropFace.Armed)
+        {
             GoldLaneRound.StampLanded(clones);
+            HouseSupplyPad.StampLanded(clones);
+        }
     }
 
     void SettleDoubleDropThenLand(float distance)
@@ -2360,7 +2499,7 @@ public class PlayerController : MonoBehaviour
                         0.3f);
             }
             MainManager.KillMusic(dist + 1);
-            AwardRangeBlastScore(victims.Count, dist);
+            AwardRangeBlastScore(victims, dist);
             MainManager.PlayBoomFx(victims);
             for (int i = 0; i < victims.Count; i++)
             {
@@ -2412,20 +2551,37 @@ public class PlayerController : MonoBehaviour
         return list;
     }
 
-    void AwardRangeBlastScore(int blockCount, int dist)
+    void AwardRangeBlastScore(List<GameObject> victims, int dist)
     {
-        if (blockCount <= 0) return;
-        int n = blockCount;
+        if (victims == null || victims.Count == 0) return;
         int m = Mathf.Max(1, RangeBlastMaxDist + 1 - dist);
-        int gained = n * m;
+        var scores = new List<int>(victims.Count);
+        int n = 0;
+        int gained = 0;
+        for (int i = 0; i < victims.Count; i++)
+        {
+            GameObject b = victims[i];
+            int s = 0;
+            if (b != null && !GameUtils.IsGoldClearBlock(b))
+                s = m * GameUtils.GetClearValueMultiplier(b);
+            scores.Add(s);
+            if (s > 0)
+            {
+                n++;
+                gained += s;
+            }
+        }
+        if (gained <= 0) return;
+        MitBitSfxRuntime.ResetHudFlyNoteRound();
         GameUtils.ShowBlockClearScore(gained, 1, m, 1);
         LevelScorePanel.ShowClearFormula(n, 1, m, gained);
-        if (Score2Manager.Instance != null)
-            Score2Manager.Instance.AddScore(gained);
-        DOVirtual.DelayedCall(0.12f, () =>
+        if (!ScoreNumberBurstFx.PlayFromBlocks(victims, scores) && Score2Manager.Instance != null)
         {
-            Score2Manager.Instance?.FlushPendingVictory();
-        }).SetUpdate(true);
+            MitBitSfxRuntime.PlayScoreHudLand();
+            Score2Manager.Instance.AddScore(gained);
+        }
+        HouseSupplyUi.NotifyCleared(victims, gained);
+        ScoreNumberBurstFx.WaitUntilIdle(() => Score2Manager.Instance?.FlushPendingVictory());
     }
 
     void FinishRangeBlast(List<Vector3> cleared)
@@ -2440,22 +2596,184 @@ public class PlayerController : MonoBehaviour
         QueueLocalColumnFallAfterClear(cleared);
     }
 
+    void StartOmniClear()
+    {
+        OmniClearFace.StopPulseAndReset(clones);
+        StatusContant.GAMESTATUS = 2;
+        SnapClonesToGrid();
+        ScheduleLandingFallback(4f);
+
+        var cores = new HashSet<GameObject>();
+        var originCells = new HashSet<(int x, int y, int z)>();
+        for (int i = 0; i < clones.Count; i++)
+        {
+            GameObject c = clones[i];
+            if (c == null) continue;
+            cores.Add(c);
+            Vector3 p = c.transform.position;
+            originCells.Add((Mathf.RoundToInt(p.x), Mathf.RoundToInt(p.y), Mathf.RoundToInt(p.z)));
+        }
+
+        List<GameObject> victims = CollectOmniLineVictims(cores, originCells);
+        var cleared = new List<Vector3>();
+        var victimCells = new HashSet<(int x, int y, int z)>();
+        for (int i = 0; i < victims.Count; i++)
+        {
+            GameObject b = victims[i];
+            if (b == null) continue;
+            Vector3 p = b.transform.position;
+            var cell = (Mathf.RoundToInt(p.x), Mathf.RoundToInt(p.y), Mathf.RoundToInt(p.z));
+            if (victimCells.Add(cell))
+                cleared.Add(new Vector3(cell.Item1, cell.Item2, cell.Item3));
+        }
+
+        if (victims.Count == 0)
+        {
+            OmniClearFace.ClearFromBlocks(clones);
+            OmniClearFace.Disarm();
+            FinishLanding();
+            return;
+        }
+
+        OmniClearLineFx.Show(originCells, victimCells, () =>
+        {
+            ExecuteOmniClear(victims, cleared);
+        });
+    }
+
+    void ExecuteOmniClear(List<GameObject> victims, List<Vector3> cleared)
+    {
+        if (victims == null || victims.Count == 0)
+        {
+            OmniClearFace.ClearFromBlocks(clones);
+            OmniClearFace.Disarm();
+            FinishLanding();
+            return;
+        }
+
+        OmniClearSfx.Play();
+        PlayLineClearPresentation(victims, 1, 0, 0, asRowColClear: true);
+        OmniClearFace.ClearFromBlocks(clones);
+        OmniClearFace.Disarm();
+
+        List<GameObject> captured = victims;
+        List<Vector3> capturedCleared = cleared;
+        DOVirtual.DelayedCall(0.08f, () =>
+        {
+            AwardOmniClearScore(captured);
+            for (int i = 0; i < captured.Count; i++)
+            {
+                GameObject b = captured[i];
+                if (b == null) continue;
+                while (blocks.Remove(b)) { }
+                clones.Remove(b);
+                PlayBlockPool.ReturnCube(b);
+            }
+            if (capturedCleared == null || capturedCleared.Count == 0)
+                FinishLanding();
+            else
+                QueueLocalColumnFallAfterClear(capturedCleared);
+        }).SetUpdate(true).SetId("OmniClearFx");
+    }
+
+    void StartGlobalCollapse()
+    {
+        GlobalCollapseFace.StopPulseAndReset(clones);
+        StatusContant.GAMESTATUS = 2;
+        SnapClonesToGrid();
+        ScheduleLandingFallback(4f);
+        isBoomCombe = true;
+        GlobalCollapseFace.ClearFromBlocks(clones);
+        GlobalCollapseFace.Disarm();
+        skillShakeGround();
+    }
+
+    /// <summary>
+    /// 技能块所在的整排（X）、整纵（Z）、整列（Y）上的场上方块；方块和格子都去重。
+    /// </summary>
+    List<GameObject> CollectOmniLineVictims(HashSet<GameObject> cores, HashSet<(int x, int y, int z)> originCells)
+    {
+        var list = new List<GameObject>();
+        var uniqueGo = new HashSet<GameObject>();
+        var uniqueCells = new HashSet<(int x, int y, int z)>();
+        if (blocks == null || originCells == null || originCells.Count == 0)
+            return list;
+        for (int i = 0; i < blocks.Count; i++)
+        {
+            GameObject b = blocks[i];
+            if (b == null || (cores != null && cores.Contains(b)) || !uniqueGo.Add(b))
+                continue;
+            if (GameUtils.IsIndestructible(b))
+                continue;
+            Vector3 p = b.transform.position;
+            var cell = (Mathf.RoundToInt(p.x), Mathf.RoundToInt(p.y), Mathf.RoundToInt(p.z));
+            if (originCells.Contains(cell) || !uniqueCells.Add(cell))
+                continue;
+            if (!OmniCellOnAnyAxis(cell, originCells))
+                continue;
+            list.Add(b);
+        }
+        return list;
+    }
+
+    static bool OmniCellOnAnyAxis((int x, int y, int z) cell, HashSet<(int x, int y, int z)> origins)
+    {
+        foreach (var o in origins)
+        {
+            bool rowX = cell.y == o.y && cell.z == o.z;
+            bool rowZ = cell.x == o.x && cell.y == o.y;
+            bool colY = cell.x == o.x && cell.z == o.z;
+            if (rowX || rowZ || colY)
+                return true;
+        }
+        return false;
+    }
+
+    void AwardOmniClearScore(List<GameObject> victims)
+    {
+        if (victims == null || victims.Count == 0) return;
+        var scores = new List<int>(victims.Count);
+        int n = 0;
+        int gained = 0;
+        for (int i = 0; i < victims.Count; i++)
+        {
+            GameObject b = victims[i];
+            int s = GameUtils.GetBlockClearScore(b);
+            scores.Add(s);
+            if (s > 0)
+            {
+                n++;
+                gained += s;
+            }
+        }
+        if (gained <= 0) return;
+        MitBitSfxRuntime.ResetHudFlyNoteRound();
+        GameUtils.ShowBlockClearScore(gained, 1, 1, 1);
+        LevelScorePanel.ShowClearFormula(n, 1, 1, gained);
+        if (!ScoreNumberBurstFx.PlayFromBlocks(victims, scores) && Score2Manager.Instance != null)
+        {
+            MitBitSfxRuntime.PlayScoreHudLand();
+            Score2Manager.Instance.AddScore(gained);
+        }
+        HouseSupplyUi.NotifyCleared(victims, gained);
+        ScoreNumberBurstFx.WaitUntilIdle(() => Score2Manager.Instance?.FlushPendingVictory());
+    }
+
     bool blockMergeFinishing;
+    bool mergeColumnFallPending;
 
     void StartBlockMerge()
     {
+        bool range3 = RangeMergeFace.Armed;
         blockMergeFinishing = false;
+        mergeColumnFallPending = false;
         BlockMergeFace.StopPulseAndReset(clones);
+        RangeMergeFace.StopPulseAndReset(clones);
         StatusContant.GAMESTATUS = 2;
         SnapClonesToGrid();
-        ScheduleLandingFallback(5f);
 
         var cores = new List<GameObject>();
         var originCells = new HashSet<(int x, int y, int z)>();
-        var originXs = new HashSet<int>();
-        var originYs = new HashSet<int>();
-        var originZs = new HashSet<int>();
-        var originPos = new List<Vector3>();
         if (clones != null)
         {
             for (int i = 0; i < clones.Count; i++)
@@ -2464,96 +2782,241 @@ public class PlayerController : MonoBehaviour
                 if (b == null || cores.Contains(b)) continue;
                 cores.Add(b);
                 Vector3 p = b.transform.position;
-                int cx = Mathf.RoundToInt(p.x);
-                int cy = Mathf.RoundToInt(p.y);
-                int cz = Mathf.RoundToInt(p.z);
-                originCells.Add((cx, cy, cz));
-                originXs.Add(cx);
-                originYs.Add(cy);
-                originZs.Add(cz);
-                originPos.Add(new Vector3(cx, cy, cz));
+                originCells.Add((Mathf.RoundToInt(p.x), Mathf.RoundToInt(p.y), Mathf.RoundToInt(p.z)));
             }
         }
 
-        List<GameObject> pulled = CollectBlockMergeVictims(cores, originCells, originXs, originYs, originZs);
-        if (pulled.Count == 0)
-        {
-            FinishBlockMerge(cores, pulled);
-            return;
-        }
-
-        pulled.Sort((a, b) =>
-        {
-            float da = (a.transform.position - NearestOrigin(a.transform.position, originPos)).sqrMagnitude;
-            float db = (b.transform.position - NearestOrigin(b.transform.position, originPos)).sqrMagnitude;
-            return da.CompareTo(db);
-        });
-
-        int pending = pulled.Count;
+        List<GameObject> pulled = CollectBlockMergeVictims(cores, originCells, range3);
+        var ownerOf = new Dictionary<GameObject, GameObject>();
+        var claimed = new List<GameObject>();
         for (int i = 0; i < pulled.Count; i++)
         {
             GameObject b = pulled[i];
-            if (b == null)
-            {
-                pending--;
-                continue;
-            }
-            Vector3 from = b.transform.position;
-            Vector3 dest = NearestOrigin(from, originPos);
-            const float dur = 0.5f;
-            float delay = i * 0.04f;
-            GameObject captured = b;
-            DOVirtual.DelayedCall(delay, () =>
-            {
-                if (blockMergeFinishing)
-                    return;
-                if (captured == null)
-                {
-                    pending--;
-                    if (pending <= 0)
-                        FinishBlockMerge(cores, pulled);
-                    return;
-                }
-                BlockMergeMagnetSfx.PlaySnap();
-                captured.transform.DOMove(dest, dur)
-                    .SetEase(Ease.InExpo)
-                    .SetUpdate(true)
-                    .SetId("BlockMerge")
-                    .OnComplete(() =>
-                    {
-                        pending--;
-                        if (pending <= 0)
-                            FinishBlockMerge(cores, pulled);
-                    });
-            }).SetUpdate(true).SetId("BlockMerge");
+            if (b == null) continue;
+            GameObject owner = PickMergeOwner(b, cores, range3);
+            if (owner == null) continue;
+            ownerOf[b] = owner;
+            claimed.Add(b);
         }
-        if (pending <= 0)
-            FinishBlockMerge(cores, pulled);
+        if (claimed.Count == 0)
+        {
+            FinishBlockMergeAfterAbsorb(cores, null, new List<Vector3>());
+            return;
+        }
+
+        claimed.Sort((a, b) =>
+        {
+            Vector3 oa = MergeCoreCell(ownerOf[a]);
+            Vector3 ob = MergeCoreCell(ownerOf[b]);
+            float da = (a.transform.position - oa).sqrMagnitude;
+            float db = (b.transform.position - ob).sqrMagnitude;
+            return da.CompareTo(db);
+        });
+
+        var absorbByCore = new Dictionary<GameObject, int>();
+        var cleared = new List<Vector3>();
+        var clearedCells = new HashSet<(int, int, int)>();
+        int n = claimed.Count;
+        var movers = new GameObject[n];
+        var owners = new GameObject[n];
+        var fromPos = new Vector3[n];
+        var destPos = new Vector3[n];
+        var startCells = new (int x, int y, int z)[n];
+        var absorbed = new bool[n];
+        var snapPlayed = new bool[n];
+        int alive = 0;
+        for (int i = 0; i < n; i++)
+        {
+            GameObject b = claimed[i];
+            if (b == null) continue;
+            GameObject owner = ownerOf[b];
+            Vector3 from = b.transform.position;
+            movers[alive] = b;
+            owners[alive] = owner;
+            fromPos[alive] = from;
+            destPos[alive] = owner != null ? MergeCoreCell(owner) : from;
+            startCells[alive] = (Mathf.RoundToInt(from.x), Mathf.RoundToInt(from.y), Mathf.RoundToInt(from.z));
+            alive++;
+        }
+        if (alive == 0)
+        {
+            FinishBlockMergeAfterAbsorb(cores, absorbByCore, cleared);
+            return;
+        }
+
+        const float moveDur = 0.38f;
+        float stagger = alive <= 1 ? 0f : Mathf.Min(0.55f, (alive - 1) * 0.012f);
+        float total = stagger + moveDur;
+        ScheduleLandingFallback(total + 2.5f);
+
+        void AbsorbAt(int i)
+        {
+            if (i < 0 || i >= alive || absorbed[i])
+                return;
+            absorbed[i] = true;
+            GameObject captured = movers[i];
+            GameObject capturedOwner = owners[i];
+            if (captured == null || !blocks.Contains(captured))
+                return;
+            if (capturedOwner != null)
+            {
+                int add = MergeAbsorbValue(captured);
+                if (!absorbByCore.ContainsKey(capturedOwner))
+                    absorbByCore[capturedOwner] = 0;
+                absorbByCore[capturedOwner] += add;
+                StampMergeNumber(capturedOwner, absorbByCore[capturedOwner]);
+            }
+            SwallowMergeVictim(captured, startCells[i], cleared, clearedCells);
+        }
+
+        void AbsorbRemainingAndFinish()
+        {
+            if (blockMergeFinishing)
+                return;
+            for (int i = 0; i < alive; i++)
+            {
+                if (absorbed[i] || movers[i] == null)
+                    continue;
+                movers[i].transform.position = destPos[i];
+                AbsorbAt(i);
+            }
+            FinishBlockMergeAfterAbsorb(cores, absorbByCore, cleared);
+        }
+
+        DOVirtual.Float(0f, total, total, elapsed =>
+        {
+            if (blockMergeFinishing)
+                return;
+            for (int i = 0; i < alive; i++)
+            {
+                GameObject captured = movers[i];
+                if (captured == null || absorbed[i])
+                    continue;
+                float t0 = alive <= 1 ? 0f : stagger * i / (alive - 1);
+                if (elapsed + 0.0001f < t0)
+                    continue;
+                if (!snapPlayed[i])
+                {
+                    snapPlayed[i] = true;
+                    BlockMergeMagnetSfx.PlaySnap();
+                }
+                float u = moveDur <= 0.0001f ? 1f : Mathf.Clamp01((elapsed - t0) / moveDur);
+                u = EaseInExpo01(u);
+                captured.transform.position = Vector3.LerpUnclamped(fromPos[i], destPos[i], u);
+                if (u >= 1f - 0.0001f)
+                    AbsorbAt(i);
+            }
+        })
+            .SetEase(Ease.Linear)
+            .SetUpdate(true)
+            .SetId("BlockMerge")
+            .OnComplete(AbsorbRemainingAndFinish);
     }
 
-    static Vector3 NearestOrigin(Vector3 from, List<Vector3> origins)
+    static float EaseInExpo01(float u)
     {
-        if (origins == null || origins.Count == 0) return from;
-        Vector3 best = origins[0];
-        float bestD = (from - best).sqrMagnitude;
-        for (int i = 1; i < origins.Count; i++)
+        if (u <= 0f) return 0f;
+        if (u >= 1f) return 1f;
+        return Mathf.Pow(2f, 10f * (u - 1f));
+    }
+
+    static Vector3 MergeCoreCell(GameObject core)
+    {
+        if (core == null) return Vector3.zero;
+        Vector3 p = core.transform.position;
+        return new Vector3(Mathf.Round(p.x), Mathf.Round(p.y), Mathf.Round(p.z));
+    }
+
+    /// <summary>
+    /// 一块只归一个技能块。多个技能块都能吸时：范围合并取更近的；方位合并给更靠前（更靠近相机）的那个。
+    /// </summary>
+    static GameObject PickMergeOwner(GameObject victim, List<GameObject> cores, bool range3)
+    {
+        if (victim == null || cores == null) return null;
+        Vector3 vp = victim.transform.position;
+        int vx = Mathf.RoundToInt(vp.x);
+        int vy = Mathf.RoundToInt(vp.y);
+        int vz = Mathf.RoundToInt(vp.z);
+        bool hasCam = Camera.main != null;
+        Vector3 camPos = hasCam ? Camera.main.transform.position : Vector3.zero;
+        GameObject best = null;
+        float bestFront = float.MaxValue;
+        float bestVic = float.MaxValue;
+        for (int i = 0; i < cores.Count; i++)
         {
-            float d = (from - origins[i]).sqrMagnitude;
-            if (d < bestD)
+            GameObject c = cores[i];
+            if (c == null) continue;
+            Vector3 p = c.transform.position;
+            int cx = Mathf.RoundToInt(p.x);
+            int cy = Mathf.RoundToInt(p.y);
+            int cz = Mathf.RoundToInt(p.z);
+            if (range3)
             {
-                bestD = d;
-                best = origins[i];
+                if (Chebyshev(vx, vy, vz, cx, cy, cz) > RangeMergeFace.Radius)
+                    continue;
             }
+            else if (!OnMergeAxis(vx, vy, vz, cx, cy, cz))
+            {
+                continue;
+            }
+            Vector3 cell = new Vector3(cx, cy, cz);
+            float front = hasCam ? (cell - camPos).sqrMagnitude : -(cz * 1000f + cx);
+            float vic = (cell - new Vector3(vx, vy, vz)).sqrMagnitude;
+            if (range3)
+            {
+                if (best != null && vic > bestVic + 0.01f)
+                    continue;
+                if (best != null && Mathf.Abs(vic - bestVic) <= 0.01f && front >= bestFront)
+                    continue;
+            }
+            else
+            {
+                if (best != null && front > bestFront + 0.01f)
+                    continue;
+                if (best != null && Mathf.Abs(front - bestFront) <= 0.01f && vic >= bestVic)
+                    continue;
+            }
+            best = c;
+            bestFront = front;
+            bestVic = vic;
         }
         return best;
+    }
+
+    static int Chebyshev(int ax, int ay, int az, int bx, int by, int bz)
+    {
+        return Mathf.Max(Mathf.Abs(ax - bx), Mathf.Max(Mathf.Abs(ay - by), Mathf.Abs(az - bz)));
+    }
+
+    /// <summary>过同一格的排/列/纵（上下左右前后整轴）。</summary>
+    static bool OnMergeAxis(int ax, int ay, int az, int bx, int by, int bz)
+    {
+        int n = 0;
+        if (ax == bx) n++;
+        if (ay == by) n++;
+        if (az == bz) n++;
+        return n >= 2;
+    }
+
+    static bool IsOnAnyCoreAxis((int x, int y, int z) cell, List<GameObject> cores)
+    {
+        if (cores == null) return false;
+        for (int i = 0; i < cores.Count; i++)
+        {
+            GameObject c = cores[i];
+            if (c == null) continue;
+            Vector3 p = c.transform.position;
+            if (OnMergeAxis(cell.x, cell.y, cell.z,
+                    Mathf.RoundToInt(p.x), Mathf.RoundToInt(p.y), Mathf.RoundToInt(p.z)))
+                return true;
+        }
+        return false;
     }
 
     List<GameObject> CollectBlockMergeVictims(
         List<GameObject> cores,
         HashSet<(int x, int y, int z)> originCells,
-        HashSet<int> originXs,
-        HashSet<int> originYs,
-        HashSet<int> originZs)
+        bool range3)
     {
         var list = new List<GameObject>();
         var unique = new HashSet<GameObject>();
@@ -2570,97 +3033,94 @@ public class PlayerController : MonoBehaviour
             var cell = (Mathf.RoundToInt(p.x), Mathf.RoundToInt(p.y), Mathf.RoundToInt(p.z));
             if (originCells.Contains(cell) || !cells.Add(cell))
                 continue;
-            bool sameY = originYs.Contains(cell.Item2);
-            bool sameRowOrCol = originXs.Contains(cell.Item1) || originZs.Contains(cell.Item3);
-            if (!sameY || !sameRowOrCol)
+            if (range3)
+            {
+                if (!IsInRangeMerge(cell, cores))
+                    continue;
+            }
+            else if (!IsOnAnyCoreAxis(cell, cores))
+            {
                 continue;
+            }
             list.Add(b);
         }
         return list;
     }
 
-    void FinishBlockMerge(List<GameObject> cores, List<GameObject> pulled)
+    static bool IsInRangeMerge((int x, int y, int z) cell, List<GameObject> cores)
+    {
+        if (cores == null) return false;
+        for (int i = 0; i < cores.Count; i++)
+        {
+            GameObject c = cores[i];
+            if (c == null) continue;
+            Vector3 p = c.transform.position;
+            if (Chebyshev(cell.x, cell.y, cell.z,
+                    Mathf.RoundToInt(p.x), Mathf.RoundToInt(p.y), Mathf.RoundToInt(p.z))
+                <= RangeMergeFace.Radius)
+                return true;
+        }
+        return false;
+    }
+
+    static int MergeAbsorbValue(GameObject b)
+    {
+        if (b == null) return 0;
+        Cube cube = b.GetComponent<Cube>();
+        if (cube != null && cube.faceDigit >= 0)
+            return cube.faceDigit;
+        return 1;
+    }
+
+    void SwallowMergeVictim(
+        GameObject b,
+        (int x, int y, int z) startCell,
+        List<Vector3> cleared,
+        HashSet<(int, int, int)> clearedCells)
+    {
+        if (b == null) return;
+        DOTween.Kill(b.transform);
+        if (clearedCells != null && clearedCells.Add(startCell))
+            cleared.Add(new Vector3(startCell.x, startCell.y, startCell.z));
+        while (blocks.Remove(b)) { }
+        clones.Remove(b);
+        PlayBlockPool.ReturnCube(b);
+    }
+
+    static void StampMergeNumber(GameObject core, int total)
+    {
+        if (core == null || total <= 0) return;
+        BlockMergeFace.ClearFromBlock(core);
+        RangeMergeFace.ClearFromBlock(core);
+        BlockFaceDigit.ApplyDigit(core, total, Color.white, 0.9f);
+    }
+
+    static void StampMergeNumbers(Dictionary<GameObject, int> absorbByCore)
+    {
+        if (absorbByCore == null) return;
+        foreach (var kv in absorbByCore)
+            StampMergeNumber(kv.Key, kv.Value);
+    }
+
+    void FinishBlockMergeAfterAbsorb(List<GameObject> cores, Dictionary<GameObject, int> absorbByCore, List<Vector3> cleared)
     {
         if (blockMergeFinishing) return;
         blockMergeFinishing = true;
         DOTween.Kill("BlockMerge");
         BlockMergeMagnetSfx.Stop();
-        var victims = new List<GameObject>();
-        var seen = new HashSet<GameObject>();
-        var cleared = new List<Vector3>();
-        var cells = new HashSet<(int, int, int)>();
-
-        void AddVictim(GameObject b)
-        {
-            if (b == null || !seen.Add(b)) return;
-            victims.Add(b);
-            Vector3 p = b.transform.position;
-            var cell = (Mathf.RoundToInt(p.x), Mathf.RoundToInt(p.y), Mathf.RoundToInt(p.z));
-            if (cells.Add(cell))
-                cleared.Add(new Vector3(cell.Item1, cell.Item2, cell.Item3));
-        }
-
-        if (cores != null)
-        {
-            for (int i = 0; i < cores.Count; i++)
-                AddVictim(cores[i]);
-        }
-        if (pulled != null)
-        {
-            for (int i = 0; i < pulled.Count; i++)
-                AddVictim(pulled[i]);
-        }
-
-        BlockMergeFace.ClearFromBlocks(victims);
+        BlockMergeFace.ClearFromBlocks(cores);
         BlockMergeFace.Disarm();
+        RangeMergeFace.ClearFromBlocks(cores);
+        RangeMergeFace.Disarm();
+        StampMergeNumbers(absorbByCore);
 
-        if (victims.Count == 0)
+        if (cleared == null || cleared.Count == 0)
         {
             FinishLanding();
             return;
         }
-
-        BlockExplosion fx = EnsureExplosionController();
-        for (int i = 0; i < victims.Count; i++)
-        {
-            GameObject b = victims[i];
-            if (b == null || fx == null) continue;
-            fx.ExplodeAtPosition(
-                b.transform.position,
-                GameUtils.GetBlockVisualColor(b.transform),
-                4f,
-                -1f,
-                0.5f,
-                0.3f);
-        }
-        MainManager.KillMusic(1);
-        AwardBlockMergeScore(victims.Count);
-        MainManager.PlayBoomFx(victims);
-        for (int i = 0; i < victims.Count; i++)
-        {
-            GameObject b = victims[i];
-            if (b == null) continue;
-            while (blocks.Remove(b)) { }
-            clones.Remove(b);
-            PlayBlockPool.ReturnCube(b);
-        }
+        mergeColumnFallPending = true;
         QueueLocalColumnFallAfterClear(cleared);
-    }
-
-    void AwardBlockMergeScore(int blockCount)
-    {
-        if (blockCount <= 0) return;
-        int n = blockCount;
-        int m = 1;
-        int gained = n * m;
-        GameUtils.ShowBlockClearScore(gained, 1, m, 1);
-        LevelScorePanel.ShowClearFormula(n, 1, m, gained);
-        if (Score2Manager.Instance != null)
-            Score2Manager.Instance.AddScore(gained);
-        DOVirtual.DelayedCall(0.12f, () =>
-        {
-            Score2Manager.Instance?.FlushPendingVictory();
-        }).SetUpdate(true);
     }
 
     void cubeDownEndType2(float distance){
@@ -2679,9 +3139,19 @@ public class PlayerController : MonoBehaviour
             StartRangeBlast();
             return;
         }
-        if (BlockMergeFace.Armed)
+        if (BlockMergeFace.Armed || RangeMergeFace.Armed)
         {
             StartBlockMerge();
+            return;
+        }
+        if (OmniClearFace.Armed || downCubeType == 7)
+        {
+            StartOmniClear();
+            return;
+        }
+        if (GlobalCollapseFace.Armed || downCubeType == 9)
+        {
+            StartGlobalCollapse();
             return;
         }
         if(downCubeType==1){
@@ -2876,19 +3346,22 @@ public class PlayerController : MonoBehaviour
         autoMove();
     }
 
-    /// <summary>消除后：仅让被消除格子所在列的上方方块下落（非全场悬空扫描）。</summary>
+    /// <summary>消除/合并后：每个受影响列只塌一次，从最低空位往上整列摞实。</summary>
     void QueueLocalColumnFallAfterClear(List<Vector3> clearedCellPositions)
     {
         reosXz.Clear();
-        var seen = new HashSet<(int x, int y, int z)>();
+        var lowestHole = new Dictionary<(int x, int z), int>();
         foreach (Vector3 p in clearedCellPositions)
         {
             int x = Mathf.RoundToInt(p.x);
             int y = Mathf.RoundToInt(p.y);
             int z = Mathf.RoundToInt(p.z);
-            if (seen.Add((x, y, z)))
-                reosXz.Add(new Vector3(x, y, z));
+            var key = (x, z);
+            if (!lowestHole.TryGetValue(key, out int hy) || y < hy)
+                lowestHole[key] = y;
         }
+        foreach (var kv in lowestHole)
+            reosXz.Add(new Vector3(kv.Key.x, kv.Value, kv.Key.z));
 
         if (reosXz.Count == 0)
         {
@@ -2903,33 +3376,35 @@ public class PlayerController : MonoBehaviour
     void autoMove(){
         if (reosXz.Count == 0)
         {
+            mergeColumnFallPending = false;
             OnClearFallAnimationComplete();
             return;
         }
-        // 消除后上方块下落：不播「崩落」音，落地时再播落地音
+        bool playMergeFallSfx = mergeColumnFallPending;
+        mergeColumnFallPending = false;
         ScheduleLandingFallback();
-        Sequence sequence = DOTween.Sequence();
+        Sequence sequence = DOTween.Sequence().SetUpdate(true);
         bool anyFell = false;
+        bool fallSfxPlayed = false;
         foreach (var position in reosXz)
         {
             List<GameObject> objectsTop = new List<GameObject>();
             List<GameObject> objectsBottm = new List<GameObject>();
+            int px = Mathf.RoundToInt(position.x);
+            int py = Mathf.RoundToInt(position.y);
+            int pz = Mathf.RoundToInt(position.z);
             foreach (GameObject block in blocks)
             {
                 Vector3 blockPosition = block.transform.position;
-                if (Math.Round(position.z) == Math.Round(blockPosition.z) && Math.Round(position.x) == Math.Round(blockPosition.x))
-                {
-                    if (blockPosition.y == position.y)
-                    {
-                        continue;
-                    }
-                    if(blockPosition.y>position.y){
-                        objectsTop.Add(block);
-                    }else{
-                        objectsBottm.Add(block);
-                    }
-                    
-                }    
+                if (Mathf.RoundToInt(blockPosition.z) != pz || Mathf.RoundToInt(blockPosition.x) != px)
+                    continue;
+                int by = Mathf.RoundToInt(blockPosition.y);
+                if (by == py)
+                    continue;
+                if (by > py)
+                    objectsTop.Add(block);
+                else
+                    objectsBottm.Add(block);
             }
             
             objectsTop.Sort((a, b) => a.transform.position.y.CompareTo(b.transform.position.y));
@@ -2960,10 +3435,15 @@ public class PlayerController : MonoBehaviour
                 float targetY = Mathf.Max(0f, supportY + 1f);
                 GameObject landed = obj;
                 float fromY = landed.transform.position.y;
-                if (Mathf.Abs(fromY - targetY) > 0.01f)
+                bool willFall = Mathf.Abs(fromY - targetY) > 0.01f;
+                if (willFall)
                     anyFell = true;
-                sequence.Join(landed.transform.DOMoveY(targetY, .5f).SetEase(Ease.OutBounce).OnStart(() => {
-                    Debug.Log("Move Tween Started!");
+                sequence.Join(landed.transform.DOMoveY(targetY, .5f).SetEase(Ease.OutBounce).SetUpdate(true).OnStart(() => {
+                    if (playMergeFallSfx && willFall && !fallSfxPlayed)
+                    {
+                        fallSfxPlayed = true;
+                        BlockMergeMagnetSfx.PlayFall();
+                    }
                 }).OnComplete(() =>
                 {
                     Vector3 pos = landed.transform.position;
@@ -2971,18 +3451,22 @@ public class PlayerController : MonoBehaviour
                     pos.y = Mathf.Max(0f, Mathf.Round(pos.y));
                     pos.z = Mathf.Round(pos.z);
                     landed.transform.position = pos;
-                    // 消除后列下落：真正下移的块在接触面喷尘
-                    if (Mathf.Abs(fromY - targetY) > 0.01f)
+                    if (willFall)
+                    {
                         LandingDustFx.BurstAtContact(landed.transform);
+                        if (playMergeFallSfx)
+                            BlockMergeMagnetSfx.PlayLand();
+                    }
                 }));
                 supportY = targetY;
             }
            
-        }  
+        }
+        if (playMergeFallSfx && anyFell)
+            BlockMergeMagnetSfx.PlayFall();
         sequence.OnComplete(() =>
         {
             ClampBlocksAboveGround();
-            // 上方块落稳：播落地音（绕过消除链里对 PlayDownMusic1 的屏蔽）
             if (anyFell && MusicManager.Instance != null)
                 MusicManager.Instance.PlayDownMusic1();
             OnClearFallAnimationComplete();
@@ -3165,12 +3649,14 @@ public class PlayerController : MonoBehaviour
         if (Level1.AwaitingColLineClear)
             SnapBlocksToGrid();
         GameUtils.RefreshPrefabStackDepth(blocks);
+        MitBitSfxRuntime.ResetHudFlyNoteRound();
         checkLineBoomActor();
         PlayLandingSoundIfNeeded();
     }
 
     void FinishBoomChain()
     {
+        MitBitSfxRuntime.ResetHudFlyNoteRound();
         DOTween.Kill("LandingFallback");
         DOTween.Kill("BoomFallback");
         DOTween.Kill("GamePlay");
@@ -3637,40 +4123,90 @@ public class PlayerController : MonoBehaviour
     }
     void RestoreCameraHome()
     {
+        camClearEpoch++;
+        HoldZoomCamera.NotifyExternalSnapHome();
         DOTween.Kill(CamClearHoldId);
         DOTween.Kill(CamClearMoveId);
         Camera cam = Camera.main;
         if (cam != null && cameraHomeCaptured)
+        {
             cam.transform.localPosition = normalPos;
+            cam.transform.localRotation = normalRot;
+        }
     }
 
     /// <summary>
     /// 消除后镜头推近 / 回位：非线性减速刹车，并轻微过冲回弹。
     /// </summary>
-    void TweenCameraLocal(Vector3 targetLocalPos, float duration)
+    void TweenCameraPose(Vector3 targetLocalPos, Quaternion targetLocalRot, float duration)
     {
         Camera cam = Camera.main;
         if (cam == null) return;
 
         DOTween.Kill(CamClearMoveId);
-        cam.transform.DOLocalMove(targetLocalPos, duration)
-            .SetEase(Ease.OutBack, CamClearOvershoot)
-            .SetId(CamClearMoveId)
-            .SetUpdate(true);
+        Sequence seq = DOTween.Sequence().SetUpdate(true).SetId(CamClearMoveId);
+        seq.Join(cam.transform.DOLocalMove(targetLocalPos, duration)
+            .SetEase(Ease.OutBack, CamClearOvershoot));
+        seq.Join(cam.transform.DOLocalRotateQuaternion(targetLocalRot, duration)
+            .SetEase(Ease.InOutCubic));
     }
 
-    /// <summary>拉近后停满 holdSeconds，再回退到 normalPos。</summary>
+    /// <summary>拉近后停住等金币/分数飞进 HUD，飞完再回常位。</summary>
     void ZoomCameraInThenHoldReturn()
     {
+        if (HoldZoomCamera.IsHeld) return;
         CaptureCameraHomeIfNeeded();
+        Camera cam = Camera.main;
+        if (cam == null) return;
+        int epoch = ++camClearEpoch;
         DOTween.Kill(CamClearHoldId);
-        TweenCameraLocal(hitPos, CamClearMoveDuration);
-        Chapter2Quad2ClearMove.PunchWithCamera(
-            CamClearMoveDuration, CamClearHoldSeconds, CamClearReturnDuration, CamClearOvershoot);
-        DOVirtual.DelayedCall(CamClearMoveDuration + CamClearHoldSeconds, () =>
+        TweenCameraPose(hitPos, normalRot, CamClearMoveDuration);
+        Chapter2Quad2ClearMove.PunchIn(CamClearMoveDuration, CamClearOvershoot);
+        DOVirtual.DelayedCall(CamClearMoveDuration, () =>
         {
-            TweenCameraLocal(normalPos, CamClearReturnDuration);
+            if (epoch != camClearEpoch) return;
+            BeginCamHoldUntilHudFlyIdle(epoch);
         }).SetId(CamClearHoldId).SetUpdate(true);
+    }
+
+    void BeginCamHoldUntilHudFlyIdle(int epoch)
+    {
+        if (GoldCoinBurstFx.IsBusy || ScoreNumberBurstFx.IsBusy)
+        {
+            WaitHudFlyIdleThenReturn(epoch);
+            return;
+        }
+
+        DOTween.Kill(CamClearHoldId);
+        DOVirtual.DelayedCall(CamClearFlyGraceSeconds, () =>
+        {
+            if (epoch != camClearEpoch) return;
+            WaitHudFlyIdleThenReturn(epoch);
+        }).SetId(CamClearHoldId).SetUpdate(true);
+    }
+
+    void WaitHudFlyIdleThenReturn(int epoch)
+    {
+        WaitHudFlyIdle(() =>
+        {
+            if (epoch != camClearEpoch) return;
+            TweenCameraPose(normalPos, normalRot, CamClearReturnDuration);
+            Chapter2Quad2ClearMove.ReturnHome(CamClearReturnDuration, CamClearOvershoot);
+        });
+    }
+
+    static void WaitHudFlyIdle(System.Action done)
+    {
+        if (done == null) return;
+        bool goldDone = false;
+        bool scoreDone = false;
+        void tryFire()
+        {
+            if (goldDone && scoreDone)
+                done();
+        }
+        GoldCoinBurstFx.WaitUntilIdle(() => { goldDone = true; tryFire(); });
+        ScoreNumberBurstFx.WaitUntilIdle(() => { scoreDone = true; tryFire(); });
     }
 
     /// <summary>开局/结算等：立刻取消延时，镜头回常位。</summary>
@@ -3678,7 +4214,7 @@ public class PlayerController : MonoBehaviour
     {
         CaptureCameraHomeIfNeeded();
         RestoreCameraHome();
-        TweenCameraLocal(normalPos, CamClearReturnDuration);
+        TweenCameraPose(normalPos, normalRot, CamClearReturnDuration);
         Chapter2Quad2ClearMove.KillAndSnapHome();
     }
 
@@ -3698,11 +4234,18 @@ public class PlayerController : MonoBehaviour
     {
         FinishBoomChain();
     }
-    void PlayLineClearPresentation(List<GameObject> desList, int lineCount = 1, int xyLineCount = 0, int zyLineCount = 0)
+    void PlayLineClearPresentation(List<GameObject> desList, int lineCount = 1, int xyLineCount = 0, int zyLineCount = 0, bool asRowColClear = false)
     {
         ZoomCameraInThenHoldReturn();
         isBoomCombe = true;
         ScheduleBoomFallback();
+
+        if (asRowColClear)
+        {
+            lineCount = 1;
+            xyLineCount = 0;
+            zyLineCount = 0;
+        }
 
         killCount++;
         AtmosphereProxy.OnClearReact(Mathf.Max(1, lineCount), killCount, desList != null ? desList.Count : 0);
@@ -3718,12 +4261,15 @@ public class PlayerController : MonoBehaviour
             }
             distinctYs = ys.Count;
         }
+        if (asRowColClear)
+            distinctYs = 1;
+
         // 无限模式：单次消 ≥2 排切独立场景
         EndlessMode.OnLineClear(lineCount, distinctYs);
 
-        bool multiRow = lineCount >= 2 || distinctYs >= 2 || desList.Count >= CollapseMinClearCount;
+        bool multiRow = !asRowColClear && (lineCount >= 2 || distinctYs >= 2 || desList.Count >= CollapseMinClearCount);
         bool isCombo = killCount >= 2;
-        bool chapter3StrokeRecolor = ChapterUtil.IsChapter3 && !EndlessMode.Active;
+        bool chapter3StrokeRecolor = ChapterUtil.UsesChapter3Scene && !EndlessMode.Active;
         // 第三章：每次消除跟刚画的线同色。其它关：连消/多消才整场变色。
         bool shouldThemeRecolor = !EndlessMode.Active
             && GameUtils.PlayColorThemeEnabled
@@ -3767,7 +4313,7 @@ public class PlayerController : MonoBehaviour
 
         // 无限模式：只有崩塌才粒子大爆；其它消除走碎块。非无限：多消+主题色仍用粒子。
         bool useParticleBurst = EndlessMode.Active
-            ? ShouldGlobalCollapse(xyLineCount, zyLineCount)
+            ? ShouldGlobalCollapse(xyLineCount, zyLineCount, killCount)
             : (multiRow && GameUtils.PlayColorThemeEnabled);
 
         if (useParticleBurst)
@@ -3851,16 +4397,21 @@ public class PlayerController : MonoBehaviour
         }
         LevelClearPass.FlushPendingVictory();
         Chapter3TimedClearMode.FlushPendingVictory();
-        Score2Manager.Instance?.FlushPendingVictory();
     }
 
-    /// <summary>
-    /// 全局崩塌：所有关卡（含无限）均为单次超过两排或两列。
-    /// </summary>
-    static bool ShouldGlobalCollapse(int xyLineCount, int zyLineCount)
+    /// <summary>全局崩塌：单次超过两排或两列，或连消第三次。</summary>
+    static bool ShouldGlobalCollapse(int xyLineCount, int zyLineCount, int comboStep = 0)
     {
         return xyLineCount >= CollapseMinLinesPerAxis
-            || zyLineCount >= CollapseMinLinesPerAxis;
+            || zyLineCount >= CollapseMinLinesPerAxis
+            || comboStep >= 3;
+    }
+
+    /// <summary>对当前盘面立刻做一次满行检测（第 5 关开局演示崩塌）。</summary>
+    public void TriggerSettledLineClear()
+    {
+        StatusContant.GAMESTATUS = 2;
+        checkLineBoomActor();
     }
 
     void checkLineBoomActor(){
@@ -3907,7 +4458,7 @@ public class PlayerController : MonoBehaviour
                     FinishBoomChain();
                     return;
                 }
-                if (ShouldGlobalCollapse(xyLines, zyLines))
+                if (ShouldGlobalCollapse(xyLines, zyLines, killCount))
                     skillShakeGround();
                 else
                     QueueLocalColumnFallAfterClear(clearedCells);
@@ -4470,8 +5021,11 @@ public class PlayerController : MonoBehaviour
         // K 毛玻璃预览改由 VictoryScreenFx.Update 处理（避免本脚本未跑 Update 时无反应）
 
         if (PressedSkillTab()
+            && SkillLoadout.MaxPicks > 0
             && SkillLoadout.RemainingCount <= 0
             && !SkillUseOverlayUi.IsOpen
+            && !HouseSupplyUi.IsOpen
+            && !Level2ClearHintUi.IsVisible
             && LevelScorePanel.Instance != null
             && LevelScorePanel.Instance.gameObject.activeInHierarchy)
             LevelScorePanel.PingNoSkill();
@@ -4479,6 +5033,10 @@ public class PlayerController : MonoBehaviour
         if(StatusContant.FLAG==2){
             return;
         }
+        if (HouseSupplyUi.IsOpen)
+            return;
+        if (SkillPickPageUi.IsVisible)
+            return;
         if(StatusContant.UPDATEFLAG==2){
            return;
         }

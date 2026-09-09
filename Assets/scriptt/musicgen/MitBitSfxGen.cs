@@ -59,7 +59,29 @@ public static class MitBitSfxGen
         /// <summary>方块合并吸合：静电磁铁嗡鸣 + 静电嘶声</summary>
         MagnetPull = 27,
         MagnetLoop = 28,
-        MagnetSnap = 29
+        MagnetSnap = 29,
+        /// <summary>多方位消除：三轴扫开 + 脆裂</summary>
+        OmniClear = 30,
+        /// <summary>多方位消除：提示框铺开</summary>
+        OmniClearPreview = 31,
+        /// <summary>得分数字落到 HUD：电子「啪」+ 明亮「叮」，约 0.2s</summary>
+        ScoreHudLand = 32,
+        /// <summary>金币落到 HUD：脆金属叮，播放时按哆来咪音阶升降</summary>
+        CoinHudLand = 33,
+        /// <summary>第二章小节完成：短促电子确认，约 1 秒，不是通关号角</summary>
+        SectionComplete = 34,
+        /// <summary>飞币落到 HUD：对齐 gold-burst demo 的三角上滑叮</summary>
+        CoinBurstDing = 35,
+        /// <summary>房子补给弹窗：从小放大的空气扫 + 回弹卡位，约 0.3s</summary>
+        HouseSupplyPop = 36,
+        /// <summary>局内买到技能：升级装备般的上行喜悦，约 0.72s</summary>
+        SkillUpgrade = 37,
+        /// <summary>技能槽已满：短促拒绝，约 0.22s</summary>
+        SkillDenied = 38,
+        /// <summary>房子图标飞向中心：空气上扫，约 0.5s</summary>
+        HouseSupplyFly = 39,
+        /// <summary>房子落到中心：水晶闪光，眼前一亮</summary>
+        HouseSupplySpark = 40
     }
 
     const int SampleRate = 44100;
@@ -106,6 +128,17 @@ public static class MitBitSfxGen
             case Kind.MagnetPull: return BuildMagnetPull();
             case Kind.MagnetLoop: return BuildMagnetLoop();
             case Kind.MagnetSnap: return BuildMagnetSnap();
+            case Kind.OmniClear: return BuildOmniClear();
+            case Kind.OmniClearPreview: return BuildOmniClearPreview();
+            case Kind.ScoreHudLand: return BuildScoreHudLand();
+            case Kind.CoinHudLand: return BuildCoinHudLand();
+            case Kind.SectionComplete: return BuildSectionComplete();
+            case Kind.CoinBurstDing: return BuildCoinBurstDing();
+            case Kind.HouseSupplyPop: return BuildHouseSupplyPop();
+            case Kind.SkillUpgrade: return BuildSkillUpgrade();
+            case Kind.SkillDenied: return BuildSkillDenied();
+            case Kind.HouseSupplyFly: return BuildHouseSupplyFly();
+            case Kind.HouseSupplySpark: return BuildHouseSupplySpark();
             default: return BuildClearPulse();
         }
     }
@@ -169,6 +202,41 @@ public static class MitBitSfxGen
             phase += freq / SampleRate;
             float s = triangle ? Tri(phase) : Sine(phase);
             buf[idx] += s * amp * env;
+        }
+    }
+
+    /// <summary>短促上扬正弦：尾部才抬一点音高，不当旋律。</summary>
+    static void WriteChirp(float[] buf, int start, int len, float f0, float f1, float amp, float attackSec, float decay)
+    {
+        float phase = 0f;
+        float attack = Mathf.Max(1f, SampleRate * attackSec);
+        for (int i = 0; i < len; i++)
+        {
+            int idx = start + i;
+            if (idx < 0 || idx >= buf.Length) break;
+            float u = i / (float)Mathf.Max(1, len - 1);
+            float t = i / (float)SampleRate;
+            float env = Mathf.Min(1f, i / attack) * Mathf.Exp(-t * decay);
+            float freq = Mathf.Lerp(f0, f1, u * u);
+            phase += freq / SampleRate;
+            buf[idx] += Sine(phase) * amp * env;
+        }
+    }
+
+    static void HighpassSimple(float[] buf, float cutoffHz)
+    {
+        float rc = 1f / (2f * Mathf.PI * Mathf.Max(20f, cutoffHz));
+        float dt = 1f / SampleRate;
+        float a = rc / (rc + dt);
+        float prevX = 0f;
+        float prevY = 0f;
+        for (int i = 0; i < buf.Length; i++)
+        {
+            float x = buf[i];
+            float y = a * (prevY + x - prevX);
+            prevX = x;
+            prevY = y;
+            buf[i] = y;
         }
     }
 
@@ -719,6 +787,125 @@ public static class MitBitSfxGen
         return buf;
     }
 
+    /// <summary>
+    /// 得分：赛博街机「啪！叮！」。约 0.16s。
+    /// 啪=极短高频拍击；叮=更亮、更快收的电子确认。不要金币、低频、混响。
+    /// </summary>
+    static float[] BuildScoreHudLand()
+    {
+        const float dur = 0.16f;
+        float[] buf = Alloc(dur);
+        int n = buf.Length;
+
+        // 啪：2ms 级数字拍击，瞬态尽量尖，不要扫频（扫频会发糊）
+        int snapN = (int)(SampleRate * 0.01f);
+        for (int i = 0; i < snapN && i < n; i++)
+        {
+            float t = i / (float)SampleRate;
+            float snap = Mathf.Exp(-t * 520f);
+            buf[i] += Noise(i, 37) * 0.42f * snap;
+            buf[i] += Sine(6800f * t) * 0.55f * snap;
+            buf[i] += Sine(3400f * t) * 0.22f * snap;
+        }
+
+        // 叮：更高、更短、更快衰减，尾部才轻微上扬
+        int dingAt = (int)(SampleRate * 0.016f);
+        WriteChirp(buf, dingAt, (int)(SampleRate * 0.1f), 2637f, 2794f, 0.78f, 0.001f, 42f);
+        WriteChirp(buf, dingAt, (int)(SampleRate * 0.038f), 5274f, 5588f, 0.26f, 0.0007f, 62f);
+
+        for (int i = 0; i < n; i++)
+        {
+            float t = i / (float)SampleRate;
+            float gate = 1f;
+            if (t > 0.11f)
+                gate = Mathf.Clamp01(1f - (t - 0.11f) / 0.05f);
+            buf[i] *= gate;
+        }
+
+        HighpassSimple(buf, 980f);
+        NormalizePeak(buf, 0.93f);
+        return buf;
+    }
+
+    /// <summary>
+    /// 金币落地：demo 金闪叮。主音 + 延迟五度亮片，基准 哆 = C6。
+    /// </summary>
+    static float[] BuildCoinHudLand()
+    {
+        const float hz = 1046.5f;
+        const float dur = 0.18f;
+        float[] buf = Alloc(dur);
+        int n = buf.Length;
+
+        int clickN = (int)(SampleRate * 0.004f);
+        for (int i = 0; i < clickN && i < n; i++)
+        {
+            float t = i / (float)SampleRate;
+            float snap = Mathf.Exp(-t * 900f);
+            buf[i] += (Noise(i, 21) * 0.38f + Sine(hz * 3.1f * t) * 0.4f) * snap;
+        }
+
+        AddCoinSparkle(buf, 0, hz, 0.58f, 18f, true);
+        AddCoinSparkle(buf, 0, hz * 1.004f, 0.42f, 19f, false);
+        AddCoinSparkle(buf, 0, hz * 2f, 0.14f, 32f, false);
+
+        int bling = (int)(SampleRate * 0.024f);
+        AddCoinSparkle(buf, bling, hz * 1.4983f, 0.46f, 28f, false);
+        AddCoinSparkle(buf, bling, hz * 2f, 0.18f, 40f, false);
+        AddCoinSparkle(buf, (int)(SampleRate * 0.046f), hz * 2.9966f, 0.1f, 55f, false);
+
+        for (int i = 0; i < n; i++)
+        {
+            float t = i / (float)SampleRate;
+            if (t > 0.13f)
+                buf[i] *= Mathf.Clamp01(1f - (t - 0.13f) / 0.05f);
+        }
+
+        SoftClip(buf, 1.12f);
+        NormalizePeak(buf, 0.88f);
+        return buf;
+    }
+
+    /// <summary>gold-burst.html：三角波 1046.5Hz，0.04s 滑到 1.5×，0.16s 指数衰减。</summary>
+    static float[] BuildCoinBurstDing()
+    {
+        float[] buf = Alloc(0.18f);
+        int n = buf.Length;
+        float phase = 0f;
+        const float hz0 = 1046.5f;
+        for (int i = 0; i < n; i++)
+        {
+            float t = i / (float)SampleRate;
+            float u = Mathf.Clamp01(t / 0.04f);
+            float hz = hz0 * Mathf.Pow(1.5f, u);
+            phase += hz / SampleRate;
+            float env;
+            if (t < 0.008f)
+                env = 0.0001f * Mathf.Pow(1600f, t / 0.008f);
+            else
+                env = 0.16f * Mathf.Pow(0.0001f / 0.16f, (t - 0.008f) / 0.152f);
+            buf[i] = Tri(phase) * env * 2.4f;
+        }
+        return buf;
+    }
+
+    static void AddCoinSparkle(float[] buf, int start, float freq, float amp, float decay, bool mixTri)
+    {
+        float phase = 0f;
+        float fm = 0f;
+        float attack = SampleRate * 0.001f;
+        for (int i = 0; i < buf.Length - start; i++)
+        {
+            float t = i / (float)SampleRate;
+            float env = Mathf.Min(1f, i / Mathf.Max(1f, attack)) * Mathf.Exp(-t * decay);
+            phase += freq / SampleRate;
+            fm += (freq * 3.2f) / SampleRate;
+            float tone = mixTri ? Tri(phase) * 0.55f + Sine(phase) * 0.45f : Sine(phase);
+            float spark = Sine(phase + 0.18f * Sine(fm)) * 0.22f;
+            buf[start + i] += (tone + spark) * amp * env;
+        }
+    }
+
     /// <summary>范围爆炸下落蓄力：0.28s 无缝循环，中间最响（对齐放大变亮）。</summary>
     static float[] BuildRangeBlastLoop()
     {
@@ -828,6 +1015,200 @@ public static class MitBitSfxGen
         WriteTone(buf, (int)(SampleRate * 0.42f), (int)(SampleRate * 0.07f), 196f, 0.22f, true, false, 16f, 0.2f);
         SoftClip(buf, 1.08f);
         NormalizePeak(buf, 0.72f);
+        return buf;
+    }
+
+    /// <summary>多方位消除：三轴先后扫开，再一声脆裂，区别于消行和范围爆炸。</summary>
+    static float[] BuildOmniClear()
+    {
+        float[] buf = Alloc(0.42f);
+        int s = SampleRate;
+        WriteSweepFast(buf, 0, (int)(s * 0.11f), 280f, 1680f, 0.34f, false);
+        WriteSweepFast(buf, (int)(s * 0.08f), (int)(s * 0.11f), 220f, 1420f, 0.28f, true);
+        WriteSweepFast(buf, (int)(s * 0.16f), (int)(s * 0.12f), 360f, 2100f, 0.3f, false);
+        WriteTone(buf, (int)(s * 0.22f), (int)(s * 0.09f), 1180f, 0.28f, true, false, 12f, 0.25f);
+        WriteTone(buf, (int)(s * 0.24f), (int)(s * 0.07f), 1760f, 0.16f, true, true, 0f, 0f);
+        WriteTone(buf, (int)(s * 0.02f), (int)(s * 0.05f), 90f, 0.22f, true, false, 0f, 0f);
+
+        for (int i = 0; i < buf.Length; i++)
+        {
+            float t = i / (float)s;
+            float crack = Mathf.Exp(-Mathf.Abs(t - 0.23f) * 42f);
+            float band = Sine(2100f * t) * 0.45f + Sine(3100f * t) * 0.25f;
+            buf[i] += Noise(i, 71) * band * 0.12f * crack;
+        }
+
+        SoftClip(buf, 1.12f);
+        NormalizePeak(buf, 0.82f);
+        return buf;
+    }
+
+    /// <summary>提示框铺开：短扫描 + 亮一下，盖住 500ms 亮框的前半段。</summary>
+    static float[] BuildOmniClearPreview()
+    {
+        float[] buf = Alloc(0.28f);
+        int s = SampleRate;
+        WriteSweepFast(buf, 0, (int)(s * 0.16f), 420f, 1860f, 0.36f, false);
+        WriteSweepFast(buf, (int)(s * 0.04f), (int)(s * 0.14f), 280f, 1320f, 0.22f, true);
+        WriteTone(buf, (int)(s * 0.02f), (int)(s * 0.12f), 880f, 0.2f, true, false, 8f, 0.2f);
+        WriteTone(buf, (int)(s * 0.1f), (int)(s * 0.1f), 1320f, 0.14f, true, true, 0f, 0f);
+        for (int i = 0; i < buf.Length; i++)
+        {
+            float t = i / (float)s;
+            float env = Mathf.Exp(-t * 9f);
+            buf[i] += Noise(i, 83) * 0.06f * env;
+        }
+        SoftClip(buf, 1.08f);
+        NormalizePeak(buf, 0.78f);
+        return buf;
+    }
+
+    /// <summary>第二章小节完成：约 1.05s，电子确认「目标达成 → 继续」，不是胜利号角。</summary>
+    static float[] BuildSectionComplete()
+    {
+        const float dur = 1.05f;
+        float[] buf = Alloc(dur);
+        int s = SampleRate;
+        WriteSweepFast(buf, 0, (int)(s * 0.12f), 620f, 1480f, 0.38f, false);
+        WriteTone(buf, (int)(s * 0.04f), (int)(s * 0.18f), 880f, 0.28f, true, false, 7f, 0.18f);
+        WriteTone(buf, (int)(s * 0.14f), (int)(s * 0.22f), 1174f, 0.22f, true, false, 5f, 0.12f);
+        WriteTone(buf, (int)(s * 0.22f), (int)(s * 0.38f), 523.25f, 0.2f, true, false, 4f, 0.1f);
+        WriteTone(buf, (int)(s * 0.28f), (int)(s * 0.32f), 784f, 0.16f, true, true, 0f, 0f);
+        WriteTone(buf, (int)(s * 0.48f), (int)(s * 0.28f), 1568f, 0.12f, true, false, 9f, 0.14f);
+        for (int i = 0; i < buf.Length; i++)
+        {
+            float t = i / (float)s;
+            float air = Mathf.Exp(-t * 3.2f) * (1f - Mathf.Clamp01((t - 0.7f) / 0.35f));
+            buf[i] += Noise(i, 47) * 0.045f * air;
+        }
+        SoftClip(buf, 1.08f);
+        NormalizePeak(buf, 0.82f);
+        return buf;
+    }
+
+    /// <summary>房子补给弹窗：前半空气上扫贴放大，后半闷击 + 轻叮贴回弹。</summary>
+    static float[] BuildHouseSupplyPop()
+    {
+        const float dur = 0.34f;
+        float[] buf = Alloc(dur);
+        int s = SampleRate;
+        WriteSweepFast(buf, 0, (int)(s * 0.2f), 160f, 880f, 0.34f, false);
+        WriteSweepFast(buf, (int)(s * 0.03f), (int)(s * 0.16f), 90f, 620f, 0.16f, true);
+        WriteTone(buf, 0, (int)(s * 0.16f), 196f, 0.16f, true, false, 6f, 0.12f);
+        WriteTone(buf, (int)(s * 0.06f), (int)(s * 0.12f), 392f, 0.1f, true, false, 5f, 0.1f);
+
+        int hit = (int)(s * 0.2f);
+        WriteTone(buf, hit, (int)(s * 0.07f), 98f, 0.46f, true, false, 20f, 0.3f);
+        WriteTone(buf, hit, (int)(s * 0.05f), 220f, 0.2f, true, false, 12f, 0.18f);
+        WriteTone(buf, hit + (int)(s * 0.004f), (int)(s * 0.08f), 659.25f, 0.18f, true, false, 7f, 0.12f);
+        WriteTone(buf, hit + (int)(s * 0.008f), (int)(s * 0.055f), 987.77f, 0.1f, true, true);
+        for (int i = 0; i < buf.Length; i++)
+        {
+            float t = i / (float)s;
+            float air = Mathf.Exp(-t * 6.5f) * (1f - Mathf.Clamp01((t - 0.18f) / 0.16f));
+            buf[i] += Noise(i, 53) * 0.05f * air;
+            if (t >= 0.2f)
+            {
+                float slap = Mathf.Exp(-(t - 0.2f) * 48f);
+                buf[i] += Noise(i, 19) * 0.07f * slap;
+            }
+        }
+        SoftClip(buf, 1.12f);
+        NormalizePeak(buf, 0.86f);
+        return buf;
+    }
+
+    /// <summary>局内买技能成功：C-E-G-C 上行亮音 + 闪光尾，像换上新装备。</summary>
+    static float[] BuildSkillUpgrade()
+    {
+        const float dur = 0.72f;
+        float[] buf = Alloc(dur);
+        int s = SampleRate;
+        WriteSweepFast(buf, 0, (int)(s * 0.16f), 320f, 1480f, 0.28f, false);
+        WriteTone(buf, (int)(s * 0.02f), (int)(s * 0.18f), 523.25f, 0.34f, true, false, 5f, 0.12f);
+        WriteTone(buf, (int)(s * 0.1f), (int)(s * 0.2f), 659.25f, 0.3f, true, false, 5f, 0.1f);
+        WriteTone(buf, (int)(s * 0.18f), (int)(s * 0.22f), 783.99f, 0.28f, true, false, 4f, 0.1f);
+        WriteTone(buf, (int)(s * 0.28f), (int)(s * 0.28f), 1046.5f, 0.32f, true, false, 6f, 0.12f);
+        WriteTone(buf, (int)(s * 0.32f), (int)(s * 0.22f), 1568f, 0.14f, true, true);
+        WriteTone(buf, (int)(s * 0.36f), (int)(s * 0.2f), 2093f, 0.08f, true, true);
+        WriteTone(buf, (int)(s * 0.04f), (int)(s * 0.12f), 130.81f, 0.16f, true, false, 10f, 0.18f);
+        for (int i = 0; i < buf.Length; i++)
+        {
+            float t = i / (float)s;
+            float spark = Mathf.Exp(-t * 4.2f);
+            buf[i] += Noise(i, 71) * 0.04f * spark;
+            if (t >= 0.28f)
+                buf[i] += Noise(i, 17) * 0.035f * Mathf.Exp(-(t - 0.28f) * 9f);
+        }
+        SoftClip(buf, 1.1f);
+        NormalizePeak(buf, 0.88f);
+        return buf;
+    }
+
+    /// <summary>技能槽满：低闷击 + 短拒绝叮，盖住 toast 弹出。</summary>
+    static float[] BuildSkillDenied()
+    {
+        float[] buf = Alloc(0.24f);
+        int s = SampleRate;
+        WriteTone(buf, 0, (int)(s * 0.09f), 92f, 0.5f, true, false, 22f, 0.32f);
+        WriteTone(buf, 0, (int)(s * 0.06f), 164f, 0.22f, true, false, 12f, 0.2f);
+        WriteSweepFast(buf, (int)(s * 0.01f), (int)(s * 0.07f), 520f, 180f, 0.22f, false);
+        WriteTone(buf, (int)(s * 0.04f), (int)(s * 0.08f), 311f, 0.16f, true, true);
+        for (int i = 0; i < buf.Length; i++)
+        {
+            float t = i / (float)s;
+            buf[i] += Noise(i, 41) * 0.08f * Mathf.Exp(-t * 36f);
+        }
+        SoftClip(buf, 1.16f);
+        NormalizePeak(buf, 0.86f);
+        return buf;
+    }
+
+    /// <summary>房子飞向中心：空气上扫越来越亮，贴 0.5s 飞行。</summary>
+    static float[] BuildHouseSupplyFly()
+    {
+        const float dur = 0.52f;
+        float[] buf = Alloc(dur);
+        int s = SampleRate;
+        WriteSweepFast(buf, 0, (int)(s * 0.5f), 150f, 1180f, 0.3f, false);
+        WriteSweepFast(buf, (int)(s * 0.04f), (int)(s * 0.44f), 280f, 1760f, 0.16f, true);
+        WriteTone(buf, 0, (int)(s * 0.18f), 196f, 0.14f, true, false, 8f, 0.14f);
+        WriteTone(buf, (int)(s * 0.22f), (int)(s * 0.28f), 784f, 0.08f, true, false, 4f, 0.08f);
+        WriteTone(buf, (int)(s * 0.34f), (int)(s * 0.18f), 1568f, 0.07f, true, true);
+        for (int i = 0; i < buf.Length; i++)
+        {
+            float t = i / (float)s;
+            float u = Mathf.Clamp01(t / dur);
+            float air = Mathf.Sin(Mathf.PI * u) * (0.35f + 0.65f * u);
+            buf[i] += Noise(i, 61) * Sine(210f * t) * 0.055f * air;
+        }
+        SoftClip(buf, 1.08f);
+        NormalizePeak(buf, 0.84f);
+        return buf;
+    }
+
+    /// <summary>落到中心：高频一闪 + 晶亮和弦，像眼前忽然亮起来。</summary>
+    static float[] BuildHouseSupplySpark()
+    {
+        const float dur = 0.36f;
+        float[] buf = Alloc(dur);
+        int s = SampleRate;
+        WriteSweepFast(buf, 0, (int)(s * 0.09f), 720f, 2480f, 0.42f, false);
+        WriteSweepFast(buf, (int)(s * 0.004f), (int)(s * 0.07f), 480f, 1860f, 0.18f, true);
+        WriteTone(buf, 0, (int)(s * 0.12f), 523.25f, 0.2f, true, false, 6f, 0.1f);
+        WriteTone(buf, 0, (int)(s * 0.22f), 1318.51f, 0.34f, true, false, 7f, 0.12f);
+        WriteTone(buf, (int)(s * 0.006f), (int)(s * 0.18f), 1975.53f, 0.22f, true, false, 5f, 0.1f);
+        WriteTone(buf, (int)(s * 0.012f), (int)(s * 0.14f), 2637.02f, 0.12f, true, true);
+        WriteTone(buf, (int)(s * 0.02f), (int)(s * 0.1f), 3135.96f, 0.06f, true, true);
+        for (int i = 0; i < buf.Length; i++)
+        {
+            float t = i / (float)s;
+            buf[i] += Noise(i, 23) * 0.05f * Mathf.Exp(-t * 28f);
+            if (t < 0.08f)
+                buf[i] += Noise(i, 11) * 0.04f * Mathf.Exp(-t * 70f);
+        }
+        SoftClip(buf, 1.12f);
+        NormalizePeak(buf, 0.9f);
         return buf;
     }
 }

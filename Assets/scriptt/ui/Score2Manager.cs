@@ -43,6 +43,37 @@ public class Score2Manager : MonoBehaviour
         GameUtils.ApplyLandingBounceFromScore(PlayerController.Instance);
     }
 
+    /// <summary>通关分数换成金币时 HUD 归零。飞出金额须在调用前已经读走。</summary>
+    public void ZeroHudForGoldConvert()
+    {
+        if (scoreTween != null && scoreTween.IsActive())
+            scoreTween.Kill();
+        displayScore = 0;
+        targetScore = 0;
+        HideLegacyScoreText();
+        UpdateScoreUI();
+    }
+
+    /// <summary>第二章下一小节：清本节分，不重置金币/技能。</summary>
+    public void BeginNextSection()
+    {
+        if (scoreTween != null && scoreTween.IsActive())
+            scoreTween.Kill();
+        displayScore = 0;
+        targetScore = 0;
+        pendingVictory = false;
+        CubeParticleBurstFx.ResetVictoryBurst();
+        LevelClearPass.Reset();
+        HideLegacyScoreText();
+        UpdateScoreUI();
+        GameUtils.ApplyLandingBounceFromScore(PlayerController.Instance);
+    }
+
+    public void ClearPendingVictory()
+    {
+        pendingVictory = false;
+    }
+
     /// <summary>UI 显示分（不超过过关分）。</summary>
     public int getScore()
     {
@@ -51,6 +82,22 @@ public class Score2Manager : MonoBehaviour
 
     /// <summary>已结算累计分（钳制在过关分内）。</summary>
     public int LogicalScore => targetScore;
+
+    public bool HasPendingVictory => pendingVictory;
+
+    /// <summary>飞分落地前就能判断这次加分会不会过关。</summary>
+    public static bool WouldReachGoal(int add)
+    {
+        if (EndlessMode.Active) return false;
+        if (LevelClearPass.BlocksScoreVictory) return false;
+        if (StatusContant.FLAG == 2 || StatusContant.UPDATEFLAG == 2) return true;
+        Score2Manager inst = Instance;
+        if (inst == null) return false;
+        if (inst.pendingVictory) return true;
+        int goal = LevelGoalUtil.GetTargetScore();
+        if (goal <= 0) return false;
+        return inst.targetScore + Mathf.Max(0, add) >= goal;
+    }
 
     /// <summary>通关爆炸剩余块：FLAG 已锁仍要加分；HUD 用独立时间，避免卡在暂停上。</summary>
     public void AddScore(int value, bool allowDuringVictory = false, bool animate = true)
@@ -97,9 +144,12 @@ public class Score2Manager : MonoBehaviour
             targetScore = goal;
 
         ClearFogScatterVideo.SyncFromScore(targetScore);
+        Level1.NotifyScoreChanged(targetScore);
 
         if (reachedGoal)
         {
+            if (scoreTween != null && scoreTween.IsActive())
+                scoreTween.Kill();
             displayScore = goal;
             UpdateScoreUI();
             PulseScoreText();
@@ -162,9 +212,16 @@ public class Score2Manager : MonoBehaviour
     /// <summary>等本次消除方块回收后再通关，避免最后一行被 FLAG 挡掉。</summary>
     public void FlushPendingVictory()
     {
+        if (Chapter2SectionComplete.IsOpen)
+        {
+            pendingVictory = false;
+            return;
+        }
         if (!pendingVictory)
             return;
         pendingVictory = false;
+        HouseSupplyUi.CancelForVictory();
+        SnapDisplayToLogical();
         int goal = LevelGoalUtil.GetTargetScore();
         TriggerGoalVictory(goal > 0 ? goal : targetScore);
     }

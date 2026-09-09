@@ -308,7 +308,7 @@ public static class VictoryPanelStyle
     static void StyleAchievements(RectTransform ach, victoryRemark remark)
     {
         if (ach == null) return;
-        StretchLayout(ach, 168f);
+        StretchLayout(ach, DemoGate.IsDemo ? 208f : 168f);
         var img = ach.GetComponent<Image>();
         if (img != null)
             PaintSliced(img, Round14(), new Color(1f, 1f, 1f, 0.04f));
@@ -354,19 +354,189 @@ public static class VictoryPanelStyle
             Transform child = ach.GetChild(i);
             if (child == null) continue;
             if (title != null && child == title.transform) continue;
-            if (child.name == "FakeAchs" || child.name == "EmptyAchs") continue;
+            if (child.name == "FakeAchs" || child.name == "EmptyAchs" || child.name == WishlistMaskName) continue;
             child.gameObject.SetActive(false);
         }
 
-        // 先预览空态；要看盖章假成就时把这个改回 true。
-        const bool previewUnlocked = false;
-        if (previewUnlocked)
-            FillFakeAchievements(ach);
+        if (DemoGate.IsDemo)
+        {
+            FillFakeAchievements(ach, playStamp: false);
+            ApplyAchievementWishlistMask(ach);
+        }
         else
+        {
+            HideAchievementWishlistMask(ach);
             ShowEmptyAchievements(ach);
+        }
     }
 
-    static void FillFakeAchievements(RectTransform ach)
+    const string WishlistMaskName = "WishlistMask";
+
+    static void HideAchievementWishlistMask(RectTransform ach)
+    {
+        if (ach == null) return;
+        Transform exist = ach.Find(WishlistMaskName);
+        if (exist != null)
+            exist.gameObject.SetActive(false);
+    }
+
+    static void ApplyAchievementWishlistMask(RectTransform ach)
+    {
+        if (ach == null) return;
+
+        Transform exist = ach.Find(WishlistMaskName);
+        RectTransform mask;
+        if (exist == null)
+        {
+            var go = new GameObject(
+                WishlistMaskName,
+                typeof(RectTransform),
+                typeof(CanvasRenderer),
+                typeof(Image),
+                typeof(VerticalLayoutGroup));
+            go.transform.SetParent(ach, false);
+            mask = go.GetComponent<RectTransform>();
+        }
+        else
+        {
+            mask = exist as RectTransform;
+        }
+
+        mask.gameObject.SetActive(true);
+        mask.anchorMin = Vector2.zero;
+        mask.anchorMax = Vector2.one;
+        mask.offsetMin = Vector2.zero;
+        mask.offsetMax = new Vector2(0f, -28f);
+        mask.localScale = Vector3.one;
+        mask.SetAsLastSibling();
+
+        var dim = mask.GetComponent<Image>();
+        PaintSliced(dim, Round14(), new Color(0.01f, 0.03f, 0.06f, 0.86f));
+        dim.raycastTarget = true;
+
+        var vlg = mask.GetComponent<VerticalLayoutGroup>();
+        vlg.padding = new RectOffset(18, 18, 14, 12);
+        vlg.spacing = 8f;
+        vlg.childAlignment = TextAnchor.MiddleCenter;
+        vlg.childControlWidth = true;
+        vlg.childControlHeight = true;
+        vlg.childForceExpandWidth = true;
+        vlg.childForceExpandHeight = false;
+
+        TextMeshProUGUI title = EnsureMaskTmp(mask, "Title", 16f, Hot, FontStyles.Bold, 24f, false);
+        LocalizationManager.ApplyFont(title, LocalizationManager.GetCurrentFont());
+        title.text = Loc("Select_DemoLockedTitle", "试玩版未开放");
+
+        TextMeshProUGUI body = EnsureMaskTmp(mask, "Body", 13f, Color.white, FontStyles.Normal, 52f, true);
+        LocalizationManager.ApplyFont(body, LocalizationManager.GetCurrentFont());
+        body.color = new Color(0.91f, 0.97f, 1f, 0.92f);
+        body.text = Loc(
+            "Achievement_DemoLockedBody",
+            "完整成就将在正式版解锁，点击按钮即可加入 Steam 心愿单。");
+
+        EnsureWishlistButton(mask);
+    }
+
+    static TextMeshProUGUI EnsureMaskTmp(
+        RectTransform parent,
+        string name,
+        float size,
+        Color color,
+        FontStyles style,
+        float height,
+        bool wrap)
+    {
+        Transform exist = parent.Find(name);
+        TextMeshProUGUI tmp;
+        if (exist == null)
+        {
+            var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI), typeof(LayoutElement));
+            go.transform.SetParent(parent, false);
+            tmp = go.GetComponent<TextMeshProUGUI>();
+        }
+        else
+        {
+            tmp = exist.GetComponent<TextMeshProUGUI>();
+        }
+
+        var le = tmp.GetComponent<LayoutElement>();
+        le.minHeight = height;
+        le.preferredHeight = height;
+        le.flexibleWidth = 1f;
+        tmp.fontSize = size;
+        tmp.color = color;
+        tmp.fontStyle = style;
+        tmp.alignment = TextAlignmentOptions.Center;
+        tmp.enableAutoSizing = wrap;
+        if (wrap)
+        {
+            tmp.fontSizeMin = 11f;
+            tmp.fontSizeMax = size;
+        }
+        tmp.enableWordWrapping = wrap;
+        tmp.overflowMode = wrap ? TextOverflowModes.Ellipsis : TextOverflowModes.Overflow;
+        tmp.raycastTarget = false;
+        return tmp;
+    }
+
+    static void EnsureWishlistButton(RectTransform parent)
+    {
+        Transform exist = parent.Find("SteamBtn");
+        GameObject go;
+        if (exist == null)
+        {
+            go = new GameObject(
+                "SteamBtn",
+                typeof(RectTransform),
+                typeof(CanvasRenderer),
+                typeof(Image),
+                typeof(Button),
+                typeof(LayoutElement),
+                typeof(Outline));
+            go.transform.SetParent(parent, false);
+            var labGo = new GameObject("L", typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI));
+            labGo.transform.SetParent(go.transform, false);
+        }
+        else
+        {
+            go = exist.gameObject;
+        }
+
+        var le = go.GetComponent<LayoutElement>();
+        le.minHeight = 40f;
+        le.preferredHeight = 40f;
+        le.flexibleWidth = 1f;
+
+        var img = go.GetComponent<Image>();
+        PaintSliced(img, Round12(), new Color(0f, 0.941f, 1f, 0.22f));
+        img.raycastTarget = true;
+        var ol = go.GetComponent<Outline>();
+        ol.effectColor = Boom;
+        ol.effectDistance = new Vector2(1.5f, -1.5f);
+
+        var btn = go.GetComponent<Button>();
+        btn.targetGraphic = img;
+        btn.transition = Selectable.Transition.None;
+        btn.onClick.RemoveAllListeners();
+        btn.onClick.AddListener(() =>
+        {
+            UiButtonClickSfx.PlayClick();
+            DemoGate.OpenWishlistPage();
+        });
+
+        var tmp = go.transform.Find("L").GetComponent<TextMeshProUGUI>();
+        StretchFull(tmp.rectTransform);
+        LocalizationManager.ApplyFont(tmp, LocalizationManager.GetCurrentFont());
+        tmp.text = Loc("Achievement_DemoAddWishlist", "加入心愿单");
+        tmp.fontSize = 16f;
+        tmp.fontStyle = FontStyles.Bold;
+        tmp.color = Boom;
+        tmp.alignment = TextAlignmentOptions.Center;
+        tmp.raycastTarget = false;
+        tmp.enableWordWrapping = false;
+    }
+
+    static void FillFakeAchievements(RectTransform ach, bool playStamp = true)
     {
         Transform rowT = ach.Find("FakeAchs");
         RectTransform row;
@@ -500,7 +670,8 @@ public static class VictoryPanelStyle
 
             badge.transform.SetSiblingIndex(0);
             lab.transform.SetSiblingIndex(1);
-            PrepareStampPose(card);
+            if (playStamp)
+                PrepareStampPose(card);
         }
 
         Transform empty = ach.Find("EmptyAchs");
@@ -508,9 +679,32 @@ public static class VictoryPanelStyle
             empty.gameObject.SetActive(false);
 
         DOTween.Kill(StampTweenId, true);
-        DOVirtual.DelayedCall(1.05f, () => PlayAchievementStampsFrom(row))
-            .SetUpdate(true)
-            .SetId(StampTweenId);
+        if (playStamp)
+        {
+            DOVirtual.DelayedCall(1.05f, () => PlayAchievementStampsFrom(row))
+                .SetUpdate(true)
+                .SetId(StampTweenId);
+        }
+        else
+        {
+            ShowAchievementCardsImmediate(row);
+        }
+    }
+
+    static void ShowAchievementCardsImmediate(RectTransform row)
+    {
+        if (row == null) return;
+        for (int i = 0; i < row.childCount; i++)
+        {
+            RectTransform card = row.GetChild(i) as RectTransform;
+            if (card == null) continue;
+            card.DOKill();
+            card.localScale = Vector3.one;
+            card.localRotation = Quaternion.identity;
+            var cg = card.GetComponent<CanvasGroup>();
+            if (cg != null)
+                cg.alpha = 1f;
+        }
     }
 
     static void ShowEmptyAchievements(RectTransform ach)
@@ -594,6 +788,7 @@ public static class VictoryPanelStyle
     public static void PlayAchievementStamps(Transform victoryRoot)
     {
         if (victoryRoot == null) return;
+        if (DemoGate.IsDemo) return;
         Transform row = null;
         Transform[] all = victoryRoot.GetComponentsInChildren<Transform>(true);
         for (int i = 0; i < all.Length; i++)

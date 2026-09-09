@@ -38,15 +38,13 @@ public static class GameUtils
     };
 
     /// <summary>
-    /// 关卡：第二章 Cube0；第一章和第三章 Cube1。
+    /// 关卡：第一/二/三章都用 Cube1。第二章场景先跟第三章对齐。
     /// 无限模式不走此属性（固定 Cubewu/c2）。
     /// </summary>
     public static string BlockVisualNodeName
     {
         get
         {
-            if (ChapterUtil.IsChapter2)
-                return Chapter1Level3BlockVisualNodeName;
             return Chapter1BlockVisualNodeName;
         }
     }
@@ -79,6 +77,123 @@ public static class GameUtils
     public static bool IsIndestructible(Transform blockRoot)
     {
         return blockRoot != null && IsIndestructible(blockRoot.gameObject);
+    }
+
+    /// <summary>合并数字块消除/爆炸时，该块得分与金币按面值倍数；无数字为 1。</summary>
+    public static int GetClearValueMultiplier(GameObject block)
+    {
+        if (block == null) return 1;
+        Cube cube = block.GetComponent<Cube>();
+        if (cube != null && cube.faceDigit >= 1)
+            return cube.faceDigit;
+        return 1;
+    }
+
+    /// <summary>把一块的总分拆成 copies 份，合计等于 amount。copies≤1 时原样返回。</summary>
+    public static void SplitAmountByCopies(int amount, int copies, List<int> dest)
+    {
+        if (dest == null || amount <= 0)
+            return;
+        copies = Mathf.Max(1, copies);
+        if (copies == 1)
+        {
+            dest.Add(amount);
+            return;
+        }
+
+        int part = amount / copies;
+        int remain = amount % copies;
+        for (int i = 0; i < copies; i++)
+        {
+            int s = part + (i < remain ? 1 : 0);
+            if (s > 0)
+                dest.Add(s);
+        }
+    }
+
+    /// <summary>金币贴面块：消除只飞金币，不计分数。</summary>
+    public static bool IsGoldClearBlock(GameObject block)
+    {
+        if (block == null) return false;
+        if (GoldLaneRound.IsStamped(block)) return true;
+        return block.transform.Find(GoldLaneRound.FaceRootName) != null;
+    }
+
+    /// <summary>单块可飞向得分栏的分数；金币块为 0。</summary>
+    public static int GetBlockClearScore(GameObject block)
+    {
+        if (block == null || IsGoldClearBlock(block)) return 0;
+        return GetClearValueMultiplier(block);
+    }
+
+    /// <summary>把整次消除的基础分按各块面值加权；金币块不参与。</summary>
+    public static int ApplyDigitScoreScale(IList<GameObject> list, int baseScore)
+    {
+        if (baseScore <= 0 || list == null || list.Count == 0)
+            return 0;
+        int sum = 0;
+        int n = 0;
+        for (int i = 0; i < list.Count; i++)
+        {
+            GameObject b = list[i];
+            if (b == null || IsGoldClearBlock(b)) continue;
+            n++;
+            sum += GetClearValueMultiplier(b);
+        }
+        if (n <= 0)
+            return 0;
+        if (sum == n)
+            return baseScore;
+        return Mathf.Max(1, Mathf.RoundToInt(baseScore * (sum / (float)n)));
+    }
+
+    /// <summary>把总分按面值分到各块；金币为 0，合计等于 total。</summary>
+    public static List<int> BuildPerBlockClearScores(IList<GameObject> list, int total)
+    {
+        int n = list != null ? list.Count : 0;
+        var scores = new List<int>(n);
+        if (n == 0)
+            return scores;
+
+        var weights = new int[n];
+        int weightSum = 0;
+        for (int i = 0; i < n; i++)
+        {
+            GameObject b = list[i];
+            int w = GetBlockClearScore(b);
+            weights[i] = w;
+            weightSum += w;
+        }
+
+        if (total <= 0 || weightSum <= 0)
+        {
+            for (int i = 0; i < n; i++)
+                scores.Add(0);
+            return scores;
+        }
+
+        int given = 0;
+        for (int i = 0; i < n; i++)
+        {
+            int w = weights[i];
+            if (w <= 0)
+            {
+                scores.Add(0);
+                continue;
+            }
+            int s = total * w / weightSum;
+            scores.Add(s);
+            given += s;
+        }
+
+        int remain = total - given;
+        for (int i = 0; i < n && remain > 0; i++)
+        {
+            if (weights[i] <= 0) continue;
+            scores[i]++;
+            remain--;
+        }
+        return scores;
     }
 
     /// <summary>不参与悬空下落：关卡静态障碍，或无限模式方案3不可消块。数字块（方案4）与普通块相同，会下落。</summary>
@@ -243,8 +358,13 @@ public static class GameUtils
             return;
         }
 
-        // 非第 1 关：开局统一灰（连消/多消后再切鲜艳主题色）
-        StatusContant.cubeColor = UnifiedBlockColor;
+        if (EndlessMode.Active)
+        {
+            StatusContant.cubeColor = UnifiedBlockColor;
+            return;
+        }
+
+        StatusContant.cubeColor = ColorFromBlockType(PickUnifiedStartBoardColor());
     }
 
     /// <summary>新开一局：清主题锁、银白/统一灰、刷场上块、停 housePanel 压力。</summary>
@@ -646,6 +766,54 @@ public static class GameUtils
             SetBlockShadowCasting(block.transform, true);
         }
     }
+    /// <summary>开局盘面抽一次颜色；局内下落/消除变色仍走各自逻辑。</summary>
+    public static BlockColorType PickUnifiedStartBoardColor()
+    {
+        BlockColorType[] types = StatusContant.colorTypes;
+        float[] probs = StatusContant.levelConfig?.difficultyObject?.paramsData?.colorProbabilities;
+        if (types != null && types.Length > 0 && probs != null && probs.Length == types.Length)
+            return GetRandomType(types, probs);
+        if (types != null && types.Length > 0)
+            return types[Random.Range(0, types.Length)];
+        BlockColorType[] fallback =
+        {
+            BlockColorType.Blue,
+            BlockColorType.Green,
+            BlockColorType.Yellow,
+            BlockColorType.Red
+        };
+        return fallback[Random.Range(0, fallback.Length)];
+    }
+
+    /// <summary>色号对应的开局外观色（不用 GetActivePlayColor，避免被银白/灰锁盖掉）。</summary>
+    public static Color ColorFromBlockType(BlockColorType type)
+    {
+        Color c;
+        switch (type)
+        {
+            case BlockColorType.Red:
+                c = MultiClearThemePalette[2];
+                break;
+            case BlockColorType.Yellow:
+                c = MultiClearThemePalette[1];
+                break;
+            case BlockColorType.Green:
+                c = MultiClearThemePalette[4];
+                break;
+            case BlockColorType.Blue:
+                c = MultiClearThemePalette[0];
+                break;
+            case BlockColorType.Purple:
+                c = MultiClearThemePalette[3];
+                break;
+            default:
+                c = MultiClearThemePalette[Random.Range(0, MultiClearThemePalette.Length)];
+                break;
+        }
+        c.a = 1f;
+        return c;
+    }
+
     public static BlockColorType GetRandomType(BlockColorType[] types, float[] probabilities)
     {
         if (types.Length != probabilities.Length || types.Length == 0)
@@ -930,7 +1098,11 @@ public static class GameUtils
                 || child.name == GoldLaneRound.FaceRootName
                 || child.name == DoubleDropFace.RootName
                 || child.name == RangeBlastFace.RootName
-                || child.name == BlockMergeFace.RootName)
+                || child.name == BlockMergeFace.RootName
+                || child.name == RangeMergeFace.RootName
+                || child.name == OmniClearFace.RootName
+                || child.name == GlobalCollapseFace.RootName
+                || child.name == HouseSupplyPad.FaceRootName)
                 continue;
             child.gameObject.SetActive(child.name == childNameToShow);
         }
@@ -1794,6 +1966,7 @@ public static class GameUtils
         DOTween.Kill(blockRoot, "LandingHighlight");
         DOTween.Kill(blockRoot, "ClearRowFlash");
         DOTween.Kill(blockRoot, "ClearStyleFlash");
+        DOTween.Kill(blockRoot, "ClearPreviewBlink");
     }
 
     /// <summary>消除行立刻刷成随机主题色（粒子/碎块取色用）。第一关跳过。</summary>
@@ -1889,6 +2062,8 @@ public static class GameUtils
 
     public const float LandingHighlightDuration = 0.4f;
     public const float StampFlashDuration = 1f;
+    public const float StampFlashAlbedoScale = 1.7f;
+    public const float StampFlashEmissionScale = 8f;
     public const string SkillFaceDelayId = "SkillFaceDelay";
     public const string GoldStampDelayId = "GoldStampDelay";
 
@@ -1921,9 +2096,9 @@ public static class GameUtils
             string baseProp = GetBaseColorProperty(mat);
             Color originalBase = restColor;
             Color originalEmission = originalBase * BlockRimEmissionScale;
-            // 贴图闪：跟消除方块一样瞬间拉成白 + Emission * 3
-            Color peakBase = force ? Color.white : Color.Lerp(originalBase, Color.white, 0.25f);
-            Color highlightEmission = force ? Color.white * 3f : originalBase * emissionScale;
+            // 普通落地：本色略提亮。技能贴图走 PlayClearStyleFlash，按方块原色发光。
+            Color peakBase = Color.Lerp(originalBase, Color.white, 0.25f);
+            Color highlightEmission = originalBase * emissionScale;
 
             ApplyMaterialColors(mat, originalBase, originalEmission);
 
@@ -1966,7 +2141,7 @@ public static class GameUtils
         });
     }
 
-    /// <summary>瞬间贴上贴图，方块亮度跟消除闪白一样（白底 + Emission×3），再 1 秒过渡回正常。</summary>
+    /// <summary>瞬间贴上贴图，按方块本色拉高自发光，再 1 秒过渡回正常。</summary>
     public static void StampWithFlash(IList<GameObject> blocks, System.Action stamp)
     {
         if (blocks != null)
@@ -1990,7 +2165,7 @@ public static class GameUtils
         }
     }
 
-    /// <summary>与消除闪白同一套：visual 根下 Renderer，白 + Emission×3，并写进 MPB。</summary>
+    /// <summary>技能/金币贴图闪：保持方块原色，大幅拉高自发光，再回到正常。</summary>
     public static void PlayClearStyleFlash(Transform blockRoot, float duration = 1f)
     {
         if (blockRoot == null) return;
@@ -1999,9 +2174,11 @@ public static class GameUtils
         DOTween.Kill(blockRoot, "ClearStyleFlash");
 
         Color rest = GetBlockRestColor(blockRoot);
+        rest.a = 1f;
         Color restEmis = rest * (ForceGrayBlocks ? ThemeEmissionScale : BlockRimEmissionScale);
-        Color peak = Color.white;
-        Color peakEmis = Color.white * 3f;
+        Color peak = rest * StampFlashAlbedoScale;
+        peak.a = 1f;
+        Color peakEmis = rest * StampFlashEmissionScale;
 
         Transform visual = GetBlockVisualRoot(blockRoot);
         Renderer[] rs = visual != null
@@ -2019,6 +2196,55 @@ public static class GameUtils
         }).SetEase(Ease.OutQuad));
         seq.OnKill(() => RestoreAfterClearStyleFlash(blockRoot, rest));
         seq.OnComplete(() => RestoreAfterClearStyleFlash(blockRoot, rest));
+    }
+
+    const string ClearPreviewBlinkId = "ClearPreviewBlink";
+
+    /// <summary>开局将消的满行方块一闪一闪，提示玩家看哪些会消。</summary>
+    public static void StartClearPreviewBlink(IList<GameObject> blocks)
+    {
+        StopClearPreviewBlink();
+        if (blocks == null) return;
+        for (int i = 0; i < blocks.Count; i++)
+        {
+            GameObject b = blocks[i];
+            if (b == null) continue;
+            CaptureBlockRestColor(b.transform);
+            Color rest = GetBlockRestColor(b.transform);
+            rest.a = 1f;
+            Color restEmis = rest * (ForceGrayBlocks ? ThemeEmissionScale : BlockRimEmissionScale);
+            Color peak = Color.Lerp(rest, Color.white, 0.96f);
+            peak.a = 1f;
+            Color peakEmis = Color.Lerp(rest, Color.white, 0.55f) * 8.5f;
+
+            Transform visual = GetBlockVisualRoot(b.transform);
+            Renderer[] rs = visual != null
+                ? visual.GetComponentsInChildren<Renderer>(true)
+                : b.GetComponentsInChildren<Renderer>(true);
+            if (rs == null || rs.Length == 0)
+                continue;
+
+            Sequence seq = DOTween.Sequence()
+                .SetUpdate(true)
+                .SetId(ClearPreviewBlinkId)
+                .SetTarget(b.transform)
+                .SetLoops(-1, LoopType.Yoyo);
+            seq.Append(DOVirtual.Float(0f, 1f, 0.36f, t =>
+            {
+                if (b == null) return;
+                WriteClearStyleColors(rs, Color.Lerp(rest, peak, t), Color.Lerp(restEmis, peakEmis, t));
+            }).SetEase(Ease.InOutSine));
+            seq.OnKill(() =>
+            {
+                if (b != null)
+                    RestoreAfterClearStyleFlash(b.transform, rest);
+            });
+        }
+    }
+
+    public static void StopClearPreviewBlink()
+    {
+        DOTween.Kill(ClearPreviewBlinkId);
     }
 
     static void WriteClearStyleColors(Renderer[] rs, Color baseCol, Color emis)
@@ -2158,7 +2384,16 @@ public static class GameUtils
         ActivateNamedChild(blockRoot, DoubleDropFace.RootName);
         ActivateNamedChild(blockRoot, RangeBlastFace.RootName);
         ActivateNamedChild(blockRoot, BlockMergeFace.RootName);
+        ActivateNamedChild(blockRoot, RangeMergeFace.RootName);
+        ActivateNamedChild(blockRoot, OmniClearFace.RootName);
+        ActivateNamedChild(blockRoot, GlobalCollapseFace.RootName);
         ActivateNamedChild(blockRoot, GoldLaneRound.FaceRootName);
+        ActivateNamedChild(blockRoot, HouseSupplyPad.FaceRootName);
+        Cube cube = blockRoot.GetComponent<Cube>();
+        if (cube != null && cube.faceDigit != -1)
+            ActivateNamedChild(blockRoot, BlockFaceDigit.RootName);
+        else
+            BlockFaceDigit.Clear(blockRoot.gameObject);
     }
 
     static void ActivateNamedChild(Transform parent, string childName)
@@ -2176,7 +2411,10 @@ public static class GameUtils
         {
             string n = t.name;
             if (n == DoubleDropFace.RootName || n == RangeBlastFace.RootName
-                || n == BlockMergeFace.RootName || n == GoldLaneRound.FaceRootName)
+                || n == BlockMergeFace.RootName || n == RangeMergeFace.RootName                 || n == OmniClearFace.RootName
+                || n == GlobalCollapseFace.RootName
+                || n == GoldLaneRound.FaceRootName || n == BlockFaceDigit.RootName
+                || n == HouseSupplyPad.FaceRootName)
                 return true;
             t = t.parent;
         }
@@ -2388,6 +2626,10 @@ public static class GameUtils
             DoubleDropFace.ClearFromBlock(block);
             RangeBlastFace.ClearFromBlock(block);
             BlockMergeFace.ClearFromBlock(block);
+            RangeMergeFace.ClearFromBlock(block);
+            OmniClearFace.ClearFromBlock(block);
+            GlobalCollapseFace.ClearFromBlock(block);
+            HouseSupplyPad.ClearFromBlock(block);
             return;
         }
 
@@ -2397,6 +2639,10 @@ public static class GameUtils
         DoubleDropFace.ClearFromBlock(block);
         RangeBlastFace.ClearFromBlock(block);
         BlockMergeFace.ClearFromBlock(block);
+        RangeMergeFace.ClearFromBlock(block);
+        OmniClearFace.ClearFromBlock(block);
+        GlobalCollapseFace.ClearFromBlock(block);
+        HouseSupplyPad.ClearFromBlock(block);
 
         // 主题色锁定时直接用 ForcedPlayColor；否则再尝试对齐场上
         Color playColor = ForceGrayBlocks
@@ -2725,6 +2971,8 @@ public static class GameUtils
             case "←": return KeyCode.LeftArrow;
             case "→": return KeyCode.RightArrow;
             case "␣": return KeyCode.Space;
+            case "Ctrl": return KeyCode.LeftControl;
+            case "RCtrl": return KeyCode.RightControl;
             default:
                 if (System.Enum.TryParse(keyStr, out KeyCode parsedKey) && parsedKey != KeyCode.None)
                     return parsedKey;
@@ -2757,6 +3005,7 @@ public static class GameUtils
             case "lookup": return KeyCode.Q;
             case "fastdrop": return KeyCode.DownArrow;
             case "shapeswitch": return KeyCode.Space;
+            case "holdzoom": return KeyCode.LeftControl;
             default: return KeyCode.None;
         }
     }
@@ -3166,15 +3415,13 @@ public static class GameUtils
     /// </summary>
     public static List<BlockSpawnData> GenerateLevel2ClusterBlocks()
     {
+        return GenerateLevel2ClusterBlocks(PickUnifiedStartBoardColor());
+    }
+
+    public static List<BlockSpawnData> GenerateLevel2ClusterBlocks(BlockColorType color)
+    {
         var result = new List<BlockSpawnData>();
         var used = new HashSet<Vector3Int>();
-        BlockColorType[] palette =
-        {
-            BlockColorType.Red,
-            BlockColorType.Blue,
-            BlockColorType.Green,
-        };
-        int colorI = 0;
         const int min = -4;
         const int max = 5;
 
@@ -3186,9 +3433,8 @@ public static class GameUtils
             result.Add(new BlockSpawnData
             {
                 pos = p,
-                color = palette[colorI % palette.Length]
+                color = color
             });
-            colorI++;
         }
 
         // 前边 z=-4：5 格，角落加一层
@@ -3227,11 +3473,13 @@ public static class GameUtils
     /// </summary>
     public static List<BlockSpawnData> GenerateLevel3ClusterBlocks()
     {
+        return GenerateLevel3ClusterBlocks(PickUnifiedStartBoardColor());
+    }
+
+    public static List<BlockSpawnData> GenerateLevel3ClusterBlocks(BlockColorType color)
+    {
         var result = new List<BlockSpawnData>();
         var used = new HashSet<Vector3Int>();
-        BlockColorType[] colors = StatusContant.colorTypes;
-        if (colors == null || colors.Length == 0)
-            colors = new[] { BlockColorType.Blue, BlockColorType.Green, BlockColorType.Red };
 
         const int min = -4;
         const int max = 5;
@@ -3272,43 +3520,110 @@ public static class GameUtils
             cells.Add(np);
         }
 
-        var painted = new HashSet<Vector3Int>();
-        int colorI = 0;
         for (int i = 0; i < cells.Count; i++)
+            result.Add(new BlockSpawnData { pos = cells[i], color = color });
+
+        return result;
+    }
+
+    /// <summary>
+    /// 第 5 关开局：中间三排已满可消，四周有贴地块和悬空块，用来演示崩塌。
+    /// </summary>
+    public static List<BlockSpawnData> GenerateLevel5CollapseDemoBlocks()
+    {
+        return GenerateLevel5CollapseDemoBlocks(PickUnifiedStartBoardColor());
+    }
+
+    public static List<BlockSpawnData> GenerateLevel5CollapseDemoBlocks(BlockColorType color)
+    {
+        var result = new List<BlockSpawnData>();
+        var used = new HashSet<Vector3Int>();
+        const int min = -4;
+        const int max = 5;
+
+        void Add(int x, int y, int z)
         {
-            Vector3Int seed = cells[i];
-            if (!painted.Add(seed))
-                continue;
-
-            BlockColorType color = colors[colorI % colors.Length];
-            colorI++;
-            int groupSize = Random.Range(2, 5);
-            var q = new List<Vector3Int> { seed };
-            result.Add(new BlockSpawnData { pos = seed, color = color });
-
-            int qi = 0;
-            while (q.Count < groupSize && qi < q.Count)
-            {
-                Vector3Int cur = q[qi++];
-                for (int d = 0; d < hz.Length; d++)
-                {
-                    if (q.Count >= groupSize)
-                        break;
-                    Vector3Int n = cur + hz[d];
-                    if (!used.Contains(n) || painted.Contains(n))
-                        continue;
-                    painted.Add(n);
-                    q.Add(n);
-                    result.Add(new BlockSpawnData { pos = n, color = color });
-                }
-                Vector3Int up = cur + Vector3Int.up;
-                if (q.Count < groupSize && used.Contains(up) && painted.Add(up))
-                {
-                    q.Add(up);
-                    result.Add(new BlockSpawnData { pos = up, color = color });
-                }
-            }
+            var p = new Vector3Int(x, y, z);
+            if (!used.Add(p))
+                return;
+            result.Add(new BlockSpawnData { pos = p, color = color });
         }
+
+        // 中间三排满行（沿 X）：一次消除三排触发崩塌
+        for (int z = -1; z <= 1; z++)
+        {
+            for (int x = min; x <= max; x++)
+                Add(x, 0, z);
+        }
+
+        // 前边贴地短台（未满，不会消）
+        for (int x = min; x <= min + 3; x++)
+            Add(x, 0, min);
+        Add(min, 1, min);
+        Add(min + 1, 1, min);
+
+        // 后边贴地短台
+        for (int x = max - 3; x <= max; x++)
+            Add(x, 0, max);
+        Add(max, 1, max);
+
+        // 悬空：z=-3 下方空，y=2/3 浮台
+        for (int x = -2; x <= 1; x++)
+            Add(x, 2, -3);
+        Add(-1, 3, -3);
+        Add(0, 3, -3);
+
+        // 悬空：z=3 更高一层
+        for (int x = 0; x <= 3; x++)
+            Add(x, 2, 3);
+        Add(1, 3, 3);
+        Add(2, 3, 3);
+        Add(2, 4, 3);
+
+        return result;
+    }
+
+    /// <summary>
+    /// 第 6 关开局：60 块，其中 55 贴地有支撑，5 块悬空。
+    /// </summary>
+    public static List<BlockSpawnData> GenerateLevel6StartBlocks()
+    {
+        return GenerateLevel6StartBlocks(PickUnifiedStartBoardColor());
+    }
+
+    public static List<BlockSpawnData> GenerateLevel6StartBlocks(BlockColorType color)
+    {
+        var result = new List<BlockSpawnData>();
+        var used = new HashSet<Vector3Int>();
+
+        void Add(int x, int y, int z)
+        {
+            var p = new Vector3Int(x, y, z);
+            if (!used.Add(p))
+                return;
+            result.Add(new BlockSpawnData { pos = p, color = color });
+        }
+
+        // 贴地 40：8×5，凑不满一行
+        for (int z = -4; z <= 0; z++)
+        {
+            for (int x = -4; x <= 3; x++)
+                Add(x, 0, z);
+        }
+
+        // 第二层 15：压在贴地块上
+        for (int z = -3; z <= -1; z++)
+        {
+            for (int x = -3; x <= 1; x++)
+                Add(x, 1, z);
+        }
+
+        // 悬空 5：右后角，脚下空
+        Add(4, 2, 3);
+        Add(5, 2, 3);
+        Add(4, 2, 4);
+        Add(5, 2, 4);
+        Add(4, 3, 4);
 
         return result;
     }

@@ -18,11 +18,14 @@ public class Cube : MonoBehaviour
     public Color originalColor;
     public BlockColorType ColorType;//1是普通，2是技能
 
-    /// <summary>表面数字贴花：0–9；-1 表示无。</summary>
+    /// <summary>表面数字贴花：≥0 为数字；-1 表示无；-2 为禁止符。</summary>
     public int faceDigit = -1;
 
     /// <summary>本局金币列/排落地后已贴金币。</summary>
     public bool goldCoinStamped;
+
+    /// <summary>第六关落到房子补给格后已贴房子。</summary>
+    public bool houseStamped;
 
     /// <summary>预制体材质原始底色（堆叠层次压暗前缓存）。</summary>
     public Color prefabRestColor = Color.white;

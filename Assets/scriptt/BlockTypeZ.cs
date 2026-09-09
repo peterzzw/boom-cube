@@ -28,6 +28,9 @@ using UnityEngine;
             { BlockType.TYPE_I, new List<List<Vector3>> {
                 new List<Vector3> { new Vector3(0, 0, 0), new Vector3(0, 0, 1), new Vector3(0,0, 2), new Vector3(0, 0, 3) },
                 new List<Vector3> { new Vector3(0, 0, 0), new Vector3(0, 1, 0), new Vector3(0, 2, 0), new Vector3(0, 3, 0) }
+            }},
+            { BlockType.TYPE_O, new List<List<Vector3>> {
+                new List<Vector3> { new Vector3(0, 0, 0), new Vector3(0, -1, 0), new Vector3(0, 0, 1), new Vector3(0, -1, 1) }
             }}
         };
 

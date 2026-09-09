@@ -79,7 +79,7 @@
         "id": "D4",
         "description": "极限节奏，挑战极大",
         "paramsData": {
-          "targetScore": 500,
+          "targetScore": 300,
           "clearTarget": 20,
           "highCountdownDuration": [
             30,
@@ -282,7 +282,7 @@
     },
     {
       "levelId": 5,
-      "scene": 1,
+      "scene": 0,
       "music": 1,
       "name": "Info_LevelRemark_0",
       "num": "1",
@@ -290,7 +290,7 @@
         "id": "D4",
         "description": "极限节奏，挑战极大",
         "paramsData": {
-          "targetScore": 70,
+          "targetScore": 400,
           "clearTarget": 20,
           "highCountdownDuration": [
             10,
@@ -305,9 +305,9 @@
             0.2
           ],
           "shapeProbability": [
-            0.45,
-            0.45,
-            0.1
+            1,
+            5,
+            4
           ],
           "segmentCounts": [
             3,
@@ -359,7 +359,7 @@
         "id": "D4",
         "description": "极限节奏，挑战极大",
         "paramsData": {
-          "targetScore": 90,
+          "targetScore": 500,
           "clearTarget": 20,
           "highCountdownDuration": [
             10,

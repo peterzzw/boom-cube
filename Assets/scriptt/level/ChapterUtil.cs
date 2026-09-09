@@ -2,11 +2,34 @@
 // Copyright (c) 2026 boom-cube contributors
 
 /// <summary>
-/// 章节约定：每章 20 关。levelIndex 1–20 → 第 1 章，21–40 → 第 2 章，41–60 → 第 3 章。
+/// 章节约定：每章 20 关。levelIndex 1–20 → 第 1 章，21–40 → 第 2 章玩法，41–60 → 第 3 章。
+/// 选关页：第四章进入原第二章关卡（21–40）；第二章为肉鸽节点图。
 /// </summary>
 public static class ChapterUtil
 {
     public const int LevelsPerChapter = 20;
+
+    /// <summary>选关页「第二章」下标（0 起）。</summary>
+    public const int UiChapter2Index = 1;
+
+    /// <summary>选关页「第四章」下标（0 起）：进入原第二章玩法。</summary>
+    public const int UiChapter4Index = 3;
+
+    /// <summary>
+    /// 选关页章节 → 实际关卡章节（0 起）。第四章映射到第二章的 21–40。
+    /// </summary>
+    public static int GetPlayChapterIndex(int uiChapterIndex0)
+    {
+        if (uiChapterIndex0 == UiChapter4Index)
+            return UiChapter2Index;
+        return uiChapterIndex0;
+    }
+
+    public static int LevelIdOf(int uiChapterIndex0, int slot)
+    {
+        int play = GetPlayChapterIndex(uiChapterIndex0);
+        return play * LevelsPerChapter + slot + 1;
+    }
 
     /// <summary>第二章第 1 关（levelId=21）。</summary>
     public const int Chapter2FirstLevelId = 21;
@@ -37,14 +60,31 @@ public static class ChapterUtil
 
     public static bool IsChapter(int chapter) => GetChapter() == chapter;
 
-    public static bool IsChapter1 => IsChapter(1);
+    public static bool IsChapter1 => IsChapter(1) || IsRoguelikeEncounter;
+
+    public static bool IsRoguelikeEncounter =>
+        StatusContant.levelIndex == RoguelikeMap.EncounterLevelId;
 
     public static bool IsChapter2 => IsChapter(2);
 
     public static bool IsChapter3 => IsChapter(3);
 
     /// <summary>
-    /// 第二章前三关（11–13）：与第 11 关同一套方块 / 气氛 / 玩法，仅过关分不同。
+    /// 场景跟第三章同一套：Quad3 曲线画布、藏 house4、Cube1。
+    /// 含正式第三章、第二章（含选关页肉鸽遇遇）。
+    /// </summary>
+    public static bool UsesChapter3Scene => UsesChapter3SceneForLevel(StatusContant.levelIndex);
+
+    public static bool UsesChapter3SceneForLevel(int levelIndex)
+    {
+        if (levelIndex == RoguelikeMap.EncounterLevelId)
+            return true;
+        int ch = GetChapter(levelIndex);
+        return ch == 2 || ch == 3;
+    }
+
+    /// <summary>
+    /// 第二章前三关（21–23）：玩法仍跟第 21 关一套，仅过关分不同。场景已改跟第三章。
     /// </summary>
     public static bool PlaysLikeChapter2First => PlaysLikeChapter2FirstLevel(StatusContant.levelIndex);
 
@@ -67,13 +107,12 @@ public static class ChapterUtil
     /// <summary>第二章已改为纯黑背景，不再启用能量林地。</summary>
     public static bool UsesEnergyGroveAtmosphere => false;
 
-    /// <summary>纯黑相机背景：第 1 关 + 第二章（前三关静图轮换除外）。</summary>
+    /// <summary>纯黑相机背景：仅第 1 关。第二章先跟第三章同一套场景。</summary>
     public static bool UsesBlackVoidBackdrop =>
-        StatusContant.levelIndex == 1
-        || (IsChapter2 && !PlaysLikeChapter2First);
+        StatusContant.levelIndex == 1;
 
     /// <summary>
-    /// 第二章 Cube0：不换「普通」材质。第三章跟第一章一样：Cube1 +「普通」。
+    /// 第二章已改跟第三章：Cube1 +「普通」。不再保留 Cube0 预制体材质。
     /// </summary>
-    public static bool KeepsPrefabBlockMaterial => IsChapter2;
+    public static bool KeepsPrefabBlockMaterial => false;
 }

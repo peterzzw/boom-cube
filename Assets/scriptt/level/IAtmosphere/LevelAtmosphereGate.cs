@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 boom-cube contributors
+using System.Collections;
 using UnityEngine;
 
 /// <summary>
 /// 关卡气氛隔离。
 /// 第一章：第 1 关黑底 / 第 2、3 关雾林视频（同款场景）。
-/// 第二章前三关（11–13）：静图轮换 + 原第 5 关环境根 house（scenes[1]），藏 house4。
-/// 第二章其余关：纯黑背景并藏环境。
+/// 第二章先跟第三章同一套：Quad3 曲线画布、藏 house4。
 /// </summary>
 public static class LevelAtmosphereGate
 {
@@ -18,8 +18,8 @@ public static class LevelAtmosphereGate
             // 无限模式：仅雾林皮肤走雾林套件
             if (EndlessMode.Active)
                 return EndlessMode.IsFogSkin;
-            // 第三/二章不走第一章雾林（即便玩法复用第 2 关）
-            if (ChapterUtil.IsChapter3 || ChapterUtil.IsChapter2)
+            // 第三/二章（含肉鸽遇遇）不走第一章雾林
+            if (ChapterUtil.UsesChapter3Scene)
                 return false;
             if (ChapterUtil.UsesEnergyGroveAtmosphere)
                 return false;
@@ -46,12 +46,75 @@ public static class LevelAtmosphereGate
     /// <summary>雨滴玻璃已停用：第 3 关场景与第 2 关一致走雾林。</summary>
     public static bool UsesRainGlassAtmosphere => false;
 
-    /// <summary>第二章前三关（11–13）：背景静图轮换（原第 5 关效果）。</summary>
-    public static bool UsesLevel5PhotoAtmosphere =>
-        !EndlessMode.Active && ChapterUtil.PlaysLikeChapter2First;
+    /// <summary>第二章前三关原先的静图轮换：场景已改跟第三章，先关掉。</summary>
+    public static bool UsesLevel5PhotoAtmosphere => false;
+
+    static bool appliedThisEntry;
+    static bool audioStartedThisEntry;
+
+    /// <summary>每次点进关时重置，避免倒计时再切一遍气氛。</summary>
+    public static void BeginLevelEntry()
+    {
+        appliedThisEntry = false;
+        audioStartedThisEntry = false;
+        LevelStartCountdown.ResetWarm();
+    }
 
     /// <summary>进关 / 切关时同步整套气氛开关。</summary>
     public static void ApplyForCurrentLevel()
+    {
+        ApplyCore();
+    }
+
+    /// <summary>分帧切气氛，避免和 3-2-1 数字挤在同一帧。</summary>
+    public static IEnumerator CoApplyForCurrentLevel()
+    {
+        if (appliedThisEntry)
+            yield break;
+        if (EndlessMode.Active)
+        {
+            ApplyCore();
+            yield break;
+        }
+
+        bool fog = UsesDawnFogAtmosphere;
+        bool grove = UsesEnergyGroveAtmosphere;
+        bool black = UsesBlackVoidBackdrop;
+        bool rainGlass = UsesRainGlassAtmosphere;
+        bool photoCycle = UsesLevel5PhotoAtmosphere;
+        bool hideEnv = fog || grove || rainGlass || photoCycle
+            || ChapterUtil.UsesChapter3Scene;
+
+        Debug.Log($"[LevelAtmosphereGate] chapter={ChapterUtil.GetChapter()} level={StatusContant.levelIndex} dawnFog={fog} grove={grove} blackVoid={black} rainGlass={rainGlass} photoCycle={photoCycle} hideEnv={hideEnv}");
+
+        ApplySceneSwitch(photoCycle);
+        yield return null;
+
+        HideHouse4Visuals.SetHidden(hideEnv);
+        if (photoCycle)
+        {
+            HideHouse4Visuals.EnsureActiveSceneRenderersEnabled();
+            PhotoCycleHouseSync.Activate();
+        }
+        yield return null;
+
+        if (fog)
+            CyberGameplayRestyle.SetEnabled(true);
+        else
+            CyberGameplayRestyle.ForceClassicLook();
+        yield return null;
+
+        ApplyBackdropAndVideo(fog, black, rainGlass, photoCycle);
+        yield return null;
+
+        ApplyHudFx(fog);
+        yield return null;
+
+        ApplyGroveLightAndChapter3(grove, rainGlass, photoCycle);
+        appliedThisEntry = true;
+    }
+
+    static void ApplyCore()
     {
         if (EndlessMode.Active)
         {
@@ -61,6 +124,7 @@ public static class LevelAtmosphereGate
             ScreenWaterRippleFx.ResumeForGameplay();
             EndlessMode.ApplyCurrentSkin(reloadMusic: true);
             GameUtils.ApplyPlayColorForCurrentLevel();
+            appliedThisEntry = true;
             return;
         }
 
@@ -69,35 +133,54 @@ public static class LevelAtmosphereGate
         bool black = UsesBlackVoidBackdrop;
         bool rainGlass = UsesRainGlassAtmosphere;
         bool photoCycle = UsesLevel5PhotoAtmosphere;
-
-        // 与原第 5 关一致：静图关藏 house4，但 SceneSwitcher 切到 house（scenes[1]）保持显示。
-        // 第二/三章：藏第一章 house4 环境。
         bool hideEnv = fog || grove || rainGlass || photoCycle
-            || (ChapterUtil.IsChapter2 && !photoCycle)
-            || ChapterUtil.IsChapter3;
+            || ChapterUtil.UsesChapter3Scene;
 
         Debug.Log($"[LevelAtmosphereGate] chapter={ChapterUtil.GetChapter()} level={StatusContant.levelIndex} dawnFog={fog} grove={grove} blackVoid={black} rainGlass={rainGlass} photoCycle={photoCycle} hideEnv={hideEnv}");
 
-        // 始终切到本关环境根（不能只靠 3-2-1 预热；第一章跳过倒计时 UI 时也必须切）
-        if (StatusContant.levelConfig != null)
-            ChapterSceneRouter.SwitchForCurrentLevel(StatusContant.levelConfig.scene);
-        else if (photoCycle)
-            ChapterSceneRouter.SwitchForCurrentLevel(ChapterSceneRouter.PhotoCycleSceneIndex);
-
+        ApplySceneSwitch(photoCycle);
         HideHouse4Visuals.SetHidden(hideEnv);
-
-        // 藏完 house4 后，确保当前激活的环境根（house）网格是开的，并接管音乐/灯光互动
         if (photoCycle)
         {
             HideHouse4Visuals.EnsureActiveSceneRenderersEnabled();
             PhotoCycleHouseSync.Activate();
         }
-
         if (fog)
             CyberGameplayRestyle.SetEnabled(true);
         else
             CyberGameplayRestyle.ForceClassicLook();
+        ApplyBackdropAndVideo(fog, black, rainGlass, photoCycle);
+        ApplyHudFx(fog);
+        ApplyGroveLightAndChapter3(grove, rainGlass, photoCycle);
+        appliedThisEntry = true;
+    }
 
+    public static void StartLevelAudioIfNeeded()
+    {
+        if (audioStartedThisEntry)
+            return;
+        audioStartedThisEntry = true;
+        if (EndlessMode.Active)
+        {
+            AtmosphereProxy.HardSilence();
+            return;
+        }
+        if (StatusContant.levelConfig != null && !UsesLevel5PhotoAtmosphere)
+            AtmosphereProxy.LoadLevelTracks(StatusContant.levelConfig.music);
+        if (UsesDawnFogAtmosphere)
+            MistyForestAmbientBgm.NotifyGameplayStarted();
+    }
+
+    static void ApplySceneSwitch(bool photoCycle)
+    {
+        if (StatusContant.levelConfig != null)
+            ChapterSceneRouter.SwitchForCurrentLevel(StatusContant.levelConfig.scene);
+        else if (photoCycle)
+            ChapterSceneRouter.SwitchForCurrentLevel(ChapterSceneRouter.PhotoCycleSceneIndex);
+    }
+
+    static void ApplyBackdropAndVideo(bool fog, bool black, bool rainGlass, bool photoCycle)
+    {
         if (black && !rainGlass && !photoCycle)
             Level1BlackBackdrop.Apply();
         else
@@ -106,18 +189,18 @@ public static class LevelAtmosphereGate
         ClearFogScatterVideo.SetPackageActive(fog);
         if (fog)
             ClearFogScatterVideo.ResetProgress();
-        // 第三章用 Quad3，不要把第一章视频板刷成黑底盖住
-        if (!fog && !rainGlass && !photoCycle && !ChapterUtil.IsChapter3)
+        if (!fog && !rainGlass && !photoCycle && !ChapterUtil.UsesChapter3Scene)
             ClearFogScatterVideo.ApplySolidBlackBackdrop();
 
         GameUtils.ApplyPlayColorForCurrentLevel();
+    }
 
+    static void ApplyHudFx(bool fog)
+    {
         VictoryScreenFx.Hide();
         AtmosphereOverlayFx.ResumeForGameplay();
         ScreenWaterRippleFx.ResumeForGameplay();
-        bool waterRippleAuto = fog;
-        ScreenWaterRippleFx.SetAutoEnabled(waterRippleAuto);
-
+        ScreenWaterRippleFx.SetAutoEnabled(fog);
         ScreenRainGlassFx.SetEnabled(false);
 
         MistyForestAmbientBgm.MuteOriginalBgm = fog;
@@ -126,10 +209,13 @@ public static class LevelAtmosphereGate
             MistyForestAmbientBgm.NotifyGameplayEnded();
             try { AtmosphereProxy.RestoreMasterVolume(0.35f); } catch { /* ignore */ }
         }
+    }
 
+    static void ApplyGroveLightAndChapter3(bool grove, bool rainGlass, bool photoCycle)
+    {
         EnergyGroveAtmosphere.SetActive(grove);
 
-        if (ChapterUtil.IsChapter2 && !photoCycle)
+        if (ChapterUtil.IsChapter2 && !photoCycle && !ChapterUtil.UsesChapter3Scene)
         {
             AtmosphereLightCycle.CycleEnabled = true;
             AtmosphereLightCycle.EnsureReadyForChapter2();
@@ -148,16 +234,15 @@ public static class LevelAtmosphereGate
         if (photoCycle)
         {
             Level5PhotoBackdrop.Apply();
-            // Apply 末尾再加载一次，保证注册的是 house 上的 FourStem
             PhotoCycleHouseSync.LoadTracksIfReady();
         }
         else
             Level5PhotoBackdrop.Clear();
 
-        // 第三章：相机下 Quad3 曲线画布 + 关掉第二章压力倒计时
-        if (ChapterUtil.IsChapter3)
+        if (ChapterUtil.UsesChapter3Scene)
         {
-            HousePanelClearPressure.StopAndRestore();
+            if (ChapterUtil.IsChapter3)
+                HousePanelClearPressure.StopAndRestore();
             Chapter3CurveBackdrop.Apply();
         }
         else

@@ -56,6 +56,10 @@ public class ButtonTabNavigator : MonoBehaviour
             return;
         if (SkillUseOverlayUi.IsOpen)
             return;
+        if (HouseSupplyUi.IsOpen)
+            return;
+        if (Level2ClearHintUi.IsVisible)
+            return;
 
         // 同步鼠标点选到索引
         GameObject selectedObj = EventSystem.current.currentSelectedGameObject;

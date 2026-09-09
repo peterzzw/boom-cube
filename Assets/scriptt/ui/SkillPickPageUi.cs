@@ -47,6 +47,8 @@ public class SkillPickPageUi : MonoBehaviour
     static readonly Color SlotEmptyLine = new Color(1f, 0.922f, 0.016f, 0.28f);
     static readonly Color SlotFill = new Color(1f, 0.922f, 0.016f, 0.12f);
     static readonly Color SlotLine = new Color(1f, 0.922f, 0.016f, 0.55f);
+    static readonly Color NewFill = new Color(0.08f, 0.72f, 1f, 0.58f);
+    static readonly Color NewHoverFill = new Color(0.18f, 0.82f, 1f, 0.70f);
     static readonly Color PanelFill = new Color(0.024f, 0.055f, 0.094f, 0.72f);
     static readonly Color PanelLine = new Color(0f, 0.941f, 1f, 0.22f);
     static readonly Color ConfirmFill = new Color(1f, 0.902f, 0.290f, 1f);
@@ -83,6 +85,9 @@ public class SkillPickPageUi : MonoBehaviour
     Text emptyBody;
     Text emptyContinueLabel;
     Text emptyCancelLabel;
+    GameObject buyHintDlg;
+    Text buyHintBody;
+    Text buyHintContinueLabel;
     Image payTotalIcon;
     Image payDeductIcon;
     readonly CellUi[] leftCells = new CellUi[SkillCatalog.Count];
@@ -92,6 +97,7 @@ public class SkillPickPageUi : MonoBehaviour
     float ignoreInputUntil;
     int hoverIndex;
     Tween toastTween;
+    bool supplyMode;
 
     struct CellUi
     {
@@ -130,7 +136,9 @@ public class SkillPickPageUi : MonoBehaviour
         return Instance;
     }
 
-    public static void Show(Action confirm, Action cancel) => Ensure().ShowInternal(confirm, cancel);
+    public static void Show(Action confirm, Action cancel) => Ensure().ShowInternal(confirm, cancel, false);
+
+    public static void ShowSupply(Action confirm, Action cancel) => Ensure().ShowInternal(confirm, cancel, true);
 
     public static void Hide()
     {
@@ -170,15 +178,29 @@ public class SkillPickPageUi : MonoBehaviour
                 HideEmptyDlg();
                 return;
             }
+            if (buyHintDlg != null && buyHintDlg.activeSelf)
+            {
+                HideBuyHintDlg();
+                return;
+            }
             Cancel();
+        }
+        if (buyHintDlg != null && buyHintDlg.activeSelf
+            && (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter)))
+        {
+            HideBuyHintDlg();
         }
     }
 
-    void ShowInternal(Action confirm, Action cancel)
+    void ShowInternal(Action confirm, Action cancel, bool supply)
     {
         onConfirm = confirm;
         onCancel = cancel;
-        SkillLoadout.BeginSession();
+        supplyMode = supply;
+        if (supply)
+            SkillLoadout.BeginSupplyEdit();
+        else
+            SkillLoadout.BeginSession();
         hoverIndex = 0;
         ignoreInputUntil = Time.unscaledTime + 0.25f;
         if (canvas != null)
@@ -190,6 +212,8 @@ public class SkillPickPageUi : MonoBehaviour
         Build();
         RefreshTexts();
         SetVisible(true);
+        if (!supply)
+            TryShowLevel4BuyHint();
         LocalizationManager.OnLanguageChanged -= RefreshTexts;
         LocalizationManager.OnLanguageChanged += RefreshTexts;
         if (group != null)
@@ -207,7 +231,9 @@ public class SkillPickPageUi : MonoBehaviour
         if (titleText != null)
         {
             if (big != null) titleText.font = big;
-            titleText.text = Loc("SkillPick_Title", "选择技能");
+            titleText.text = supplyMode
+                ? Loc("HouseSupply_Title", "技能补给")
+                : Loc("SkillPick_Title", "选择技能");
         }
         if (leftLabel != null)
         {
@@ -222,7 +248,9 @@ public class SkillPickPageUi : MonoBehaviour
         if (confirmLabel != null)
         {
             if (mid != null) confirmLabel.font = mid;
-            confirmLabel.text = Loc("SkillPick_Confirm", "确定出发");
+            confirmLabel.text = supplyMode
+                ? Loc("HouseSupply_Confirm", "确认补给")
+                : Loc("SkillPick_Confirm", "确定出发");
         }
         if (backLabel != null)
         {
@@ -231,6 +259,7 @@ public class SkillPickPageUi : MonoBehaviour
         }
         RefreshPayDlgTexts();
         RefreshEmptyDlgTexts();
+        RefreshBuyHintDlgTexts();
         RefreshLeft();
         RefreshRight();
         RefreshPreview();
@@ -247,13 +276,52 @@ public class SkillPickPageUi : MonoBehaviour
             var c = leftCells[i];
             if (c.bg == null) continue;
             bool hover = i == hoverIndex;
-            c.bg.color = hover ? HoverFill : (owned ? OwnedFill : LockedFill);
-            if (c.line != null)
-                c.line.effectColor = hover ? HoverLine : (owned ? OwnedLine : LockedLine);
+            bool locked = !SkillCatalog.IsCatalogUnlocked(i);
+            bool isNew = SkillCatalog.IsNewUnlock(i);
+            if (owned && isNew)
+            {
+                c.bg.color = hover ? NewHoverFill : NewFill;
+                if (c.line != null)
+                {
+                    c.line.effectColor = hover ? HoverLine : OwnedLine;
+                    c.line.effectDistance = new Vector2(1.2f, -1.2f);
+                }
+            }
+            else if (owned)
+            {
+                c.bg.color = hover ? HoverFill : OwnedFill;
+                if (c.line != null)
+                {
+                    c.line.effectColor = hover ? HoverLine : OwnedLine;
+                    c.line.effectDistance = new Vector2(1.2f, -1.2f);
+                }
+            }
+            else
+            {
+                c.bg.color = hover && !locked
+                    ? HoverFill
+                    : LockedFill;
+                if (c.line != null)
+                {
+                    c.line.effectColor = hover && !locked ? HoverLine : LockedLine;
+                    c.line.effectDistance = new Vector2(1.2f, -1.2f);
+                }
+            }
             if (c.badge != null)
             {
-                c.badge.sprite = owned ? GetShieldSprite() : GetForbidSprite();
-                c.badge.color = Color.white;
+                if (isNew)
+                {
+                    c.badge.sprite = SkillCatalog.GetNewBadgeSprite();
+                    c.badge.color = Color.white;
+                    c.badge.rectTransform.sizeDelta = new Vector2(54f, 22f);
+                }
+                else
+                {
+                    c.badge.sprite = owned ? GetShieldSprite() : GetForbidSprite();
+                    c.badge.color = Color.white;
+                    c.badge.rectTransform.sizeDelta = new Vector2(22f, 22f);
+                }
+                c.badge.gameObject.SetActive(c.badge.sprite != null);
             }
             if (c.name != null)
             {
@@ -261,7 +329,7 @@ public class SkillPickPageUi : MonoBehaviour
                 c.name.text = SkillCatalog.GetName(i);
                 c.name.color = owned ? Hot : Locked;
             }
-            BindCost(c.costIcon, c.costLabel, SkillCatalog.GetUseCost(i));
+            BindCost(c.costIcon, c.costLabel, owned ? SkillCatalog.GetUseCost(i) : 0);
         }
         if (ownedHint != null)
         {
@@ -306,8 +374,9 @@ public class SkillPickPageUi : MonoBehaviour
                 }
             }
             BindCost(s.costIcon, s.costLabel, filled ? SkillCatalog.GetUseCost(SkillLoadout.Picks[i]) : 0);
+            bool canDelete = filled && !SkillLoadout.IsSupplySlotLocked(i);
             if (s.deleteBtn != null)
-                s.deleteBtn.gameObject.SetActive(filled);
+                s.deleteBtn.gameObject.SetActive(canDelete);
             if (s.deleteLabel != null)
             {
                 if (delFont != null) s.deleteLabel.font = delFont;
@@ -330,9 +399,12 @@ public class SkillPickPageUi : MonoBehaviour
             return;
         }
         bool owned = SkillCatalog.IsOwned(i);
-        string hint = owned
-            ? Loc("SkillPick_PreviewOwned", "点击加入本关")
-            : Loc("SkillPick_PreviewLocked", "未获得，无法携带");
+        bool isNew = SkillCatalog.IsNewUnlock(i);
+        string hint = !owned
+            ? Loc("SkillPick_PreviewLocked", "未获得，无法携带")
+            : isNew
+                ? Loc("SkillPick_PreviewNew", "本关新解锁，点击加入本关")
+                : Loc("SkillPick_PreviewOwned", "点击加入本关");
         previewText.text = "<color=#EAF6FF><b>" + SkillCatalog.GetName(i) + "</b></color>  ·  "
             + SkillCatalog.GetDesc(i) + "　　" + hint;
         previewText.color = Muted;
@@ -355,7 +427,13 @@ public class SkillPickPageUi : MonoBehaviour
         }
         if (SkillLoadout.IsFull)
         {
-            Ping(string.Format(Loc("SkillPick_ToastFull", "本关必须选择 {0} 个技能，不能多选"), SkillLoadout.MaxPicks));
+            UiButtonClickSfx.SuppressClick();
+            if (supplyMode)
+            {
+                HouseSupplyUi.ShowSlotsFull();
+                return;
+            }
+            Ping(string.Format(Loc("SkillPick_ToastFull", "本关必须选择 {0} 个技能，不能多选"), SkillLoadout.MaxPicks), denied: true);
             return;
         }
         if (!SkillLoadout.TryAdd(skillIndex)) return;
@@ -365,12 +443,17 @@ public class SkillPickPageUi : MonoBehaviour
 
     void TryRemove(int slot)
     {
+        if (SkillLoadout.IsSupplySlotLocked(slot))
+        {
+            Ping(Loc("HouseSupply_SlotLocked", "已有技能不能删除"));
+            return;
+        }
         if (!SkillLoadout.RemoveAt(slot)) return;
         UiButtonClickSfx.PlayClick();
         RefreshRight();
     }
 
-    void Ping(string msg)
+    void Ping(string msg, bool denied = false)
     {
         UiButtonClickSfx.SuppressClick();
         if (toastText == null || toastGroup == null) return;
@@ -379,7 +462,12 @@ public class SkillPickPageUi : MonoBehaviour
         toastGroup.gameObject.SetActive(true);
         toastGroup.blocksRaycasts = true;
         toastGroup.alpha = 0f;
-        try { MainManager.PlayDonotMp3(); } catch { /* donot.mp3 未就绪时仍出弹窗 */ }
+        if (denied)
+            SkillSupplySfx.PlayDenied();
+        else
+        {
+            try { MainManager.PlayDonotMp3(); } catch { /* donot.mp3 未就绪时仍出弹窗 */ }
+        }
         toastTween = DOTween.Sequence().SetUpdate(true)
             .Append(toastGroup.DOFade(1f, 0.08f))
             .AppendInterval(1f)
@@ -394,6 +482,16 @@ public class SkillPickPageUi : MonoBehaviour
     void Confirm()
     {
         UiButtonClickSfx.PlayClick();
+        if (supplyMode)
+        {
+            if (SkillLoadout.GetSupplyAddedCost() <= 0)
+            {
+                EnterAfterPay();
+                return;
+            }
+            ShowPayDlg();
+            return;
+        }
         if (SkillLoadout.MaxPicks > 0 && SkillLoadout.Count == 0)
         {
             ShowEmptyDlg();
@@ -428,6 +526,26 @@ public class SkillPickPageUi : MonoBehaviour
             emptyDlg.SetActive(false);
     }
 
+    void TryShowLevel4BuyHint()
+    {
+        if (EndlessMode.Active || StatusContant.levelIndex != 4)
+            return;
+        ShowBuyHintDlg();
+    }
+
+    void ShowBuyHintDlg()
+    {
+        if (buyHintDlg == null) return;
+        RefreshBuyHintDlgTexts();
+        buyHintDlg.SetActive(true);
+    }
+
+    void HideBuyHintDlg()
+    {
+        if (buyHintDlg != null)
+            buyHintDlg.SetActive(false);
+    }
+
     void ContinueWithoutSkills()
     {
         HideEmptyDlg();
@@ -436,19 +554,40 @@ public class SkillPickPageUi : MonoBehaviour
 
     void EnterAfterPay()
     {
-        int cost = SkillLoadout.GetSelectedCost();
+        int cost = PayCost();
         if (!GoldWallet.TrySpend(cost))
         {
             Ping(Loc("SkillPick_ToastNoGold", "金币不足"));
             return;
         }
-        UiButtonClickSfx.PlayClick();
+        if (supplyMode)
+        {
+            SkillLoadout.CommitSupplyEdit();
+            if (cost > 0)
+            {
+                UiButtonClickSfx.SuppressClick();
+                SkillSupplySfx.PlayUpgrade();
+            }
+            else
+                UiButtonClickSfx.PlayClick();
+        }
+        else
+            UiButtonClickSfx.PlayClick();
         HidePayDlg();
         var cb = onConfirm;
         onConfirm = null;
         onCancel = null;
+        bool bought = supplyMode && cost > 0;
+        supplyMode = false;
         SetVisible(false);
         cb?.Invoke();
+        if (bought)
+            HouseSupplyUi.ShowBuySuccess();
+    }
+
+    int PayCost()
+    {
+        return supplyMode ? SkillLoadout.GetSupplyAddedCost() : SkillLoadout.GetSelectedCost();
     }
 
     void RefreshPayDlgTexts()
@@ -457,11 +596,13 @@ public class SkillPickPageUi : MonoBehaviour
         Font bodyFont = LocalizationManager.GetCurrentOsFont(20);
         Font btnFont = LocalizationManager.GetCurrentOsFont(18);
         int total = GoldWallet.Get();
-        int cost = SkillLoadout.GetSelectedCost();
+        int cost = PayCost();
         if (payTitle != null)
         {
             if (titleFont != null) payTitle.font = titleFont;
-            payTitle.text = Loc("SkillPick_PayTitle", "确认出发");
+            payTitle.text = supplyMode
+                ? Loc("HouseSupply_PayTitle", "确认补给")
+                : Loc("SkillPick_PayTitle", "确认出发");
         }
         if (payTotalCaption != null)
         {
@@ -487,7 +628,9 @@ public class SkillPickPageUi : MonoBehaviour
         if (payEnterLabel != null)
         {
             if (btnFont != null) payEnterLabel.font = btnFont;
-            payEnterLabel.text = Loc("SkillPick_Enter", "确认进入");
+            payEnterLabel.text = supplyMode
+                ? Loc("HouseSupply_Confirm", "确认补给")
+                : Loc("SkillPick_Enter", "确认进入");
         }
         if (payCancelLabel != null)
         {
@@ -536,6 +679,22 @@ public class SkillPickPageUi : MonoBehaviour
         }
     }
 
+    void RefreshBuyHintDlgTexts()
+    {
+        Font bodyFont = LocalizationManager.GetCurrentOsFont(22);
+        Font btnFont = LocalizationManager.GetCurrentOsFont(18);
+        if (buyHintBody != null)
+        {
+            if (bodyFont != null) buyHintBody.font = bodyFont;
+            buyHintBody.text = Loc("SkillPick_BuyHint", "每局结算后的金币可用于购买技能");
+        }
+        if (buyHintContinueLabel != null)
+        {
+            if (btnFont != null) buyHintContinueLabel.font = btnFont;
+            buyHintContinueLabel.text = Loc("Button_Continue", "继续");
+        }
+    }
+
     static void RebuildPayRow(Text t)
     {
         if (t == null || t.transform.parent == null) return;
@@ -546,10 +705,14 @@ public class SkillPickPageUi : MonoBehaviour
 
     void Cancel()
     {
-        SkillLoadout.ResetPrompt();
+        if (supplyMode)
+            SkillLoadout.CancelSupplyEdit();
+        else
+            SkillLoadout.ResetPrompt();
         var cb = onCancel;
         onConfirm = null;
         onCancel = null;
+        supplyMode = false;
         SetVisible(false);
         cb?.Invoke();
     }
@@ -733,6 +896,37 @@ public class SkillPickPageUi : MonoBehaviour
         emptyCancelLabel = MakeGhost(card.transform, "Cancel", Boom, 0.5f, 0f, 0.5f, 0f, -(BtnW * 0.5f + 10f), 28f, BtnW, BtnH, HideEmptyDlg);
         emptyContinueLabel = MakeHot(card.transform, "Continue", 0.5f, 0f, 0.5f, 0f, BtnW * 0.5f + 10f, 28f, BtnW, BtnH, ContinueWithoutSkills);
         emptyDlg.SetActive(false);
+
+        BuildBuyHintDlg(parent);
+    }
+
+    void BuildBuyHintDlg(Transform parent)
+    {
+        buyHintDlg = new GameObject("BuyHintDlg", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        buyHintDlg.transform.SetParent(parent, false);
+        Stretch(buyHintDlg.GetComponent<RectTransform>());
+        var dim = buyHintDlg.GetComponent<Image>();
+        dim.color = new Color(0.008f, 0.016f, 0.039f, 0.78f);
+        dim.raycastTarget = true;
+
+        var card = new GameObject("Card", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        card.transform.SetParent(buyHintDlg.transform, false);
+        Place(card.GetComponent<RectTransform>(), 0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, 640f, 240f);
+        var cardImg = card.GetComponent<Image>();
+        cardImg.color = new Color(0.016f, 0.039f, 0.071f, 0.98f);
+        cardImg.raycastTarget = true;
+        var cardOl = card.AddComponent<Outline>();
+        cardOl.effectColor = new Color(Boom.r, Boom.g, Boom.b, 0.55f);
+        cardOl.effectDistance = new Vector2(1.6f, -1.6f);
+
+        buyHintBody = UiText(card.transform, "Body", 22, Ink, TextAnchor.MiddleCenter);
+        buyHintBody.fontStyle = FontStyle.Bold;
+        buyHintBody.horizontalOverflow = HorizontalWrapMode.Wrap;
+        buyHintBody.verticalOverflow = VerticalWrapMode.Overflow;
+        Place(buyHintBody.rectTransform, 0.5f, 0.5f, 0.5f, 0.5f, 0f, 22f, 560f, 80f);
+
+        buyHintContinueLabel = MakeHot(card.transform, "Continue", 0.5f, 0f, 0.5f, 0f, 0f, 28f, 188f, 48f, HideBuyHintDlg);
+        buyHintDlg.SetActive(false);
     }
 
     void MakePayRow(Transform parent, float y, out Image icon, out Text caption, out Text value)
@@ -1026,6 +1220,7 @@ public class SkillPickPageUi : MonoBehaviour
             }
             HidePayDlg();
             HideEmptyDlg();
+            HideBuyHintDlg();
         }
     }
 

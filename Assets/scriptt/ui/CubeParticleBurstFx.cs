@@ -615,6 +615,7 @@ public class CubeParticleBurstFx : MonoBehaviour
                 VictoryCyberSfx.CubeBurstLayer(layerIndex);
 
                 var goldPts = new List<Vector3>(8);
+                var goldCounts = new List<int>(8);
                 for (int i = 0; i < layerBlocks.Count; i++)
                 {
                     GameObject b = layerBlocks[i];
@@ -628,7 +629,10 @@ public class CubeParticleBurstFx : MonoBehaviour
 
                     if (GoldLaneRound.IsStamped(b)
                         || (b.transform != null && b.transform.Find(GoldLaneRound.FaceRootName) != null))
-                        goldPts.Add(GoldLaneRound.VisualCenter(b.transform.position));
+                    {
+                        goldPts.Add(GoldLaneRound.HudFlyWorld(b));
+                        goldCounts.Add(GoldCoinBurstFx.CoinsForBlock(b));
+                    }
 
                     if (PlayerController.Instance != null)
                     {
@@ -640,7 +644,7 @@ public class CubeParticleBurstFx : MonoBehaviour
                 }
 
                 if (goldPts.Count > 0)
-                    GoldCoinBurstFx.PlayFromWorldPoints(goldPts, true);
+                    GoldCoinBurstFx.PlayFromWorldPoints(goldPts, goldCounts, true);
             });
 
             if (li < layerKeys.Count - 1)

@@ -7,7 +7,8 @@ using UnityEngine;
         TYPE_L,
         TYPE_T,
         TYPE_Z,
-        TYPE_I
+        TYPE_I,
+        TYPE_O
     }
 
     public class BlockDataX
@@ -36,6 +37,9 @@ using UnityEngine;
             { BlockType.TYPE_I, new List<List<Vector3>> {
                 new List<Vector3> { new Vector3(0, 0, 0), new Vector3(1, 0, 0), new Vector3(2,0, 0), new Vector3(3, 0, 0) },
                 new List<Vector3> { new Vector3(0, 0, 0), new Vector3(0, 1, 0), new Vector3(0, 2, 0), new Vector3(0, 3, 0) }
+            }},
+            { BlockType.TYPE_O, new List<List<Vector3>> {
+                new List<Vector3> { new Vector3(0, 0, 0), new Vector3(1, 0, 0), new Vector3(0, -1, 0), new Vector3(1, -1, 0) }
             }}
         };
 

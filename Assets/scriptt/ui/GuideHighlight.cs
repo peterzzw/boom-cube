@@ -97,11 +97,56 @@ public class GuideHighlight : MonoBehaviour
         Canvas.ForceUpdateCanvases();
 
         Bounds bounds = RectTransformUtility.CalculateRelativeRectTransformBounds(maskRoot, target);
+        ApplyHoleFromLocalBounds(maskRoot, bounds, target);
+    }
+
+    /// <summary>把多个 Rect 合成一个挖洞，用于整块按键说明面板。</summary>
+    public void FocusUnion(IList<RectTransform> targets)
+    {
+        if (targets == null || targets.Count == 0)
+            return;
+        if (hole == null || maskTop == null || maskBottom == null
+            || maskLeft == null || maskRight == null)
+            return;
+
+        RectTransform maskRoot = hole.parent as RectTransform;
+        if (maskRoot == null)
+            return;
+
+        Canvas.ForceUpdateCanvases();
+        bool any = false;
+        Bounds bounds = default;
+        RectTransform first = null;
+        for (int i = 0; i < targets.Count; i++)
+        {
+            RectTransform t = targets[i];
+            if (t == null || !t.gameObject.activeInHierarchy)
+                continue;
+            Bounds b = RectTransformUtility.CalculateRelativeRectTransformBounds(maskRoot, t);
+            if (!any)
+            {
+                bounds = b;
+                first = t;
+                any = true;
+            }
+            else
+                bounds.Encapsulate(b);
+        }
+        if (!any)
+            return;
+        target = first;
+        ApplyHoleFromLocalBounds(maskRoot, bounds, first);
+    }
+
+    void ApplyHoleFromLocalBounds(RectTransform maskRoot, Bounds bounds, RectTransform fallback)
+    {
         Vector2 holeSize = bounds.size;
         if (holeSize.x < 1f || holeSize.y < 1f)
         {
-            Vector2 rectSize = target.rect.size;
-            Vector3 scale = target.lossyScale;
+            if (fallback == null)
+                return;
+            Vector2 rectSize = fallback.rect.size;
+            Vector3 scale = fallback.lossyScale;
             holeSize = new Vector2(
                 Mathf.Abs(rectSize.x * scale.x),
                 Mathf.Abs(rectSize.y * scale.y));

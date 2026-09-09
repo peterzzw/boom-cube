@@ -293,7 +293,7 @@ public class CyberGameplayRestyle : MonoBehaviour
             BindInstancesToManagers();
             ApplyAll();
         }
-        yield return new WaitForSeconds(0.35f);
+        yield return new WaitForSecondsRealtime(0.35f);
         if (!packageEnabled) yield break;
         ApplyAll();
         retryRoutine = null;

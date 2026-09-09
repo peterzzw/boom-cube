@@ -15,7 +15,7 @@ public class KeyBindSettingsPageUi : MonoBehaviour
 
     const int CanvasSort = 5710;
     const string OrbitronResource = "Fonts/Orbitron SDF";
-    const float RowH = 56f;
+    const float RowH = 50f;
 
     static readonly Color Ink = new Color(0.910f, 0.969f, 1f, 1f);
     static readonly Color Muted = new Color(0.420f, 0.518f, 0.600f, 1f);
@@ -35,6 +35,7 @@ public class KeyBindSettingsPageUi : MonoBehaviour
         ("lookdown", "Info_LookDown", "俯视"),
         ("fastdrop", "Info_FastDrop", "极速下落"),
         ("shapeswitch", "Info_ShapeSwitch", "形状切换"),
+        ("holdzoom", "Info_HoldZoom", "放大镜头"),
     };
 
     Canvas canvas;
@@ -313,7 +314,7 @@ public class KeyBindSettingsPageUi : MonoBehaviour
         for (int i = 0; i < Actions.Length; i++)
         {
             var a = Actions[i];
-            float y = listTop - i * (RowH + 8f);
+            float y = listTop - i * (RowH + 6f);
             rows.Add(CreateRow(board.transform, a.action, a.locKey, a.fallback, y, i));
         }
 

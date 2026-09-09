@@ -18,6 +18,7 @@ public class SkillListPageUi : MonoBehaviour
     static readonly Color SelectedYellow = new Color(1f, 0.922f, 0.016f, 1f);
     static readonly Color OwnedBg = new Color(0f, 0.941f, 1f, 0.22f);
     static readonly Color LockedBg = new Color(0.04f, 0.05f, 0.08f, 0.92f);
+    static readonly Color NewBg = new Color(0.08f, 0.72f, 1f, 0.58f);
     static Sprite s_ownedSprite;
     static Sprite s_lockedSprite;
 
@@ -31,6 +32,7 @@ public class SkillListPageUi : MonoBehaviour
     struct CellUi
     {
         public Image bg;
+        public Outline line;
         public Image badge;
         public Text name;
         public Text desc;
@@ -130,14 +132,31 @@ public class SkillListPageUi : MonoBehaviour
         for (int i = 0; i < SkillCatalog.Count; i++)
         {
             bool owned = SkillCatalog.IsOwned(i);
+            bool isNew = SkillCatalog.IsNewUnlock(i);
             var c = cells[i];
             if (c.bg == null) continue;
             c.bg.gameObject.SetActive(true);
-            c.bg.color = owned ? OwnedBg : LockedBg;
+            c.bg.color = isNew ? NewBg : owned ? OwnedBg : LockedBg;
+            if (c.line != null)
+            {
+                c.line.enabled = owned;
+                c.line.effectColor = Cyan;
+                c.line.effectDistance = new Vector2(1.4f, -1.4f);
+            }
             if (c.badge != null)
             {
-                c.badge.sprite = owned ? GetOwnedSprite() : GetLockedSprite();
+                if (isNew)
+                {
+                    c.badge.sprite = SkillCatalog.GetNewBadgeSprite();
+                    c.badge.rectTransform.sizeDelta = new Vector2(56f, 22f);
+                }
+                else
+                {
+                    c.badge.sprite = owned ? GetOwnedSprite() : GetLockedSprite();
+                    c.badge.rectTransform.sizeDelta = new Vector2(28f, 28f);
+                }
                 c.badge.color = Color.white;
+                c.badge.gameObject.SetActive(c.badge.sprite != null);
             }
             if (c.name != null)
             {
@@ -213,6 +232,11 @@ public class SkillListPageUi : MonoBehaviour
         go.transform.SetParent(parent, false);
         var bg = go.GetComponent<Image>();
         bg.raycastTarget = false;
+        var line = go.AddComponent<Outline>();
+        line.effectColor = Cyan;
+        line.effectDistance = new Vector2(1.4f, -1.4f);
+        line.enabled = false;
+
         var badge = Img(go.transform, "Badge", Color.white);
         badge.preserveAspect = true;
         Place(badge.rectTransform, 1f, 1f, 1f, 1f, -6f, -6f, 28f, 28f);
@@ -225,7 +249,7 @@ public class SkillListPageUi : MonoBehaviour
         Place(desc.rectTransform, 0.5f, 0.28f, 0.5f, 0.5f, 0f, 0f, 180f, 56f);
         desc.horizontalOverflow = HorizontalWrapMode.Wrap;
         desc.verticalOverflow = VerticalWrapMode.Overflow;
-        return new CellUi { bg = bg, badge = badge, name = name, desc = desc };
+        return new CellUi { bg = bg, line = line, badge = badge, name = name, desc = desc };
     }
 
     Text MakeBack(Transform parent, UnityEngine.Events.UnityAction onClick)

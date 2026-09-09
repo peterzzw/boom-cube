@@ -193,6 +193,10 @@ public class CubewuManager : MonoBehaviour
         DoubleDropFace.ClearFromBlock(cube);
         RangeBlastFace.ClearFromBlock(cube);
         BlockMergeFace.ClearFromBlock(cube);
+        RangeMergeFace.ClearFromBlock(cube);
+        OmniClearFace.ClearFromBlock(cube);
+        GlobalCollapseFace.ClearFromBlock(cube);
+        HouseSupplyPad.ClearFromBlock(cube);
         cube.SetActive(false);
         cubePool.Enqueue(cube);
         activeCubes.Remove(cube);

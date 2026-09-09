@@ -110,10 +110,16 @@ public class CubeManager : MonoBehaviour
         GameUtils.RestoreBlockVisualAppearance(cube.transform);
         GameUtils.ShowBlockVisual(cube.transform);
         EndlessSpecialBlocks.Unregister(cube);
+        BlockFaceDigit.Clear(cube);
+        EndlessFaceOverlay.ClearFromBlock(cube);
         GoldLaneRound.ClearFromBlock(cube);
         DoubleDropFace.ClearFromBlock(cube);
         RangeBlastFace.ClearFromBlock(cube);
         BlockMergeFace.ClearFromBlock(cube);
+        RangeMergeFace.ClearFromBlock(cube);
+        OmniClearFace.ClearFromBlock(cube);
+        GlobalCollapseFace.ClearFromBlock(cube);
+        HouseSupplyPad.ClearFromBlock(cube);
         cube.SetActive(false);
         // cube.transform.SetParent(this.transform);
         cubePool.Enqueue(cube);

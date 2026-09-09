@@ -6,7 +6,7 @@ using System.Collections;
 using System.Collections.Generic;
 
 /// <summary>
-/// 游戏左上角：过关分数进度条。左下技能图标上方为金币数。
+/// 游戏左上角：过关分数进度条。左下技能与金币收成同一组资源条。
 /// 使用 UI.Text + 系统字体，避免 TMP Fallback 材质 NRE。
 /// </summary>
 public class LevelScorePanel : MonoBehaviour
@@ -36,12 +36,25 @@ public class LevelScorePanel : MonoBehaviour
 
     const string SkillRemainHudName = "SkillRemainHud";
     const string GoldHudName = "GoldCountHud";
-    const float SkillRemainLeft = 24f;
-    const float SkillRemainBottom = 24f;
-    const float GoldHudGap = 10f;
+    const string ResourceDockName = "ResourceDock";
+    const float DockLeft = 18f;
+    const float DockBottom = 24f;
+    const float ChipW = 128f;
+    const float ChipH = 40f;
+    const float ChipGap = 6f;
+    const float ChipIcon = 28f;
+    const float ChipIconWell = 32f;
+    const int ChipFont = 24;
+    static readonly Color ChipFill = new Color(0.055f, 0.075f, 0.145f, 0.92f);
+    static readonly Color GoldInk = new Color(1f, 0.86f, 0.34f, 1f);
+    static readonly Color SkillInk = new Color(0.55f, 0.95f, 1f, 1f);
+    static readonly Color GoldEdge = new Color(1f, 0.84f, 0.18f, 0.38f);
+    static readonly Color SkillEdge = new Color(0.25f, 0.92f, 1f, 0.38f);
 
     static Sprite cachedSprite;
     static Sprite cachedSkillRemainSprite;
+    static Sprite cachedChipSprite;
+    static Sprite cachedCircleSprite;
     // OS font via LocalizationManager.GetCurrentOsFont
 
 
@@ -49,6 +62,7 @@ public class LevelScorePanel : MonoBehaviour
     Image scoreCoin;
     Text blockGoalLabel;
     Image clearProgressFill;
+    GameObject resourceDock;
     GameObject skillRemainRoot;
     Text skillRemainLabel;
     GameObject goldHudRoot;
@@ -316,12 +330,54 @@ public class LevelScorePanel : MonoBehaviour
         scoreCoin.gameObject.SetActive(false);
     }
 
+    void EnsureResourceDock()
+    {
+        Transform parent = ResolveParent();
+        if (parent == null)
+            return;
+        if (resourceDock == null || resourceDock.transform.parent != parent)
+        {
+            Transform leftover = parent.Find(ResourceDockName);
+            if (leftover != null)
+                Destroy(leftover.gameObject);
+
+            resourceDock = new GameObject(ResourceDockName, typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(ContentSizeFitter));
+            resourceDock.transform.SetParent(parent, false);
+        }
+
+        RectTransform rt = resourceDock.GetComponent<RectTransform>();
+        rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0f, 0f);
+        rt.anchoredPosition = new Vector2(DockLeft, DockBottom);
+        rt.sizeDelta = new Vector2(ChipW, ChipH * 2f + ChipGap);
+        rt.localScale = Vector3.one;
+        rt.localRotation = Quaternion.identity;
+
+        var vlg = resourceDock.GetComponent<VerticalLayoutGroup>();
+        vlg.padding = new RectOffset(0, 0, 0, 0);
+        vlg.spacing = ChipGap;
+        vlg.childAlignment = TextAnchor.LowerLeft;
+        vlg.childControlWidth = true;
+        vlg.childControlHeight = true;
+        vlg.childForceExpandWidth = true;
+        vlg.childForceExpandHeight = false;
+
+        var fitter = resourceDock.GetComponent<ContentSizeFitter>();
+        fitter.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
+        fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+    }
+
+    bool IsStyledChip(GameObject root)
+    {
+        return root != null
+            && root.transform.Find("ChipBg") != null
+            && root.transform.Find("IconWell") != null;
+    }
+
     void EnsureSkillRemainBox()
     {
-        if (skillRemainLabel != null
-            && skillRemainRoot != null
-            && skillRemainRoot.name == SkillRemainHudName
-            && skillRemainRoot.transform.parent != transform)
+        EnsureResourceDock();
+        if (IsStyledChip(skillRemainRoot) && resourceDock != null
+            && skillRemainRoot.transform.parent == resourceDock.transform)
             return;
 
         Transform oldChild = transform.Find("SkillRemainBox");
@@ -333,130 +389,294 @@ public class LevelScorePanel : MonoBehaviour
         skillRemainRoot = null;
         skillRemainLabel = null;
 
-        Transform parent = ResolveParent();
+        Transform parent = resourceDock != null ? resourceDock.transform : ResolveParent();
         if (parent == null)
             return;
 
         Transform leftover = parent.Find(SkillRemainHudName);
         if (leftover != null)
             Destroy(leftover.gameObject);
+        Transform canvasLeftover = ResolveParent() != null ? ResolveParent().Find(SkillRemainHudName) : null;
+        if (canvasLeftover != null && canvasLeftover != leftover)
+            Destroy(canvasLeftover.gameObject);
 
-        skillRemainRoot = new GameObject(SkillRemainHudName, typeof(RectTransform));
-        skillRemainRoot.transform.SetParent(parent, false);
-
-        RectTransform boxRt = skillRemainRoot.GetComponent<RectTransform>();
-        boxRt.anchorMin = new Vector2(0f, 0f);
-        boxRt.anchorMax = new Vector2(0f, 0f);
-        boxRt.pivot = new Vector2(0f, 0f);
-        boxRt.anchoredPosition = new Vector2(SkillRemainLeft, SkillRemainBottom);
-        boxRt.sizeDelta = new Vector2(140f, 56f);
-
-        GameObject iconGo = CreateImageRect("Icon", skillRemainRoot.transform, Vector2.zero, new Vector2(48f, 48f));
-        RectTransform iconRt = iconGo.GetComponent<RectTransform>();
-        iconRt.anchorMin = iconRt.anchorMax = iconRt.pivot = new Vector2(0f, 0.5f);
-        iconRt.anchoredPosition = Vector2.zero;
-        iconRt.sizeDelta = new Vector2(48f, 48f);
-        Image iconImg = iconGo.GetComponent<Image>();
-        iconImg.preserveAspect = true;
-        iconImg.color = Color.white;
-        Sprite iconSprite = GetSkillRemainSprite();
-        if (iconSprite != null)
-            iconImg.sprite = iconSprite;
-
-        GameObject textGo = new GameObject("ValueText", typeof(RectTransform));
-        textGo.transform.SetParent(skillRemainRoot.transform, false);
-        RectTransform textRt = textGo.GetComponent<RectTransform>();
-        textRt.anchorMin = new Vector2(0f, 0f);
-        textRt.anchorMax = new Vector2(1f, 1f);
-        textRt.offsetMin = new Vector2(54f, 0f);
-        textRt.offsetMax = Vector2.zero;
-        skillRemainLabel = textGo.AddComponent<Text>();
-        skillRemainLabel.alignment = TextAnchor.MiddleLeft;
-        skillRemainLabel.fontSize = 32;
-        skillRemainLabel.fontStyle = FontStyle.Bold;
-        skillRemainLabel.color = Color.white;
-        skillRemainLabel.raycastTarget = false;
-        skillRemainLabel.horizontalOverflow = HorizontalWrapMode.Overflow;
-        skillRemainLabel.verticalOverflow = VerticalWrapMode.Overflow;
-        skillRemainLabel.text = "0";
-        ApplyOsFont(skillRemainLabel);
-        Outline countOutline = textGo.AddComponent<Outline>();
-        countOutline.effectColor = new Color(0f, 0f, 0f, 0.75f);
-        countOutline.effectDistance = new Vector2(1.5f, -1.5f);
+        skillRemainRoot = BuildResourceChip(
+            SkillRemainHudName,
+            parent,
+            GetSkillRemainSprite(),
+            SkillInk,
+            SkillEdge,
+            out _,
+            out skillRemainLabel);
+        skillRemainRoot.transform.SetAsLastSibling();
+        if (skillRemainLabel != null)
+            skillRemainLabel.text = "0";
     }
 
     void EnsureGoldHud()
     {
-        Transform parent = ResolveParent();
-        if (parent == null)
-            return;
-
-        if (goldHudRoot != null && goldHudRoot.transform.parent == parent)
+        EnsureResourceDock();
+        if (IsStyledChip(goldHudRoot) && resourceDock != null
+            && goldHudRoot.transform.parent == resourceDock.transform)
         {
             RefreshGoldHud();
             return;
         }
 
+        if (goldHudRoot != null)
+            Destroy(goldHudRoot);
+        goldHudRoot = null;
+        goldHudIcon = null;
+        goldHudLabel = null;
+
+        Transform parent = resourceDock != null ? resourceDock.transform : ResolveParent();
+        if (parent == null)
+            return;
+
         Transform leftover = parent.Find(GoldHudName);
         if (leftover != null)
             Destroy(leftover.gameObject);
+        Transform canvasParent = ResolveParent();
+        Transform canvasLeftover = canvasParent != null ? canvasParent.Find(GoldHudName) : null;
+        if (canvasLeftover != null && canvasLeftover != leftover)
+            Destroy(canvasLeftover.gameObject);
 
-        goldHudRoot = new GameObject(GoldHudName, typeof(RectTransform));
-        goldHudRoot.transform.SetParent(parent, false);
+        goldHudRoot = BuildResourceChip(
+            GoldHudName,
+            parent,
+            GoldWallet.GetCoinSprite(),
+            GoldInk,
+            GoldEdge,
+            out goldHudIcon,
+            out goldHudLabel);
+        goldHudRoot.transform.SetAsFirstSibling();
+        RefreshGoldHud();
+    }
 
-        RectTransform boxRt = goldHudRoot.GetComponent<RectTransform>();
+    GameObject BuildResourceChip(
+        string name,
+        Transform parent,
+        Sprite icon,
+        Color numberColor,
+        Color edgeColor,
+        out Image iconImg,
+        out Text label)
+    {
+        var go = new GameObject(name, typeof(RectTransform), typeof(LayoutElement));
+        go.transform.SetParent(parent, false);
+        var le = go.GetComponent<LayoutElement>();
+        le.minWidth = ChipW;
+        le.preferredWidth = ChipW;
+        le.minHeight = ChipH;
+        le.preferredHeight = ChipH;
+        le.flexibleWidth = 1f;
+
+        RectTransform boxRt = go.GetComponent<RectTransform>();
         boxRt.anchorMin = new Vector2(0f, 0f);
-        boxRt.anchorMax = new Vector2(0f, 0f);
-        boxRt.pivot = new Vector2(0f, 0f);
-        boxRt.anchoredPosition = new Vector2(SkillRemainLeft, SkillRemainBottom + 56f + GoldHudGap);
-        boxRt.sizeDelta = new Vector2(160f, 40f);
+        boxRt.anchorMax = new Vector2(1f, 0f);
+        boxRt.pivot = new Vector2(0f, 0.5f);
+        boxRt.sizeDelta = new Vector2(ChipW, ChipH);
 
-        GameObject iconGo = CreateImageRect("Icon", goldHudRoot.transform, Vector2.zero, new Vector2(32f, 32f));
+        var bgGo = new GameObject("ChipBg", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Shadow), typeof(Outline));
+        bgGo.transform.SetParent(go.transform, false);
+        RectTransform bgRt = bgGo.GetComponent<RectTransform>();
+        bgRt.anchorMin = Vector2.zero;
+        bgRt.anchorMax = Vector2.one;
+        bgRt.offsetMin = Vector2.zero;
+        bgRt.offsetMax = Vector2.zero;
+        Image bg = bgGo.GetComponent<Image>();
+        bg.sprite = GetChipSprite();
+        bg.type = Image.Type.Sliced;
+        bg.color = ChipFill;
+        bg.raycastTarget = false;
+        var shadow = bgGo.GetComponent<Shadow>();
+        shadow.effectColor = new Color(0f, 0f, 0f, 0.4f);
+        shadow.effectDistance = new Vector2(0f, -2f);
+        var ol = bgGo.GetComponent<Outline>();
+        ol.effectColor = edgeColor;
+        ol.effectDistance = new Vector2(1f, -1f);
+
+        GameObject accentGo = CreateImageRect("Accent", go.transform, Vector2.zero, new Vector2(3f, ChipH - 14f));
+        RectTransform accentRt = accentGo.GetComponent<RectTransform>();
+        accentRt.anchorMin = accentRt.anchorMax = accentRt.pivot = new Vector2(0f, 0.5f);
+        accentRt.anchoredPosition = new Vector2(5f, 0f);
+        accentRt.sizeDelta = new Vector2(3f, ChipH - 14f);
+        Image accent = accentGo.GetComponent<Image>();
+        accent.color = new Color(numberColor.r, numberColor.g, numberColor.b, 0.9f);
+
+        GameObject wellGo = CreateImageRect("IconWell", go.transform, Vector2.zero, new Vector2(ChipIconWell, ChipIconWell));
+        RectTransform wellRt = wellGo.GetComponent<RectTransform>();
+        wellRt.anchorMin = wellRt.anchorMax = wellRt.pivot = new Vector2(0f, 0.5f);
+        wellRt.anchoredPosition = new Vector2(14f, 0f);
+        wellRt.sizeDelta = new Vector2(ChipIconWell, ChipIconWell);
+        Image well = wellGo.GetComponent<Image>();
+        well.sprite = GetCircleSprite();
+        well.type = Image.Type.Simple;
+        well.color = new Color(edgeColor.r, edgeColor.g, edgeColor.b, 0.28f);
+
+        GameObject iconGo = CreateImageRect("Icon", go.transform, Vector2.zero, new Vector2(ChipIcon, ChipIcon));
         RectTransform iconRt = iconGo.GetComponent<RectTransform>();
         iconRt.anchorMin = iconRt.anchorMax = iconRt.pivot = new Vector2(0f, 0.5f);
-        iconRt.anchoredPosition = Vector2.zero;
-        iconRt.sizeDelta = new Vector2(32f, 32f);
-        goldHudIcon = iconGo.GetComponent<Image>();
-        goldHudIcon.preserveAspect = true;
-        goldHudIcon.raycastTarget = false;
-        goldHudIcon.color = Color.white;
-        goldHudIcon.sprite = GoldWallet.GetCoinSprite();
+        iconRt.anchoredPosition = new Vector2(16f, 0f);
+        iconRt.sizeDelta = new Vector2(ChipIcon, ChipIcon);
+        iconImg = iconGo.GetComponent<Image>();
+        iconImg.preserveAspect = true;
+        iconImg.raycastTarget = false;
+        iconImg.color = Color.white;
+        iconImg.sprite = icon;
 
         GameObject textGo = new GameObject("ValueText", typeof(RectTransform));
-        textGo.transform.SetParent(goldHudRoot.transform, false);
+        textGo.transform.SetParent(go.transform, false);
         RectTransform textRt = textGo.GetComponent<RectTransform>();
         textRt.anchorMin = new Vector2(0f, 0f);
         textRt.anchorMax = new Vector2(1f, 1f);
-        textRt.offsetMin = new Vector2(38f, 0f);
-        textRt.offsetMax = Vector2.zero;
-        goldHudLabel = textGo.AddComponent<Text>();
-        goldHudLabel.alignment = TextAnchor.MiddleLeft;
-        goldHudLabel.fontSize = 28;
-        goldHudLabel.fontStyle = FontStyle.Bold;
-        goldHudLabel.color = Color.white;
-        goldHudLabel.raycastTarget = false;
-        goldHudLabel.horizontalOverflow = HorizontalWrapMode.Overflow;
-        goldHudLabel.verticalOverflow = VerticalWrapMode.Overflow;
-        ApplyOsFont(goldHudLabel);
-        Outline outline = textGo.AddComponent<Outline>();
-        outline.effectColor = new Color(0f, 0f, 0f, 0.75f);
-        outline.effectDistance = new Vector2(1.4f, -1.4f);
-        RefreshGoldHud();
+        textRt.offsetMin = new Vector2(50f, 0f);
+        textRt.offsetMax = new Vector2(-12f, -2f);
+        label = textGo.AddComponent<Text>();
+        label.alignment = TextAnchor.MiddleRight;
+        label.fontSize = ChipFont;
+        label.resizeTextForBestFit = true;
+        label.resizeTextMinSize = 14;
+        label.resizeTextMaxSize = ChipFont;
+        label.fontStyle = FontStyle.Bold;
+        label.color = numberColor;
+        label.raycastTarget = false;
+        label.horizontalOverflow = HorizontalWrapMode.Overflow;
+        label.verticalOverflow = VerticalWrapMode.Overflow;
+        label.supportRichText = false;
+        label.text = "0";
+        ApplyOsFont(label);
+        Outline countOutline = textGo.AddComponent<Outline>();
+        countOutline.effectColor = new Color(0f, 0f, 0f, 0.7f);
+        countOutline.effectDistance = new Vector2(1f, -1f);
+        Shadow countShadow = textGo.AddComponent<Shadow>();
+        countShadow.effectColor = new Color(numberColor.r, numberColor.g, numberColor.b, 0.18f);
+        countShadow.effectDistance = new Vector2(0f, -1.4f);
+        return go;
+    }
+
+    static Sprite GetChipSprite()
+    {
+        if (cachedChipSprite != null)
+            return cachedChipSprite;
+        const int size = 64;
+        const int radius = 12;
+        var tex = new Texture2D(size, size, TextureFormat.RGBA32, false)
+        {
+            wrapMode = TextureWrapMode.Clamp,
+            filterMode = FilterMode.Bilinear
+        };
+        var px = new Color32[size * size];
+        float r = radius;
+        float max = size - 1f;
+        for (int y = 0; y < size; y++)
+        {
+            for (int x = 0; x < size; x++)
+            {
+                float dx = 0f;
+                float dy = 0f;
+                if (x < r && y < r) { dx = r - x; dy = r - y; }
+                else if (x > max - r && y < r) { dx = x - (max - r); dy = r - y; }
+                else if (x < r && y > max - r) { dx = r - x; dy = y - (max - r); }
+                else if (x > max - r && y > max - r) { dx = x - (max - r); dy = y - (max - r); }
+                byte a = 255;
+                if (dx != 0f || dy != 0f)
+                {
+                    float d = Mathf.Sqrt(dx * dx + dy * dy);
+                    a = d <= r - 0.6f ? (byte)255 : d >= r + 0.6f ? (byte)0 : (byte)Mathf.Clamp(Mathf.RoundToInt((r + 0.6f - d) / 1.2f * 255f), 0, 255);
+                }
+                px[y * size + x] = new Color32(255, 255, 255, a);
+            }
+        }
+        tex.SetPixels32(px);
+        tex.Apply(false, true);
+        cachedChipSprite = Sprite.Create(
+            tex,
+            new Rect(0, 0, size, size),
+            new Vector2(0.5f, 0.5f),
+            100f,
+            0,
+            SpriteMeshType.FullRect,
+            new Vector4(radius, radius, radius, radius));
+        cachedChipSprite.name = "ResourceChipRound12";
+        return cachedChipSprite;
+    }
+
+    static Sprite GetCircleSprite()
+    {
+        if (cachedCircleSprite != null)
+            return cachedCircleSprite;
+        const int size = 64;
+        var tex = new Texture2D(size, size, TextureFormat.RGBA32, false)
+        {
+            wrapMode = TextureWrapMode.Clamp,
+            filterMode = FilterMode.Bilinear
+        };
+        var px = new Color32[size * size];
+        float c = (size - 1) * 0.5f;
+        float r = c - 0.4f;
+        for (int y = 0; y < size; y++)
+        {
+            for (int x = 0; x < size; x++)
+            {
+                float d = Mathf.Sqrt((x - c) * (x - c) + (y - c) * (y - c));
+                byte a = d <= r - 0.6f
+                    ? (byte)255
+                    : d >= r + 0.6f
+                        ? (byte)0
+                        : (byte)Mathf.Clamp(Mathf.RoundToInt((r + 0.6f - d) / 1.2f * 255f), 0, 255);
+                px[y * size + x] = new Color32(255, 255, 255, a);
+            }
+        }
+        tex.SetPixels32(px);
+        tex.Apply(false, true);
+        cachedCircleSprite = Sprite.Create(
+            tex,
+            new Rect(0, 0, size, size),
+            new Vector2(0.5f, 0.5f),
+            100f);
+        cachedCircleSprite.name = "ResourceIconWell";
+        return cachedCircleSprite;
     }
 
     void RefreshGoldHud()
     {
-        if (goldHudLabel == null) return;
-        if (goldHudLabel.font == null)
-            ApplyOsFont(goldHudLabel);
-        goldHudLabel.text = GoldWallet.GetRun().ToString();
-        if (goldHudIcon != null && goldHudIcon.sprite == null)
-            goldHudIcon.sprite = GoldWallet.GetCoinSprite();
+        if (goldHudRoot != null)
+            goldHudRoot.SetActive(ShouldShowGoldHud());
+        if (goldHudRoot != null && goldHudRoot.activeSelf && goldHudLabel != null)
+        {
+            if (goldHudLabel.font == null)
+                ApplyOsFont(goldHudLabel);
+            goldHudLabel.text = GoldWallet.GetRun().ToString();
+            if (goldHudIcon != null && goldHudIcon.sprite == null)
+                goldHudIcon.sprite = GoldWallet.GetCoinSprite();
+        }
+        RefreshResourceDockVisibility();
+    }
+
+    void RefreshResourceDockVisibility()
+    {
+        if (resourceDock == null)
+            return;
+        bool gold = goldHudRoot != null && goldHudRoot.activeSelf;
+        bool skill = skillRemainRoot != null && skillRemainRoot.activeSelf;
+        resourceDock.SetActive(gold || skill);
+    }
+
+    static bool ShouldShowGoldHud()
+    {
+        return StatusContant.levelIndex != 2;
     }
 
     public static void NotifyGoldCoinArrived()
     {
-        GoldWallet.AddRun(1);
+        NotifyGoldAdded(1);
+    }
+
+    public static void NotifyGoldAdded(int count)
+    {
+        if (count <= 0) return;
+        GoldWallet.AddRun(count);
         if (Instance != null)
             Instance.RefreshGoldHud();
     }
@@ -577,8 +797,12 @@ public class LevelScorePanel : MonoBehaviour
         hiddenForVictory = true;
         if (Instance == null) return;
         Instance.gameObject.SetActive(false);
+        if (Instance.resourceDock != null)
+            Instance.resourceDock.SetActive(false);
         if (Instance.skillRemainRoot != null)
             Instance.skillRemainRoot.SetActive(false);
+        if (Instance.goldHudRoot != null)
+            Instance.goldHudRoot.SetActive(false);
     }
 
     public static void ReleaseVictoryHide()
@@ -603,8 +827,8 @@ public class LevelScorePanel : MonoBehaviour
             c.enabled = true;
             c.overrideSorting = false;
         }
-        if (Instance.skillRemainRoot != null)
-            Instance.skillRemainRoot.SetActive(true);
+        Instance.RefreshSkillRemain();
+        Instance.RefreshGoldHud();
     }
 
     public static void ShowVictoryBonus(int add)
@@ -871,6 +1095,53 @@ public class LevelScorePanel : MonoBehaviour
         transform.SetSiblingIndex(guideRoot.GetSiblingIndex());
     }
 
+    /// <summary>叠在引导蒙层之上，避免开局分数框被遮罩盖住。</summary>
+    public void BringAboveGuide(Transform guideRoot)
+    {
+        if (guideRoot == null || guideRoot.parent == null)
+            return;
+
+        Transform canvas = guideRoot.parent;
+        transform.SetParent(canvas, true);
+        transform.SetSiblingIndex(guideRoot.GetSiblingIndex() + 1);
+        gameObject.SetActive(true);
+    }
+
+    public void BringGoldHudToGuideFront(Transform guideRoot)
+    {
+        EnsureGoldHud();
+        if (goldHudRoot == null || guideRoot == null || guideRoot.parent == null)
+            return;
+
+        goldHudRoot.SetActive(true);
+        goldHudRoot.transform.SetParent(guideRoot.parent, true);
+        goldHudRoot.transform.SetSiblingIndex(guideRoot.GetSiblingIndex());
+    }
+
+    public void RestoreGoldHudAfterGuide()
+    {
+        EnsureResourceDock();
+        if (goldHudRoot == null)
+            return;
+
+        Transform parent = resourceDock != null ? resourceDock.transform : ResolveParent();
+        if (parent == null)
+            return;
+
+        goldHudRoot.transform.SetParent(parent, false);
+        if (resourceDock != null)
+            goldHudRoot.transform.SetAsFirstSibling();
+        RectTransform boxRt = goldHudRoot.GetComponent<RectTransform>();
+        boxRt.anchorMin = new Vector2(0f, 0f);
+        boxRt.anchorMax = new Vector2(1f, 0f);
+        boxRt.pivot = new Vector2(0f, 0.5f);
+        boxRt.anchoredPosition = Vector2.zero;
+        boxRt.sizeDelta = new Vector2(ChipW, ChipH);
+        boxRt.localScale = Vector3.one;
+        boxRt.localRotation = Quaternion.identity;
+        RefreshGoldHud();
+    }
+
     public void RestoreAfterGuide()
     {
         Transform parent = ResolveParent();
@@ -907,6 +1178,11 @@ public class LevelScorePanel : MonoBehaviour
         GameObject shadowGo = CreateImageRect("Shadow", parent, offset, size);
         shadowGo.transform.SetAsFirstSibling();
         shadowGo.GetComponent<Image>().color = color;
+    }
+
+    public static Transform HudCanvasRoot()
+    {
+        return ResolveParent();
     }
 
     static Transform ResolveParent()
@@ -950,17 +1226,20 @@ public class LevelScorePanel : MonoBehaviour
     {
         EnsureSkillRemainBox();
         if (skillRemainRoot == null || skillRemainLabel == null)
+        {
+            RefreshResourceDockVisibility();
             return;
+        }
 
         bool show = !EndlessMode.Active && SkillLoadout.MaxPicks > 0;
-        if (skillRemainRoot.activeSelf != show)
-            skillRemainRoot.SetActive(show);
-        if (!show)
-            return;
-
-        if (skillRemainLabel.font == null)
-            ApplyOsFont(skillRemainLabel);
-        skillRemainLabel.text = SkillLoadout.RemainingCount.ToString();
+        skillRemainRoot.SetActive(show);
+        if (show)
+        {
+            if (skillRemainLabel.font == null)
+                ApplyOsFont(skillRemainLabel);
+            skillRemainLabel.text = SkillLoadout.RemainingCount.ToString();
+        }
+        RefreshResourceDockVisibility();
     }
 
     static int GetEarnedScore()
@@ -1073,11 +1352,23 @@ public class LevelScorePanel : MonoBehaviour
 
     public static void PingNoSkill()
     {
+        PingGameplayToast("SkillUse_NoneLeft", "无技能可用");
+    }
+
+    public static void PingSkillBusy()
+    {
+        PingGameplayToast("SkillUse_AlreadyOnPiece", "当前方块正在使用技能");
+    }
+
+    static void PingGameplayToast(string locKey, string fallback)
+    {
         if (SkillUseOverlayUi.IsOpen)
+            return;
+        if (HouseSupplyUi.IsOpen)
             return;
         if (Instance == null || !Instance.gameObject.activeInHierarchy)
             return;
-        Instance.ShowNoSkillToast();
+        Instance.ShowGameplayToast(locKey, fallback);
     }
 
     void Update()
@@ -1086,9 +1377,13 @@ public class LevelScorePanel : MonoBehaviour
             return;
         if (SkillUseOverlayUi.IsOpen)
             return;
+        if (HouseSupplyUi.IsOpen)
+            return;
+        if (SkillLoadout.MaxPicks <= 0)
+            return;
         if (SkillLoadout.RemainingCount > 0)
             return;
-        ShowNoSkillToast();
+        ShowGameplayToast("SkillUse_NoneLeft", "无技能可用");
     }
 
     static bool PressedTab()
@@ -1099,16 +1394,17 @@ public class LevelScorePanel : MonoBehaviour
         return kb != null && kb.tabKey.wasPressedThisFrame;
     }
 
-    void ShowNoSkillToast()
+    void ShowGameplayToast(string locKey, string fallback)
     {
         EnsureNoSkillToast();
         if (noSkillToastGroup == null || noSkillToastLabel == null)
             return;
 
-        string msg = LocalizationManager.GetText("SkillUse_NoneLeft");
-        if (string.IsNullOrEmpty(msg) || msg == "SkillUse_NoneLeft")
-            msg = "无技能可用";
+        string msg = LocalizationManager.GetText(locKey);
+        if (string.IsNullOrEmpty(msg) || msg == locKey)
+            msg = fallback;
         noSkillToastLabel.text = msg;
+        noSkillToastLabel.horizontalOverflow = HorizontalWrapMode.Wrap;
         Font toastFont = LocalizationManager.GetCurrentOsFont(28);
         if (toastFont != null)
             noSkillToastLabel.font = toastFont;
@@ -1203,7 +1499,9 @@ public class LevelScorePanel : MonoBehaviour
     void OnDisable()
     {
         SkillLoadout.OnRemainingChanged -= RefreshSkillRemain;
-        if (skillRemainRoot != null)
+        if (resourceDock != null)
+            resourceDock.SetActive(false);
+        else if (skillRemainRoot != null)
             skillRemainRoot.SetActive(false);
     }
 
@@ -1214,6 +1512,10 @@ public class LevelScorePanel : MonoBehaviour
             formulaSeq.Kill();
         if (skillRemainRoot != null)
             Destroy(skillRemainRoot);
+        if (goldHudRoot != null)
+            Destroy(goldHudRoot);
+        if (resourceDock != null)
+            Destroy(resourceDock);
         if (noSkillToastRoot != null)
             Destroy(noSkillToastRoot);
         if (Instance == this)

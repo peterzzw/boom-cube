@@ -61,6 +61,7 @@ public class FakeLoadingBarManager : MonoBehaviour
     float elapsed;
     bool isLoading;
     bool splashMode;
+    bool holdLoading;
 
     public static bool IsBlockingGameplay =>
         Instance != null && (Instance.isLoading || Instance.splashMode);
@@ -983,6 +984,8 @@ public class FakeLoadingBarManager : MonoBehaviour
             SkillPickPageUi.Show(OnSkillPickConfirmed, OnSkillPickCancelled);
             return;
         }
+        if (SkillLoadout.MaxPicks <= 0)
+            SkillLoadout.Clear();
         SkillLoadout.ConsumeSkip();
 
         tipAdvanceStarted = false;
@@ -1063,6 +1066,7 @@ public class FakeLoadingBarManager : MonoBehaviour
     /// <summary>生成关卡数据 + 开局颜色；在加载动画出现后再做。</summary>
     static void PrepareLevelDataForStart()
     {
+        LevelAtmosphereGate.BeginLevelEntry();
         int levelIndex = StatusContant.levelIndex;
         if (levelIndex <= 50)
         {
@@ -1089,6 +1093,7 @@ public class FakeLoadingBarManager : MonoBehaviour
 
         elapsed = 0f;
         isLoading = true;
+        holdLoading = true;
 
         if (fillImage != null)
         {
@@ -1105,28 +1110,26 @@ public class FakeLoadingBarManager : MonoBehaviour
         float animStart = Time.unscaledTime;
         bool photoLevel = LevelAtmosphereGate.UsesLevel5PhotoAtmosphere;
 
-        // 动画播放期间做轻量准备（分帧），绝不在此调用 Apply 气氛
-        Level5PhotoBackdrop.PreloadForGameplay();
-        QuadRainGlassBackdrop.PreloadForGameplay();
-        yield return null;
-
         PrepareLevelDataForStart();
-        yield return null;
+        yield return new WaitForSecondsRealtime(0.2f);
+        Coroutine warm = StartCoroutine(LevelStartCountdown.CoWarmGameplay());
 
         if (photoLevel)
             yield return Level5PhotoBackdrop.CoWarmDuringLoading();
 
-        // 至少播完一整轮方块脉冲，再进 3-2-1
         float remain = LoadingAnimSeconds - (Time.unscaledTime - animStart);
         if (remain > 0f)
             yield return new WaitForSecondsRealtime(remain);
 
+        if (warm != null)
+            yield return warm;
         FinishLoadingNow();
     }
 
     void FinishLoadingNow()
     {
         if (!isLoading || splashMode) return;
+        holdLoading = false;
         isLoading = false;
         elapsed = loadDuration;
         HideLoadingCubes();
@@ -1138,7 +1141,7 @@ public class FakeLoadingBarManager : MonoBehaviour
     void Update()
     {
         // 开场 splash 由 SplashRoutine 计时；进关 loading 已由 goonRoutine 主动结束
-        if (!isLoading || splashMode) return;
+        if (!isLoading || splashMode || holdLoading) return;
 
         elapsed += Time.unscaledDeltaTime;
         // 兜底：万一 goonRoutine 没走到 Finish，仍按原时长结束

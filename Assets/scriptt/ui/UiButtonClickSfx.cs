@@ -47,8 +47,9 @@ public class UiButtonClickSfx : MonoBehaviour
 
             // 先 Remove 再 Add，防止重复，且能在 onClick 被整体替换后重新挂上
             btn.onClick.RemoveListener(PlayClick);
-            // 选技能页自己决定何时播点击音，失败弹窗不能再叠一层点击声
+            // 选技能 / 补给页自己决定何时播点击音，槽满提示不能再叠一层
             if (btn.GetComponentInParent<SkillPickPageUi>() != null) continue;
+            if (btn.GetComponentInParent<HouseSupplyUi>() != null) continue;
             btn.onClick.AddListener(PlayClick);
         }
     }

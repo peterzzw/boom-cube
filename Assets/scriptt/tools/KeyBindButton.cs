@@ -125,6 +125,10 @@ public class KeyBindButton : MonoBehaviour
                 return "\u2193"; // ↓
             case KeyCode.Space:
                 return "␣"; // 空格符号
+            case KeyCode.LeftControl:
+                return "Ctrl";
+            case KeyCode.RightControl:
+                return "RCtrl";
             default:
                 return key.ToString(); // 其他按键直接显示字母/数字
         }
@@ -174,6 +178,9 @@ public class KeyBindButton : MonoBehaviour
                     break;   
                 case "shapeswitch":
                     defaultKey = KeyCode.Space;
+                    break;
+                case "holdzoom":
+                    defaultKey = KeyCode.LeftControl;
                     break;                
                 // 你可以继续加其他默认绑定
                 

@@ -307,11 +307,18 @@ public class PowerUI : MonoBehaviour
     {
         if (StatusContant.FLAG == 2)
             return;
-        BeginVictory("调试K");
+        BeginVictory("调试K", forceFullRunEnd: true);
     }
 
     public void BeginVictory(string reason)
     {
+        BeginVictory(reason, false);
+    }
+
+    public void BeginVictory(string reason, bool forceFullRunEnd)
+    {
+        if (!forceFullRunEnd && Chapter2SectionComplete.TryHandleGoal())
+            return;
         if (StatusContant.FLAG == 2)
             return;
 
@@ -790,6 +797,24 @@ public class PowerUI : MonoBehaviour
             frontBar.fillAmount = 0f;
         HidePowerBar();
         power = 0f;
+        LevelScorePanel.EnsureVisible();
+        LevelScorePanel.Instance?.Refresh();
+    }
+
+    /// <summary>第二章下一小节：能量条归零，可继续玩。不碰 BGM。</summary>
+    public void PrepareForNextSection()
+    {
+        isFinish = false;
+        isSucssese = false;
+        power = 0f;
+        currentStep = -1;
+        eliminatedBlockCount = 0;
+        LevelClearPass.Reset();
+        if (animBar != null)
+            animBar.fillAmount = 0f;
+        if (frontBar != null)
+            frontBar.fillAmount = 0f;
+        HidePowerBar();
         LevelScorePanel.EnsureVisible();
         LevelScorePanel.Instance?.Refresh();
     }

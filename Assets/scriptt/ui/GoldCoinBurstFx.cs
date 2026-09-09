@@ -4,28 +4,97 @@ using UnityEngine;
 using UnityEngine.UI;
 
 /// <summary>
-/// 金币方块消除：在方块对应屏幕位置生成 2D 金币，飞向左下金币数；每到一枚金币 +1。
+/// 金币方块消除：王者式喷泉爆开，再吸入左下金币栏；每到一枚 +1 并响叮。
+/// 飞币走固定上限对象池，回收复用，避免每次爆炸 new 造成泄漏。
 /// </summary>
 public class GoldCoinBurstFx : MonoBehaviour
 {
     const int CoinsPerBlock = 5;
-    const int MaxOrigins = 10;
-    const int MaxOriginsVictory = 20;
-    const float ScatterSec = 0.18f;
-    const float FlySec = 0.55f;
-    const float Stagger = 0.04f;
+    const int MaxCoinsPerOrigin = 400;
+    const int MaxPoolSize = 160;
+    const int PrewarmCount = 16;
+    const int MaxSparkPool = 64;
+    const string ScheduleId = "GoldCoinBurstSchedule";
+    const float DemoH = 620f;
+    const float Gravity = 1480f;
+    const float SparkGravity = 520f;
+
+    public static int CoinsForBlock(GameObject block)
+    {
+        return CoinsPerBlock * GameUtils.GetClearValueMultiplier(block);
+    }
 
     static GoldCoinBurstFx instance;
     static float lastBurstAt = -999f;
     static int s_flying;
+    static int s_scheduled;
     static System.Action s_onIdle;
+    static Sprite s_flySprite;
 
-    readonly List<Image> pool = new List<Image>(48);
+    struct PendingFly
+    {
+        public Sprite sprite;
+        public Vector3 world;
+        public float iconW;
+        public int noteIndex;
+    }
+
+    sealed class CoinState
+    {
+        public Image img;
+        public Vector2 spawn;
+        public float cx;
+        public float cy;
+        public float cvx;
+        public float cvy;
+        public float rot;
+        public float spin;
+        public float size;
+        public float z;
+        public float age;
+        public float magnetAt;
+        public float flyDur;
+        public float mx;
+        public float my;
+        public float u;
+        public bool magnet;
+        public bool finishing;
+    }
+
+    sealed class SparkState
+    {
+        public Image img;
+        public Vector2 spawn;
+        public float cx;
+        public float cy;
+        public float cvx;
+        public float cvy;
+        public float life;
+        public float t;
+    }
+
+    readonly Queue<Image> free = new Queue<Image>(MaxPoolSize);
+    readonly HashSet<Image> inFlight = new HashSet<Image>();
+    readonly Dictionary<Image, int> landNotes = new Dictionary<Image, int>();
+    readonly List<Image> all = new List<Image>(MaxPoolSize);
+    readonly Queue<PendingFly> pending = new Queue<PendingFly>(128);
+    readonly List<CoinState> live = new List<CoinState>(64);
+    readonly List<SparkState> liveSparks = new List<SparkState>(32);
+    readonly Queue<Image> sparkFree = new Queue<Image>(MaxSparkPool);
+    readonly List<Image> sparkAll = new List<Image>(MaxSparkPool);
     RectTransform layerRt;
     Canvas hudCanvas;
     AudioSource sfxSource;
-    AudioClip coinClip;
+    AudioSource[] dingSrc;
+    AudioClip dingClip;
+    int dingNote;
+    int dingSrcI;
+    float lastDingAt = -10f;
     float lastPunchTime = -999f;
+    static Sprite s_sparkSprite;
+    static readonly int[] DingScale = { 0, 2, 4, 5, 7, 9, 11, 12, 11, 9, 7, 5, 4, 2, 0 };
+    const int DingVoices = 6;
+    const float DingMinGap = 0.02f;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Bootstrap()
@@ -47,6 +116,14 @@ public class GoldCoinBurstFx : MonoBehaviour
         sfxSource = gameObject.AddComponent<AudioSource>();
         sfxSource.playOnAwake = false;
         sfxSource.spatialBlend = 0f;
+        EnsureDing();
+    }
+
+    void OnDestroy()
+    {
+        RecycleAll(credit: false);
+        if (instance == this)
+            instance = null;
     }
 
     public static void PlayFromBlocks(IList<GameObject> blocks)
@@ -58,15 +135,19 @@ public class GoldCoinBurstFx : MonoBehaviour
     {
         if (blocks == null || blocks.Count == 0) return;
         var pts = new List<Vector3>(8);
+        var counts = new List<int>(8);
         for (int i = 0; i < blocks.Count; i++)
         {
             GameObject b = blocks[i];
             if (b == null) continue;
             if (!GoldLaneRound.IsStamped(b) && b.transform.Find(GoldLaneRound.FaceRootName) == null)
                 continue;
-            pts.Add(GoldLaneRound.VisualCenter(b.transform.position));
+            pts.Add(GoldLaneRound.HudFlyWorld(b));
+            counts.Add(CoinsForBlock(b));
         }
-        PlayFromWorldPoints(pts, force);
+        PlayFromWorldPoints(pts, counts, force);
+        if (pts.Count > 0)
+            Level1.NotifyGoldBlocksCleared();
     }
 
     public static void PlayFromWorldPoints(IList<Vector3> worldPoints)
@@ -76,17 +157,24 @@ public class GoldCoinBurstFx : MonoBehaviour
 
     public static void PlayFromWorldPoints(IList<Vector3> worldPoints, bool force)
     {
+        PlayFromWorldPoints(worldPoints, null, force);
+    }
+
+    public static void PlayFromWorldPoints(IList<Vector3> worldPoints, IList<int> coinsPerOrigin, bool force)
+    {
         if (worldPoints == null || worldPoints.Count == 0) return;
         if (!force && Time.unscaledTime - lastBurstAt < 0.12f) return;
         if (instance == null) Bootstrap();
-        instance.Burst(worldPoints, force);
+        instance.Burst(worldPoints, coinsPerOrigin, force);
     }
+
+    public static bool IsBusy => !IsIdle();
 
     /// <summary>当前飞币全部落到金币数后再回调；没有在飞则立刻执行。</summary>
     public static void WaitUntilIdle(System.Action done)
     {
         if (done == null) return;
-        if (s_flying <= 0)
+        if (IsIdle())
         {
             done();
             return;
@@ -94,7 +182,7 @@ public class GoldCoinBurstFx : MonoBehaviour
         s_onIdle += done;
     }
 
-    void Burst(IList<Vector3> worldPoints, bool force)
+    void Burst(IList<Vector3> worldPoints, IList<int> coinsPerOrigin, bool force)
     {
         if (!EnsureLayer())
         {
@@ -102,12 +190,7 @@ public class GoldCoinBurstFx : MonoBehaviour
             return;
         }
 
-        Camera worldCam = Camera.main;
-        if (worldCam == null)
-            worldCam = Object.FindObjectOfType<Camera>();
-        if (worldCam == null) return;
-
-        Sprite sprite = GoldWallet.GetCoinSprite();
+        Sprite sprite = LoadFlyCoinSprite();
         if (sprite == null)
         {
             Debug.LogWarning("[GoldCoinBurstFx] 没有金币贴图");
@@ -117,79 +200,356 @@ public class GoldCoinBurstFx : MonoBehaviour
         RectTransform iconRt = LevelScorePanel.TryGetGoldHudIconRect()
             ?? LevelScorePanel.TryGetGoldHudRect()
             ?? LevelScorePanel.TryGetScoreBoxRect();
-        if (!TryHudLocal(iconRt, out Vector2 target))
-            return;
-
         float iconW = 32f;
         if (iconRt != null && iconRt.rect.width > 1f)
             iconW = iconRt.rect.width;
 
-        int origins = 0;
-        int flying = 0;
-        int cap = Mathf.Min(worldPoints.Count, force ? MaxOriginsVictory : MaxOrigins);
-        for (int i = 0; i < cap; i++)
+        var jobs = new List<(Vector3 world, int note)>(32);
+        int leftoverTotal = 0;
+        for (int i = 0; i < worldPoints.Count; i++)
         {
             Vector3 world = worldPoints[i];
-            world.y += 0.25f;
-            if (!TryWorldToHud(world, worldCam, out Vector2 start))
-                continue;
-            for (int k = 0; k < CoinsPerBlock; k++)
+            int want = CoinsPerBlock;
+            if (coinsPerOrigin != null && i < coinsPerOrigin.Count)
+                want = Mathf.Max(1, coinsPerOrigin[i]);
+            if (want > MaxCoinsPerOrigin)
             {
-                FlyOne(sprite, start, target, iconW, origins * 0.02f + k * Stagger);
-                flying++;
+                leftoverTotal += want - MaxCoinsPerOrigin;
+                want = MaxCoinsPerOrigin;
             }
-            origins++;
+            for (int k = 0; k < want; k++)
+                jobs.Add((world, jobs.Count));
         }
 
-        if (flying <= 0) return;
+        if (leftoverTotal > 0)
+            LevelScorePanel.NotifyGoldAdded(leftoverTotal);
+        if (jobs.Count <= 0)
+            return;
+
+        int n = jobs.Count;
+        s_scheduled += n;
+        var sparked = new HashSet<(int, int, int)>();
+        Camera worldCam = Camera.main;
+        if (worldCam == null)
+            worldCam = Object.FindObjectOfType<Camera>();
+        for (int i = 0; i < n; i++)
+        {
+            Vector3 world = jobs[i].world;
+            var cell = (Mathf.RoundToInt(world.x), Mathf.RoundToInt(world.y), Mathf.RoundToInt(world.z));
+            if (sparked.Add(cell) && worldCam != null && TryWorldToHud(world, worldCam, out Vector2 origin))
+                SpawnSparks(origin);
+            Launch(sprite, world, iconW, jobs[i].note);
+        }
+
         lastBurstAt = Time.unscaledTime;
-        PlaySfx(origins);
-        Debug.Log("[GoldCoinBurstFx] 2D fly origins=" + origins + " coins=" + flying + (force ? " victory" : ""));
+        dingNote = 0;
+        Debug.Log("[GoldCoinBurstFx] 2D fly coins=" + n + (force ? " victory" : ""));
     }
 
-    void FlyOne(Sprite sprite, Vector2 start, Vector2 target, float iconW, float delay)
+    static Sprite LoadFlyCoinSprite()
+    {
+        if (s_flySprite != null)
+            return s_flySprite;
+        Sprite sp = Resources.Load<Sprite>("UI/fly_gold_coin");
+        if (sp != null)
+        {
+            s_flySprite = sp;
+            return s_flySprite;
+        }
+        var src = Resources.Load<Texture2D>("UI/fly_gold_coin");
+        if (src == null)
+            return null;
+        s_flySprite = Sprite.Create(src, new Rect(0f, 0f, src.width, src.height), new Vector2(0.5f, 0.5f), 100f);
+        s_flySprite.name = "fly_gold_coin";
+        return s_flySprite;
+    }
+
+    void Launch(Sprite sprite, Vector3 world, float iconW, int noteIndex)
+    {
+        s_scheduled = Mathf.Max(0, s_scheduled - 1);
+        if (!TryStartFromWorld(sprite, world, iconW, noteIndex))
+        {
+            pending.Enqueue(new PendingFly
+            {
+                sprite = sprite,
+                world = world,
+                iconW = iconW,
+                noteIndex = noteIndex
+            });
+        }
+        NotifyIdleIfDone();
+    }
+
+    bool TryStartFromWorld(Sprite sprite, Vector3 world, float iconW, int noteIndex)
+    {
+        if (!EnsureLayer())
+        {
+            LevelScorePanel.NotifyGoldAdded(1);
+            return true;
+        }
+
+        RectTransform iconRt = LevelScorePanel.TryGetGoldHudIconRect()
+            ?? LevelScorePanel.TryGetGoldHudRect()
+            ?? LevelScorePanel.TryGetScoreBoxRect();
+        if (!TryHudLocal(iconRt, out _))
+        {
+            LevelScorePanel.NotifyGoldAdded(1);
+            return true;
+        }
+
+        Camera worldCam = Camera.main;
+        if (worldCam == null)
+            worldCam = Object.FindObjectOfType<Camera>();
+        if (worldCam == null || !TryWorldToHud(world, worldCam, out Vector2 start))
+        {
+            LevelScorePanel.NotifyGoldAdded(1);
+            return true;
+        }
+
+        return FlyOne(sprite, start, noteIndex);
+    }
+
+    bool FlyOne(Sprite sprite, Vector2 start, int noteIndex)
     {
         Image img = Rent();
+        if (img == null)
+            return false;
+
+        float k = ScaleK();
         img.sprite = sprite;
         img.color = Color.white;
         RectTransform rt = img.rectTransform;
         rt.SetAsLastSibling();
-        rt.anchoredPosition = start;
+        Vector2 spawn = start + new Vector2((Random.value - 0.5f) * 10f, -(Random.value - 0.5f) * 8f) * k;
+        rt.anchoredPosition = spawn;
         rt.localRotation = Quaternion.identity;
         rt.localScale = Vector3.zero;
         img.gameObject.SetActive(true);
-
-        float coinW = Mathf.Max(1f, rt.sizeDelta.x);
-        float landScale = iconW / coinW;
-        float appearScale = landScale * 0.5f;
-
-        Vector2 scatter = start + Random.insideUnitCircle * Random.Range(36f, 72f);
-        float fly = FlySec + Random.Range(-0.05f, 0.08f);
-        float rot = Random.Range(-220f, 220f);
-
-        Sequence seq = DOTween.Sequence().SetUpdate(true).SetTarget(rt);
-        if (delay > 0.001f)
-            seq.AppendInterval(delay);
-        seq.Append(rt.DOScale(appearScale, 0.14f).SetEase(Ease.OutBack));
-        seq.Join(rt.DOAnchorPos(scatter, ScatterSec).SetEase(Ease.OutCubic));
-        seq.Join(rt.DOLocalRotate(new Vector3(0f, 0f, rot), ScatterSec, RotateMode.FastBeyond360));
-        seq.Append(rt.DOAnchorPos(target, fly).SetEase(Ease.InCubic));
-        seq.Join(rt.DOScale(landScale, fly).SetEase(Ease.InQuad));
-        seq.Join(rt.DOLocalRotate(Vector3.zero, fly).SetEase(Ease.InQuad));
-        seq.OnComplete(() => FinishFly(img));
-        seq.OnKill(() => FinishFly(img));
+        inFlight.Add(img);
+        landNotes[img] = noteIndex;
         s_flying++;
+
+        float ang = -Mathf.PI * 0.15f + Random.value * Mathf.PI * 1.3f;
+        float spd = (280f + Random.value * 420f) * k;
+        var st = new CoinState
+        {
+            img = img,
+            spawn = spawn,
+            cx = 0f,
+            cy = 0f,
+            cvx = Mathf.Cos(ang) * spd * (0.55f + Random.value * 0.7f),
+            cvy = Mathf.Sin(ang) * spd * 0.35f - (420f + Random.value * 380f) * k,
+            rot = Random.value * Mathf.PI * 2f,
+            spin = (Random.value - 0.5f) * 14f,
+            size = (11f + Random.value * 5f) * k,
+            z = 0.85f + Random.value * 0.5f,
+            age = 0f,
+            magnetAt = 0.22f + Random.value * 0.18f,
+            flyDur = 0.42f + Random.value * 0.22f
+        };
+        live.Add(st);
+        ApplyCoinVisual(st);
+        return true;
     }
 
-    void FinishFly(Image img)
+    float ScaleK()
     {
-        if (img == null || !img.gameObject.activeSelf)
+        if (layerRt == null) return 1f;
+        return Mathf.Clamp(layerRt.rect.height / DemoH, 0.75f, 2.2f);
+    }
+
+    void ApplyCoinVisual(CoinState c)
+    {
+        if (c == null || c.img == null) return;
+        RectTransform rt = c.img.rectTransform;
+        float pop = c.magnet
+            ? 1f - 0.55f * (c.u * c.u)
+            : Mathf.Min(1f, c.age / 0.08f);
+        float px = c.size * c.z * (0.55f + 0.45f * pop);
+        float baseW = Mathf.Max(1f, rt.sizeDelta.x);
+        rt.anchoredPosition = c.spawn + new Vector2(c.cx, -c.cy);
+        rt.localEulerAngles = new Vector3(0f, 0f, -c.rot * Mathf.Rad2Deg);
+        rt.localScale = Vector3.one * (px / baseW);
+    }
+
+    void Update()
+    {
+        float dt = Time.unscaledDeltaTime;
+        if (dt > 0.033f) dt = 0.033f;
+        if (dt <= 0f) return;
+        TickCoins(dt);
+        TickSparks(dt);
+    }
+
+    void TickCoins(float dt)
+    {
+        if (live.Count == 0) return;
+        TryHudLocal(
+            LevelScorePanel.TryGetGoldHudIconRect()
+            ?? LevelScorePanel.TryGetGoldHudRect()
+            ?? LevelScorePanel.TryGetScoreBoxRect(),
+            out Vector2 target);
+        float g = Gravity * ScaleK();
+        for (int i = live.Count - 1; i >= 0; i--)
+        {
+            CoinState c = live[i];
+            if (c == null || c.img == null || c.finishing)
+            {
+                live.RemoveAt(i);
+                continue;
+            }
+            c.age += dt;
+            if (!c.magnet)
+            {
+                c.cx += c.cvx * dt;
+                c.cy += c.cvy * dt;
+                c.cvy += g * dt;
+                c.cvx *= 0.985f;
+                c.rot += c.spin * dt;
+                if (c.age >= c.magnetAt)
+                {
+                    c.magnet = true;
+                    c.mx = c.cx;
+                    c.my = c.cy;
+                    c.u = 0f;
+                }
+            }
+            else
+            {
+                c.u = Mathf.Min(1f, c.u + dt / Mathf.Max(0.08f, c.flyDur));
+                float e = c.u * c.u * c.u;
+                float lift = Mathf.Sin(c.u * Mathf.PI) * 36f * ScaleK();
+                Vector2 tu = target - c.spawn;
+                float tcx = tu.x;
+                float tcy = -tu.y;
+                c.cx = c.mx + (tcx - c.mx) * e;
+                c.cy = c.my + (tcy - c.my) * e - lift;
+                c.rot += c.spin * dt * (1f - e);
+                if (c.u >= 1f)
+                {
+                    c.finishing = true;
+                    live.RemoveAt(i);
+                    FinishFly(c.img, credit: true);
+                    continue;
+                }
+            }
+            ApplyCoinVisual(c);
+        }
+    }
+
+    void SpawnSparks(Vector2 origin)
+    {
+        float k = ScaleK();
+        int n = 18;
+        for (int i = 0; i < n; i++)
+        {
+            Image img = RentSpark();
+            if (img == null) break;
+            float a = Random.value * Mathf.PI * 2f;
+            float spd = (80f + Random.value * 220f) * k;
+            img.color = new Color(1f, 0.886f, 0.478f, 1f);
+            img.gameObject.SetActive(true);
+            var st = new SparkState
+            {
+                img = img,
+                spawn = origin,
+                cx = 0f,
+                cy = 0f,
+                cvx = Mathf.Cos(a) * spd,
+                cvy = Mathf.Sin(a) * spd - 80f * k,
+                life = 0.28f + Random.value * 0.18f,
+                t = 0f
+            };
+            liveSparks.Add(st);
+            ApplySparkVisual(st);
+        }
+    }
+
+    void TickSparks(float dt)
+    {
+        if (liveSparks.Count == 0) return;
+        float g = SparkGravity * ScaleK();
+        for (int i = liveSparks.Count - 1; i >= 0; i--)
+        {
+            SparkState s = liveSparks[i];
+            if (s == null || s.img == null)
+            {
+                liveSparks.RemoveAt(i);
+                continue;
+            }
+            s.t += dt;
+            s.cx += s.cvx * dt;
+            s.cy += s.cvy * dt;
+            s.cvy += g * dt;
+            if (s.t >= s.life)
+            {
+                ReturnSpark(s.img);
+                liveSparks.RemoveAt(i);
+                continue;
+            }
+            ApplySparkVisual(s);
+        }
+    }
+
+    void ApplySparkVisual(SparkState s)
+    {
+        float kLife = 1f - s.t / s.life;
+        RectTransform rt = s.img.rectTransform;
+        rt.anchoredPosition = s.spawn + new Vector2(s.cx, -s.cy);
+        float px = 4.4f * kLife * ScaleK();
+        rt.localScale = Vector3.one * Mathf.Max(0.04f, px / Mathf.Max(1f, rt.sizeDelta.x));
+        Color col = s.img.color;
+        col.a = kLife;
+        s.img.color = col;
+    }
+
+    static string FlyTweenId(RectTransform rt)
+    {
+        return "GoldCoinFly_" + rt.GetInstanceID();
+    }
+
+    void FinishFly(Image img, bool credit)
+    {
+        if (img == null || !inFlight.Remove(img))
             return;
-        PunchGoldHud();
-        LevelScorePanel.NotifyGoldCoinArrived();
-        Return(img);
+        if (credit)
+        {
+            PunchGoldHud();
+            int note = 0;
+            if (landNotes.TryGetValue(img, out int stored))
+                note = stored;
+            landNotes.Remove(img);
+            PlayLandSfx(note);
+            LevelScorePanel.NotifyGoldCoinArrived();
+        }
+        else
+            landNotes.Remove(img);
+        ReturnToPool(img);
         s_flying = Mathf.Max(0, s_flying - 1);
-        if (s_flying > 0)
+        DrainPending();
+        NotifyIdleIfDone();
+    }
+
+    static bool IsIdle()
+    {
+        if (s_flying > 0 || s_scheduled > 0) return false;
+        return instance == null || instance.pending.Count == 0;
+    }
+
+    void DrainPending()
+    {
+        while (pending.Count > 0)
+        {
+            PendingFly next = pending.Peek();
+            if (!TryStartFromWorld(next.sprite, next.world, next.iconW, next.noteIndex))
+                break;
+            pending.Dequeue();
+        }
+    }
+
+    void NotifyIdleIfDone()
+    {
+        if (!IsIdle())
             return;
         System.Action cb = s_onIdle;
         s_onIdle = null;
@@ -205,7 +565,7 @@ public class GoldCoinBurstFx : MonoBehaviour
         if (coin == null) return;
         coin.DOKill(false);
         coin.localScale = Vector3.one;
-        coin.DOPunchScale(Vector3.one * 0.28f, 0.16f, 6, 0.55f).SetUpdate(true);
+        coin.DOPunchScale(Vector3.one * 0.18f, 0.16f, 6, 0.55f).SetUpdate(true);
     }
 
     bool TryWorldToHud(Vector3 world, Camera worldCam, out Vector2 local)
@@ -249,51 +609,158 @@ public class GoldCoinBurstFx : MonoBehaviour
         if (canvas == null)
             return false;
 
-        if (layerRt != null && hudCanvas == canvas)
+        if (layerRt != null && hudCanvas == canvas && layerRt.gameObject != null)
+        {
+            Prewarm();
             return true;
+        }
 
+        RecycleAll(credit: true);
         hudCanvas = canvas;
         Transform existing = canvas.transform.Find("GoldCoinFlyLayer");
         if (existing != null)
-        {
             layerRt = existing as RectTransform;
-            return layerRt != null;
+        else
+        {
+            var go = new GameObject("GoldCoinFlyLayer", typeof(RectTransform), typeof(Canvas));
+            go.transform.SetParent(canvas.transform, false);
+            layerRt = go.GetComponent<RectTransform>();
+            layerRt.anchorMin = Vector2.zero;
+            layerRt.anchorMax = Vector2.one;
+            layerRt.offsetMin = Vector2.zero;
+            layerRt.offsetMax = Vector2.zero;
+            var sub = go.GetComponent<Canvas>();
+            sub.overrideSorting = true;
+            sub.sortingOrder = canvas.sortingOrder + 20;
         }
 
-        var go = new GameObject("GoldCoinFlyLayer", typeof(RectTransform), typeof(Canvas));
-        go.transform.SetParent(canvas.transform, false);
-        layerRt = go.GetComponent<RectTransform>();
-        layerRt.anchorMin = Vector2.zero;
-        layerRt.anchorMax = Vector2.one;
-        layerRt.offsetMin = Vector2.zero;
-        layerRt.offsetMax = Vector2.zero;
-        var sub = go.GetComponent<Canvas>();
-        sub.overrideSorting = true;
-        sub.sortingOrder = canvas.sortingOrder + 20;
-        return true;
+        ReparentPooledToLayer();
+        Prewarm();
+        return layerRt != null;
+    }
+
+    void ReparentPooledToLayer()
+    {
+        if (layerRt == null) return;
+        for (int i = 0; i < all.Count; i++)
+        {
+            Image img = all[i];
+            if (img == null) continue;
+            img.transform.SetParent(layerRt, false);
+        }
+        for (int i = 0; i < sparkAll.Count; i++)
+        {
+            Image img = sparkAll[i];
+            if (img == null) continue;
+            img.transform.SetParent(layerRt, false);
+        }
+    }
+
+    void Prewarm()
+    {
+        if (layerRt == null) return;
+        int want = Mathf.Min(PrewarmCount, MaxPoolSize);
+        while (all.Count < want)
+        {
+            Image img = CreateCoin();
+            if (img == null) break;
+            free.Enqueue(img);
+        }
     }
 
     Image Rent()
     {
-        for (int i = 0; i < pool.Count; i++)
+        while (free.Count > 0)
         {
-            Image img = pool[i];
-            if (img != null && !img.gameObject.activeSelf)
+            Image img = free.Dequeue();
+            if (img != null)
                 return img;
         }
+        if (all.Count >= MaxPoolSize)
+            return null;
         return CreateCoin();
     }
 
-    void Return(Image img)
+    void ReturnToPool(Image img)
     {
         if (img == null) return;
-        DOTween.Kill(img.rectTransform);
-        img.rectTransform.localScale = Vector3.one;
+        RectTransform rt = img.rectTransform;
+        DOTween.Kill(FlyTweenId(rt));
+        DOTween.Kill(rt, false);
+        rt.localScale = Vector3.one;
+        rt.localRotation = Quaternion.identity;
         img.gameObject.SetActive(false);
+        if (layerRt != null)
+            img.transform.SetParent(layerRt, false);
+        if (!free.Contains(img))
+            free.Enqueue(img);
+        landNotes.Remove(img);
+    }
+
+    void RecycleAll(bool credit)
+    {
+        DOTween.Kill(ScheduleId);
+        live.Clear();
+        for (int i = 0; i < liveSparks.Count; i++)
+        {
+            if (liveSparks[i] != null)
+                ReturnSpark(liveSparks[i].img);
+        }
+        liveSparks.Clear();
+        int queued = pending.Count + s_scheduled;
+        s_scheduled = 0;
+        pending.Clear();
+        landNotes.Clear();
+        if (inFlight.Count > 0)
+        {
+            var flying = new List<Image>(inFlight);
+            int n = flying.Count;
+            inFlight.Clear();
+            for (int i = 0; i < flying.Count; i++)
+            {
+                Image img = flying[i];
+                if (img == null) continue;
+                ReturnToPool(img);
+            }
+            s_flying = Mathf.Max(0, s_flying - n);
+            queued += n;
+        }
+        if (credit && queued > 0)
+            LevelScorePanel.NotifyGoldAdded(queued);
+        NotifyIdleIfDone();
+
+        for (int i = all.Count - 1; i >= 0; i--)
+        {
+            if (all[i] == null)
+                all.RemoveAt(i);
+        }
+        free.Clear();
+        for (int i = 0; i < all.Count; i++)
+        {
+            Image img = all[i];
+            if (img == null) continue;
+            img.gameObject.SetActive(false);
+            free.Enqueue(img);
+        }
+        sparkFree.Clear();
+        for (int i = sparkAll.Count - 1; i >= 0; i--)
+        {
+            if (sparkAll[i] == null)
+                sparkAll.RemoveAt(i);
+        }
+        for (int i = 0; i < sparkAll.Count; i++)
+        {
+            Image img = sparkAll[i];
+            if (img == null) continue;
+            img.gameObject.SetActive(false);
+            sparkFree.Enqueue(img);
+        }
     }
 
     Image CreateCoin()
     {
+        if (layerRt == null || all.Count >= MaxPoolSize)
+            return null;
         var go = new GameObject("FlyCoin", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
         go.transform.SetParent(layerRt, false);
         var rt = go.GetComponent<RectTransform>();
@@ -305,25 +772,101 @@ public class GoldCoinBurstFx : MonoBehaviour
         img.preserveAspect = true;
         img.raycastTarget = false;
         go.SetActive(false);
-        pool.Add(img);
+        all.Add(img);
         return img;
     }
 
-    void PlaySfx(int origins)
+    static Sprite SparkSprite()
     {
-        MitBitSfxRuntime.EnsureLoaded();
-        if (sfxSource == null) return;
-        float vol = Mathf.Clamp(0.52f + origins * 0.04f, 0.52f, 0.85f);
-        sfxSource.pitch = Random.Range(0.98f, 1.05f);
-        if (coinClip == null)
+        if (s_sparkSprite != null)
+            return s_sparkSprite;
+        var tex = new Texture2D(8, 8, TextureFormat.RGBA32, false);
+        tex.filterMode = FilterMode.Bilinear;
+        tex.wrapMode = TextureWrapMode.Clamp;
+        Color[] px = new Color[64];
+        for (int y = 0; y < 8; y++)
+        for (int x = 0; x < 8; x++)
         {
-            coinClip = MitBitSfxRuntime.CoinBurst;
-            if (coinClip == null)
-                coinClip = MitBitSfxGen.GenerateClip(MitBitSfxGen.Kind.CoinBurst, "MitTech_coin_burst");
+            float dx = (x + 0.5f - 4f) / 3.6f;
+            float dy = (y + 0.5f - 4f) / 3.6f;
+            float a = Mathf.Clamp01(1f - Mathf.Sqrt(dx * dx + dy * dy));
+            px[y * 8 + x] = new Color(1f, 1f, 1f, a * a);
         }
-        if (coinClip != null)
-            sfxSource.PlayOneShot(coinClip, vol);
-        else if (MitBitSfxRuntime.ScoreFlyPlus != null)
-            sfxSource.PlayOneShot(MitBitSfxRuntime.ScoreFlyPlus, vol);
+        tex.SetPixels(px);
+        tex.Apply(false, false);
+        s_sparkSprite = Sprite.Create(tex, new Rect(0f, 0f, 8f, 8f), new Vector2(0.5f, 0.5f), 8f);
+        s_sparkSprite.name = "gold_spark_dot";
+        return s_sparkSprite;
+    }
+
+    Image RentSpark()
+    {
+        while (sparkFree.Count > 0)
+        {
+            Image img = sparkFree.Dequeue();
+            if (img != null)
+                return img;
+        }
+        if (sparkAll.Count >= MaxSparkPool || layerRt == null)
+            return null;
+        var go = new GameObject("GoldSpark", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        go.transform.SetParent(layerRt, false);
+        var rt = go.GetComponent<RectTransform>();
+        rt.sizeDelta = new Vector2(8f, 8f);
+        rt.anchorMin = new Vector2(0.5f, 0.5f);
+        rt.anchorMax = new Vector2(0.5f, 0.5f);
+        rt.pivot = new Vector2(0.5f, 0.5f);
+        var imgNew = go.GetComponent<Image>();
+        imgNew.sprite = SparkSprite();
+        imgNew.raycastTarget = false;
+        sparkAll.Add(imgNew);
+        return imgNew;
+    }
+
+    void ReturnSpark(Image img)
+    {
+        if (img == null) return;
+        img.gameObject.SetActive(false);
+        if (layerRt != null)
+            img.transform.SetParent(layerRt, false);
+        if (!sparkFree.Contains(img))
+            sparkFree.Enqueue(img);
+    }
+
+    void PlayLandSfx(int _)
+    {
+        EnsureDing();
+        if (dingClip == null || dingSrc == null || dingSrc.Length == 0)
+            return;
+        float now = Time.unscaledTime;
+        if (now - lastDingAt < DingMinGap)
+            return;
+        lastDingAt = now;
+        int deg = DingScale[Mathf.Abs(dingNote) % DingScale.Length];
+        dingNote++;
+        AudioSource src = dingSrc[dingSrcI];
+        dingSrcI = (dingSrcI + 1) % dingSrc.Length;
+        if (src == null) return;
+        src.pitch = Mathf.Pow(2f, deg / 12f);
+        src.PlayOneShot(dingClip, 1f);
+    }
+
+    void EnsureDing()
+    {
+        if (dingClip == null)
+            dingClip = MitBitSfxGen.GenerateClip(MitBitSfxGen.Kind.CoinBurstDing, "gold_burst_ding_v1");
+        if (dingSrc != null && dingSrc.Length == DingVoices && dingSrc[0] != null)
+            return;
+        dingSrc = new AudioSource[DingVoices];
+        for (int i = 0; i < DingVoices; i++)
+        {
+            AudioSource src = gameObject.AddComponent<AudioSource>();
+            src.playOnAwake = false;
+            src.spatialBlend = 0f;
+            src.loop = false;
+            src.priority = 128;
+            src.ignoreListenerPause = true;
+            dingSrc[i] = src;
+        }
     }
 }

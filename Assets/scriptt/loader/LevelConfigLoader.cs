@@ -84,4 +84,10 @@ public class LevelConfigLoader : MonoBehaviour
     }
 
     public bool HasLevel(int levelId) => levelMap.ContainsKey(levelId);
+
+    public void PutLevel(LevelConfig cfg)
+    {
+        if (cfg == null) return;
+        levelMap[cfg.levelId] = cfg;
+    }
 }

@@ -85,7 +85,18 @@ public class HomeLaunchCover : MonoBehaviour
 
     IEnumerator HoldThenFade(CanvasGroup cg)
     {
-        yield return new WaitForSecondsRealtime(HoldSeconds);
+        float hold = 0f;
+        IEnumerator boot = LevelStartCountdown.CoBootPrewarm();
+        while (hold < HoldSeconds)
+        {
+            hold += Time.unscaledDeltaTime;
+            if (boot != null && !boot.MoveNext())
+                boot = null;
+            yield return null;
+        }
+        while (boot != null && boot.MoveNext())
+            yield return null;
+
         float t = 0f;
         while (t < FadeSeconds)
         {

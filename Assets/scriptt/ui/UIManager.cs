@@ -99,6 +99,11 @@ public class UIManager : MonoBehaviour
         SettingKeyViewOnly.ApplyFromUiManager();
     }
 
+    public void ShowSettingKeyPanelForGuide()
+    {
+        EnsureSettingPanelVisible();
+    }
+
     /// <summary>引导结束 / 开局：右侧「修改按键」先收起。</summary>
     public void CollapseSettingKeyPanel(bool animated = true)
     {
@@ -115,6 +120,23 @@ public class UIManager : MonoBehaviour
         PanelMove pm = GetSettingPanelMove();
         if (pm != null)
             pm.ScheduleMoveRightAfter(delaySec);
+    }
+
+    /// <summary>立刻展开完整按键说明面板（第一关引导挖洞）。</summary>
+    public void ExpandSettingKeyPanelImmediate()
+    {
+        EnsureSettingPanelVisible();
+        PanelMove pm = GetSettingPanelMove();
+        if (pm != null)
+            pm.SnapExpanded();
+    }
+
+    public RectTransform GetSettingKeyPanelRect()
+    {
+        PanelMove pm = GetSettingPanelMove();
+        if (pm != null && pm.panel != null)
+            return pm.panel;
+        return settingPanel != null ? settingPanel.transform as RectTransform : null;
     }
 
     /// <summary>第 2 / 第 3 关额外弹齿轮提示；面板开合仍走原来的 2 秒展开。</summary>
@@ -225,6 +247,8 @@ public class UIManager : MonoBehaviour
         if (n.Contains("HousePanelPressureCanvas"))
             return true;
         if (n.Contains("EndlessGameOver"))
+            return true;
+        if (n.Contains("Chapter2Defeat"))
             return true;
         return canvas.GetComponent("KeepAliveDuringGameplay") != null;
     }

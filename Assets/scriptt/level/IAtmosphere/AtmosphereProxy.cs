@@ -14,6 +14,22 @@ public static class AtmosphereProxy
         current = instance;
     }
 
+    public static bool IsLoadingTracks =>
+        (FourStemMusicController.Instance != null && FourStemMusicController.Instance.IsLoadingTracks)
+        || (FourStemMusicController4.Instance != null && FourStemMusicController4.Instance.IsLoadingTracks);
+
+    /// <summary>等到分轨 Resources.LoadAsync / 赋 clip 结束，避免倒计时数字时卡一帧。</summary>
+    public static IEnumerator CoWaitTracksIdle()
+    {
+        float t = 0f;
+        while (IsLoadingTracks && t < 1.2f)
+        {
+            t += Time.unscaledDeltaTime;
+            yield return null;
+        }
+        yield return null;
+    }
+
     public static void LoadLevelTracks(int index)
     {
         // 无限模式全程无 BGM，避免加载后被消除升档拉响
@@ -115,8 +131,8 @@ public static class AtmosphereProxy
             current.OnClearReact(lineCount, comboStep);
         ClearBackgroundFx.React(lineCount, comboStep);
 
-        // 第三章 / 无限模式 Quad3：每次消除追加一条曲线
-        if (ChapterUtil.IsChapter3 || EndlessMode.Active)
+        // 第三章 / 第二章（先共用 Quad3）/ 无限模式：每次消除追加一条曲线
+        if (ChapterUtil.UsesChapter3Scene || EndlessMode.Active)
             Chapter3CurveBackdrop.OnClear(lineCount, comboStep);
 
         int rows = blockCount >= 0 ? blockCount / 10 : lineCount;

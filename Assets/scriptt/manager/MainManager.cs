@@ -53,32 +53,38 @@ public static class MainManager
                 int fallback = TetrisChecker.SumUniqueBlockHeightBases(list);
                 lineHeightBases = fallback > 0 ? new List<int> { fallback } : new List<int>();
             }
-            int gained = CalcClearScore(lineHeightBases, combo);
+            int gained = GameUtils.ApplyDigitScoreScale(list, CalcClearScore(lineHeightBases, combo));
             GetClearScoreParts(lineHeightBases, combo, out int unit, out int mult, out _);
-            GameUtils.ShowBlockClearScore(gained, 1, combo, lineCount > 0 ? lineCount : lineHeightBases.Count);
-            LevelScorePanel.ShowClearFormula(lineHeightBases, unit, mult, gained);
             if (gained > 0)
             {
-                if (Score2Manager.Instance != null)
+                GameUtils.ShowBlockClearScore(gained, 1, combo, lineCount > 0 ? lineCount : lineHeightBases.Count);
+                LevelScorePanel.ShowClearFormula(lineHeightBases, unit, mult, gained);
+                List<int> perBlock = GameUtils.BuildPerBlockClearScores(list, gained);
+                if (!ScoreNumberBurstFx.PlayFromBlocks(list, perBlock) && Score2Manager.Instance != null)
+                {
+                    MitBitSfxRuntime.PlayScoreHudLand();
                     Score2Manager.Instance.AddScore(gained);
-                else
-                    Debug.LogWarning("[MainManager] Score2Manager.Instance 为空，无法加分/通关");
+                }
             }
+            HouseSupplyUi.NotifyCleared(list, gained);
         }
         PowerUI.Instance?.OnBlocksEliminated(list != null ? list.Count : 0);
         HousePanelClearPressure.NotifyClear();
         GoldCoinBurstFx.PlayFromBlocks(list);
         ile.PlayBoom(list);
+        if (awardLineScore)
+            Level1.NotifyLevel2FirstClear();
         AchievementManager.Instance.AddProgress(AchievementType.ClearCount, (list != null ? list.Count : 0) / 10);
         if (!awardLineScore)
             return;
-        // 0.12s：等调用方 ReturnCube 完再通关。DelayedCall(0) 会在同一 DOTween 帧里抢在 ReturnCube 前开火。
-        DOVirtual.DelayedCall(0.12f, () =>
-        {
-            LevelClearPass.FlushPendingVictory();
-            Chapter3TimedClearMode.FlushPendingVictory();
-            Score2Manager.Instance?.FlushPendingVictory();
-        }).SetUpdate(true);
+        ScoreNumberBurstFx.WaitUntilIdle(FlushClearVictory);
+    }
+
+    static void FlushClearVictory()
+    {
+        LevelClearPass.FlushPendingVictory();
+        Chapter3TimedClearMode.FlushPendingVictory();
+        Score2Manager.Instance?.FlushPendingVictory();
     }
 
     /// <summary>
@@ -129,6 +135,10 @@ public static class MainManager
     public static void CollapseFallMusic(){
         if (MusicManager.Instance != null)
             MusicManager.Instance.CollapseFallMusic();
+    }
+    public static void MergeFallMusic(){
+        if (MusicManager.Instance != null)
+            MusicManager.Instance.MergeFallMusic();
     }
     public static void VctoryMusic(){
         MusicManager.Instance.VctoryMusic();

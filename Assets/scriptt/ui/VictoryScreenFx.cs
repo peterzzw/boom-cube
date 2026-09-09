@@ -53,7 +53,13 @@ public class VictoryScreenFx : MonoBehaviour
     {
         if (!WasKPressed()) return;
 
-        // K：走完整通关（毛玻璃→闪→炸→成功界面）
+        if (ChapterUtil.IsRoguelikeEncounter)
+        {
+            Debug.Log("[VictoryScreenFx] K → 第二章阶段完成预览");
+            Chapter2SectionComplete.DebugPreview();
+            return;
+        }
+
         if (PowerUI.Instance != null)
         {
             Debug.Log("[VictoryScreenFx] K → PowerUI 完整通关");
@@ -75,6 +81,8 @@ public class VictoryScreenFx : MonoBehaviour
     /// <summary>无 PowerUI 时的通关兜底：毛玻璃闪完 → 炸场上方块 → 成功界面。</summary>
     public static void PlayFullVictoryFallback()
     {
+        if (Chapter2SectionComplete.TryHandleGoal())
+            return;
         if (instance == null) Bootstrap();
         if (StatusContant.FLAG == 2)
             return;

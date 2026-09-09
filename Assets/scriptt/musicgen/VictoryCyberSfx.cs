@@ -17,6 +17,9 @@ public static class VictoryCyberSfx
     static AudioClip frostClip;
     static AudioClip burstClip;
     static AudioSource src;
+    static AudioSource burstSrcA;
+    static AudioSource burstSrcB;
+    static bool burstFlip;
     static GameObject host;
     static bool burstLoadStarted;
     static bool burstLoadDone;
@@ -32,6 +35,11 @@ public static class VictoryCyberSfx
         src.loop = false;
         src.ignoreListenerPause = true;
         src.volume = 1f;
+        src.priority = 80;
+        burstSrcA = host.AddComponent<AudioSource>();
+        burstSrcB = host.AddComponent<AudioSource>();
+        ConfigureBurstVoice(burstSrcA);
+        ConfigureBurstVoice(burstSrcB);
         var runner = host.AddComponent<VictoryCyberSfxRunner>();
         runner.hideFlags = HideFlags.HideInInspector;
     }
@@ -98,6 +106,15 @@ public static class VictoryCyberSfx
         burstLoadDone = true;
     }
 
+    static void ConfigureBurstVoice(AudioSource s)
+    {
+        s.playOnAwake = false;
+        s.spatialBlend = 0f;
+        s.loop = false;
+        s.ignoreListenerPause = true;
+        s.priority = 96;
+    }
+
     static void Play(AudioClip clip, float volume, float pitch)
     {
         if (clip == null) return;
@@ -130,12 +147,20 @@ public static class VictoryCyberSfx
         CubeBurstLayer(index);
     }
 
-    /// <summary>一层爆炸一声（freesound）。</summary>
+    /// <summary>一层爆炸一声；最多两路重叠，避免长爆炸音叠满声道。</summary>
     public static void CubeBurstLayer(int layerIndex)
     {
         EnsureBurstClip();
-        float pitch = 1f + 0.015f * (layerIndex % 4);
-        Play(burstClip, 0.85f, pitch);
+        if (burstClip == null) return;
+        EnsureHost();
+        AudioSource voice = burstFlip ? burstSrcB : burstSrcA;
+        burstFlip = !burstFlip;
+        if (voice == null) return;
+        voice.Stop();
+        voice.clip = burstClip;
+        voice.pitch = 1f + 0.015f * (layerIndex % 4);
+        voice.volume = 0.85f;
+        voice.Play();
     }
 
     class VictoryCyberSfxRunner : MonoBehaviour { }

@@ -13,26 +13,28 @@ public static class Chapter2Quad2ClearMove
     const float NearZ = 60f;
     const float FarZ = 80f;
 
-    public static void PunchWithCamera(float moveDur, float holdSec, float returnDur, float overshoot)
+    public static void PunchIn(float moveDur, float overshoot)
+    {
+        Transform quad = FindActiveQuad();
+        if (quad == null) return;
+        DOTween.Kill(HoldId);
+        TweenZ(quad, NearZ, moveDur, overshoot);
+    }
+
+    public static void ReturnHome(float returnDur, float overshoot)
+    {
+        Transform quad = FindActiveQuad();
+        if (quad == null) return;
+        DOTween.Kill(HoldId);
+        TweenZ(quad, FarZ, returnDur, overshoot);
+    }
+
+    static Transform FindActiveQuad()
     {
         string quadName = ResolveQuadName();
         if (string.IsNullOrEmpty(quadName))
-            return;
-
-        Transform quad = FindNamedQuad(quadName);
-        if (quad == null)
-            return;
-
-        DOTween.Kill(HoldId);
-        DOTween.Kill(MoveId);
-
-        TweenZ(quad, NearZ, moveDur, overshoot);
-        DOVirtual.DelayedCall(moveDur + holdSec, () =>
-        {
-            Transform q = FindNamedQuad(quadName);
-            if (q == null) return;
-            TweenZ(q, FarZ, returnDur, overshoot);
-        }).SetId(HoldId).SetUpdate(true);
+            return null;
+        return FindNamedQuad(quadName);
     }
 
     public static void KillAndSnapHome()

@@ -5,7 +5,7 @@ using UnityEngine.Rendering;
 
 /// <summary>
 /// 每局在平台最底层随机铺 1–2 列或 1–2 排金币。
-/// 下落件落地时，落在对应列/排的方块表面贴金币。
+/// 开局已在金币区的方块、以及之后落到该列/排的方块，表面贴金币。
 /// </summary>
 public static class GoldLaneRound
 {
@@ -40,12 +40,20 @@ public static class GoldLaneRound
         Clear();
         if (EndlessMode.Active)
             return;
+        if (StatusContant.levelIndex == 2)
+            return;
 
         Active = true;
-        IsColumnMode = Random.value < 0.5f;
-        int count = Random.Range(1, 3);
-        PickLanes(count);
+        if (StatusContant.levelIndex == 3)
+            PickLevel3GoldZone();
+        else
+        {
+            IsColumnMode = Random.value < 0.5f;
+            int count = Random.Range(1, 3);
+            PickLanes(count);
+        }
         SpawnFloorDecals();
+        StampExistingBoard();
         Debug.Log("[GoldLaneRound] " + (IsColumnMode ? "列" : "排")
                   + " n=" + selected.Count + " ids=" + string.Join(",", selected));
     }
@@ -82,7 +90,7 @@ public static class GoldLaneRound
             if (clone == null) continue;
             if (!MatchesLane(clone.transform.position)) continue;
             Cube cube = clone.GetComponent<Cube>();
-            if (cube != null && cube.goldCoinStamped)
+            if (cube != null && cube.goldCoinStamped && clone.transform.Find(FaceRootName) != null)
                 continue;
             hits.Add(clone);
         }
@@ -101,6 +109,15 @@ public static class GoldLaneRound
         });
     }
 
+    /// <summary>金币区划定后，给已经停在盘面上的方块补贴金币。</summary>
+    public static void StampExistingBoard()
+    {
+        PlayerController pc = PlayerController.Instance;
+        if (pc == null || pc.blocks == null || pc.blocks.Count == 0)
+            return;
+        StampLanded(pc.blocks);
+    }
+
     public static bool IsStamped(GameObject block)
     {
         if (block == null) return false;
@@ -111,6 +128,77 @@ public static class GoldLaneRound
     public static Vector3 VisualCenter(Vector3 logicPos)
     {
         return new Vector3(logicPos.x + CellCenterOffset, logicPos.y, logicPos.z + CellCenterOffset);
+    }
+
+    /// <summary>飞金币用：朝向镜头的数字面/金币面世界坐标，对上玩家看到的那一面。</summary>
+    public static Vector3 HudFlyWorld(GameObject block)
+    {
+        if (block == null) return Vector3.zero;
+        Camera cam = Camera.main;
+        Vector3 camPos = cam != null ? cam.transform.position : Vector3.zero;
+
+        Transform digit = block.transform.Find(BlockFaceDigit.RootName);
+        if (digit != null && digit.gameObject.activeInHierarchy
+            && TryClosestActiveChildWorld(digit, camPos, out Vector3 digitWorld))
+            return digitWorld;
+
+        Transform gold = block.transform.Find(FaceRootName);
+        if (gold != null && gold.gameObject.activeInHierarchy
+            && TryClosestActiveChildWorld(gold, camPos, out Vector3 goldWorld))
+            return goldWorld;
+
+        return VisualCenter(block.transform.position);
+    }
+
+    static bool TryClosestActiveChildWorld(Transform root, Vector3 camPos, out Vector3 world)
+    {
+        world = root.position;
+        float best = float.MaxValue;
+        bool any = false;
+        for (int i = 0; i < root.childCount; i++)
+        {
+            Transform c = root.GetChild(i);
+            if (c == null || !c.gameObject.activeSelf) continue;
+            float d = (c.position - camPos).sqrMagnitude;
+            if (!any || d < best)
+            {
+                best = d;
+                world = c.position;
+                any = true;
+            }
+        }
+        return any;
+    }
+
+    /// <summary>地板金币格的世界包围盒，供开局引导镂空。</summary>
+    public static bool TryGetWorldBounds(out Bounds bounds)
+    {
+        bounds = default;
+        if (!Active || selected.Count == 0)
+            return false;
+
+        bool any = false;
+        foreach (int lane in selected)
+        {
+            for (int other = MinCoord; other <= MaxCoord; other++)
+            {
+                float x = (IsColumnMode ? lane : other) + CellCenterOffset;
+                float z = (IsColumnMode ? other : lane) + CellCenterOffset;
+                var cell = new Bounds(
+                    new Vector3(x, FloorY, z),
+                    new Vector3(PlateSize, 0.4f, PlateSize));
+                if (!any)
+                {
+                    bounds = cell;
+                    any = true;
+                }
+                else
+                {
+                    bounds.Encapsulate(cell);
+                }
+            }
+        }
+        return any;
     }
 
     public static void ClearFromBlock(GameObject block)
@@ -137,6 +225,15 @@ public static class GoldLaneRound
             selected.Add(pool[pick]);
             pool.RemoveAt(pick);
         }
+    }
+
+    /// <summary>第 3 关：靠近镜头的两排（负 Z）作为金币区。</summary>
+    static void PickLevel3GoldZone()
+    {
+        IsColumnMode = false;
+        selected.Clear();
+        selected.Add(MinCoord);
+        selected.Add(MinCoord + 1);
     }
 
     static void SpawnFloorDecals()
@@ -222,6 +319,7 @@ public static class GoldLaneRound
 
         if (cube != null)
             cube.goldCoinStamped = true;
+        BlockFaceDigit.RestackAboveGold(block);
     }
 
     static Transform EnsureFaceRoot(Transform blockRoot)
@@ -266,7 +364,7 @@ public static class GoldLaneRound
         FitSpriteScale(face, sprite, FaceCoinSize);
         sr.sprite = sprite;
         sr.color = Color.white;
-        sr.sortingOrder = 90;
+        sr.sortingOrder = 50;
         sr.shadowCastingMode = ShadowCastingMode.Off;
         sr.receiveShadows = false;
     }

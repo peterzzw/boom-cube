@@ -14,7 +14,8 @@ public static class InputStatus
         { "roteright", true },
         { "lookdown", true },
         { "lookup", true },
-        { "fastdrop", true }
+        { "fastdrop", true },
+        { "holdzoom", true }
     };
 
     // 更新某个键状态

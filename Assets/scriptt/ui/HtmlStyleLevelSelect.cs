@@ -15,8 +15,8 @@ public class HtmlStyleLevelSelect : MonoBehaviour
     public static HtmlStyleLevelSelect Instance { get; private set; }
 
     static int Slots => ChapterUtil.LevelsPerChapter;
-    int LevelIdOf(int slot) => chapterIndex * Slots + slot + 1;
-    static int LevelIdOf(int chapter, int slot) => chapter * Slots + slot + 1;
+    int LevelIdOf(int slot) => ChapterUtil.LevelIdOf(chapterIndex, slot);
+    static int LevelIdOf(int chapter, int slot) => ChapterUtil.LevelIdOf(chapter, slot);
 
     static readonly Color Boom = new Color(0f, 0.941f, 1f, 1f);
     static readonly Color Cube = new Color(0f, 0.867f, 0.094f, 1f);
@@ -27,9 +27,9 @@ public class HtmlStyleLevelSelect : MonoBehaviour
     static readonly Color[] ChapterTint =
     {
         new Color(0f, 0.941f, 1f),
-        new Color(0f, 0.867f, 0.094f),
-        new Color(1f, 0.922f, 0.016f),
         new Color(1f, 0.420f, 0.290f),
+        new Color(1f, 0.922f, 0.016f),
+        new Color(0f, 0.867f, 0.094f),
         new Color(0.369f, 0.906f, 1f),
     };
 
@@ -51,6 +51,7 @@ public class HtmlStyleLevelSelect : MonoBehaviour
     RectTransform uiRoot;
     RectTransform chaptersHost;
     RectTransform gridHost;
+    RoguelikeMapView rogueMap;
     RectTransform boardRt;
     RectTransform detailRt;
     Image boardBeam;
@@ -113,6 +114,7 @@ public class HtmlStyleLevelSelect : MonoBehaviour
     int chapterIndex;
     int levelIndex;
     Color theme = Boom;
+    bool IsRogueChapter => chapterIndex == ChapterUtil.UiChapter2Index;
     bool built;
     bool oldHidden;
     bool laidOut;
@@ -268,19 +270,19 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         string.IsNullOrEmpty(value) || value == key;
 
     static readonly string[] ChapterTitleZh =
-        { "第一章:冷启动", "第二章:能量流", "第三章:加速段", "第四章:准确狙击", "第五章:资源枯萎" };
+        { "第一章:冷启动", "第二章:肉鸽征途", "第三章:加速段", "第四章:能量流", "第五章:资源枯萎" };
     static readonly string[] ChapterTitleEn =
-        { "Chapter 1: Cold Start", "Chapter 2: Energy Flow", "Chapter 3: Acceleration", "Chapter 4: Precision Snipe", "Chapter 5: Withering Resources" };
+        { "Chapter 1: Cold Start", "Chapter 2: Rogue Path", "Chapter 3: Acceleration", "Chapter 4: Energy Flow", "Chapter 5: Withering Resources" };
     static readonly string[] ChapterShortZh =
-        { "冷启动", "能量流", "加速段", "准确狙击", "资源枯萎" };
+        { "冷启动", "肉鸽征途", "加速段", "能量流", "资源枯萎" };
     static readonly string[] ChapterShortEn =
-        { "Cold Start", "Energy Flow", "Acceleration", "Precision Snipe", "Withering Resources" };
+        { "Cold Start", "Rogue Path", "Acceleration", "Energy Flow", "Withering Resources" };
     static readonly string[] ChapterDisZh =
-        { "冷启动阶段，熟悉基础操作。", "能量流动，开始连锁消除。", "节奏加快，考验反应。", "规定时间内消除目标方块。", "有限的方块数量去消除固定方块或者规定的分数。" };
+        { "冷启动阶段，熟悉基础操作。", "选择路线，沿节点连线推进。", "节奏加快，考验反应。", "能量流动，开始连锁消除。", "有限的方块数量去消除固定方块或者规定的分数。" };
     static readonly string[] ChapterTipZh =
-        { "熟悉移动、旋转与凑满消除。", "倒计时前请完成新的消除", "规定时间内完成分数", "规定时间内消除目标方块", "有限的方块数量去消除固定方块或者规定的分数" };
+        { "熟悉移动、旋转与凑满消除。", "只能走向相连的下一站", "规定时间内完成分数", "倒计时前请完成新的消除", "有限的方块数量去消除固定方块或者规定的分数" };
     static readonly string[] ChapterTipEn =
-        { "Learn move, rotate, and fill-to-clear.", "Complete a new clear before the countdown.", "Reach the target score within the time limit.", "Clear the target blocks within the time limit.", "Use limited blocks to clear fixed targets or reach the score." };
+        { "Learn move, rotate, and fill-to-clear.", "Only connected nodes can be entered.", "Reach the target score within the time limit.", "Complete a new clear before the countdown.", "Use limited blocks to clear fixed targets or reach the score." };
 
     static void CacheFonts()
     {
@@ -372,9 +374,11 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         overlay.SetActive(true);
         overlay.transform.SetAsLastSibling();
 
-        chapterIndex = 0;
+        chapterIndex = StatusContant.levelIndex == RoguelikeMap.EncounterLevelId
+            ? ChapterUtil.UiChapter2Index
+            : 0;
         levelIndex = 0;
-        theme = ChapterTint[0];
+        theme = ChapterTint[chapterIndex];
 
         if (!laidOut)
         {
@@ -393,6 +397,8 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         RefreshLevelVisuals();
         RefreshDetail();
         RefreshDemoOverlay();
+        if (IsRogueChapter)
+            rogueMap?.Rebuild();
         SetupKeyboardFocus(preferLevel: true);
         // 首页用 Enter 打开本页时，同帧 GetKeyDown 仍为 true，不能立刻当「开第一关」
         ignoreConfirmUntilFrame = Time.frameCount + 1;
@@ -405,7 +411,7 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         chapterIndex = index;
         theme = ChapterTint[index];
         int first = 0;
-        if (!DemoGate.IsChapterComingSoon(index))
+        if (!DemoGate.IsChapterComingSoon(index) && index != ChapterUtil.UiChapter2Index)
         {
             bool found = false;
             for (int n = 0; n < Slots; n++)
@@ -555,6 +561,8 @@ public class HtmlStyleLevelSelect : MonoBehaviour
 
         RefreshChapterVisuals();
         RefreshLevelVisuals();
+        if (IsRogueChapter)
+            rogueMap?.Rebuild();
     }
 
     static void SetBand(RectTransform rt, float top, float height)
@@ -686,6 +694,8 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         if (gridHost != null)
             gridHost.gameObject.SetActive(!coming);
 
+        ApplyRogueBoard();
+
         if (!coming) return;
 
         var font = LocalizationManager.GetCurrentFont() ?? uiFont;
@@ -765,6 +775,11 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         gridHost.anchorMax = new Vector2(1f, 1f);
         gridHost.offsetMin = new Vector2(8f, 12f);
         gridHost.offsetMax = new Vector2(-8f, -96f);
+
+        rogueMap = RoguelikeMapView.Ensure(gridHost, whiteSprite);
+        rogueMap.OnNodeChosen = OnRogueNodeChosen;
+        rogueMap.OnMapChanged = RefreshDetail;
+        rogueMap.SetVisible(false);
 
         BuildDemoChapterMask(boardRt);
 
@@ -1073,9 +1088,17 @@ public class HtmlStyleLevelSelect : MonoBehaviour
             bool active = i == chapterIndex;
             Color tint = ChapterTint[i];
             int done = 0;
-            for (int n = 0; n < Slots; n++)
-                if (LevelIdOf(i, n) <= cleared) done++;
-            float progress = done / (float)Slots;
+            float progress;
+            if (i == ChapterUtil.UiChapter2Index)
+            {
+                progress = RoguelikeMap.Progress01;
+            }
+            else
+            {
+                for (int n = 0; n < Slots; n++)
+                    if (LevelIdOf(i, n) <= cleared) done++;
+                progress = done / (float)Slots;
+            }
 
             cell.rt.sizeDelta = new Vector2(itemW, itemH - 6f);
             cell.rt.anchoredPosition = new Vector2(i * (itemW + gap), active ? 4f : 0f);
@@ -1230,6 +1253,12 @@ public class HtmlStyleLevelSelect : MonoBehaviour
 
     void RefreshLevelVisuals()
     {
+        ApplyRogueBoard();
+        if (IsRogueChapter)
+        {
+            rogueMap?.RefreshNodeVisuals();
+            return;
+        }
         if (gridHost == null || levelCells.Count == 0) return;
 
         float gw = gridHost.rect.width;
@@ -1329,6 +1358,18 @@ public class HtmlStyleLevelSelect : MonoBehaviour
 
     void RefreshDetail()
     {
+        if (IsRogueChapter)
+        {
+            RefreshRogueDetail();
+            return;
+        }
+        if (legendTmp != null)
+        {
+            legendTmp.text =
+                $"<color=#{ColorUtility.ToHtmlStringRGB(Cube)}>◆ {L("Info_Togame_3")}</color>\n" +
+                $"<color=#{ColorUtility.ToHtmlStringRGB(Boom)}>◆ {L("Info_Togame_2")}</color>\n" +
+                $"<color=#{ColorUtility.ToHtmlStringRGB(Locked)}>◆ {L("Info_Togame_1")}</color>";
+        }
         int id = LevelIdOf(levelIndex);
         string st = GetStatus(id);
 
@@ -1394,26 +1435,137 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         RefreshDemoOverlay();
     }
 
-    void OnPlay()
+    void ApplyRogueBoard()
     {
-        EndlessMode.End();
-        if (DemoGate.IsChapterComingSoon(chapterIndex))
+        bool rogue = IsRogueChapter && !DemoGate.IsChapterComingSoon(chapterIndex);
+        if (rogueMap != null)
         {
-            DemoGate.OpenSteamPage();
-            return;
+            if (rogue)
+            {
+                rogueMap.SetVisible(true);
+                rogueMap.transform.SetAsLastSibling();
+            }
+            else if (rogueMap.gameObject.activeSelf)
+                rogueMap.SetVisible(false);
+        }
+        for (int i = 0; i < levelCells.Count; i++)
+        {
+            if (levelCells[i]?.go != null)
+                levelCells[i].go.SetActive(!rogue);
+        }
+    }
+
+    void RefreshRogueDetail()
+    {
+        RoguelikeMap.Ensure();
+        var n = RoguelikeMap.Get(RoguelikeMap.SelectedId);
+        bool open = RoguelikeMap.IsReachable(n.id);
+        bool done = RoguelikeMap.IsCleared(n.id);
+        bool bossDone = n.kind == RoguelikeNodeKind.Boss && done;
+        string stLabel = bossDone ? L("Rogue_RunClear")
+            : done ? L("Info_Togame_3")
+            : open ? L("Info_Togame_2")
+            : L("Info_Togame_1");
+        if (IsMissingLoc(stLabel, "Rogue_RunClear")) stLabel = "征途完成";
+
+        if (chapterTitleTmp != null)
+            LocalizationManager.SafeSetText(chapterTitleTmp, ChapterTitle(chapterIndex), LocalizationManager.GetCurrentFont() ?? uiFont);
+        if (chapterDisTmp != null)
+            LocalizationManager.SafeSetText(chapterDisTmp, ChapterDis(chapterIndex), LocalizationManager.GetCurrentFont() ?? uiFont);
+        if (legendTmp != null)
+        {
+            string legend = L("Rogue_Legend");
+            if (IsMissingLoc(legend, "Rogue_Legend"))
+                legend = "战 战斗 · 精 精英 · 憩 休整 · 店 商店 · 事 事件 · 首 首领";
+            legendTmp.text = legend;
+        }
+        if (levelNoTmp != null)
+        {
+            levelNoTmp.text = n.kind == RoguelikeNodeKind.Boss
+                ? L("Rogue_Kind_Champion")
+                : (n.id + 1) + " · " + RoguelikeMap.KindName(n.kind);
+            if (n.kind == RoguelikeNodeKind.Boss && IsMissingLoc(levelNoTmp.text, "Rogue_Kind_Champion"))
+                levelNoTmp.text = "夺冠";
+        }
+        if (levelChapterTmp != null) levelChapterTmp.text = ChapterTitle(chapterIndex);
+        if (levelTipTmp != null)
+        {
+            string tip = ChapterTip(chapterIndex);
+            levelTipTmp.text = RoguelikeMap.KindTip(n.kind) + "\n" +
+                $"<color=#{ColorUtility.ToHtmlStringRGB(Hot)}>{tip}</color>";
+        }
+        if (levelStatusTmp != null)
+        {
+            levelStatusTmp.text = stLabel;
+            levelStatusTmp.color = done ? Cube : open ? Boom : Locked;
+        }
+        if (statusBg != null)
+        {
+            var ol = statusBg.GetComponent<Outline>();
+            if (ol != null)
+                ol.effectColor = done ? Cube : open ? Boom : Locked;
         }
 
-        int id = LevelIdOf(levelIndex);
-        string st = GetStatus(id);
-        if (st == "full" || DemoGate.IsFullGameOnlyLevel(id))
+        bool canPlay = open || bossDone;
+        if (playBtn != null) playBtn.interactable = canPlay;
+        if (playLabelTmp != null)
         {
-            DemoGate.OpenSteamPage();
+            string label = bossDone ? L("Rogue_NewRun") : L("Rogue_Advance");
+            if (IsMissingLoc(label, "Rogue_NewRun")) label = bossDone ? "新的征途" : label;
+            if (IsMissingLoc(label, "Rogue_Advance")) label = "进入节点";
+            if (bossDone) label = IsMissingLoc(L("Rogue_NewRun"), "Rogue_NewRun") ? "新的征途" : L("Rogue_NewRun");
+            else if (!open) label = L("Info_Togame_1");
+            playLabelTmp.text = label;
+            playLabelTmp.color = canPlay
+                ? new Color(0.04f, 0.05f, 0.06f)
+                : new Color(0.54f, 0.57f, 0.61f);
+        }
+        if (playImg != null)
+        {
+            playImg.sprite = canPlay ? playGrad : playDisabled;
+            playImg.color = Color.white;
+        }
+        if (playShadow != null)
+            playShadow.color = canPlay
+                ? new Color(0.56f, 0.47f, 0f, 1f)
+                : new Color(0.15f, 0.16f, 0.18f, 0.5f);
+
+        RefreshDemoOverlay();
+    }
+
+    void OnRogueNodeChosen(int id)
+    {
+        RoguelikeMap.SelectedId = id;
+        RefreshRogueDetail();
+        if (!RoguelikeMap.IsReachable(id))
+            return;
+        PlayRogueSelection();
+    }
+
+    void PlayRogueSelection()
+    {
+        RoguelikeMap.Ensure();
+        var n = RoguelikeMap.Get(RoguelikeMap.SelectedId);
+        if (n.kind == RoguelikeNodeKind.Boss && RoguelikeMap.IsCleared(n.id))
+        {
+            RoguelikeMap.ResetRun();
+            rogueMap?.Rebuild();
+            RefreshChapterVisuals();
+            RefreshRogueDetail();
             return;
         }
-        if (st == "locked")
+        if (RoguelikeMap.TryBeginSelected(out int levelId))
+        {
+            StartLockedLevel(levelId);
             return;
+        }
+        rogueMap?.Rebuild();
+        RefreshChapterVisuals();
+        RefreshRogueDetail();
+    }
 
-        // 锁定本关，防止同帧主菜单「开始游戏」→ startGame() 把关卡号改掉
+    void StartLockedLevel(int id)
+    {
         LockLevelStart(id);
 
         if (EventSystem.current != null)
@@ -1424,8 +1576,6 @@ public class HtmlStyleLevelSelect : MonoBehaviour
 
         Debug.Log($"[HtmlStyleLevelSelect] Start level {id}");
         UIManager.Instance.ShowOnly("ready");
-
-        // ShowOnly 后再次写回，避免中间被 startGame 覆盖
         StatusContant.levelIndex = id;
 
         var nc = Object.FindObjectOfType<NodeController>(true);
@@ -1441,6 +1591,34 @@ public class HtmlStyleLevelSelect : MonoBehaviour
             if (c != null && c.gameObject.scene.IsValid()) { c.loadingGame(); return; }
         }
         Debug.LogError("[HtmlStyleLevelSelect] 找不到 NodeController");
+    }
+
+    void OnPlay()
+    {
+        EndlessMode.End();
+        if (DemoGate.IsChapterComingSoon(chapterIndex))
+        {
+            DemoGate.OpenSteamPage();
+            return;
+        }
+
+        if (IsRogueChapter)
+        {
+            PlayRogueSelection();
+            return;
+        }
+
+        int id = LevelIdOf(levelIndex);
+        string st = GetStatus(id);
+        if (st == "full" || DemoGate.IsFullGameOnlyLevel(id))
+        {
+            DemoGate.OpenSteamPage();
+            return;
+        }
+        if (st == "locked")
+            return;
+
+        StartLockedLevel(id);
     }
 
     static void SetMainMenuButtonsInteractable(bool on)

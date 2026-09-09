@@ -27,7 +27,7 @@ public class CollapseColorWashFx : MonoBehaviour
     /// <summary>崩塌时调用：立刻换背景色。</summary>
     public static void Play()
     {
-        if (!ChapterUtil.IsChapter3 && !EndlessMode.Active)
+        if (!ChapterUtil.UsesChapter3Scene && !EndlessMode.Active)
             return;
         Ensure().PlayInternal();
     }

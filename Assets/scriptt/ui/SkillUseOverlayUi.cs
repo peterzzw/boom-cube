@@ -8,7 +8,7 @@ using UnityEngine.InputSystem;
 /// <summary>
 /// 游戏中 Tab：暂停（含音乐音效），半透明蒙层，居中横排本关剩余技能。
 /// 无剩余技能时不蒙层，只在屏幕中间偏上弹出「无技能可用」并在 1 秒内渐隐。
-/// 左右选择、Enter 用掉一个。二次掉落会给当前下落件贴箭头并在悬空续掉后揭掉。剩余数量 HUD 由 LevelScorePanel 在左下角显示。
+/// 左右选择、Enter 用掉一个；蒙层打开后再按 Tab 关闭且不消耗。剩余数量 HUD 由 LevelScorePanel 在左下角显示。
 /// </summary>
 public class SkillUseOverlayUi : MonoBehaviour
 {
@@ -34,6 +34,7 @@ public class SkillUseOverlayUi : MonoBehaviour
     RectTransform rowRt;
     Text hintSwitch;
     Text hintConfirm;
+    Text hintCancel;
     GameObject overlayRoot;
     GameObject hudRoot;
     Image hudIcon;
@@ -97,7 +98,9 @@ public class SkillUseOverlayUi : MonoBehaviour
 
         if (open)
         {
-            if (PressedLeft())
+            if (PressedTab())
+                Close();
+            else if (PressedLeft())
                 MoveSelect(-1);
             else if (PressedRight())
                 MoveSelect(1);
@@ -108,16 +111,26 @@ public class SkillUseOverlayUi : MonoBehaviour
 
         if (!PressedTab())
             return;
+        if (SkillLoadout.MaxPicks <= 0)
+            return;
         if (SkillLoadout.RemainingCount <= 0)
         {
             if (LevelScorePanel.Instance != null && LevelScorePanel.Instance.gameObject.activeInHierarchy)
                 LevelScorePanel.PingNoSkill();
             else if (IsGameplayContext())
-                ShowEmptyToast();
+                ShowToast("SkillUse_NoneLeft", "无技能可用");
             return;
         }
         if (!CanInteract())
             return;
+        if (PlayerController.Instance != null && PlayerController.Instance.CurrentFallingHasSkill())
+        {
+            if (LevelScorePanel.Instance != null && LevelScorePanel.Instance.gameObject.activeInHierarchy)
+                LevelScorePanel.PingSkillBusy();
+            else
+                ShowToast("SkillUse_AlreadyOnPiece", "当前方块正在使用技能");
+            return;
+        }
         Open();
     }
 
@@ -131,6 +144,10 @@ public class SkillUseOverlayUi : MonoBehaviour
 
     bool CanInteract()
     {
+        if (Level2ClearHintUi.IsVisible)
+            return false;
+        if (HouseSupplyUi.IsOpen)
+            return false;
         if (SkillPickPageUi.IsVisible)
             return false;
         if (HtmlStyleLevelSelect.Instance != null && HtmlStyleLevelSelect.Instance.IsOpen)
@@ -289,6 +306,9 @@ public class SkillUseOverlayUi : MonoBehaviour
         string confirmTpl = LocalizationManager.GetText("SkillUse_HintConfirm");
         if (string.IsNullOrEmpty(confirmTpl) || confirmTpl == "SkillUse_HintConfirm")
             confirmTpl = "选择好之后按 {0} 确认使用";
+        string cancelTpl = LocalizationManager.GetText("SkillUse_HintCancel");
+        if (string.IsNullOrEmpty(cancelTpl) || cancelTpl == "SkillUse_HintCancel")
+            cancelTpl = "再按 {0} 关闭，不使用技能";
 
         if (hintSwitch != null)
         {
@@ -299,6 +319,11 @@ public class SkillUseOverlayUi : MonoBehaviour
         {
             if (f != null) hintConfirm.font = f;
             hintConfirm.text = string.Format(confirmTpl, MarkKey("Enter"));
+        }
+        if (hintCancel != null)
+        {
+            if (f != null) hintCancel.font = f;
+            hintCancel.text = string.Format(cancelTpl, MarkKey("Tab"));
         }
     }
 
@@ -378,13 +403,18 @@ public class SkillUseOverlayUi : MonoBehaviour
 
     void ShowEmptyToast()
     {
+        ShowToast("SkillUse_NoneLeft", "无技能可用");
+    }
+
+    void ShowToast(string locKey, string fallback)
+    {
         EnsureEmptyToast();
         if (emptyToastGroup == null || emptyToastText == null)
             return;
 
-        string msg = LocalizationManager.GetText("SkillUse_NoneLeft");
-        if (string.IsNullOrEmpty(msg) || msg == "SkillUse_NoneLeft")
-            msg = "无技能可用";
+        string msg = LocalizationManager.GetText(locKey);
+        if (string.IsNullOrEmpty(msg) || msg == locKey)
+            msg = fallback;
         emptyToastText.text = msg;
         Font f = LocalizationManager.GetCurrentOsFont(28);
         if (f == null)
@@ -574,6 +604,11 @@ public class SkillUseOverlayUi : MonoBehaviour
         Place(hintConfirm.rectTransform, 0.5f, 0.5f, 0.5f, 0.5f, 0f, -90f, 900f, 32f);
         hintConfirm.supportRichText = true;
         hintConfirm.horizontalOverflow = HorizontalWrapMode.Overflow;
+
+        hintCancel = MakeText(go.transform, "HintCancel", 22, Muted, TextAnchor.MiddleCenter);
+        Place(hintCancel.rectTransform, 0.5f, 0.5f, 0.5f, 0.5f, 0f, -122f, 900f, 32f);
+        hintCancel.supportRichText = true;
+        hintCancel.horizontalOverflow = HorizontalWrapMode.Overflow;
     }
 
     CardUi MakeCard(Transform parent, int i)

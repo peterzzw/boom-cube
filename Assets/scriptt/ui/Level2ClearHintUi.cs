@@ -2,6 +2,7 @@
 using System;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.InputSystem;
 using UnityEngine.UI;
 
 /// <summary>
@@ -21,20 +22,27 @@ public class Level2ClearHintUi : MonoBehaviour
     const float ToastHeightMax = 480f;
     const float TextPadX = 24f;
     const float TextPadY = 16f;
+    const float ContinueBtnW = 140f;
+    const float ContinueBtnH = 32f;
+    const int ContinueFont = 14;
+    const int EnterHintFont = 12;
 
     static Level2ClearHintUi instance;
     static Sprite whiteSprite;
 
     GameObject root;
+    GameObject dimGo;
     GameObject continueBtn;
     RectTransform toastRt;
     RectTransform progressFillRt;
     Text toastLabel;
     Text buttonLabel;
+    Text enterHintLabel;
     Action onContinue;
     string bodyLocKey = "Info_yindi_Level2Clear";
     string bodyFallback = "像经典俄罗斯方块一样，把相同的方块凑成一排就能消除，推进过关进度";
     string[] bodyKeyActions;
+    bool dimBackdrop = true;
     bool visible;
     bool busy;
     bool waitingForProgress;
@@ -52,6 +60,11 @@ public class Level2ClearHintUi : MonoBehaviour
 
     public static void Show(Action onContinue, string locKey, string fallback, params string[] keyActions)
     {
+        Show(onContinue, locKey, fallback, true, keyActions);
+    }
+
+    public static void Show(Action onContinue, string locKey, string fallback, bool dimBackdrop, params string[] keyActions)
+    {
         if (instance == null)
         {
             var go = new GameObject("Level2ClearHintUi");
@@ -61,6 +74,7 @@ public class Level2ClearHintUi : MonoBehaviour
         instance.bodyLocKey = string.IsNullOrEmpty(locKey) ? "Info_yindi_Level2Clear" : locKey;
         instance.bodyFallback = fallback;
         instance.bodyKeyActions = keyActions;
+        instance.dimBackdrop = dimBackdrop;
         instance.ShowInternal(onContinue);
     }
 
@@ -95,7 +109,10 @@ public class Level2ClearHintUi : MonoBehaviour
                 waitingForProgress = false;
                 SetProgress(1f);
                 if (continueBtn != null)
+                {
                     continueBtn.SetActive(true);
+                    SelectContinueButton();
+                }
                 ignoreInputUntil = Time.unscaledTime + 0.15f;
             }
             else
@@ -107,10 +124,31 @@ public class Level2ClearHintUi : MonoBehaviour
 
         if (Time.unscaledTime < ignoreInputUntil)
             return;
-        if (!Input.GetKeyDown(KeyCode.Return)
-            && !Input.GetKeyDown(KeyCode.KeypadEnter))
+        if (!PressedEnter())
             return;
         OnContinueClicked();
+    }
+
+    static bool PressedEnter()
+    {
+        Keyboard kb = Keyboard.current;
+        if (kb != null)
+        {
+            if (kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame)
+                return true;
+        }
+        return Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter);
+    }
+
+    static void SelectContinueButton(GameObject btn = null)
+    {
+        if (EventSystem.current == null)
+            return;
+        GameObject target = btn != null ? btn : (instance != null ? instance.continueBtn : null);
+        if (target == null || !target.activeInHierarchy)
+            return;
+        EventSystem.current.SetSelectedGameObject(null);
+        EventSystem.current.SetSelectedGameObject(target);
     }
 
     void ShowInternal(Action callback)
@@ -123,6 +161,8 @@ public class Level2ClearHintUi : MonoBehaviour
         EnsureEventSystem();
         if (root == null)
             BuildUi();
+        if (dimGo != null)
+            dimGo.SetActive(dimBackdrop);
         SetProgress(0f);
         if (continueBtn != null)
             continueBtn.SetActive(false);
@@ -161,6 +201,7 @@ public class Level2ClearHintUi : MonoBehaviour
 
         var dimGo = new GameObject("Dim", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
         dimGo.transform.SetParent(root.transform, false);
+        this.dimGo = dimGo;
         var dimRt = dimGo.GetComponent<RectTransform>();
         dimRt.anchorMin = Vector2.zero;
         dimRt.anchorMax = Vector2.one;
@@ -225,8 +266,8 @@ public class Level2ClearHintUi : MonoBehaviour
         btnRt.anchorMin = new Vector2(0.5f, 0f);
         btnRt.anchorMax = new Vector2(0.5f, 0f);
         btnRt.pivot = new Vector2(0.5f, 0f);
-        btnRt.anchoredPosition = new Vector2(0f, 72f);
-        btnRt.sizeDelta = new Vector2(280f, 64f);
+        btnRt.anchoredPosition = new Vector2(0f, 56f);
+        btnRt.sizeDelta = new Vector2(ContinueBtnW, ContinueBtnH);
         var btnImg = btnGo.GetComponent<Image>();
         btnImg.sprite = WhiteSprite();
         btnImg.color = ButtonFill;
@@ -235,8 +276,14 @@ public class Level2ClearHintUi : MonoBehaviour
         btn.onClick.AddListener(OnContinueClicked);
 
         buttonLabel = CreateLabel(
-            btnGo.transform, "Label", 28, Vector2.zero, Vector2.zero,
+            btnGo.transform, "Label", ContinueFont, Vector2.zero, Vector2.zero,
             Vector2.zero, Vector2.one, Color.white, FontStyle.Bold, stretch: true);
+
+        enterHintLabel = CreateLabel(
+            btnGo.transform, "EnterHint", EnterHintFont, new Vector2(0f, -4f), new Vector2(200f, 16f),
+            new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Color(1f, 1f, 1f, 0.72f), FontStyle.Normal);
+        var hintRt = enterHintLabel.rectTransform;
+        hintRt.pivot = new Vector2(0.5f, 1f);
     }
 
     void ApplyLocalizedTexts()
@@ -250,8 +297,21 @@ public class Level2ClearHintUi : MonoBehaviour
         }
         if (buttonLabel != null)
         {
-            buttonLabel.font = font;
+            buttonLabel.font = LocalizationManager.GetCurrentOsFont(ContinueFont);
+            buttonLabel.fontSize = ContinueFont;
             buttonLabel.text = Loc("Button_Continue", "继续");
+        }
+        if (enterHintLabel != null)
+        {
+            enterHintLabel.font = LocalizationManager.GetCurrentOsFont(EnterHintFont);
+            enterHintLabel.fontSize = EnterHintFont;
+            enterHintLabel.text = Loc("Button_ContinueEnterHint", "（按Enter键）");
+        }
+        if (continueBtn != null)
+        {
+            var btnRt = continueBtn.GetComponent<RectTransform>();
+            if (btnRt != null)
+                btnRt.sizeDelta = new Vector2(ContinueBtnW, ContinueBtnH);
         }
     }
 

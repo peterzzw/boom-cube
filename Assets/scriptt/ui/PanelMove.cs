@@ -36,6 +36,23 @@ public class PanelMove : MonoBehaviour
         CancelDelayedMoveRight();
     }
 
+    /// <summary>立刻展开到完整按键说明面板（引导挖洞用）。</summary>
+    public void SnapExpanded()
+    {
+        CancelDelayedMoveRight();
+        if (panel == null)
+            panel = GetComponent<RectTransform>();
+        if (panel == null) return;
+
+        DOTween.Kill(panel);
+        DOTween.Kill(this);
+        index = 2;
+        panel.anchoredPosition = new Vector2(CollapsedPos.x + ExpandX, CollapsedPos.y + ExpandY);
+        if (button1 != null) button1.SetActive(false);
+        if (button2 != null) button2.SetActive(true);
+        SettingKeyViewOnly.RefreshIcons(this);
+    }
+
     /// <summary>立刻收到收起态。</summary>
     public void SnapCollapsed()
     {
