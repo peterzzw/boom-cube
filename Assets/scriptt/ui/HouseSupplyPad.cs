@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using DG.Tweening;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -21,6 +22,11 @@ public static class HouseSupplyPad
     static Transform s_floorRoot;
     static Texture2D s_tex;
     static Sprite s_sprite;
+    static readonly HashSet<GameObject> popping = new HashSet<GameObject>();
+    static readonly HashSet<GameObject> readyToPool = new HashSet<GameObject>();
+    const string ClearPopTweenId = "HouseClearPop";
+    const float ClearPopScale = 2f;
+    const float ClearPopDuration = 0.24f;
 
     public static bool Active { get; private set; }
 
@@ -37,6 +43,7 @@ public static class HouseSupplyPad
     public static void Clear()
     {
         Active = false;
+        KillClearPops();
         if (s_floorRoot != null)
         {
             Object.Destroy(s_floorRoot.gameObject);
@@ -56,7 +63,8 @@ public static class HouseSupplyPad
         Cube cube = block.GetComponent<Cube>();
         if (cube != null && cube.houseStamped)
             return true;
-        return block.transform.Find(FaceRootName) != null;
+        Transform root = GameUtils.FindDirectChild(block.transform, FaceRootName);
+        return root != null && root.gameObject.activeSelf;
     }
 
     public static void StampLanded(IList<GameObject> clones)
@@ -69,8 +77,12 @@ public static class HouseSupplyPad
             if (clone == null) continue;
             if (!MatchesPad(clone.transform.position)) continue;
             Cube cube = clone.GetComponent<Cube>();
-            if (cube != null && cube.houseStamped && clone.transform.Find(FaceRootName) != null)
-                continue;
+            if (cube != null && cube.houseStamped)
+            {
+                Transform existing = GameUtils.FindDirectChild(clone.transform, FaceRootName);
+                if (existing != null && existing.gameObject.activeSelf)
+                    continue;
+            }
             hits.Add(clone);
         }
         if (hits.Count == 0) return;
@@ -84,7 +96,7 @@ public static class HouseSupplyPad
                 GameObject b = hits[i];
                 if (b == null) continue;
                 if (!MatchesPad(b.transform.position)) continue;
-                GameUtils.ApplyBlockFaceDecals(b.transform, FaceRootName, tex, 0.98f);
+                GameUtils.ApplyBlockFaceDecals(b.transform, FaceRootName, tex, 0.98f, 0.016f);
                 Cube cube = b.GetComponent<Cube>();
                 if (cube != null)
                     cube.houseStamped = true;
@@ -99,15 +111,90 @@ public static class HouseSupplyPad
         StampLanded(pc.blocks);
     }
 
+    public static bool IsClearPopping(GameObject block)
+    {
+        return block != null && popping.Contains(block);
+    }
+
+    public static bool IsHouseClearBlock(GameObject block)
+    {
+        return IsStamped(block) || IsClearPopping(block);
+    }
+
+    public static void PlayClearPopVisual(IList<GameObject> blocks)
+    {
+        if (blocks == null) return;
+        for (int i = 0; i < blocks.Count; i++)
+            TryBeginClearPop(blocks[i]);
+    }
+
+    public static void ReturnClearedBlock(GameObject block)
+    {
+        if (block == null) return;
+        if (popping.Contains(block))
+        {
+            readyToPool.Add(block);
+            return;
+        }
+        if (TryBeginClearPop(block))
+        {
+            readyToPool.Add(block);
+            return;
+        }
+        PlayBlockPool.ReturnCube(block);
+    }
+
+    static bool TryBeginClearPop(GameObject block)
+    {
+        if (block == null || popping.Contains(block)) return false;
+        if (!IsStamped(block)) return false;
+        popping.Add(block);
+        DOTween.Kill(block.transform, ClearPopTweenId);
+        block.transform.DOScale(ClearPopScale, ClearPopDuration)
+            .SetEase(Ease.OutBack)
+            .SetId(ClearPopTweenId)
+            .SetUpdate(true)
+            .SetTarget(block.transform)
+            .OnComplete(() => FinishClearPop(block));
+        return true;
+    }
+
+    static void FinishClearPop(GameObject block)
+    {
+        popping.Remove(block);
+        if (!readyToPool.Remove(block))
+            return;
+        if (block == null) return;
+        DOTween.Kill(block.transform, ClearPopTweenId);
+        block.transform.localScale = Vector3.one;
+        PlayBlockPool.ReturnCube(block);
+    }
+
+    static void KillClearPops()
+    {
+        var list = new List<GameObject>(popping);
+        popping.Clear();
+        for (int i = 0; i < list.Count; i++)
+        {
+            GameObject b = list[i];
+            if (b == null) continue;
+            DOTween.Kill(b.transform, ClearPopTweenId);
+            b.transform.localScale = Vector3.one;
+            if (readyToPool.Contains(b))
+                PlayBlockPool.ReturnCube(b);
+        }
+        readyToPool.Clear();
+    }
+
     public static void ClearFromBlock(GameObject block)
     {
         if (block == null) return;
         Cube cube = block.GetComponent<Cube>();
         if (cube != null)
             cube.houseStamped = false;
-        Transform root = block.transform.Find(FaceRootName);
+        Transform root = GameUtils.FindDirectChild(block.transform, FaceRootName);
         if (root != null)
-            Object.Destroy(root.gameObject);
+            root.gameObject.SetActive(false);
     }
 
     public static void ConsumeStamped(IList<GameObject> blocks)

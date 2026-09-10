@@ -23,6 +23,7 @@ public class CubewuManager : MonoBehaviour
     readonly Queue<GameObject> cubePool = new Queue<GameObject>();
     readonly List<GameObject> activeCubes = new List<GameObject>();
     readonly HashSet<GameObject> owned = new HashSet<GameObject>();
+    readonly HashSet<GameObject> pooledCubes = new HashSet<GameObject>();
 
     /// <summary>确保管理器存在并已绑定 Cubewu 预制体。</summary>
     public static CubewuManager EnsureExists()
@@ -111,6 +112,7 @@ public class CubewuManager : MonoBehaviour
             GameObject cube = CreateNewCube();
             cube.SetActive(false);
             cubePool.Enqueue(cube);
+            pooledCubes.Add(cube);
         }
     }
 
@@ -145,6 +147,7 @@ public class CubewuManager : MonoBehaviour
         if (cubePool.Count > 0)
         {
             cube = cubePool.Dequeue();
+            pooledCubes.Remove(cube);
         }
         else if (autoExpand)
         {
@@ -159,6 +162,9 @@ public class CubewuManager : MonoBehaviour
         cube.transform.position = position;
         cube.transform.rotation = rotation;
         cube.SetActive(true);
+        Cube stamp = cube.GetComponent<Cube>();
+        if (stamp != null)
+            stamp.ClearStampFlags();
         GameUtils.ClearIndestructibleState(cube);
         GameUtils.ShowBlockVisual(cube.transform);
 
@@ -179,7 +185,7 @@ public class CubewuManager : MonoBehaviour
     {
         if (cube == null) return;
         if (!owned.Contains(cube)) return;
-        if (cubePool.Contains(cube)) return;
+        if (!pooledCubes.Add(cube)) return;
 
         DOTween.Kill(cube.transform);
         GameUtils.KillBlockColorTweens(cube.transform);

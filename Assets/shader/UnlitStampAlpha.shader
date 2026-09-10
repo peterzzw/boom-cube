@@ -26,6 +26,7 @@ Shader "Custom/UnlitStampAlpha"
             Cull Off
             ZWrite Off
             ZTest LEqual
+            Offset -1, -16
             Blend One OneMinusSrcAlpha
             Fog { Mode Off }
 
@@ -87,6 +88,8 @@ Shader "Custom/UnlitStampAlpha"
             Lighting Off
             Cull Off
             ZWrite Off
+            ZTest LEqual
+            Offset -1, -16
             Blend One OneMinusSrcAlpha
 
             CGPROGRAM

@@ -56,7 +56,8 @@ public class ButtonTabNavigator : MonoBehaviour
             return;
         if (SkillUseOverlayUi.IsOpen)
             return;
-        if (HouseSupplyUi.IsOpen)
+        // 选技能主界面自己走格子导航；确认/空槽等子弹窗交给这里
+        if (SkillPickPageUi.IsVisible && !SkillPickPageUi.HasDialog)
             return;
         if (Level2ClearHintUi.IsVisible)
             return;
@@ -130,6 +131,9 @@ public class ButtonTabNavigator : MonoBehaviour
 
     void ActivateSelected()
     {
+        if (currentButtons.Count == 0) return;
+        if (selectedIndex < 0 || selectedIndex >= currentButtons.Count)
+            MoveSelection(1);
         if (selectedIndex < 0 || selectedIndex >= currentButtons.Count) return;
         var button = currentButtons[selectedIndex];
         if (button == null || !button.interactable || !button.gameObject.activeInHierarchy)
@@ -155,8 +159,7 @@ public class ButtonTabNavigator : MonoBehaviour
     void SetSelectedButton(Button button, bool playFocusSfx = true)
     {
         if (button == null || EventSystem.current == null) return;
-        if (playFocusSfx && button.GetComponent<HtmlMenuButtonVisual>() != null
-            && MusicManager.Instance != null)
+        if (playFocusSfx && MusicManager.Instance != null)
             MusicManager.Instance.ButtonHoverMusic();
         EventSystem.current.SetSelectedGameObject(null);
         EventSystem.current.SetSelectedGameObject(button.gameObject);
@@ -186,5 +189,21 @@ public class ButtonTabNavigator : MonoBehaviour
                 return;
             }
         }
+    }
+
+    public static void Bind(params Button[] buttons)
+    {
+        EnsureExists().OnPanelOpened(buttons != null ? new List<Button>(buttons) : new List<Button>());
+    }
+
+    public static void Bind(List<Button> buttons)
+    {
+        EnsureExists().OnPanelOpened(buttons);
+    }
+
+    public static void Clear()
+    {
+        if (Instance != null)
+            Instance.OnPanelOpened(new List<Button>());
     }
 }

@@ -54,6 +54,9 @@ public static class OmniClearFace
         {
             if (blocks[i] == null) continue;
             GameUtils.ApplyBlockFaceDecals(blocks[i].transform, RootName, tex);
+            Cube cube = blocks[i].GetComponent<Cube>();
+            if (cube != null)
+                cube.omniClearStamped = true;
         }
     }
 
@@ -67,10 +70,13 @@ public static class OmniClearFace
     public static void ClearFromBlock(GameObject block)
     {
         if (block == null) return;
+        Cube cube = block.GetComponent<Cube>();
+        if (cube != null)
+            cube.omniClearStamped = false;
         DOTween.Kill(block.transform);
         block.transform.localScale = Vector3.one;
-        Transform root = block.transform.Find(RootName);
+        Transform root = GameUtils.FindDirectChild(block.transform, RootName);
         if (root != null)
-            Object.Destroy(root.gameObject);
+            root.gameObject.SetActive(false);
     }
 }

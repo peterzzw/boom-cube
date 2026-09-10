@@ -52,7 +52,10 @@ public static class GlobalCollapseFace
         for (int i = 0; i < blocks.Count; i++)
         {
             if (blocks[i] == null) continue;
-            GameUtils.ApplyBlockFaceDecals(blocks[i].transform, RootName, tex);
+            GameUtils.ApplyBlockFaceDecals(blocks[i].transform, RootName, tex, 0.96f, 0.016f);
+            Cube cube = blocks[i].GetComponent<Cube>();
+            if (cube != null)
+                cube.globalCollapseStamped = true;
         }
     }
 
@@ -66,10 +69,13 @@ public static class GlobalCollapseFace
     public static void ClearFromBlock(GameObject block)
     {
         if (block == null) return;
+        Cube cube = block.GetComponent<Cube>();
+        if (cube != null)
+            cube.globalCollapseStamped = false;
         DOTween.Kill(block.transform);
         block.transform.localScale = Vector3.one;
-        Transform root = block.transform.Find(RootName);
+        Transform root = GameUtils.FindDirectChild(block.transform, RootName);
         if (root != null)
-            Object.Destroy(root.gameObject);
+            root.gameObject.SetActive(false);
     }
 }

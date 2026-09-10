@@ -12,6 +12,7 @@ public class CubeEvelManager : MonoBehaviour
 
     private Queue<GameObject> cubePool = new Queue<GameObject>();
     private List<GameObject> activeCubes = new List<GameObject>(); // 正在使用的Cube
+    readonly HashSet<GameObject> pooledCubes = new HashSet<GameObject>();
 
     void Awake()
     {
@@ -34,8 +35,8 @@ public class CubeEvelManager : MonoBehaviour
         {
             GameObject cube = CreateNewCube();
             cube.SetActive(false);
-            // cube.transform.SetParent(this.transform);
             cubePool.Enqueue(cube);
+            pooledCubes.Add(cube);
         }
     }
 
@@ -56,6 +57,7 @@ public class CubeEvelManager : MonoBehaviour
         if (cubePool.Count > 0)
         {
             cube = cubePool.Dequeue();
+            pooledCubes.Remove(cube);
         }
         else if (autoExpand)
         {
@@ -84,7 +86,7 @@ public class CubeEvelManager : MonoBehaviour
     public void ReturnCube(GameObject cube)
     {
         if (cube == null) return;
-        if (cubePool.Contains(cube)) return; // 防止重复入队
+        if (!pooledCubes.Add(cube)) return;
 
         DOTween.Kill(cube.transform);
         cube.SetActive(false);

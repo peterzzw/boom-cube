@@ -63,6 +63,9 @@ public static class RangeBlastFace
         {
             if (blocks[i] == null) continue;
             GameUtils.ApplyBlockFaceDecals(blocks[i].transform, RootName, tex);
+            Cube cube = blocks[i].GetComponent<Cube>();
+            if (cube != null)
+                cube.rangeBlastStamped = true;
         }
     }
 
@@ -76,11 +79,14 @@ public static class RangeBlastFace
     public static void ClearFromBlock(GameObject block)
     {
         if (block == null) return;
+        Cube cube = block.GetComponent<Cube>();
+        if (cube != null)
+            cube.rangeBlastStamped = false;
         DOTween.Kill(block.transform);
         block.transform.localScale = Vector3.one;
-        Transform root = block.transform.Find(RootName);
+        Transform root = GameUtils.FindDirectChild(block.transform, RootName);
         if (root != null)
-            Object.Destroy(root.gameObject);
+            root.gameObject.SetActive(false);
     }
 
     static void ApplyToBlock(GameObject block, Sprite sprite)
@@ -97,7 +103,7 @@ public static class RangeBlastFace
 
     static Transform EnsureRoot(Transform blockRoot)
     {
-        Transform root = blockRoot.Find(RootName);
+        Transform root = GameUtils.FindDirectChild(blockRoot, RootName);
         if (root != null)
         {
             root.gameObject.SetActive(true);
@@ -114,7 +120,7 @@ public static class RangeBlastFace
 
     static void PlaceFace(Transform root, string faceName, Sprite sprite, Vector3 localPos, Quaternion localRot)
     {
-        Transform face = root.Find(faceName);
+        Transform face = GameUtils.FindDirectChild(root, faceName);
         SpriteRenderer sr;
         if (face == null)
         {
@@ -140,7 +146,7 @@ public static class RangeBlastFace
         face.localScale = new Vector3(s, s, s);
         sr.sprite = sprite;
         sr.color = Color.white;
-        sr.sortingOrder = 88;
+        sr.sortingOrder = GameUtils.FaceDecalSortOrder;
         sr.shadowCastingMode = ShadowCastingMode.Off;
         sr.receiveShadows = false;
     }

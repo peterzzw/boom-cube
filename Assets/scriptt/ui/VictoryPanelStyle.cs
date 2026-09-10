@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
+using System.Collections.Generic;
 using TMPro;
 using DG.Tweening;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 /// <summary>通关弹窗运行时收成 demo 样式：正中卡片、成就 + 金币余额/本场获得。不改场景 YAML。</summary>
@@ -1392,6 +1394,59 @@ public static class VictoryPanelStyle
             PaintButton(next, true);
     }
 
+    /// <summary>通关卡按钮：下一关优先，Enter 直接继续；←→/Tab 切换。</summary>
+    public static void BindKeyboardNav(Transform victoryRoot)
+    {
+        var list = new List<Button>();
+        if (victoryRoot == null)
+        {
+            ButtonTabNavigator.Bind(list);
+            return;
+        }
+
+        Transform start = victoryRoot.Find("start");
+        if (start == null) start = victoryRoot;
+        Transform card = start.Find(CardName);
+        Transform bu = card != null ? card.Find("bu") : null;
+        if (bu == null) bu = start.Find("bu");
+
+        Button home = null, retry = null, next = null;
+        if (bu != null)
+        {
+            Button[] buttons = bu.GetComponentsInChildren<Button>(true);
+            for (int i = 0; i < buttons.Length; i++)
+            {
+                Button btn = buttons[i];
+                if (IsLoc(btn, "Button_NextLevel") || btn.name.Contains("Button (1)"))
+                    next = btn;
+                else if (IsLoc(btn, "Button_Retry") || btn.name.Contains("Button (2)"))
+                    retry = btn;
+                else
+                    home = btn;
+            }
+        }
+
+        void Add(Button btn)
+        {
+            if (btn != null && btn.interactable && btn.gameObject.activeInHierarchy && !list.Contains(btn))
+                list.Add(btn);
+        }
+
+        Add(next);
+        Add(home);
+        Add(retry);
+
+        Button[] all = victoryRoot.GetComponentsInChildren<Button>(true);
+        for (int i = 0; i < all.Length; i++)
+        {
+            Button btn = all[i];
+            if (btn != null && btn.name == "SteamBtn")
+                Add(btn);
+        }
+
+        ButtonTabNavigator.Bind(list);
+    }
+
     static void SetButtonLoc(Button btn, string key, string fallback)
     {
         if (btn == null) return;
@@ -1800,8 +1855,9 @@ public static class VictoryPanelStyle
     }
 }
 
-/// <summary>通关按钮每帧钉死配色，避免场景 ColorTint 把黄底乘成绿。</summary>
-public class VictoryButtonPaintLock : MonoBehaviour
+/// <summary>通关按钮每帧钉死配色，避免场景 ColorTint 把黄底乘成绿。选中/划过放大变亮。</summary>
+public class VictoryButtonPaintLock : MonoBehaviour,
+    ISelectHandler, IDeselectHandler, IPointerEnterHandler, IPointerExitHandler
 {
     public Color fill = Color.white;
     public Color ink = Color.white;
@@ -1809,6 +1865,9 @@ public class VictoryButtonPaintLock : MonoBehaviour
     Image fillImg;
     TextMeshProUGUI tmp;
     Button btn;
+    Vector3 baseScale = Vector3.one;
+    bool hovering;
+    bool selected;
 
     public void Bind(Image tintTarget, Image visibleFill, TextMeshProUGUI label)
     {
@@ -1816,9 +1875,46 @@ public class VictoryButtonPaintLock : MonoBehaviour
         fillImg = visibleFill;
         tmp = label;
         btn = GetComponent<Button>();
+        baseScale = transform.localScale;
+        if (baseScale.sqrMagnitude < 0.01f)
+            baseScale = Vector3.one;
+        ApplyChrome();
+    }
+
+    public void OnSelect(BaseEventData eventData)
+    {
+        selected = true;
+        ApplyChrome();
+    }
+
+    public void OnDeselect(BaseEventData eventData)
+    {
+        selected = false;
+        ApplyChrome();
+    }
+
+    public void OnPointerEnter(PointerEventData eventData)
+    {
+        if (!hovering)
+            UiButtonClickSfx.PlayHover();
+        hovering = true;
+        ApplyChrome();
+        if (EventSystem.current != null)
+            EventSystem.current.SetSelectedGameObject(gameObject);
+    }
+
+    public void OnPointerExit(PointerEventData eventData)
+    {
+        hovering = false;
+        ApplyChrome();
     }
 
     void LateUpdate()
+    {
+        ApplyChrome();
+    }
+
+    void ApplyChrome()
     {
         if (btn != null)
             btn.transition = Selectable.Transition.None;
@@ -1827,10 +1923,16 @@ public class VictoryButtonPaintLock : MonoBehaviour
             target.color = Color.clear;
             target.canvasRenderer.SetColor(Color.clear);
         }
+
+        bool on = hovering || selected;
         if (fillImg != null)
         {
-            fillImg.color = Color.white;
-            fillImg.canvasRenderer.SetColor(Color.white);
+            Color c = on ? Color.white : new Color(0.92f, 0.92f, 0.92f, 1f);
+            fillImg.color = c;
+            fillImg.canvasRenderer.SetColor(c);
+            var ol = fillImg.GetComponent<Outline>();
+            if (ol != null)
+                ol.effectDistance = on ? new Vector2(2f, -2f) : new Vector2(1.1f, -1.1f);
         }
         if (tmp != null)
         {
@@ -1838,5 +1940,7 @@ public class VictoryButtonPaintLock : MonoBehaviour
             tmp.faceColor = Color.white;
             tmp.canvasRenderer.SetColor(Color.white);
         }
+
+        transform.localScale = on ? baseScale * 1.05f : baseScale;
     }
 }

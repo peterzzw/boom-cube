@@ -83,8 +83,7 @@ public static class BlockFaceDigit
     static bool HasGoldUnderlay(GameObject block)
     {
         if (block == null) return false;
-        if (GoldLaneRound.IsStamped(block)) return true;
-        return block.transform.Find(GoldLaneRound.FaceRootName) != null;
+        return GoldLaneRound.IsStamped(block);
     }
 
     /// <summary>四面贴禁止符贴图，位置与数字一致。</summary>
@@ -118,7 +117,7 @@ public static class BlockFaceDigit
         if (cube != null)
             cube.faceDigit = -1;
 
-        Transform root = block.transform.Find(RootName);
+        Transform root = GameUtils.FindDirectChild(block.transform, RootName);
         if (root != null)
         {
             SetDigitFacesActive(root, false);
@@ -139,7 +138,7 @@ public static class BlockFaceDigit
 
     static Transform EnsureRoot(Transform blockRoot)
     {
-        Transform root = blockRoot.Find(RootName);
+        Transform root = GameUtils.FindDirectChild(blockRoot, RootName);
         if (root != null) return root;
 
         var go = new GameObject(RootName);
@@ -154,7 +153,7 @@ public static class BlockFaceDigit
     {
         for (int i = 0; i < FaceNames.Length; i++)
         {
-            Transform face = root.Find(FaceNames[i]);
+            Transform face = GameUtils.FindDirectChild(root, FaceNames[i]);
             if (face != null)
                 face.gameObject.SetActive(on);
         }
@@ -165,7 +164,7 @@ public static class BlockFaceDigit
         string[] names = { "IconZ+", "IconZ-", "IconX+", "IconX-", "IconY+" };
         for (int i = 0; i < names.Length; i++)
         {
-            Transform face = root.Find(names[i]);
+            Transform face = GameUtils.FindDirectChild(root, names[i]);
             if (face != null)
                 face.gameObject.SetActive(on);
         }
@@ -183,7 +182,7 @@ public static class BlockFaceDigit
     {
         if (root == null) return;
 
-        Transform face = root.Find(faceName);
+        Transform face = GameUtils.FindDirectChild(root, faceName);
         TextMeshPro tmp = null;
 
         if (face == null)
@@ -416,7 +415,7 @@ public static class BlockFaceDigit
     {
         if (root == null) return;
 
-        Transform face = root.Find(faceName);
+        Transform face = GameUtils.FindDirectChild(root, faceName);
         MeshFilter mf;
         MeshRenderer mr;
 
@@ -431,7 +430,7 @@ public static class BlockFaceDigit
             mr.sharedMaterial = ResolveIconMaterial();
             mr.shadowCastingMode = ShadowCastingMode.Off;
             mr.receiveShadows = false;
-            mr.sortingOrder = 20;
+            mr.sortingOrder = GameUtils.FaceDecalSortOrder;
         }
         else
         {
@@ -444,7 +443,7 @@ public static class BlockFaceDigit
             if (mr.sharedMaterial == null) mr.sharedMaterial = ResolveIconMaterial();
             mr.shadowCastingMode = ShadowCastingMode.Off;
             mr.receiveShadows = false;
-            mr.sortingOrder = 20;
+            mr.sortingOrder = GameUtils.FaceDecalSortOrder;
         }
 
         face.localPosition = localPos;

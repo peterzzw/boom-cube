@@ -627,8 +627,7 @@ public class CubeParticleBurstFx : MonoBehaviour
 
                     BurstAt(b.transform.position, c);
 
-                    if (GoldLaneRound.IsStamped(b)
-                        || (b.transform != null && b.transform.Find(GoldLaneRound.FaceRootName) != null))
+                    if (GoldLaneRound.IsStamped(b))
                     {
                         goldPts.Add(GoldLaneRound.HudFlyWorld(b));
                         goldCounts.Add(GoldCoinBurstFx.CoinsForBlock(b));

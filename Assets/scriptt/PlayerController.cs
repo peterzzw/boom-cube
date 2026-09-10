@@ -71,6 +71,8 @@ public class PlayerController : MonoBehaviour
     private List<GameObject> Lines = new List<GameObject>();
     public static HashSet<GameObject> AllBlocks = new HashSet<GameObject>();
     public List<GameObject> blocks = new List<GameObject>();
+    readonly HashSet<GameObject> cloneSet = new HashSet<GameObject>();
+    readonly Dictionary<long, List<float>> landedColYs = new Dictionary<long, List<float>>(128);
 
     /// <summary>下一组预览块（多排主题色刷色用）。</summary>
     public List<GameObject> PreviewBlocks => clonesFront;
@@ -620,7 +622,7 @@ public class PlayerController : MonoBehaviour
     }
     private bool IsSettledBlock(GameObject block)
     {
-        return block != null && !clones.Contains(block);
+        return block != null && !cloneSet.Contains(block);
     }
 
     /// <summary>场上已落地块的最高层（取整 Y；空场为 0）。不含下落件/预览。</summary>
@@ -629,6 +631,7 @@ public class PlayerController : MonoBehaviour
         int maxLayer = 0;
         bool any = false;
         if (blocks == null) return 0;
+        SyncCloneSet();
         for (int i = 0; i < blocks.Count; i++)
         {
             GameObject b = blocks[i];
@@ -642,6 +645,7 @@ public class PlayerController : MonoBehaviour
     }
 
     private bool checkOver(){
+        SyncCloneSet();
         foreach (GameObject block in blocks) {
             if (!IsSettledBlock(block))
                 continue;
@@ -1171,6 +1175,7 @@ public class PlayerController : MonoBehaviour
     bool TryResolveTransform(Vector3 pivot, List<Vector3> offsets, out List<Vector3> dest)
     {
         dest = null;
+        RebuildLandedColumns();
         Vector3 wallKick = GetBoundsKick(pivot, offsets);
         var kicks = new List<Vector3>(24);
         AddKick(kicks, Vector3.zero);
@@ -1270,8 +1275,9 @@ public class PlayerController : MonoBehaviour
     }
     // Update is called once per frame
     void setAngles(){
-        GameObject targetObject = GameObject.FindWithTag("cMain");
-        eulerAnglesY = targetObject.transform.eulerAngles.y;
+        CacheViewNodes();
+        if (viewRootTransform != null)
+            eulerAnglesY = viewRootTransform.eulerAngles.y;
     }
 
     void CacheViewNodes()
@@ -1450,27 +1456,23 @@ public class PlayerController : MonoBehaviour
     }
     List<GameObject> GetLowestYClones()
     {
-        List<GameObject> result = new List<GameObject>();     
+        List<GameObject> result = new List<GameObject>();
+        RebuildLandedColumns();
         foreach (GameObject clone in clones)
         {
+            if (clone == null) continue;
             Vector3 clonePosition = clone.transform.position;
-            if(Math.Round(clonePosition.y)==0){
-                    result.Add(clone);
-                    continue;
+            if (Math.Round(clonePosition.y) == 0)
+            {
+                result.Add(clone);
+                continue;
             }
-            foreach (GameObject block in blocks){
-                Vector3 blockPosition = block.transform.position;
-                
-                if(clones.Contains(block)){
-                    continue;
-                }
-                
-                if (Math.Round(blockPosition.x) == Math.Round(clonePosition.x) && blockPosition.z == clonePosition.z && Math.Round(clonePosition.y-1) == Math.Round(blockPosition.y)){
-                    result.Add(clone);
-                }
-            }
+            if (HasLandedAtY(
+                    Mathf.RoundToInt(clonePosition.x),
+                    Mathf.RoundToInt(clonePosition.z),
+                    clonePosition.y - 1f))
+                result.Add(clone);
         }
-    
         return result;
     }
     void yCubeDownFlagFoo(){
@@ -1618,11 +1620,13 @@ public class PlayerController : MonoBehaviour
     
     
     void cubeDownEnd(float distance){
-        if (!DoubleDropFace.Armed)
+        if (DoubleDropFace.Armed)
         {
-            GoldLaneRound.StampLanded(clones);
-            HouseSupplyPad.StampLanded(clones);
+            SettleDoubleDropThenLand(distance);
+            return;
         }
+        GoldLaneRound.StampLanded(clones);
+        HouseSupplyPad.StampLanded(clones);
         GameUtils.ApplyLandingBounceFromScore(this);
         EnableLandedBlockShadows();
         ScheduleLandingFallback();
@@ -1755,6 +1759,7 @@ public class PlayerController : MonoBehaviour
 
     bool checkMove(Vector3 trs)
     {
+        RebuildLandedColumns();
         foreach (GameObject clone in clones)
         {
             if (clone != null)
@@ -1763,24 +1768,14 @@ public class PlayerController : MonoBehaviour
                 currentPosition.x += trs.x;
                 currentPosition.y += trs.y;
                 currentPosition.z += trs.z;
-                // clone.transform.position = currentPosition;
-                foreach (GameObject block in blocks)
+                if (TryLandedHit(
+                        Mathf.RoundToInt(currentPosition.x),
+                        Mathf.RoundToInt(currentPosition.z),
+                        currentPosition.y,
+                        out _))
                 {
-                    if (clones.Contains(block))
-                    {
-                        continue;
-                    }
-                    Vector3 blockPosition = block.transform.position;
-                    if (blockPosition.x == currentPosition.x && blockPosition.z == currentPosition.z && currentPosition.y - blockPosition.y < 1 && currentPosition.y - blockPosition.y > -1)
-                    {
-                        FlashRed();
-                        return false;
-                    }
-                    // if(block.GetInstanceID()!=clone.GetInstanceID()){
-
-                    // }
-                    // // 对每个方块执行操作
-                    // block.SetActive(false); // 示例：禁用所有方块
+                    FlashRed();
+                    return false;
                 }
             }
         }
@@ -1960,107 +1955,131 @@ public class PlayerController : MonoBehaviour
     }
 
     (bool, float) checkBoom() {
-        // Debug.Log(23333322222);
-        //  Debug.Log(clonesType);
-        if(clonesType==2){
-            if (randomArray != null)
+        if (randomArray == null)
+            return (false, 0);
+        RebuildLandedColumns();
+        return CheckBoomAgainstLanded();
+    }
+
+    (bool, float) CheckBoomAgainstLanded()
+    {
+        if (randomArray == null || clones == null)
+            return (false, 0);
+        bool extraPanel = clonesType == 2;
+        for (var i = 0; i < clones.Count; i++)
+        {
+            if (clones[i] == null) continue;
+            Vector3 currentPosition = clones[i].transform.position;
+            if (currentPosition.y <= 0f)
             {
-                for (var i = 0; i < clones.Count; i++)
-                {
-                    Vector3 currentPosition = clones[i].transform.position;
-                    // 软下落步进 1 时，y 会到 -1；用 <= 0 才能及时落地
-                    if (currentPosition.y <= 0f)
-                    {
-                        SnapFallingPieceToGround();
-                        changePanelHeight();
-                        HideTsCube();
-                        DoShake();
-                        return (true, 0); // 返回元组;
-                    }
-
-                    foreach (GameObject block in blocks)
-                    {
-                        if (clones.Contains(block))
-                        {
-                            continue;
-                        }
-                        Vector3 blockPosition = block.transform.position;
-                        if (
-                            Mathf.RoundToInt(blockPosition.x) == Mathf.RoundToInt(currentPosition.x)&& 
-                            Mathf.RoundToInt(blockPosition.z) ==Mathf.RoundToInt(currentPosition.z)  && 
-                            currentPosition.y - blockPosition.y < 1 && currentPosition.y - blockPosition.y > -1
-                        )
-                        {
-                            float temp = Mathf.Max(0f, blockPosition.y + 1f);
-                            foreach (GameObject clone in clones)
-                            {
-                                Vector3 tepPosition = clone.transform.position;
-                                var cha = tepPosition.y - currentPosition.y;
-                                clone.transform.position = new Vector3(tepPosition.x, Mathf.Max(0f, temp + cha), tepPosition.z);
-                            }
-                            
-                            changePanelHeight();
-                            HideTsCube();
-                            DoShake();
-                            return (true, temp); // 返回元组;
-                        }
-                        // if(block.GetInstanceID()!=clone.GetInstanceID()){
-
-                        // }
-                        // // 对每个方块执行操作
-                        // block.SetActive(false); // 示例：禁用所有方块
-                    }
-                }
+                SnapFallingPieceToGround();
+                if (extraPanel) changePanelHeight();
+                HideTsCube();
+                DoShake();
+                return (true, 0);
             }
-            return (false,0);
-        }else{
-            if (randomArray != null)
+            if (!TryLandedHit(
+                    Mathf.RoundToInt(currentPosition.x),
+                    Mathf.RoundToInt(currentPosition.z),
+                    currentPosition.y,
+                    out float hitY))
+                continue;
+            float temp = Mathf.Max(0f, hitY + 1f);
+            for (int c = 0; c < clones.Count; c++)
             {
-                for (var i = 0; i < clones.Count; i++)
-                {
-                    Vector3 currentPosition = clones[i].transform.position;
-                    if (currentPosition.y <= 0f)
-                    {
-                        SnapFallingPieceToGround();
-                        HideTsCube();
-                        DoShake();
-                        return (true, 0); // 返回元组;
-                    }
-
-                    foreach (GameObject block in blocks)
-                    {
-                        if (clones.Contains(block))
-                        {
-                            continue;
-                        }
-                        Vector3 blockPosition = block.transform.position;
-                        if (
-                            Mathf.RoundToInt(blockPosition.x) == Mathf.RoundToInt(currentPosition.x) && 
-                            Mathf.RoundToInt(blockPosition.z)  == Mathf.RoundToInt(currentPosition.z) && 
-                            currentPosition.y - blockPosition.y < 1 && currentPosition.y - blockPosition.y > -1)
-                        {
-                            float temp = Mathf.Max(0f, blockPosition.y + 1f);
-                            foreach (GameObject clone in clones)
-                            {
-                                Vector3 tepPosition = clone.transform.position;
-                                var cha = tepPosition.y - currentPosition.y;
-                                clone.transform.position = new Vector3(tepPosition.x, Mathf.Max(0f, temp + cha), tepPosition.z);
-                            }
-                            
-                            HideTsCube();
-                            DoShake();
-                            return (true, temp); // 返回元组;
-                        }
-                        // if(block.GetInstanceID()!=clone.GetInstanceID()){
-
-                        // }
-                        // // 对每个方块执行操作
-                        // block.SetActive(false); // 示例：禁用所有方块
-                    }
-                }
+                GameObject clone = clones[c];
+                if (clone == null) continue;
+                Vector3 tepPosition = clone.transform.position;
+                var cha = tepPosition.y - currentPosition.y;
+                clone.transform.position = new Vector3(tepPosition.x, Mathf.Max(0f, temp + cha), tepPosition.z);
             }
-            return (false,0);
+            if (extraPanel) changePanelHeight();
+            HideTsCube();
+            DoShake();
+            return (true, temp);
         }
+        return (false, 0);
+    }
+
+    static long ColKey(int x, int z)
+    {
+        return ((long)(x + 1024) << 20) | (uint)(z + 1024);
+    }
+
+    void RebuildLandedColumns()
+    {
+        SyncCloneSet();
+        foreach (var kv in landedColYs)
+            kv.Value.Clear();
+        if (blocks == null) return;
+        for (int i = 0; i < blocks.Count; i++)
+        {
+            GameObject b = blocks[i];
+            if (b == null || cloneSet.Contains(b)) continue;
+            Vector3 p = b.transform.position;
+            long k = ColKey(Mathf.RoundToInt(p.x), Mathf.RoundToInt(p.z));
+            if (!landedColYs.TryGetValue(k, out List<float> ys))
+            {
+                ys = new List<float>(8);
+                landedColYs[k] = ys;
+            }
+            ys.Add(p.y);
+        }
+    }
+
+    void SyncCloneSet()
+    {
+        cloneSet.Clear();
+        if (clones == null) return;
+        for (int i = 0; i < clones.Count; i++)
+        {
+            GameObject c = clones[i];
+            if (c != null) cloneSet.Add(c);
+        }
+    }
+
+    bool TryLandedHit(int x, int z, float y, out float hitY)
+    {
+        hitY = 0f;
+        if (!landedColYs.TryGetValue(ColKey(x, z), out List<float> ys))
+            return false;
+        for (int i = 0; i < ys.Count; i++)
+        {
+            float dy = y - ys[i];
+            if (dy < 1f && dy > -1f)
+            {
+                hitY = ys[i];
+                return true;
+            }
+        }
+        return false;
+    }
+
+    bool HasLandedAtY(int x, int z, float approxY)
+    {
+        if (!landedColYs.TryGetValue(ColKey(x, z), out List<float> ys))
+            return false;
+        float target = Mathf.Round(approxY);
+        for (int i = 0; i < ys.Count; i++)
+        {
+            if (Mathf.Round(ys[i]) == target)
+                return true;
+        }
+        return false;
+    }
+
+    float SupportYInColumn(int x, int z, float belowY)
+    {
+        float height = -1f;
+        if (!landedColYs.TryGetValue(ColKey(x, z), out List<float> ys))
+            return height;
+        for (int i = 0; i < ys.Count; i++)
+        {
+            float by = ys[i];
+            if (by < belowY - 0.001f && by > height)
+                height = by;
+        }
+        return height;
     }
     // public void FlashRed(GameObject block)
     // {
@@ -2406,6 +2425,7 @@ public class PlayerController : MonoBehaviour
     void FinishDoubleDropThenLand(float distance)
     {
         DoubleDropFace.ClearFromBlocks(clones);
+        DoubleDropFace.ClearFromBlocks(blocks);
         DoubleDropFace.Disarm();
         cubeDownEnd(distance);
     }
@@ -2477,6 +2497,7 @@ public class PlayerController : MonoBehaviour
         List<GameObject> victims = CollectRangeBlastVictims(cellDist, dist, blasted, blastedCells);
         if (victims.Count > 0)
         {
+            HouseSupplyPad.PlayClearPopVisual(victims);
             BlockExplosion fx = EnsureExplosionController();
             for (int i = 0; i < victims.Count; i++)
             {
@@ -2489,6 +2510,8 @@ public class PlayerController : MonoBehaviour
                 blasted.Add(b);
                 blastedCells.Add((cx, cy, cz));
                 cleared.Add(new Vector3(cx, cy, cz));
+                if (HouseSupplyPad.IsHouseClearBlock(b) || HouseSupplyPad.IsStamped(b))
+                    continue;
                 if (fx != null)
                     fx.ExplodeAtPosition(
                         p,
@@ -2507,7 +2530,7 @@ public class PlayerController : MonoBehaviour
                 if (b == null) continue;
                 while (blocks.Remove(b)) { }
                 clones.Remove(b);
-                PlayBlockPool.ReturnCube(b);
+                HouseSupplyPad.ReturnClearedBlock(b);
             }
         }
 
@@ -2667,7 +2690,7 @@ public class PlayerController : MonoBehaviour
                 if (b == null) continue;
                 while (blocks.Remove(b)) { }
                 clones.Remove(b);
-                PlayBlockPool.ReturnCube(b);
+                HouseSupplyPad.ReturnClearedBlock(b);
             }
             if (capturedCleared == null || capturedCleared.Count == 0)
                 FinishLanding();
@@ -3084,12 +3107,14 @@ public class PlayerController : MonoBehaviour
             cleared.Add(new Vector3(startCell.x, startCell.y, startCell.z));
         while (blocks.Remove(b)) { }
         clones.Remove(b);
-        PlayBlockPool.ReturnCube(b);
+        HouseSupplyPad.ReturnClearedBlock(b);
     }
 
     static void StampMergeNumber(GameObject core, int total)
     {
         if (core == null || total <= 0) return;
+        if (HouseSupplyPad.IsStamped(core) || HouseSupplyPad.MatchesPad(core.transform.position))
+            return;
         BlockMergeFace.ClearFromBlock(core);
         RangeMergeFace.ClearFromBlock(core);
         BlockFaceDigit.ApplyDigit(core, total, Color.white, 0.9f);
@@ -3641,6 +3666,9 @@ public class PlayerController : MonoBehaviour
     }
     void FinishLanding()
     {
+        DoubleDropFace.ClearFromBlocks(clones);
+        DoubleDropFace.ClearFromBlocks(blocks);
+        DoubleDropFace.Disarm();
         clones.Clear();
         DOTween.Kill("LandingFallback");
         completedCount = 0;
@@ -4112,7 +4140,7 @@ public class PlayerController : MonoBehaviour
                     if (b == null) continue;
                     blocks.Remove(b);
                     clones.Remove(b);
-                    PlayBlockPool.ReturnCube(b);
+                    HouseSupplyPad.ReturnClearedBlock(b);
                 }  
                 DOVirtual.DelayedCall(0.1f, () =>
                 {
@@ -4281,10 +4309,11 @@ public class PlayerController : MonoBehaviour
         var fxData = new List<(Vector3 pos, Color color)>(desList.Count);
         foreach (GameObject b in desList)
         {
-            if (b == null) continue;
+            if (b == null || HouseSupplyPad.IsHouseClearBlock(b)) continue;
             fxData.Add((b.transform.position, ResolveClearBoomColor(b)));
         }
         GoldCoinBurstFx.PlayFromBlocks(desList);
+        HouseSupplyPad.PlayClearPopVisual(desList);
 
         Color clearColor = Color.white;
         if (shouldThemeRecolor)
@@ -4323,12 +4352,15 @@ public class PlayerController : MonoBehaviour
                 : (fxData.Count > 0 ? fxData[0].color : Color.white);
             if (shouldThemeRecolor)
                 particleColor = GameUtils.ApplyMultiClearParticleBoost(particleColor);
-            CubeParticleBurstFx.BurstBlocksGameplay(desList, particleColor);
+            CubeParticleBurstFx.BurstBlocksGameplay(NonHouseClearBlocks(desList), particleColor);
         }
         else
         {
             foreach (GameObject c in desList)
+            {
+                if (c == null || HouseSupplyPad.IsHouseClearBlock(c)) continue;
                 GameUtils.ShowBoomVisual(c.transform);
+            }
 
             BlockExplosion fx = EnsureExplosionController();
             foreach (var item in fxData)
@@ -4347,6 +4379,19 @@ public class PlayerController : MonoBehaviour
                 AtmosphereProxy.SetTheme(c);
             }
         }
+    }
+
+    static List<GameObject> NonHouseClearBlocks(List<GameObject> blocks)
+    {
+        var list = new List<GameObject>();
+        if (blocks == null) return list;
+        for (int i = 0; i < blocks.Count; i++)
+        {
+            GameObject b = blocks[i];
+            if (b == null || HouseSupplyPad.IsHouseClearBlock(b)) continue;
+            list.Add(b);
+        }
+        return list;
     }
 
     /// <summary>消除爆炸取色：优先方块当前外观色；读到近白时退回玩法色 / Cube 记录色。</summary>
@@ -4393,7 +4438,7 @@ public class PlayerController : MonoBehaviour
             EndlessSpecialBlocks.Unregister(b);
             blocks.Remove(b);
             clones.Remove(b);
-            PlayBlockPool.ReturnCube(b);
+            HouseSupplyPad.ReturnClearedBlock(b);
         }
         LevelClearPass.FlushPendingVictory();
         Chapter3TimedClearMode.FlushPendingVictory();
@@ -4519,42 +4564,23 @@ public class PlayerController : MonoBehaviour
         return result;
     }
     void hideOrShow(){
-        GameObject targetObject = GameObject.FindWithTag("cMain");
-        Transform cubeTransform = targetObject.transform.Find("c1");
-        Quaternion originalRot = cubeTransform.transform.rotation;
-        if(originalRot.eulerAngles.x>50){
-            foreach(GameObject c in clonesFront){
-                c.SetActive(false);
-            }      
-        }else{
-            foreach(GameObject c in clonesFront){
-                c.SetActive(true);
-            }   
+        CacheViewNodes();
+        if (viewPitchTransform == null || clonesFront == null)
+            return;
+        Quaternion originalRot = viewPitchTransform.rotation;
+        bool hide = originalRot.eulerAngles.x > 50;
+        for (int i = 0; i < clonesFront.Count; i++)
+        {
+            if (clonesFront[i] != null)
+                clonesFront[i].SetActive(!hide);
         }
-        
     }
     /// <summary>
     /// 同列支撑高度：已落块最高点；无块为 -1（与 setOneTup 一致，落点 = support + 1）。
     /// </summary>
     float GetColumnSupportY(float x, float z, float belowThisY)
     {
-        float height = -1f;
-        if (blocks == null)
-            return height;
-
-        float rx = Mathf.Round(x);
-        float rz = Mathf.Round(z);
-        foreach (GameObject block in blocks)
-        {
-            if (block == null || (clones != null && clones.Contains(block)))
-                continue;
-            Vector3 bp = block.transform.position;
-            if (Mathf.Round(bp.x) != rx || Mathf.Round(bp.z) != rz)
-                continue;
-            if (bp.y < belowThisY - 0.001f && bp.y > height)
-                height = bp.y;
-        }
-        return height;
+        return SupportYInColumn(Mathf.RoundToInt(x), Mathf.RoundToInt(z), belowThisY);
     }
 
     /// <summary>
@@ -4566,6 +4592,7 @@ public class PlayerController : MonoBehaviour
         if (clones == null || clones.Count == 0)
             return 0f;
 
+        RebuildLandedColumns();
         float minDrop = float.MaxValue;
         bool any = false;
         foreach (GameObject clone in clones)
@@ -4636,6 +4663,7 @@ public class PlayerController : MonoBehaviour
             tsCubes[i].SetActive(false);
     }
     void changePanelHeight(){
+        SyncCloneSet();
         var settledBlocks = blocks.Where(IsSettledBlock).ToList();
         if (settledBlocks.Count == 0)
         {
@@ -4668,31 +4696,14 @@ public class PlayerController : MonoBehaviour
     private float setOneTup(){
         List<float> ylist = new List<float>();
         List<float> heilist = new List<float>();
+        RebuildLandedColumns();
         for (var i = 0; i < clones.Count; i++)
         {
             Vector3 currentPosition = clones[i].transform.position;
-           
-            float height = -1f;
-            foreach (GameObject block in blocks)
-            {
-                if (clones.Contains(block))
-                {
-                    continue;
-                }
-                Vector3 blockPosition = block.transform.position;
-                if (blockPosition.x == currentPosition.x && blockPosition.z == currentPosition.z && blockPosition.y < currentPosition.y)
-                {
-                    if(height < blockPosition.y){
-                        height = blockPosition.y;
-                    }
-                    
-                }
-                // if(block.GetInstanceID()!=clone.GetInstanceID()){
-
-                // }
-                // // 对每个方块执行操作
-                // block.SetActive(false); // 示例：禁用所有方块
-            }
+            float height = SupportYInColumn(
+                Mathf.RoundToInt(currentPosition.x),
+                Mathf.RoundToInt(currentPosition.z),
+                currentPosition.y);
             float value = currentPosition.y - height;
             ylist.Add(value);
             heilist.Add(height);
@@ -4822,6 +4833,7 @@ public class PlayerController : MonoBehaviour
         float remaining = FastDropFixedSpeed;
         // checkBoom 只认约 1 格内接触；单帧掉太多会穿堆叠/漏落地
         const float MaxSubStep = 0.35f;
+        RebuildLandedColumns();
         while (remaining > 0.0001f && StatusContant.GAMESTATUS == 1)
         {
             float step = Mathf.Min(MaxSubStep, remaining);
@@ -4834,7 +4846,7 @@ public class PlayerController : MonoBehaviour
                 clones[i].transform.position = currentPosition;
             }
 
-            (bool isBoom, float distance) = checkBoom();
+            (bool isBoom, float distance) = CheckBoomAgainstLanded();
             if (!isBoom)
                 continue;
 
@@ -5235,14 +5247,16 @@ public class PlayerController : MonoBehaviour
         if (Input.GetKey(GameUtils.GetKeyForAction("roteleft")) && InputStatus.GetKey("roteleft"))
         {
             if(eventFlag){
+                CacheViewNodes();
+                if (viewRootTransform == null)
+                    return;
                 eventFlag = false;
-                GameObject targetObject = GameObject.FindWithTag("cMain");
-                Quaternion originalRot = targetObject.transform.rotation;
+                Quaternion originalRot = viewRootTransform.rotation;
                 Quaternion targetRotation = originalRot * Quaternion.Euler(0, 90, 0);
-                targetObject.transform.DORotateQuaternion(targetRotation, 0.2f)  // 旋转到目标角度，动画时间为0.3秒
+                viewRootTransform.DORotateQuaternion(targetRotation, 0.2f)
                     .OnComplete(() => 
                     {
-                        eventFlag = true;  // 动画完成后，允许再次触发
+                        eventFlag = true;
                         setAngles();
                     });
             }
@@ -5250,14 +5264,16 @@ public class PlayerController : MonoBehaviour
         else if (Input.GetKey(GameUtils.GetKeyForAction("roteright")) && InputStatus.GetKey("roteright"))
         {
             if(eventFlag){
+                CacheViewNodes();
+                if (viewRootTransform == null)
+                    return;
                 eventFlag = false;
-                GameObject targetObject = GameObject.FindWithTag("cMain");
-                Quaternion originalRot = targetObject.transform.rotation;
+                Quaternion originalRot = viewRootTransform.rotation;
                 Quaternion targetRotation = originalRot * Quaternion.Euler(0, -90, 0);
-                targetObject.transform.DORotateQuaternion(targetRotation, 0.2f)  // 旋转到目标角度，动画时间为0.3秒
+                viewRootTransform.DORotateQuaternion(targetRotation, 0.2f)
                     .OnComplete(() => 
                     {
-                        eventFlag = true;  // 动画完成后，允许再次触发
+                        eventFlag = true;
                         setAngles();
                     });
             }
@@ -5265,9 +5281,11 @@ public class PlayerController : MonoBehaviour
         if (Input.GetKey(GameUtils.GetKeyForAction("lookdown")) && InputStatus.GetKey("lookdown"))
         {
             if(eventFlag){
+                CacheViewNodes();
+                Transform cubeTransform = viewPitchTransform;
+                if (cubeTransform == null)
+                    return;
                 eventFlag = false;
-                GameObject targetObject = GameObject.FindWithTag("cMain");
-                Transform cubeTransform = targetObject.transform.Find("c1");
                 const float pitchStep = 20f;
                 const float maxPitch = 80f;
                 float currentX = cubeTransform.eulerAngles.x;
@@ -5276,7 +5294,7 @@ public class PlayerController : MonoBehaviour
                     Vector3 targetEuler = cubeTransform.eulerAngles;
                     targetEuler.x = targetX;
                     Quaternion targetRotation = Quaternion.Euler(targetEuler);
-                    cubeTransform.transform.DORotateQuaternion(targetRotation, 0.1f)
+                    cubeTransform.DORotateQuaternion(targetRotation, 0.1f)
                     .OnComplete(() => 
                     {
                         eventFlag = true;
@@ -5290,9 +5308,11 @@ public class PlayerController : MonoBehaviour
         if (Input.GetKey(GameUtils.GetKeyForAction("lookup")) && InputStatus.GetKey("lookup"))
         {
             if(eventFlag){
+                CacheViewNodes();
+                Transform cubeTransform = viewPitchTransform;
+                if (cubeTransform == null)
+                    return;
                 eventFlag = false;
-                GameObject targetObject = GameObject.FindWithTag("cMain");
-                Transform cubeTransform = targetObject.transform.Find("c1");
                 const float pitchStep = 20f;
                 const float minPitch = 0f;
                 float currentX = cubeTransform.eulerAngles.x;
@@ -5301,7 +5321,7 @@ public class PlayerController : MonoBehaviour
                     Vector3 targetEuler = cubeTransform.eulerAngles;
                     targetEuler.x = targetX;
                     Quaternion targetRotation = Quaternion.Euler(targetEuler);
-                    cubeTransform.transform.DORotateQuaternion(targetRotation, 0.1f)
+                    cubeTransform.DORotateQuaternion(targetRotation, 0.1f)
                     .OnComplete(() => 
                     {
                         eventFlag = true;

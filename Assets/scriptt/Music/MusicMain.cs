@@ -395,29 +395,28 @@ public class MusicMain : MonoBehaviour,MusicInterface
             audioSources[10].Play();
     }
     public void ButtonChioseMusic(){
-        // 悬停 / 键盘选中：noway
         ButtonHoverMusic();
     }
 
-    /// <summary>鼠标移入或键盘选中按钮（noway）。</summary>
+    /// <summary>鼠标移入或键盘选中按钮（软确认选中）。</summary>
     public void ButtonHoverMusic()
     {
         EnsureUiMenuClips();
         if (uiHoverClip != null)
-            PlaySfx(uiHoverClip, 0.95f);
+            PlaySfx(uiHoverClip, 0.86f);
         else
         {
             MitBitSfxRuntime.EnsureLoaded();
-            PlaySfx(MitBitSfxRuntime.Ui != null ? MitBitSfxRuntime.Ui : MitBitSfxRuntime.Move, 0.85f);
+            PlaySfx(MitBitSfxRuntime.Ui != null ? MitBitSfxRuntime.Ui : MitBitSfxRuntime.Move, 0.82f);
         }
     }
 
-    /// <summary>鼠标/键盘确认点击按钮（downMAIN）。</summary>
+    /// <summary>鼠标/键盘确认点击按钮（软确认点击）。</summary>
     public void ButtonClickMusic()
     {
         EnsureUiMenuClips();
         if (uiClickClip != null)
-            PlaySfx(uiClickClip, 0.95f);
+            PlaySfx(uiClickClip, 0.9f);
     }
 
     /// <summary>暂停（AudioListener.pause）时仍可播的菜单悬停音。</summary>
@@ -430,7 +429,7 @@ public class MusicMain : MonoBehaviour,MusicInterface
             MitBitSfxRuntime.EnsureLoaded();
             clip = MitBitSfxRuntime.Ui != null ? MitBitSfxRuntime.Ui : MitBitSfxRuntime.Move;
         }
-        PlayVictoryUiSfx(clip, 0.9f);
+        PlayVictoryUiSfx(clip, 0.86f);
     }
 
     /// <summary>暂停时仍可播的菜单点击音。</summary>
@@ -438,7 +437,7 @@ public class MusicMain : MonoBehaviour,MusicInterface
     {
         EnsureUiMenuClips();
         if (uiClickClip != null)
-            PlayVictoryUiSfx(uiClickClip, 0.95f);
+            PlayVictoryUiSfx(uiClickClip, 0.9f);
     }
 
     AudioClip uiHoverClip;
@@ -449,10 +448,9 @@ public class MusicMain : MonoBehaviour,MusicInterface
 
     void EnsureUiMenuClips()
     {
-        if (uiHoverClip == null)
-            uiHoverClip = Resources.Load<AudioClip>("Sfx/ui/noway");
-        if (uiClickClip == null)
-            uiClickClip = Resources.Load<AudioClip>("Sfx/ui/downMAIN");
+        MitBitSfxRuntime.EnsureLoaded();
+        uiHoverClip = MitBitSfxRuntime.Ui;
+        uiClickClip = MitBitSfxRuntime.UiClick;
     }
     public void ShakeMusic(){
         MitBitSfxRuntime.EnsureLoaded();

@@ -1,0 +1,160 @@
+using DG.Tweening;
+using TMPro;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
+
+/// <summary>
+/// 弹窗按钮：键盘选中 / 鼠标划过都有放大、变亮，并播选中音。
+/// </summary>
+public class DialogButtonVisual : MonoBehaviour,
+    ISelectHandler, IDeselectHandler, IPointerEnterHandler, IPointerExitHandler
+{
+    Image bg;
+    Text label;
+    TextMeshProUGUI tmp;
+    Outline outline;
+    Color fillOff;
+    Color fillOn;
+    Color inkOff;
+    Color inkOn;
+    Color lineOff;
+    Color lineOn;
+    Vector3 baseScale = Vector3.one;
+    bool hovering;
+    bool selected;
+
+    public static DialogButtonVisual BindPrimary(Button btn, Image bg, Text label, Color fill, Color ink)
+    {
+        Color fillOn = Color.Lerp(fill, Color.white, 0.22f);
+        return Bind(btn, bg, label, null, fill, fillOn, ink, ink, null, default, default);
+    }
+
+    public static DialogButtonVisual BindPrimary(Button btn, Image bg, TextMeshProUGUI tmp, Color fill, Color ink)
+    {
+        Color fillOn = Color.Lerp(fill, Color.white, 0.22f);
+        return Bind(btn, bg, null, tmp, fill, fillOn, ink, ink, null, default, default);
+    }
+
+    public static DialogButtonVisual BindGhost(Button btn, Image bg, Text label, Color fill, Color ink, Outline outline)
+    {
+        return BindGhost(btn, bg, label, null, fill, ink, outline);
+    }
+
+    public static DialogButtonVisual BindGhost(Button btn, Image bg, TextMeshProUGUI tmp, Color fill, Color ink, Outline outline)
+    {
+        return BindGhost(btn, bg, null, tmp, fill, ink, outline);
+    }
+
+    static DialogButtonVisual BindGhost(
+        Button btn, Image bg, Text label, TextMeshProUGUI tmp, Color fill, Color ink, Outline outline)
+    {
+        Color fillOn = new Color(
+            Mathf.Min(1f, fill.r + 0.08f),
+            Mathf.Min(1f, fill.g + 0.1f),
+            Mathf.Min(1f, fill.b + 0.14f),
+            Mathf.Max(fill.a, 0.94f));
+        Color lineOff = outline != null ? outline.effectColor : new Color(1f, 1f, 1f, 0.22f);
+        Color lineOn = new Color(1f, 0.902f, 0.29f, 0.95f);
+        return Bind(btn, bg, label, tmp, fill, fillOn, ink, Color.white, outline, lineOff, lineOn);
+    }
+
+    public static DialogButtonVisual Bind(
+        Button btn,
+        Image bg,
+        Text label,
+        Color fillOff,
+        Color fillOn,
+        Color inkOff,
+        Color inkOn,
+        Outline outline,
+        Color lineOff,
+        Color lineOn)
+    {
+        return Bind(btn, bg, label, null, fillOff, fillOn, inkOff, inkOn, outline, lineOff, lineOn);
+    }
+
+    static DialogButtonVisual Bind(
+        Button btn,
+        Image bg,
+        Text label,
+        TextMeshProUGUI tmp,
+        Color fillOff,
+        Color fillOn,
+        Color inkOff,
+        Color inkOn,
+        Outline outline,
+        Color lineOff,
+        Color lineOn)
+    {
+        if (btn == null) return null;
+        var vis = btn.GetComponent<DialogButtonVisual>();
+        if (vis == null)
+            vis = btn.gameObject.AddComponent<DialogButtonVisual>();
+        vis.bg = bg;
+        vis.label = label;
+        vis.tmp = tmp;
+        vis.outline = outline;
+        vis.fillOff = fillOff;
+        vis.fillOn = fillOn;
+        vis.inkOff = inkOff;
+        vis.inkOn = inkOn;
+        vis.lineOff = lineOff;
+        vis.lineOn = lineOn;
+        vis.baseScale = vis.transform.localScale;
+        if (vis.baseScale.sqrMagnitude < 0.01f)
+            vis.baseScale = Vector3.one;
+        btn.transition = Selectable.Transition.None;
+        vis.Apply();
+        return vis;
+    }
+
+    public void OnSelect(BaseEventData eventData)
+    {
+        selected = true;
+        Apply();
+    }
+
+    public void OnDeselect(BaseEventData eventData)
+    {
+        selected = false;
+        Apply();
+    }
+
+    public void OnPointerEnter(PointerEventData eventData)
+    {
+        if (!hovering)
+            UiButtonClickSfx.PlayHover();
+        hovering = true;
+        Apply();
+        if (EventSystem.current != null)
+            EventSystem.current.SetSelectedGameObject(gameObject);
+    }
+
+    public void OnPointerExit(PointerEventData eventData)
+    {
+        hovering = false;
+        Apply();
+    }
+
+    void Apply()
+    {
+        bool on = hovering || selected;
+        if (bg != null)
+            bg.color = on ? fillOn : fillOff;
+        if (label != null)
+            label.color = on ? inkOn : inkOff;
+        if (tmp != null)
+        {
+            tmp.color = on ? inkOn : inkOff;
+            tmp.faceColor = Color.white;
+        }
+        if (outline != null)
+        {
+            outline.effectColor = on ? lineOn : lineOff;
+            outline.effectDistance = on ? new Vector2(2f, -2f) : new Vector2(1.1f, -1.1f);
+        }
+        transform.DOKill();
+        transform.DOScale(on ? baseScale * 1.05f : baseScale, 0.1f).SetEase(Ease.OutQuad).SetUpdate(true);
+    }
+}

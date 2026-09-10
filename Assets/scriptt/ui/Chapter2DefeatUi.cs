@@ -81,8 +81,7 @@ public class Chapter2DefeatUi : MonoBehaviour
         open = true;
         canvas.gameObject.SetActive(true);
         UnityEngine.Cursor.visible = true;
-        if (EventSystem.current != null)
-            EventSystem.current.SetSelectedGameObject(null);
+        ButtonTabNavigator.Bind(retryBtn, mapBtn);
         if (cardRt != null)
         {
             cardRt.DOKill();
@@ -100,6 +99,7 @@ public class Chapter2DefeatUi : MonoBehaviour
     void HideInternal()
     {
         open = false;
+        ButtonTabNavigator.Clear();
         if (cardRt != null)
             cardRt.DOKill();
         if (group != null)
@@ -312,9 +312,10 @@ public class Chapter2DefeatUi : MonoBehaviour
         var btn = go.GetComponent<Button>();
         btn.targetGraphic = img;
         btn.transition = Selectable.Transition.None;
+        Outline ol = null;
         if (!primary)
         {
-            var ol = go.AddComponent<Outline>();
+            ol = go.AddComponent<Outline>();
             ol.effectColor = GhostLine;
             ol.effectDistance = new Vector2(1.1f, -1.1f);
         }
@@ -322,6 +323,10 @@ public class Chapter2DefeatUi : MonoBehaviour
         Stretch(label.rectTransform);
         label.fontStyle = FontStyle.Bold;
         label.raycastTarget = false;
+        if (primary)
+            DialogButtonVisual.BindPrimary(btn, img, label, fill, ink);
+        else
+            DialogButtonVisual.BindGhost(btn, img, label, fill, ink, ol);
         return btn;
     }
 

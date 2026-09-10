@@ -111,12 +111,10 @@ public static class GameUtils
         }
     }
 
-    /// <summary>金币贴面块：消除只飞金币，不计分数。</summary>
+    /// <summary>金币贴面块：消除只飞金币，不计分数。只认标记，不看对象池里藏着的旧节点。</summary>
     public static bool IsGoldClearBlock(GameObject block)
     {
-        if (block == null) return false;
-        if (GoldLaneRound.IsStamped(block)) return true;
-        return block.transform.Find(GoldLaneRound.FaceRootName) != null;
+        return GoldLaneRound.IsStamped(block);
     }
 
     /// <summary>单块可飞向得分栏的分数；金币块为 0。</summary>
@@ -898,44 +896,40 @@ public static class GameUtils
     public static List<GameObject> GetFloatingBlocks(List<GameObject> blocks, float yMin)
     {
         List<GameObject> floatingBlocks = new List<GameObject>();
+        if (blocks == null) return floatingBlocks;
 
-        foreach (GameObject block in blocks)
+        var occupied = new HashSet<long>(blocks.Count * 2);
+        for (int i = 0; i < blocks.Count; i++)
         {
+            GameObject b = blocks[i];
+            if (b == null) continue;
+            Vector3 p = b.transform.position;
+            occupied.Add(CellKey(Mathf.RoundToInt(p.x), Mathf.RoundToInt(p.y), Mathf.RoundToInt(p.z)));
+        }
+
+        for (int i = 0; i < blocks.Count; i++)
+        {
+            GameObject block = blocks[i];
             if (block == null) continue;
-            // 静态不可消块：永不悬空下落
             if (ShouldIgnoreGravity(block)) continue;
 
             Vector3 pos = block.transform.position;
-
-            // 跳过低于 yMin 的方块
             if (pos.y <= yMin)
                 continue;
 
-            bool hasSupport = false;
-
-            foreach (GameObject other in blocks)
-            {
-                if (other == block) continue;
-                Vector3 otherPos = other.transform.position;
-
-                // 判断是否正下方有方块
-                if (Mathf.Approximately(otherPos.x, pos.x) &&
-                    Mathf.Approximately(otherPos.z, pos.z) &&
-                    Mathf.Approximately(otherPos.y, pos.y - 1))
-                {
-                    hasSupport = true;
-                    break;
-                }
-            }
-
-            // 如果没有支撑方块，则是悬空的
-            if (!hasSupport)
-            {
+            int x = Mathf.RoundToInt(pos.x);
+            int y = Mathf.RoundToInt(pos.y);
+            int z = Mathf.RoundToInt(pos.z);
+            if (!occupied.Contains(CellKey(x, y - 1, z)))
                 floatingBlocks.Add(block);
-            }
         }
 
         return floatingBlocks;
+    }
+
+    static long CellKey(int x, int y, int z)
+    {
+        return ((long)(x + 1024) << 40) | ((long)(y + 1024) << 20) | (uint)(z + 1024);
     }
     public static bool isComte(Vector3 clonePosition,List<GameObject> blocks){
         foreach (GameObject block in blocks){
@@ -1387,7 +1381,7 @@ public static class GameUtils
         Renderer[] fromVisual = GetBlockVisualRenderers(blockRoot);
         for (int i = 0; i < fromVisual.Length; i++)
         {
-            if (fromVisual[i] != null)
+            if (fromVisual[i] != null && !IsFaceDecalRenderer(fromVisual[i]))
                 list.Add(fromVisual[i]);
         }
 
@@ -1397,8 +1391,7 @@ public static class GameUtils
             for (int i = 0; i < all.Length; i++)
             {
                 Renderer r = all[i];
-                if (r == null) continue;
-                if (r is ParticleSystemRenderer) continue;
+                if (r == null || r is ParticleSystemRenderer || IsFaceDecalRenderer(r)) continue;
                 list.Add(r);
             }
         }
@@ -1469,7 +1462,7 @@ public static class GameUtils
         for (int i = 0; i < renderers.Count; i++)
         {
             Renderer renderer = renderers[i];
-            if (renderer == null) continue;
+            if (renderer == null || IsFaceDecalRenderer(renderer)) continue;
             renderer.enabled = true;
 
             // 打断 GPU Instancing / sharedMaterial，确保每块独立可见色
@@ -2089,7 +2082,7 @@ public static class GameUtils
 
         foreach (Renderer renderer in GetBlockVisualRenderers(blockRoot))
         {
-            if (renderer == null)
+            if (renderer == null || IsFaceDecalRenderer(renderer))
                 continue;
 
             Material mat = renderer.material;
@@ -2247,11 +2240,13 @@ public static class GameUtils
         DOTween.Kill(ClearPreviewBlinkId);
     }
 
+    static readonly MaterialPropertyBlock s_clearStyleMpb = new MaterialPropertyBlock();
+
     static void WriteClearStyleColors(Renderer[] rs, Color baseCol, Color emis)
     {
         if (rs == null) return;
         baseCol.a = 1f;
-        var mpb = new MaterialPropertyBlock();
+        MaterialPropertyBlock mpb = s_clearStyleMpb;
         for (int i = 0; i < rs.Length; i++)
         {
             Renderer r = rs[i];
@@ -2362,8 +2357,11 @@ public static class GameUtils
         return tex;
     }
 
+    /// <summary>技能/金币面贴显示权重，高于方块本体（sortingOrder 5）。</summary>
+    public const int FaceDecalSortOrder = 88;
+
     /// <summary>技能/金币面贴：Unlit 四方形片贴在方块外侧，避免 SpriteRenderer 在 3D 里看不见。</summary>
-    public static void ApplyBlockFaceDecals(Transform blockRoot, string rootName, Texture tex, float faceSize = 0.92f, float eps = 0.08f)
+    public static void ApplyBlockFaceDecals(Transform blockRoot, string rootName, Texture tex, float faceSize = 0.96f, float eps = 0.016f)
     {
         if (blockRoot == null || tex == null || string.IsNullOrEmpty(rootName))
             return;
@@ -2381,27 +2379,50 @@ public static class GameUtils
     public static void RevealFaceDecals(Transform blockRoot)
     {
         if (blockRoot == null) return;
-        ActivateNamedChild(blockRoot, DoubleDropFace.RootName);
-        ActivateNamedChild(blockRoot, RangeBlastFace.RootName);
-        ActivateNamedChild(blockRoot, BlockMergeFace.RootName);
-        ActivateNamedChild(blockRoot, RangeMergeFace.RootName);
-        ActivateNamedChild(blockRoot, OmniClearFace.RootName);
-        ActivateNamedChild(blockRoot, GlobalCollapseFace.RootName);
-        ActivateNamedChild(blockRoot, GoldLaneRound.FaceRootName);
-        ActivateNamedChild(blockRoot, HouseSupplyPad.FaceRootName);
         Cube cube = blockRoot.GetComponent<Cube>();
-        if (cube != null && cube.faceDigit != -1)
-            ActivateNamedChild(blockRoot, BlockFaceDigit.RootName);
+        bool gold = cube != null && cube.goldCoinStamped;
+        bool house = cube != null && cube.houseStamped;
+        bool digit = cube != null && cube.faceDigit != -1;
+
+        SetDirectChildActive(blockRoot, GoldLaneRound.FaceRootName, gold);
+        SetDirectChildActive(blockRoot, HouseSupplyPad.FaceRootName, house);
+        SetDirectChildActive(blockRoot, DoubleDropFace.RootName, cube != null && cube.doubleDropStamped);
+        SetDirectChildActive(blockRoot, RangeBlastFace.RootName, cube != null && cube.rangeBlastStamped);
+        SetDirectChildActive(blockRoot, BlockMergeFace.RootName, cube != null && cube.blockMergeStamped);
+        SetDirectChildActive(blockRoot, RangeMergeFace.RootName, cube != null && cube.rangeMergeStamped);
+        SetDirectChildActive(blockRoot, OmniClearFace.RootName, cube != null && cube.omniClearStamped);
+        SetDirectChildActive(blockRoot, GlobalCollapseFace.RootName, cube != null && cube.globalCollapseStamped);
+
+        if (digit)
+            SetDirectChildActive(blockRoot, BlockFaceDigit.RootName, true);
         else
             BlockFaceDigit.Clear(blockRoot.gameObject);
     }
 
-    static void ActivateNamedChild(Transform parent, string childName)
+    static void SetDirectChildActive(Transform parent, string childName, bool on)
     {
-        if (parent == null || string.IsNullOrEmpty(childName)) return;
-        Transform t = parent.Find(childName);
+        Transform t = FindDirectChild(parent, childName);
         if (t != null)
-            t.gameObject.SetActive(true);
+            t.gameObject.SetActive(on);
+    }
+
+    public static Transform FindDirectChild(Transform parent, string name)
+    {
+        if (parent == null || string.IsNullOrEmpty(name)) return null;
+        for (int i = 0; i < parent.childCount; i++)
+        {
+            Transform c = parent.GetChild(i);
+            if (c != null && c.name == name)
+                return c;
+        }
+        return null;
+    }
+
+    public static void HideDirectChild(Transform parent, string name)
+    {
+        Transform t = FindDirectChild(parent, name);
+        if (t != null)
+            t.gameObject.SetActive(false);
     }
 
     static bool IsFaceDecalRenderer(Renderer r)
@@ -2423,7 +2444,7 @@ public static class GameUtils
 
     static Transform EnsureFaceDecalRoot(Transform blockRoot, string rootName)
     {
-        Transform root = blockRoot.Find(rootName);
+        Transform root = FindDirectChild(blockRoot, rootName);
         if (root != null)
         {
             root.gameObject.SetActive(true);
@@ -2440,7 +2461,7 @@ public static class GameUtils
 
     static void PlaceFaceDecal(Transform root, string faceName, Material mat, float faceSize, Vector3 localPos, Quaternion localRot)
     {
-        Transform face = root.Find(faceName);
+        Transform face = FindDirectChild(root, faceName);
         MeshFilter mf;
         MeshRenderer mr;
         if (face == null)
@@ -2471,6 +2492,7 @@ public static class GameUtils
         mr.sharedMaterial = mat;
         mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         mr.receiveShadows = false;
+        mr.sortingOrder = FaceDecalSortOrder;
         mr.enabled = true;
     }
 
@@ -2501,13 +2523,31 @@ public static class GameUtils
         return s_faceDecalQuad;
     }
 
+    static Shader s_faceDecalShader;
+    static readonly Dictionary<int, Material> s_faceDecalMats = new Dictionary<int, Material>(16);
+
+    static Shader GetFaceDecalShader()
+    {
+        if (s_faceDecalShader != null) return s_faceDecalShader;
+        s_faceDecalShader = Shader.Find("Custom/UnlitStampAlpha");
+        if (s_faceDecalShader == null) s_faceDecalShader = Shader.Find("Sprites/Default");
+        if (s_faceDecalShader == null) s_faceDecalShader = Shader.Find("Custom/UnlitTextureNoFog");
+        if (s_faceDecalShader == null) s_faceDecalShader = Shader.Find("Universal Render Pipeline/Unlit");
+        if (s_faceDecalShader == null) s_faceDecalShader = Shader.Find("Unlit/Texture");
+        return s_faceDecalShader;
+    }
+
     static Material MakeFaceDecalMat(Texture tex, string name)
     {
-        Shader sh = Shader.Find("Custom/UnlitStampAlpha");
-        if (sh == null) sh = Shader.Find("Sprites/Default");
-        if (sh == null) sh = Shader.Find("Custom/UnlitTextureNoFog");
-        if (sh == null) sh = Shader.Find("Universal Render Pipeline/Unlit");
-        if (sh == null) sh = Shader.Find("Unlit/Texture");
+        int key = (tex != null ? tex.GetInstanceID() : 0);
+        key = key * 397 ^ (name != null ? name.GetHashCode() : 0);
+        if (s_faceDecalMats.TryGetValue(key, out Material cached) && cached != null)
+        {
+            cached.renderQueue = 3100;
+            return cached;
+        }
+
+        Shader sh = GetFaceDecalShader();
         Material mat;
         if (sh != null)
             mat = new Material(sh) { name = name + "Decal" };
@@ -2523,7 +2563,8 @@ public static class GameUtils
             if (mat.HasProperty("_MainTex")) mat.SetTexture("_MainTex", tex);
             mat.mainTexture = tex;
         }
-        mat.renderQueue = 3000;
+        mat.renderQueue = 3100;
+        s_faceDecalMats[key] = mat;
         return mat;
     }
 
@@ -2599,6 +2640,7 @@ public static class GameUtils
         if (attr == null)
             attr = block.AddComponent<Cube>();
         attr.ColorType = colorType;
+        attr.ClearStampFlags();
 
         ShowBlockVisual(block.transform);
 

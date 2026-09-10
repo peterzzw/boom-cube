@@ -21,11 +21,7 @@ public static class DoubleDropFace
     public static void Arm(IList<GameObject> blocks)
     {
         Armed = true;
-        GameUtils.StampWithFlash(blocks, () =>
-        {
-            if (!Armed) return;
-            ApplyToBlocks(blocks);
-        });
+        ApplyToBlocks(blocks);
     }
 
     public static void Disarm()
@@ -46,7 +42,10 @@ public static class DoubleDropFace
         for (int i = 0; i < blocks.Count; i++)
         {
             if (blocks[i] == null) continue;
-            GameUtils.ApplyBlockFaceDecals(blocks[i].transform, RootName, tex);
+            GameUtils.ApplyBlockFaceDecals(blocks[i].transform, RootName, tex, 0.96f, 0.028f);
+            Cube cube = blocks[i].GetComponent<Cube>();
+            if (cube != null)
+                cube.doubleDropStamped = true;
         }
     }
 
@@ -60,9 +59,13 @@ public static class DoubleDropFace
     public static void ClearFromBlock(GameObject block)
     {
         if (block == null) return;
-        Transform root = block.transform.Find(RootName);
+        Cube cube = block.GetComponent<Cube>();
+        if (cube != null)
+            cube.doubleDropStamped = false;
+        DOTween.Kill(block.transform, "ClearStyleFlash");
+        Transform root = GameUtils.FindDirectChild(block.transform, RootName);
         if (root != null)
-            Object.Destroy(root.gameObject);
+            root.gameObject.SetActive(false);
     }
 
     static void ApplyToBlock(GameObject block, Sprite sprite)
@@ -79,7 +82,7 @@ public static class DoubleDropFace
 
     static Transform EnsureRoot(Transform blockRoot)
     {
-        Transform root = blockRoot.Find(RootName);
+        Transform root = GameUtils.FindDirectChild(blockRoot, RootName);
         if (root != null)
         {
             root.gameObject.SetActive(true);
@@ -96,7 +99,7 @@ public static class DoubleDropFace
 
     static void PlaceFace(Transform root, string faceName, Sprite sprite, Vector3 localPos, Quaternion localRot)
     {
-        Transform face = root.Find(faceName);
+        Transform face = GameUtils.FindDirectChild(root, faceName);
         SpriteRenderer sr;
         if (face == null)
         {
@@ -122,7 +125,7 @@ public static class DoubleDropFace
         face.localScale = new Vector3(s, s, s);
         sr.sprite = sprite;
         sr.color = Color.white;
-        sr.sortingOrder = 88;
+        sr.sortingOrder = GameUtils.FaceDecalSortOrder;
         sr.shadowCastingMode = ShadowCastingMode.Off;
         sr.receiveShadows = false;
     }

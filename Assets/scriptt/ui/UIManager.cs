@@ -307,6 +307,175 @@ public class UIManager : MonoBehaviour
         LevelScorePanel.EnsureVisible();
     }
 
+    void BindShownPanelKeyboard(string key, Transform panel)
+    {
+        if (key == "main" || key == "level" || key == "ready")
+        {
+            ButtonTabNavigator.Clear();
+            return;
+        }
+
+        if (key == "victory")
+        {
+            VictoryPanelStyle.BindKeyboardNav(panel);
+            return;
+        }
+
+        if (key == "defeat")
+        {
+            BindDefeatKeyboardNav(panel);
+            return;
+        }
+
+        ButtonTabNavigator.Bind(CollectVisibleButtons(panel));
+    }
+
+    void BindDefeatKeyboardNav(Transform panel)
+    {
+        if (panel == null)
+        {
+            ButtonTabNavigator.Clear();
+            return;
+        }
+
+        UnityEngine.UI.Button retry = null;
+        UnityEngine.UI.Button home = null;
+        UnityEngine.UI.Button next = null;
+        var extras = new List<UnityEngine.UI.Button>();
+        UnityEngine.UI.Button[] all = panel.GetComponentsInChildren<UnityEngine.UI.Button>(true);
+        for (int i = 0; i < all.Length; i++)
+        {
+            UnityEngine.UI.Button btn = all[i];
+            if (btn == null || !btn.interactable || !btn.gameObject.activeInHierarchy)
+                continue;
+            if (IsDefeatRetryButton(btn))
+                retry = btn;
+            else if (IsVictoryNextLevelButton(btn))
+                next = btn;
+            else if (IsDefeatHomeButton(btn))
+                home = btn;
+            else
+                extras.Add(btn);
+        }
+        if (home == null && extras.Count > 0)
+        {
+            home = extras[0];
+            extras.RemoveAt(0);
+        }
+
+        var ordered = new List<UnityEngine.UI.Button>();
+        void Add(UnityEngine.UI.Button btn)
+        {
+            if (btn != null && !ordered.Contains(btn))
+                ordered.Add(btn);
+        }
+        Add(retry);
+        Add(home);
+        Add(next);
+        for (int i = 0; i < extras.Count; i++)
+            Add(extras[i]);
+
+        for (int i = 0; i < ordered.Count; i++)
+            AttachDefeatButtonVisual(ordered[i], ordered[i] == retry);
+        ButtonTabNavigator.Bind(ordered);
+    }
+
+    static void AttachDefeatButtonVisual(UnityEngine.UI.Button btn, bool primary)
+    {
+        if (btn == null) return;
+        var img = btn.GetComponent<UnityEngine.UI.Image>();
+        if (img == null) return;
+        var startBu = btn.GetComponent<StartBu>();
+        if (startBu != null)
+            Object.Destroy(startBu);
+        var label = btn.GetComponentInChildren<Text>(true);
+        var tmp = btn.GetComponentInChildren<TMPro.TextMeshProUGUI>(true);
+        var ol = btn.GetComponent<Outline>();
+        if (label != null)
+        {
+            Color fill = img.color;
+            Color ink = label.color;
+            if (primary)
+                DialogButtonVisual.BindPrimary(btn, img, label, fill, ink);
+            else
+                DialogButtonVisual.BindGhost(btn, img, label, fill, ink, ol);
+            return;
+        }
+        if (tmp != null)
+        {
+            Color fill = img.color;
+            Color ink = tmp.color;
+            if (primary)
+                DialogButtonVisual.BindPrimary(btn, img, tmp, fill, ink);
+            else
+                DialogButtonVisual.BindGhost(btn, img, tmp, fill, ink, ol);
+        }
+    }
+
+    static bool IsDefeatRetryButton(UnityEngine.UI.Button btn)
+    {
+        if (btn == null) return false;
+        if (Instance != null && Instance.retryButton == btn) return true;
+        if (HasLoc(btn, "Button_Retry")) return true;
+        string n = btn.gameObject.name.ToLowerInvariant();
+        if (n.Contains("retry") || n.Contains("restart") || n.Contains("button (2)"))
+            return true;
+        return HasClick(btn, "OnRetryButtonClicked", "restartGame", "retryGame");
+    }
+
+    static bool IsDefeatHomeButton(UnityEngine.UI.Button btn)
+    {
+        if (btn == null) return false;
+        if (Instance != null && Instance.mainMenuButton == btn) return true;
+        if (HasLoc(btn, "Button_Back") || HasLoc(btn, "Button_MainMenu")) return true;
+        string n = btn.gameObject.name.ToLowerInvariant();
+        if (n.Contains("home") || n.Contains("menu") || n.Contains("back"))
+            return true;
+        return HasClick(btn, "OnMainMenuButtonClicked");
+    }
+
+    static bool HasLoc(UnityEngine.UI.Button btn, string key)
+    {
+        LocalizedButtonText locBtn = btn.GetComponent<LocalizedButtonText>();
+        if (locBtn == null)
+            locBtn = btn.GetComponentInChildren<LocalizedButtonText>(true);
+        if (locBtn != null && locBtn.localizationKey == key)
+            return true;
+        LocalizedText loc = btn.GetComponent<LocalizedText>();
+        if (loc == null)
+            loc = btn.GetComponentInChildren<LocalizedText>(true);
+        return loc != null && loc.localizationKey == key;
+    }
+
+    static bool HasClick(UnityEngine.UI.Button btn, params string[] methods)
+    {
+        int n = btn.onClick.GetPersistentEventCount();
+        for (int i = 0; i < n; i++)
+        {
+            string method = btn.onClick.GetPersistentMethodName(i);
+            for (int m = 0; m < methods.Length; m++)
+            {
+                if (method == methods[m])
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    static List<UnityEngine.UI.Button> CollectVisibleButtons(Transform panel)
+    {
+        var buttons = new List<UnityEngine.UI.Button>();
+        if (panel == null) return buttons;
+        UnityEngine.UI.Button[] all = panel.GetComponentsInChildren<UnityEngine.UI.Button>(false);
+        for (int i = 0; i < all.Length; i++)
+        {
+            UnityEngine.UI.Button btn = all[i];
+            if (btn != null && btn.interactable && btn.gameObject.activeInHierarchy)
+                buttons.Add(btn);
+        }
+        return buttons;
+    }
+
     public static List<UnityEngine.UI.Button> GetAllActiveButtons(Transform panel)
     {
         List<UnityEngine.UI.Button> buttons = new List<UnityEngine.UI.Button>();
@@ -342,6 +511,7 @@ public class UIManager : MonoBehaviour
             try { ScreenWaterRippleFx.StopAll(); } catch { /* ignore */ }
             try { AtmosphereOverlayFx.StopAll(); } catch { /* ignore */ }
             try { MistyForestAmbientBgm.NotifyGameplayEnded(); } catch { /* ignore */ }
+            try { Level2ClearHintUi.Hide(); } catch { /* ignore */ }
         }
 
         if (key == "main" || key == "level")
@@ -380,23 +550,12 @@ public class UIManager : MonoBehaviour
             if (key == "victory")
                 RefreshVictoryNextLevelButton(panelDict[key].transform);
 
-            List<UnityEngine.UI.Button> buttonsInPanel = GetAllActiveButtons(panelDict[key].transform);
-            if (key == "victory")
-                buttonsInPanel.RemoveAll(b => b == null || !b.gameObject.activeSelf);
-
-            // 主菜单 / 关卡页 / 加载页各自处理；ready 不挂键盘导航（否则进游戏后方向键仍会切按钮播音）
-            if (key == "main" || key == "level" || key == "ready")
-            {
-                if (ButtonTabNavigator.Instance != null)
-                    ButtonTabNavigator.Instance.OnPanelOpened(new List<UnityEngine.UI.Button>());
-            }
-            else if (ButtonTabNavigator.Instance != null)
-            {
-                ButtonTabNavigator.Instance.OnPanelOpened(buttonsInPanel);
-            }
-            AnimatePanelEntrance(key); // 改为执行动画
+            AnimatePanelEntrance(key);
             if (key == "victory")
                 RefreshVictoryNextLevelButton(panelDict[key].transform);
+
+            BindShownPanelKeyboard(key, panelDict[key].transform);
+
             if (key == "main")
                 HtmlStyleHomeMenu.Instance?.OnMainPanelShown();
             if (key == "level")

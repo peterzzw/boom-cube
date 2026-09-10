@@ -53,6 +53,9 @@ public class HouseSupplyUi : MonoBehaviour
     Text offerBody;
     Text offerYes;
     Text offerNo;
+    Button offerYesBtn;
+    Button offerNoBtn;
+    Button shopCloseBtn;
     Text shopTitle;
     Text shopGold;
     Text shopHint;
@@ -184,10 +187,7 @@ public class HouseSupplyUi : MonoBehaviour
                 CloseAll();
             return;
         }
-        if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter)
-            || Input.GetKeyDown(KeyCode.Y))
-            OnYes();
-        else if (Input.GetKeyDown(KeyCode.Escape) || Input.GetKeyDown(KeyCode.N))
+        if (Input.GetKeyDown(KeyCode.Escape) || Input.GetKeyDown(KeyCode.N))
             OnNo();
     }
 
@@ -306,6 +306,7 @@ public class HouseSupplyUi : MonoBehaviour
         if (flyIconRt != null)
             flyIconRt.SetAsLastSibling();
         PlayOfferPopIn();
+        BindOfferNav();
         UnityEngine.Cursor.visible = true;
     }
 
@@ -327,6 +328,28 @@ public class HouseSupplyUi : MonoBehaviour
         HouseSupplySfx.PlayPop();
     }
 
+    void BindOfferNav()
+    {
+        ButtonTabNavigator.Bind(offerYesBtn, offerNoBtn);
+    }
+
+    void BindShopNav()
+    {
+        var list = new List<Button>();
+        if (shopList != null)
+        {
+            for (int i = 0; i < shopList.childCount; i++)
+            {
+                Button b = shopList.GetChild(i).GetComponent<Button>();
+                if (b != null && b.gameObject.activeInHierarchy)
+                    list.Add(b);
+            }
+        }
+        if (shopCloseBtn != null)
+            list.Add(shopCloseBtn);
+        ButtonTabNavigator.Bind(list);
+    }
+
     void ShowShop()
     {
         if (!EnsureUi()) return;
@@ -335,6 +358,7 @@ public class HouseSupplyUi : MonoBehaviour
         if (offerGo != null) offerGo.SetActive(false);
         if (shopGo != null) shopGo.SetActive(true);
         root.SetActive(true);
+        BindShopNav();
     }
 
     void OnYes()
@@ -346,6 +370,7 @@ public class HouseSupplyUi : MonoBehaviour
         }
         if (root != null)
             root.SetActive(false);
+        ButtonTabNavigator.Clear();
         UiButtonClickSfx.PlayClick();
         SkillPickPageUi.ShowSupply(CloseAll, CloseAll);
     }
@@ -387,6 +412,7 @@ public class HouseSupplyUi : MonoBehaviour
         CancelInvoke(nameof(WaitFliesThenShow));
         CancelInvoke(nameof(ShowOffer));
         KillFlyIcon();
+        ButtonTabNavigator.Clear();
         if (root != null)
             root.SetActive(false);
         if (shopGo != null)
@@ -465,7 +491,7 @@ public class HouseSupplyUi : MonoBehaviour
         listGo.transform.SetParent(shopGo.transform, false);
         shopList = listGo.transform;
         Place(listGo.GetComponent<RectTransform>(), 0.5f, 1f, 0.5f, 1f, 0f, -92f, 580f, 380f);
-        Btn(shopGo.transform, "Close", GhostFill, Ink, 0f, () =>
+        shopCloseBtn = Btn(shopGo.transform, "Close", GhostFill, Ink, 0f, () =>
         {
             UiButtonClickSfx.PlayClick();
             CloseAll();
@@ -652,6 +678,7 @@ public class HouseSupplyUi : MonoBehaviour
             var cost = Label(go.transform, "C", 20, ConfirmFill, FontStyle.Bold, TextAnchor.MiddleRight);
             Place(cost.rectTransform, 1f, 0.5f, 1f, 0.5f, -16f, 0f, 160f, 40f);
             cost.text = "-" + SkillCatalog.GetUseCost(skill);
+            DialogButtonVisual.BindGhost(btn, img, name, GhostFill, Ink, null);
             row++;
         }
     }
@@ -731,35 +758,34 @@ public class HouseSupplyUi : MonoBehaviour
         offerBody = Label(hint.transform, "Body", 18, Muted, FontStyle.Normal, TextAnchor.MiddleCenter);
         Place(offerBody.rectTransform, 0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, 420f, 56f);
 
-        offerNo = OfferBtn(go.transform, "No", GhostFill, Ink, -118f, false, OnNo);
-        offerYes = OfferBtn(go.transform, "Yes", ConfirmFill, ConfirmInk, 118f, true, OnYes);
+        offerNo = OfferBtn(go.transform, "No", GhostFill, Ink, -118f, false, OnNo, out offerNoBtn);
+        offerYes = OfferBtn(go.transform, "Yes", ConfirmFill, ConfirmInk, 118f, true, OnYes, out offerYesBtn);
     }
 
-    static Text OfferBtn(Transform parent, string name, Color fill, Color ink, float x, bool primary, UnityEngine.Events.UnityAction click)
+    static Text OfferBtn(Transform parent, string name, Color fill, Color ink, float x, bool primary, UnityEngine.Events.UnityAction click, out Button btn)
     {
         var go = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(Button));
         go.transform.SetParent(parent, false);
         Place(go.GetComponent<RectTransform>(), 0.5f, 0f, 0.5f, 0f, x, 24f, primary ? 208f : 188f, 48f);
         var img = go.GetComponent<Image>();
         PaintSliced(img, Round12(), fill);
-        var btn = go.GetComponent<Button>();
+        btn = go.GetComponent<Button>();
         btn.targetGraphic = img;
-        btn.transition = Selectable.Transition.ColorTint;
-        ColorBlock colors = btn.colors;
-        colors.normalColor = Color.white;
-        colors.highlightedColor = new Color(1.08f, 1.08f, 1.08f, 1f);
-        colors.pressedColor = new Color(0.86f, 0.86f, 0.86f, 1f);
-        colors.fadeDuration = 0.08f;
-        btn.colors = colors;
+        btn.transition = Selectable.Transition.None;
         btn.onClick.AddListener(click);
+        Outline ol = null;
         if (!primary)
         {
-            var ol = go.AddComponent<Outline>();
+            ol = go.AddComponent<Outline>();
             ol.effectColor = GhostLine;
             ol.effectDistance = new Vector2(1.1f, -1.1f);
         }
         var t = Label(go.transform, "L", 20, ink, FontStyle.Bold, TextAnchor.MiddleCenter);
         Stretch(t.rectTransform);
+        if (primary)
+            DialogButtonVisual.BindPrimary(btn, img, t, fill, ink);
+        else
+            DialogButtonVisual.BindGhost(btn, img, t, fill, ink, ol);
         return t;
     }
 
@@ -783,7 +809,7 @@ public class HouseSupplyUi : MonoBehaviour
         return go;
     }
 
-    static Text Btn(Transform parent, string name, Color fill, Color ink, float x, UnityEngine.Events.UnityAction click)
+    static Button Btn(Transform parent, string name, Color fill, Color ink, float x, UnityEngine.Events.UnityAction click)
     {
         var go = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(Button));
         go.transform.SetParent(parent, false);
@@ -797,7 +823,11 @@ public class HouseSupplyUi : MonoBehaviour
         btn.onClick.AddListener(click);
         var t = Label(go.transform, "L", 22, ink, FontStyle.Bold, TextAnchor.MiddleCenter);
         Stretch(t.rectTransform);
-        return t;
+        var ol = go.AddComponent<Outline>();
+        ol.effectColor = GhostLine;
+        ol.effectDistance = new Vector2(1.1f, -1.1f);
+        DialogButtonVisual.BindGhost(btn, img, t, fill, ink, ol);
+        return btn;
     }
 
     static Text Label(Transform parent, string name, int size, Color c, FontStyle style, TextAnchor anchor)

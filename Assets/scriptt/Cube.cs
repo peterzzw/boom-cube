@@ -27,6 +27,14 @@ public class Cube : MonoBehaviour
     /// <summary>第六关落到房子补给格后已贴房子。</summary>
     public bool houseStamped;
 
+    /// <summary>技能面贴是否应显示。闪白结束按此恢复，避免对象池里的旧贴图被重新点亮。</summary>
+    public bool doubleDropStamped;
+    public bool rangeBlastStamped;
+    public bool blockMergeStamped;
+    public bool rangeMergeStamped;
+    public bool omniClearStamped;
+    public bool globalCollapseStamped;
+
     /// <summary>预制体材质原始底色（堆叠层次压暗前缓存）。</summary>
     public Color prefabRestColor = Color.white;
     public Color prefabRestEmission = Color.black;
@@ -35,5 +43,18 @@ public class Cube : MonoBehaviour
     public void setBlockColorType(Color type)
     {
         originalColor = type;
+    }
+
+    /// <summary>回池/新块：清掉金币、房子、技能面标记，避免只藏贴图却仍按旧属性结算。</summary>
+    public void ClearStampFlags()
+    {
+        goldCoinStamped = false;
+        houseStamped = false;
+        doubleDropStamped = false;
+        rangeBlastStamped = false;
+        blockMergeStamped = false;
+        rangeMergeStamped = false;
+        omniClearStamped = false;
+        globalCollapseStamped = false;
     }
 }

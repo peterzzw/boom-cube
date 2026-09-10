@@ -140,7 +140,7 @@ public class GoldCoinBurstFx : MonoBehaviour
         {
             GameObject b = blocks[i];
             if (b == null) continue;
-            if (!GoldLaneRound.IsStamped(b) && b.transform.Find(GoldLaneRound.FaceRootName) == null)
+            if (!GoldLaneRound.IsStamped(b))
                 continue;
             pts.Add(GoldLaneRound.HudFlyWorld(b));
             counts.Add(CoinsForBlock(b));

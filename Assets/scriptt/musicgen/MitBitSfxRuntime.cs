@@ -16,6 +16,7 @@ public static class MitBitSfxRuntime
     public static AudioClip ClearGain { get; private set; }
     public static AudioClip Wall { get; private set; }
     public static AudioClip Ui { get; private set; }
+    public static AudioClip UiClick { get; private set; }
     public static AudioClip CountdownTick { get; private set; }
     public static AudioClip CountdownGo { get; private set; }
     public static AudioClip VictoryWhoosh { get; private set; }
@@ -35,6 +36,8 @@ public static class MitBitSfxRuntime
     public static AudioClip AchievementStamp { get; private set; }
     public static AudioClip CoinBurst { get; private set; }
     public static AudioClip ScoreHudLand { get; private set; }
+    public static AudioClip ScoreHudLandGreen { get; private set; }
+    public static AudioClip ScoreHudLandPurple { get; private set; }
     public static AudioClip CoinHudLand { get; private set; }
 
     public static void EnsureCountdownClips()
@@ -55,7 +58,9 @@ public static class MitBitSfxRuntime
             && ScoreFlyWhoosh != null && ScoreFlyPlus != null
             && ScoreFlyRoll != null && ScoreFlyPunch != null
             && ClipNamed(ScoreFlyDrop, "drop_v2") && AchievementStamp != null
-            && ClipNamed(ScoreHudLand, "pop_v2") && ClipNamed(CoinHudLand, "sparkle_v9"))
+            && ClipNamed(ScoreHudLand, "white_v1") && ClipNamed(ScoreHudLandGreen, "green_v1")
+            && ClipNamed(ScoreHudLandPurple, "purple_v1") && ClipNamed(CoinHudLand, "sparkle_v9")
+            && ClipNamed(Ui, "ui_soft") && ClipNamed(UiClick, "ui_soft"))
             return;
 
         if (!ready)
@@ -67,13 +72,13 @@ public static class MitBitSfxRuntime
             ClearChord = Gen(MitBitSfxGen.Kind.ClearChord, "clear_chord");
             ClearGain = Gen(MitBitSfxGen.Kind.ClearGain, "clear_gain");
             Wall = Gen(MitBitSfxGen.Kind.Wall, "wall");
-            Ui = Gen(MitBitSfxGen.Kind.Ui, "ui_focus_v2");
+            Ui = Gen(MitBitSfxGen.Kind.Ui, "ui_soft_select_v1");
+            UiClick = Gen(MitBitSfxGen.Kind.UiClick, "ui_soft_click_v1");
         }
-        else if (Ui == null || Ui.name.IndexOf("ui_focus_v2", System.StringComparison.Ordinal) < 0)
-        {
-            // 强制刷新菜单焦点音，避免沿用旧的廉价短叮
-            Ui = Gen(MitBitSfxGen.Kind.Ui, "ui_focus_v2");
-        }
+        if (Ui == null || !ClipNamed(Ui, "ui_soft"))
+            Ui = Gen(MitBitSfxGen.Kind.Ui, "ui_soft_select_v1");
+        if (UiClick == null || !ClipNamed(UiClick, "ui_soft"))
+            UiClick = Gen(MitBitSfxGen.Kind.UiClick, "ui_soft_click_v1");
 
         if (CountdownTick == null)
             CountdownTick = Gen(MitBitSfxGen.Kind.CountdownTick, "countdown_tick");
@@ -107,8 +112,12 @@ public static class MitBitSfxRuntime
             ScoreFlyDrop = Gen(MitBitSfxGen.Kind.ScoreFlyDrop, "score_fly_drop_v2");
         if (AchievementStamp == null)
             AchievementStamp = Gen(MitBitSfxGen.Kind.AchievementStamp, "achievement_stamp");
-        if (ScoreHudLand == null || !ClipNamed(ScoreHudLand, "pop_v2"))
-            ScoreHudLand = Gen(MitBitSfxGen.Kind.ScoreHudLand, "score_pop_v2");
+        if (ScoreHudLand == null || !ClipNamed(ScoreHudLand, "white_v1"))
+            ScoreHudLand = Gen(MitBitSfxGen.Kind.ScoreHudLand, "score_pop_white_v1");
+        if (ScoreHudLandGreen == null || !ClipNamed(ScoreHudLandGreen, "green_v1"))
+            ScoreHudLandGreen = Gen(MitBitSfxGen.Kind.ScoreHudLandGreen, "score_pop_green_v1");
+        if (ScoreHudLandPurple == null || !ClipNamed(ScoreHudLandPurple, "purple_v1"))
+            ScoreHudLandPurple = Gen(MitBitSfxGen.Kind.ScoreHudLandPurple, "score_pop_purple_v1");
         if (CoinHudLand == null || !ClipNamed(CoinHudLand, "sparkle_v9"))
             CoinHudLand = Gen(MitBitSfxGen.Kind.CoinHudLand, "coin_sparkle_v9");
         ready = true;
@@ -135,6 +144,8 @@ public static class MitBitSfxRuntime
         AchievementStamp = null;
         CoinBurst = null;
         ScoreHudLand = null;
+        ScoreHudLandGreen = null;
+        ScoreHudLandPurple = null;
         CoinHudLand = null;
         EnsureLoaded();
     }
@@ -202,7 +213,7 @@ public static class MitBitSfxRuntime
     const float ScorePopMinGap = 0.042f;
     const float ScorePopIdleReset = 0.32f;
     const float ScorePopBurstWindow = 0.52f;
-    const int ScorePopMaxBurst = 8;
+    const int ScorePopMaxBurst = 12;
     static float s_lastScorePopAt = -10f;
     static float s_scorePopBurstStart = -10f;
     static int s_scorePopBurstCount;
@@ -210,8 +221,28 @@ public static class MitBitSfxRuntime
 
     public static void PlayScoreHudLand(float volume = 0.46f)
     {
+        PlayScoreHudLandClip(ScoreHudLand, volume);
+    }
+
+    /// <summary>飞分落地：+1 白轻啪，+2～4 绿亮叮，+5 起紫和弦。</summary>
+    public static void PlayScoreHudLandForAmount(int amount, float volume = 0.46f)
+    {
         EnsureLoaded();
         AudioClip clip = ScoreHudLand;
+        if (amount >= 5)
+        {
+            clip = ScoreHudLandPurple;
+            volume *= 1.08f;
+        }
+        else if (amount >= 2)
+            clip = ScoreHudLandGreen;
+        PlayScoreHudLandClip(clip, volume);
+    }
+
+    static void PlayScoreHudLandClip(AudioClip clip, float volume)
+    {
+        EnsureLoaded();
+        if (clip == null) clip = ScoreHudLand;
         if (clip == null) return;
         if (AudioListener.pause) return;
 

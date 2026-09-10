@@ -278,10 +278,12 @@ public class EndlessGameOverUi : MonoBehaviour
         retryBtn = CreateLabeledButton(card.transform, "BtnRetry", out retryLabel);
         PlaceButton(retryBtn.GetComponent<RectTransform>(), 0.28f, 0.10f);
         retryBtn.onClick.AddListener(OnRetry);
+        DialogButtonVisual.BindPrimary(retryBtn, retryBtn.GetComponent<Image>(), retryLabel, ButtonYellow, ButtonTextBlack);
 
         homeBtn = CreateLabeledButton(card.transform, "BtnHome", out homeLabel);
         PlaceButton(homeBtn.GetComponent<RectTransform>(), 0.72f, 0.10f);
         homeBtn.onClick.AddListener(OnHome);
+        DialogButtonVisual.BindGhost(homeBtn, homeBtn.GetComponent<Image>(), homeLabel, ButtonYellow, ButtonTextBlack, null);
 
         built = true;
         SetVisible(false);
@@ -343,8 +345,12 @@ public class EndlessGameOverUi : MonoBehaviour
     {
         if (canvas != null)
             canvas.gameObject.SetActive(on);
-        if (on && EventSystem.current != null)
-            EventSystem.current.SetSelectedGameObject(null);
+        if (!on)
+        {
+            ButtonTabNavigator.Clear();
+            return;
+        }
+        ButtonTabNavigator.Bind(retryBtn, homeBtn);
     }
 
     static string L(string key, string fallback)

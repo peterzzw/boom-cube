@@ -19,6 +19,9 @@ public class ScoreNumberBurstFx : MonoBehaviour
     const float Stagger = 0.035f;
     static readonly Color CoreColor = new Color(1f, 0.98f, 0.86f, 1f);
     static readonly Color HaloColor = new Color(1f, 0.78f, 0.28f, 0.32f);
+    static readonly Color ScoreWhite = new Color(1f, 1f, 1f, 1f);
+    static readonly Color ScoreGreen = new Color(0.22f, 0.95f, 0.42f, 1f);
+    static readonly Color ScorePurple = new Color(0.72f, 0.28f, 1f, 1f);
 
     class FlyItem
     {
@@ -40,7 +43,6 @@ public class ScoreNumberBurstFx : MonoBehaviour
         public int amount;
         public Vector2 start;
         public Vector2 target;
-        public Color color;
         public int noteIndex;
     }
 
@@ -94,7 +96,6 @@ public class ScoreNumberBurstFx : MonoBehaviour
         if (blocks == null || blocks.Count == 0) return false;
         var pts = new List<Vector3>(blocks.Count);
         var amounts = new List<int>(blocks.Count);
-        var colors = new List<Color>(blocks.Count);
         for (int i = 0; i < blocks.Count; i++)
         {
             GameObject b = blocks[i];
@@ -109,36 +110,17 @@ public class ScoreNumberBurstFx : MonoBehaviour
             int start = amounts.Count;
             GameUtils.SplitAmountByCopies(amount, copies, amounts);
             Vector3 center = GoldLaneRound.VisualCenter(b.transform.position);
-            Color color = ResolveBlockFlyColor(b);
             for (int k = start; k < amounts.Count; k++)
-            {
                 pts.Add(center);
-                colors.Add(color);
-            }
         }
-        return PlayFromWorldPoints(pts, amounts, colors);
+        return PlayFromWorldPoints(pts, amounts);
     }
 
-    static bool PlayFromWorldPoints(IList<Vector3> worldPoints, IList<int> amounts, IList<Color> colors)
+    static bool PlayFromWorldPoints(IList<Vector3> worldPoints, IList<int> amounts)
     {
         if (worldPoints == null || worldPoints.Count == 0) return false;
         if (instance == null) Bootstrap();
-        return instance.Burst(worldPoints, amounts, colors);
-    }
-
-    static Color ResolveBlockFlyColor(GameObject block)
-    {
-        Color c = Color.white;
-        if (block != null)
-            c = GameUtils.GetBlockVisualColor(block.transform);
-        c.a = 1f;
-        float h, s, v;
-        Color.RGBToHSV(c, out h, out s, out v);
-        if (v < 0.18f && s < 0.12f)
-            return CoreColor;
-        v = Mathf.Clamp01(Mathf.Max(v * 1.28f + 0.18f, 0.82f));
-        s = Mathf.Clamp01(s * 0.82f);
-        return Color.HSVToRGB(h, s, v);
+        return instance.Burst(worldPoints, amounts);
     }
 
     public static bool IsBusy => !IsIdle();
@@ -155,7 +137,7 @@ public class ScoreNumberBurstFx : MonoBehaviour
         s_onIdle += done;
     }
 
-    bool Burst(IList<Vector3> worldPoints, IList<int> amounts, IList<Color> colors)
+    bool Burst(IList<Vector3> worldPoints, IList<int> amounts)
     {
         if (!EnsureLayer())
         {
@@ -190,18 +172,14 @@ public class ScoreNumberBurstFx : MonoBehaviour
                 continue;
 
             float delay = origins * Stagger;
-            Color color = CoreColor;
-            if (colors != null && i < colors.Count)
-                color = colors[i];
             int note = MitBitSfxRuntime.NextHudFlyNote();
-            if (!FlyOne(amount, start, target, delay, color, note))
+            if (!FlyOne(amount, start, target, delay, note))
             {
                 pending.Enqueue(new PendingFly
                 {
                     amount = amount,
                     start = start,
                     target = target,
-                    color = color,
                     noteIndex = note
                 });
             }
@@ -228,19 +206,20 @@ public class ScoreNumberBurstFx : MonoBehaviour
         return true;
     }
 
-    bool FlyOne(int amount, Vector2 start, Vector2 target, float delay, Color color, int noteIndex)
+    bool FlyOne(int amount, Vector2 start, Vector2 target, float delay, int noteIndex)
     {
         FlyItem item = Rent();
         if (item == null || item.root == null)
             return false;
 
         item.tmp.text = "+" + amount;
-        item.tmp.fontSize = 20f;
+        float fontSize = FontSizeForAmount(amount);
+        item.tmp.fontSize = fontSize;
         item.tmp.maskable = false;
         item.tmp.overflowMode = TextOverflowModes.Overflow;
-        item.root.sizeDelta = new Vector2(160f, 96f);
-        item.halo.rectTransform.sizeDelta = new Vector2(72f, 72f);
-        ApplyFlyTint(item, color);
+        item.root.sizeDelta = new Vector2(Mathf.Max(160f, fontSize * 8.2f), Mathf.Max(96f, fontSize * 4.6f));
+        item.halo.rectTransform.sizeDelta = Vector2.one * (fontSize * 3.4f);
+        ApplyFlyTint(item, ColorForAmount(amount));
         item.halo.rectTransform.localScale = Vector3.one * 0.9f;
 
         RectTransform rt = item.root;
@@ -271,30 +250,49 @@ public class ScoreNumberBurstFx : MonoBehaviour
         return true;
     }
 
+    /// <summary>飞分：1 白；2–4 绿；≥5 紫。</summary>
+    static Color ColorForAmount(int amount)
+    {
+        if (amount <= 1) return ScoreWhite;
+        if (amount <= 4) return ScoreGreen;
+        return ScorePurple;
+    }
+
+    /// <summary>分数越大字号越大：+1≈18，+4≈32，+5 起紫色并继续加大，约 48 封顶。</summary>
+    static float FontSizeForAmount(int amount)
+    {
+        amount = Mathf.Max(1, amount);
+        if (amount <= 1)
+            return 18f;
+        if (amount <= 4)
+            return 20f + amount * 3f;
+        return Mathf.Lerp(34f, 48f, Mathf.InverseLerp(5f, 16f, amount));
+    }
+
     static void ApplyFlyTint(FlyItem item, Color color)
     {
         if (item == null) return;
         color.a = 1f;
         if (color.maxColorComponent < 0.04f)
-            color = CoreColor;
+            color = ScoreWhite;
 
-        item.tmp.color = Color.Lerp(color, Color.white, 0.22f);
-        item.tmp.faceColor = new Color(color.r * 1.85f, color.g * 1.85f, color.b * 1.85f, 1f);
+        item.tmp.color = color;
+        item.tmp.faceColor = color;
 
         Material mat = item.glowMat;
         if (mat != null)
         {
             ApplyGlowShape(mat);
-            Color hdr = new Color(color.r * 2.1f, color.g * 2.1f, color.b * 2.1f, 1f);
+            Color hdr = new Color(color.r * 1.25f, color.g * 1.25f, color.b * 1.25f, 1f);
             if (mat.HasProperty(ShaderUtilities.ID_FaceColor))
                 mat.SetColor(ShaderUtilities.ID_FaceColor, hdr);
             if (mat.HasProperty(ShaderUtilities.ID_GlowColor))
-                mat.SetColor(ShaderUtilities.ID_GlowColor, new Color(color.r * 1.8f, color.g * 1.8f, color.b * 1.8f, 0.95f));
+                mat.SetColor(ShaderUtilities.ID_GlowColor, new Color(color.r, color.g, color.b, 0.92f));
             if (mat.HasProperty(ShaderUtilities.ID_OutlineColor))
-                mat.SetColor(ShaderUtilities.ID_OutlineColor, new Color(color.r * 1.4f, color.g * 1.4f, color.b * 1.4f, 0.28f));
+                mat.SetColor(ShaderUtilities.ID_OutlineColor, new Color(color.r * 0.75f, color.g * 0.75f, color.b * 0.75f, 0.3f));
         }
 
-        item.halo.color = new Color(color.r, color.g, color.b, 0.5f);
+        item.halo.color = new Color(color.r, color.g, color.b, 0.48f);
     }
 
     static void ApplyGlowShape(Material mat)
@@ -332,7 +330,7 @@ public class ScoreNumberBurstFx : MonoBehaviour
         if (credit && amount > 0)
         {
             PunchScoreHud();
-            PlayLandSfx(item.noteIndex);
+            PlayLandSfx(amount);
             if (Score2Manager.Instance != null)
                 Score2Manager.Instance.AddScore(amount);
         }
@@ -353,7 +351,7 @@ public class ScoreNumberBurstFx : MonoBehaviour
         while (pending.Count > 0)
         {
             PendingFly next = pending.Peek();
-            if (!FlyOne(next.amount, next.start, next.target, 0f, next.color, next.noteIndex))
+            if (!FlyOne(next.amount, next.start, next.target, 0f, next.noteIndex))
                 break;
             pending.Dequeue();
         }
@@ -688,8 +686,8 @@ public class ScoreNumberBurstFx : MonoBehaviour
         return s_haloSprite;
     }
 
-    void PlayLandSfx(int _)
+    void PlayLandSfx(int amount)
     {
-        MitBitSfxRuntime.PlayScoreHudLand(0.46f);
+        MitBitSfxRuntime.PlayScoreHudLandForAmount(amount, 0.46f);
     }
 }

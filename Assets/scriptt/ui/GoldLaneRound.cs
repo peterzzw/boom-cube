@@ -90,8 +90,12 @@ public static class GoldLaneRound
             if (clone == null) continue;
             if (!MatchesLane(clone.transform.position)) continue;
             Cube cube = clone.GetComponent<Cube>();
-            if (cube != null && cube.goldCoinStamped && clone.transform.Find(FaceRootName) != null)
-                continue;
+            if (cube != null && cube.goldCoinStamped)
+            {
+                Transform existing = GameUtils.FindDirectChild(clone.transform, FaceRootName);
+                if (existing != null && existing.gameObject.activeSelf)
+                    continue;
+            }
             hits.Add(clone);
         }
         if (hits.Count == 0)
@@ -207,9 +211,9 @@ public static class GoldLaneRound
         Cube cube = block.GetComponent<Cube>();
         if (cube != null)
             cube.goldCoinStamped = false;
-        Transform root = block.transform.Find(FaceRootName);
+        Transform root = GameUtils.FindDirectChild(block.transform, FaceRootName);
         if (root != null)
-            Object.Destroy(root.gameObject);
+            root.gameObject.SetActive(false);
     }
 
     static void PickLanes(int count)
@@ -278,6 +282,7 @@ public static class GoldLaneRound
         mr.sharedMaterial = ResolvePlateMaterial();
         mr.shadowCastingMode = ShadowCastingMode.Off;
         mr.receiveShadows = false;
+        mr.sortingOrder = GameUtils.FaceDecalSortOrder;
 
         Sprite sprite = GoldWallet.GetCoinSprite();
         if (sprite == null)
@@ -292,7 +297,7 @@ public static class GoldLaneRound
         var sr = coin.AddComponent<SpriteRenderer>();
         sr.sprite = sprite;
         sr.color = Color.white;
-        sr.sortingOrder = 80;
+        sr.sortingOrder = GameUtils.FaceDecalSortOrder;
         sr.shadowCastingMode = ShadowCastingMode.Off;
         sr.receiveShadows = false;
     }
@@ -301,8 +306,12 @@ public static class GoldLaneRound
     {
         if (block == null) return;
         Cube cube = block.GetComponent<Cube>();
-        if (cube != null && cube.goldCoinStamped && block.transform.Find(FaceRootName) != null)
-            return;
+        if (cube != null && cube.goldCoinStamped)
+        {
+            Transform existing = GameUtils.FindDirectChild(block.transform, FaceRootName);
+            if (existing != null && existing.gameObject.activeSelf)
+                return;
+        }
 
         Sprite sprite = GoldWallet.GetCoinSprite();
         if (sprite == null)
@@ -324,7 +333,7 @@ public static class GoldLaneRound
 
     static Transform EnsureFaceRoot(Transform blockRoot)
     {
-        Transform root = blockRoot.Find(FaceRootName);
+        Transform root = GameUtils.FindDirectChild(blockRoot, FaceRootName);
         if (root != null)
         {
             root.gameObject.SetActive(true);
@@ -341,7 +350,7 @@ public static class GoldLaneRound
 
     static void PlaceSpriteFace(Transform root, string faceName, Sprite sprite, Vector3 localPos, Quaternion localRot)
     {
-        Transform face = root.Find(faceName);
+        Transform face = GameUtils.FindDirectChild(root, faceName);
         SpriteRenderer sr;
         if (face == null)
         {
@@ -364,7 +373,7 @@ public static class GoldLaneRound
         FitSpriteScale(face, sprite, FaceCoinSize);
         sr.sprite = sprite;
         sr.color = Color.white;
-        sr.sortingOrder = 50;
+        sr.sortingOrder = GameUtils.FaceDecalSortOrder;
         sr.shadowCastingMode = ShadowCastingMode.Off;
         sr.receiveShadows = false;
     }

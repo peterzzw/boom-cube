@@ -13,6 +13,7 @@ public class CubeManager : MonoBehaviour
 
     private Queue<GameObject> cubePool = new Queue<GameObject>();
     private List<GameObject> activeCubes = new List<GameObject>(); // 正在使用的Cube
+    readonly HashSet<GameObject> pooledCubes = new HashSet<GameObject>();
 
     void Awake()
     {
@@ -35,8 +36,8 @@ public class CubeManager : MonoBehaviour
         {
             GameObject cube = CreateNewCube();
             cube.SetActive(false);
-            // cube.transform.SetParent(this.transform);
             cubePool.Enqueue(cube);
+            pooledCubes.Add(cube);
         }
     }
 
@@ -57,6 +58,7 @@ public class CubeManager : MonoBehaviour
         if (cubePool.Count > 0)
         {
             cube = cubePool.Dequeue();
+            pooledCubes.Remove(cube);
         }
         else if (autoExpand)
         {
@@ -72,6 +74,9 @@ public class CubeManager : MonoBehaviour
         cube.transform.position = position;
         cube.transform.rotation = rotation;
         cube.SetActive(true);
+        Cube stamp = cube.GetComponent<Cube>();
+        if (stamp != null)
+            stamp.ClearStampFlags();
         GameUtils.ClearIndestructibleState(cube);
         GameUtils.ShowBlockVisual(cube.transform);
         // 第一关不要在取池时刷 DepthLook/主题灰，交给 InitializeBlockVisual 统一银白
@@ -102,7 +107,7 @@ public class CubeManager : MonoBehaviour
     public void ReturnCube(GameObject cube)
     {
         if (cube == null) return;
-        if (cubePool.Contains(cube)) return; // 防止重复入队
+        if (!pooledCubes.Add(cube)) return;
 
         DOTween.Kill(cube.transform);
         GameUtils.KillBlockColorTweens(cube.transform);

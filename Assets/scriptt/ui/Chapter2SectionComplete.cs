@@ -334,6 +334,10 @@ public class Chapter2SectionComplete : MonoBehaviour
             continueLabel.color = ready
                 ? ConfirmInk
                 : new Color(ConfirmInk.r, ConfirmInk.g, ConfirmInk.b, 0.45f);
+        if (ready)
+            ButtonTabNavigator.Bind(continueBtn);
+        else
+            ButtonTabNavigator.Clear();
     }
 
     void OnContinue()
@@ -363,6 +367,7 @@ public class Chapter2SectionComplete : MonoBehaviour
     {
         open = false;
         goldSettled = false;
+        ButtonTabNavigator.Clear();
         if (cardRt != null)
             cardRt.DOKill();
         if (goldValue != null)
@@ -522,6 +527,7 @@ public class Chapter2SectionComplete : MonoBehaviour
         Stretch(continueLabel.rectTransform);
         continueLabel.fontStyle = FontStyle.Bold;
         continueLabel.raycastTarget = false;
+        DialogButtonVisual.BindPrimary(continueBtn, continueImg, continueLabel, Hot, ConfirmInk);
 
         canvas.gameObject.SetActive(false);
     }

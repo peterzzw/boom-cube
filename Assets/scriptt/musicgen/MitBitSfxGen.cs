@@ -64,7 +64,7 @@ public static class MitBitSfxGen
         OmniClear = 30,
         /// <summary>多方位消除：提示框铺开</summary>
         OmniClearPreview = 31,
-        /// <summary>得分数字落到 HUD：电子「啪」+ 明亮「叮」，约 0.2s</summary>
+        /// <summary>飞分数字落到 HUD：白档轻啪（+1）</summary>
         ScoreHudLand = 32,
         /// <summary>金币落到 HUD：脆金属叮，播放时按哆来咪音阶升降</summary>
         CoinHudLand = 33,
@@ -81,7 +81,13 @@ public static class MitBitSfxGen
         /// <summary>房子图标飞向中心：空气上扫，约 0.5s</summary>
         HouseSupplyFly = 39,
         /// <summary>房子落到中心：水晶闪光，眼前一亮</summary>
-        HouseSupplySpark = 40
+        HouseSupplySpark = 40,
+        /// <summary>菜单选中：软确认轻音，约 0.08s</summary>
+        UiClick = 41,
+        /// <summary>飞分落地绿档：+2～4 亮叮</summary>
+        ScoreHudLandGreen = 42,
+        /// <summary>飞分落地紫档：+5 起和弦闪</summary>
+        ScoreHudLandPurple = 43
     }
 
     const int SampleRate = 44100;
@@ -130,7 +136,9 @@ public static class MitBitSfxGen
             case Kind.MagnetSnap: return BuildMagnetSnap();
             case Kind.OmniClear: return BuildOmniClear();
             case Kind.OmniClearPreview: return BuildOmniClearPreview();
-            case Kind.ScoreHudLand: return BuildScoreHudLand();
+            case Kind.ScoreHudLand: return BuildScoreHudLandWhite();
+            case Kind.ScoreHudLandGreen: return BuildScoreHudLandGreen();
+            case Kind.ScoreHudLandPurple: return BuildScoreHudLandPurple();
             case Kind.CoinHudLand: return BuildCoinHudLand();
             case Kind.SectionComplete: return BuildSectionComplete();
             case Kind.CoinBurstDing: return BuildCoinBurstDing();
@@ -139,6 +147,7 @@ public static class MitBitSfxGen
             case Kind.SkillDenied: return BuildSkillDenied();
             case Kind.HouseSupplyFly: return BuildHouseSupplyFly();
             case Kind.HouseSupplySpark: return BuildHouseSupplySpark();
+            case Kind.UiClick: return BuildUiClick();
             default: return BuildClearPulse();
         }
     }
@@ -366,26 +375,46 @@ public static class MitBitSfxGen
         return buf;
     }
 
-    /// <summary>菜单焦点：水晶叮 + 泛音，偏高级短反馈</summary>
+    /// <summary>菜单选中：偏暖软叮，贴 demo「软确认」。</summary>
     static float[] BuildUi()
     {
-        float[] buf = Alloc(0.12f);
-        // 主音上行扫（玻璃感）
-        WriteSweepFast(buf, 0, (int)(SampleRate * 0.04f), 920f, 1380f, 0.36f, false);
-        // 五度 / 八度泛音
-        WriteTone(buf, (int)(SampleRate * 0.003f), (int)(SampleRate * 0.06f), 1840f, 0.16f, true, false, 0f, 0f);
-        WriteTone(buf, (int)(SampleRate * 0.006f), (int)(SampleRate * 0.075f), 2760f, 0.07f, true, false, 0f, 0f);
-        // 柔和底垫，增加厚实感
-        WriteTone(buf, 0, (int)(SampleRate * 0.07f), 460f, 0.11f, true, false, 10f, 0.12f);
-        // 极轻空气尾
-        for (int i = 0; i < buf.Length; i++)
-        {
-            float t = i / (float)SampleRate;
-            buf[i] += Noise(i, 41) * 0.028f * Mathf.Exp(-t * 48f);
-        }
-        SoftClip(buf, 1.05f);
-        NormalizePeak(buf, 0.68f);
+        float[] buf = Alloc(0.1f);
+        WriteSoftTone(buf, 0.08f, 820f, 980f, 0.07f);
+        WriteSoftTone(buf, 0.06f, 1470f, 1470f, 0.03f);
+        NormalizePeak(buf, 0.58f);
         return buf;
+    }
+
+    /// <summary>菜单点击：圆一点的确认，贴 demo「软确认」。</summary>
+    static float[] BuildUiClick()
+    {
+        float[] buf = Alloc(0.14f);
+        WriteSoftTone(buf, 0.09f, 240f, 196f, 0.1f);
+        WriteSoftTone(buf, 0.12f, 440f, 523f, 0.1f);
+        WriteSoftTone(buf, 0.1f, 784f, 784f, 0.06f);
+        NormalizePeak(buf, 0.76f);
+        return buf;
+    }
+
+    static void WriteSoftTone(float[] buf, float dur, float f0, float f1, float amp)
+    {
+        int len = Mathf.Clamp((int)(SampleRate * dur), 1, buf.Length);
+        float phase = 0f;
+        float attack = Mathf.Max(1f, SampleRate * 0.006f);
+        float fStart = Mathf.Max(40f, f0);
+        float fEnd = Mathf.Max(40f, f1);
+        for (int i = 0; i < len; i++)
+        {
+            float u = i / (float)Mathf.Max(1, len - 1);
+            float env;
+            if (i < attack)
+                env = Mathf.Lerp(0.0001f, 1f, i / attack);
+            else
+                env = Mathf.Exp(Mathf.Log(0.0001f) * ((i - attack) / Mathf.Max(1f, len - attack)));
+            float freq = fStart * Mathf.Pow(fEnd / fStart, u);
+            phase += freq / SampleRate;
+            buf[i] += Sine(phase) * amp * env;
+        }
     }
 
     /// <summary>倒计时 3/2/1：短促「咚」——中低频钝击</summary>
@@ -793,38 +822,70 @@ public static class MitBitSfxGen
     /// </summary>
     static float[] BuildScoreHudLand()
     {
-        const float dur = 0.16f;
-        float[] buf = Alloc(dur);
-        int n = buf.Length;
+        return BuildScoreHudLandWhite();
+    }
 
-        // 啪：2ms 级数字拍击，瞬态尽量尖，不要扫频（扫频会发糊）
-        int snapN = (int)(SampleRate * 0.01f);
+    static void WriteScoreSnap(float[] buf, int seed, float noiseAmp, float hiHz, float hiAmp)
+    {
+        int snapN = (int)(SampleRate * 0.009f);
+        int n = buf.Length;
         for (int i = 0; i < snapN && i < n; i++)
         {
             float t = i / (float)SampleRate;
-            float snap = Mathf.Exp(-t * 520f);
-            buf[i] += Noise(i, 37) * 0.42f * snap;
-            buf[i] += Sine(6800f * t) * 0.55f * snap;
-            buf[i] += Sine(3400f * t) * 0.22f * snap;
+            float snap = Mathf.Exp(-t * 560f);
+            buf[i] += Noise(i, seed) * noiseAmp * snap;
+            buf[i] += Sine(hiHz * t) * hiAmp * snap;
         }
+    }
 
-        // 叮：更高、更短、更快衰减，尾部才轻微上扬
-        int dingAt = (int)(SampleRate * 0.016f);
-        WriteChirp(buf, dingAt, (int)(SampleRate * 0.1f), 2637f, 2794f, 0.78f, 0.001f, 42f);
-        WriteChirp(buf, dingAt, (int)(SampleRate * 0.038f), 5274f, 5588f, 0.26f, 0.0007f, 62f);
-
-        for (int i = 0; i < n; i++)
+    static float[] FinishScoreHudBuf(float[] buf, float startFade, float fade, float peak)
+    {
+        for (int i = 0; i < buf.Length; i++)
         {
             float t = i / (float)SampleRate;
-            float gate = 1f;
-            if (t > 0.11f)
-                gate = Mathf.Clamp01(1f - (t - 0.11f) / 0.05f);
-            buf[i] *= gate;
+            if (t > startFade)
+                buf[i] *= Mathf.Clamp01(1f - (t - startFade) / fade);
         }
-
-        HighpassSimple(buf, 980f);
-        NormalizePeak(buf, 0.93f);
+        SoftClip(buf, 1.08f);
+        NormalizePeak(buf, peak);
         return buf;
+    }
+
+    /// <summary>飞分白档：短薄偏高轻啪，对齐 score-fly-tier-sfx demo。</summary>
+    static float[] BuildScoreHudLandWhite()
+    {
+        float[] buf = Alloc(0.11f);
+        WriteScoreSnap(buf, 11, 0.28f, 7200f, 0.42f);
+        int ding = (int)(SampleRate * 0.01f);
+        WriteChirp(buf, ding, (int)(SampleRate * 0.07f), 2794f, 2960f, 0.7f, 0.0007f, 72f);
+        WriteChirp(buf, ding, (int)(SampleRate * 0.028f), 5588f, 5900f, 0.16f, 0.0005f, 90f);
+        return FinishScoreHudBuf(buf, 0.07f, 0.04f, 0.78f);
+    }
+
+    /// <summary>飞分绿档：主音+大三度泛音，比白档厚。</summary>
+    static float[] BuildScoreHudLandGreen()
+    {
+        float[] buf = Alloc(0.16f);
+        WriteScoreSnap(buf, 23, 0.34f, 5400f, 0.38f);
+        int ding = (int)(SampleRate * 0.014f);
+        WriteChirp(buf, ding, (int)(SampleRate * 0.11f), 1760f, 1865f, 0.72f, 0.0009f, 38f);
+        WriteChirp(buf, ding, (int)(SampleRate * 0.09f), 2217f, 2349f, 0.48f, 0.0008f, 44f);
+        WriteChirp(buf, ding, (int)(SampleRate * 0.04f), 3520f, 3730f, 0.2f, 0.0006f, 62f);
+        return FinishScoreHudBuf(buf, 0.11f, 0.05f, 0.88f);
+    }
+
+    /// <summary>飞分紫档：根音+五度+八度，更长更满。</summary>
+    static float[] BuildScoreHudLandPurple()
+    {
+        float[] buf = Alloc(0.22f);
+        WriteScoreSnap(buf, 41, 0.4f, 4200f, 0.32f);
+        int ding = (int)(SampleRate * 0.012f);
+        WriteChirp(buf, ding, (int)(SampleRate * 0.16f), 1319f, 1397f, 0.7f, 0.001f, 26f);
+        WriteChirp(buf, ding, (int)(SampleRate * 0.14f), 1976f, 2093f, 0.52f, 0.0009f, 30f);
+        WriteChirp(buf, ding, (int)(SampleRate * 0.12f), 2637f, 2794f, 0.38f, 0.0008f, 34f);
+        int bling = (int)(SampleRate * 0.028f);
+        WriteChirp(buf, bling, (int)(SampleRate * 0.1f), 3951f, 4186f, 0.28f, 0.0007f, 40f);
+        return FinishScoreHudBuf(buf, 0.16f, 0.06f, 0.92f);
     }
 
     /// <summary>
