@@ -7,6 +7,7 @@ using UnityEngine.UI;
 /// <summary>
 /// 普通方块消除：从方块屏幕位置飞出 2D 分数，落到左上得分栏后才加分。
 /// 金币块不计分，不走这里。
+/// 消除当下一起飞出到弧顶，再按原错开时间飞向得分栏，不原地弹出。
 /// 数字用 TMP SDF Glow + 柔光晕，做出接近后处理 Bloom 的高亮。
 /// </summary>
 public class ScoreNumberBurstFx : MonoBehaviour
@@ -14,8 +15,9 @@ public class ScoreNumberBurstFx : MonoBehaviour
     const int MaxPoolSize = 72;
     const int PrewarmCount = 12;
     const int MaxCopiesPerBlock = 32;
-    const float HoldSec = 0.12f;
-    const float FlySec = 0.52f;
+    const float HopSec = 0.62f;
+    const float BankPop = 0.06f;
+    const float BankFade = 0.22f;
     const float Stagger = 0.035f;
     static readonly Color CoreColor = new Color(1f, 0.98f, 0.86f, 1f);
     static readonly Color HaloColor = new Color(1f, 0.78f, 0.28f, 0.32f);
@@ -30,6 +32,7 @@ public class ScoreNumberBurstFx : MonoBehaviour
         public TextMeshProUGUI tmp;
         public Material glowMat;
         public int noteIndex;
+        public bool credited;
     }
 
     static ScoreNumberBurstFx instance;
@@ -220,34 +223,49 @@ public class ScoreNumberBurstFx : MonoBehaviour
         item.root.sizeDelta = new Vector2(Mathf.Max(160f, fontSize * 8.2f), Mathf.Max(96f, fontSize * 4.6f));
         item.halo.rectTransform.sizeDelta = Vector2.one * (fontSize * 3.4f);
         ApplyFlyTint(item, ColorForAmount(amount));
-        item.halo.rectTransform.localScale = Vector3.one * 0.9f;
+        item.halo.rectTransform.localScale = Vector3.one;
+        item.credited = false;
 
         RectTransform rt = item.root;
         rt.SetAsLastSibling();
         rt.anchoredPosition = start;
         rt.localRotation = Quaternion.identity;
-        rt.localScale = Vector3.zero;
+        rt.localScale = Vector3.one;
         item.root.gameObject.SetActive(true);
         inFlight.Add(item);
         credits[item] = amount;
         item.noteIndex = noteIndex;
         s_flying++;
 
-        float fly = FlySec + Random.Range(-0.01f, 0.01f);
-
+        Vector2 mid = ArcMid(start, target, 0.18f);
         Sequence seq = DOTween.Sequence().SetUpdate(true).SetId(FlyTweenId(rt)).SetTarget(rt);
+        seq.Append(rt.DOAnchorPos(mid, HopSec * 0.42f).SetEase(Ease.OutCubic));
         if (delay > 0.001f)
             seq.AppendInterval(delay);
-        seq.Append(rt.DOScale(1.22f, 0.12f).SetEase(Ease.OutBack));
-        seq.Join(item.halo.rectTransform.DOScale(1.08f, 0.12f).SetEase(Ease.OutCubic));
-        seq.Join(item.halo.DOFade(0.42f, 0.12f).SetEase(Ease.OutQuad));
-        seq.AppendInterval(HoldSec);
-        seq.Append(rt.DOAnchorPos(target, fly).SetEase(Ease.InCubic));
-        seq.Join(rt.DOScale(0.58f, fly).SetEase(Ease.InQuad));
-        seq.Join(item.halo.DOFade(0.12f, fly).SetEase(Ease.InQuad));
+        seq.Append(rt.DOAnchorPos(target, HopSec * 0.58f).SetEase(Ease.InCubic));
+        seq.Join(rt.DOScale(0.88f, HopSec * 0.58f).SetEase(Ease.InQuad));
+        seq.AppendCallback(() => CreditIfNeeded(item));
+        seq.Append(rt.DOScale(1.08f, BankPop).SetEase(Ease.OutQuad));
+        seq.Append(rt.DOScale(0.18f, BankFade).SetEase(Ease.InBack));
+        if (item.halo != null)
+            seq.Join(item.halo.DOFade(0f, BankFade));
         seq.OnComplete(() => FinishFly(item, credit: true));
         seq.OnKill(() => FinishFly(item, credit: true));
         return true;
+    }
+
+    static Vector2 ArcMid(Vector2 from, Vector2 to, float bulge)
+    {
+        Vector2 delta = to - from;
+        Vector2 mid = Vector2.Lerp(from, to, 0.46f);
+        Vector2 perp = new Vector2(-delta.y, delta.x);
+        if (perp.sqrMagnitude < 0.001f)
+            perp = Vector2.up;
+        perp.Normalize();
+        if (perp.y < 0f)
+            perp = -perp;
+        float mag = Mathf.Clamp(delta.magnitude * bulge, 40f, 130f);
+        return mid + perp * mag;
     }
 
     /// <summary>飞分：1 白；2–4 绿；≥5 紫。</summary>
@@ -321,19 +339,9 @@ public class ScoreNumberBurstFx : MonoBehaviour
     {
         if (item == null || !inFlight.Remove(item))
             return;
-        int amount = 0;
-        if (credits.TryGetValue(item, out int stored))
-        {
-            amount = stored;
-            credits.Remove(item);
-        }
-        if (credit && amount > 0)
-        {
-            PunchScoreHud();
-            PlayLandSfx(amount);
-            if (Score2Manager.Instance != null)
-                Score2Manager.Instance.AddScore(amount);
-        }
+        if (credit)
+            CreditIfNeeded(item);
+        credits.Remove(item);
         ReturnToPool(item);
         s_flying = Mathf.Max(0, s_flying - 1);
         DrainPending();
@@ -375,7 +383,26 @@ public class ScoreNumberBurstFx : MonoBehaviour
         if (box == null) return;
         box.DOKill(false);
         box.localScale = Vector3.one;
-        box.DOPunchScale(Vector3.one * 0.12f, 0.14f, 5, 0.5f).SetUpdate(true);
+        box.DOPunchScale(Vector3.one * 0.22f, 0.24f, 8, 0.5f).SetUpdate(true);
+    }
+
+    void CreditIfNeeded(FlyItem item)
+    {
+        if (item == null || item.credited)
+            return;
+        int amount = 0;
+        if (credits.TryGetValue(item, out int stored))
+            amount = stored;
+        if (amount <= 0)
+        {
+            item.credited = true;
+            return;
+        }
+        item.credited = true;
+        PunchScoreHud();
+        PlayLandSfx(amount);
+        if (Score2Manager.Instance != null)
+            Score2Manager.Instance.AddScore(amount);
     }
 
     bool TryWorldToHud(Vector3 world, Camera worldCam, out Vector2 local)
@@ -499,6 +526,7 @@ public class ScoreNumberBurstFx : MonoBehaviour
         }
         rt.localScale = Vector3.one;
         rt.localRotation = Quaternion.identity;
+        item.credited = false;
         item.root.gameObject.SetActive(false);
         if (layerRt != null)
             rt.SetParent(layerRt, false);
@@ -688,6 +716,6 @@ public class ScoreNumberBurstFx : MonoBehaviour
 
     void PlayLandSfx(int amount)
     {
-        MitBitSfxRuntime.PlayScoreHudLandForAmount(amount, 0.46f);
+        MitBitSfxRuntime.PlayScoreHudLand();
     }
 }

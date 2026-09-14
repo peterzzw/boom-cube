@@ -224,6 +224,7 @@ public class GoldRecycleCollectFx : MonoBehaviour
             Punch(balance, 0.22f);
             CreditIfNeeded();
             GoldRecycleCollectSfx.PlayBank();
+            GoldRecycleCollectSfx.PlayShine();
             FadeOutAndStop();
         });
     }

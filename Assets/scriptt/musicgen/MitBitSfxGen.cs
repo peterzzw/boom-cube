@@ -40,7 +40,7 @@ public static class MitBitSfxGen
         CountdownGo = 17,
         /// <summary>水波伴随：可调音高的柔和鼓点（音阶用）</summary>
         WaterScaleDrum = 18,
-        /// <summary>分数数字飞向中心：上行空气扫</summary>
+        /// <summary>分数数字 hop 飞入：对齐回收金币数字 0.62s 上扫</summary>
         ScoreFlyWhoosh = 19,
         /// <summary>中心弹出 +N：金币叮</summary>
         ScoreFlyPlus = 20,
@@ -84,9 +84,9 @@ public static class MitBitSfxGen
         HouseSupplySpark = 40,
         /// <summary>菜单选中：软确认轻音，约 0.08s</summary>
         UiClick = 41,
-        /// <summary>飞分落地绿档：+2～4 亮叮</summary>
+        /// <summary>飞分落地绿档：+2～4 玻璃轻点</summary>
         ScoreHudLandGreen = 42,
-        /// <summary>飞分落地紫档：+5 起和弦闪</summary>
+        /// <summary>飞分落地紫档：+5 起玻璃轻和弦</summary>
         ScoreHudLandPurple = 43,
         /// <summary>智能填充：闪烁循环，0.36s 对齐高亮 yoyo</summary>
         SmartFillPulse = 44,
@@ -103,7 +103,11 @@ public static class MitBitSfxGen
         /// <summary>带着数字飞向总余额：约 0.62s 上扫</summary>
         RecycleCollectCarry = 50,
         /// <summary>落入总余额：落袋 + 亮叮</summary>
-        RecycleCollectBank = 51
+        RecycleCollectBank = 51,
+        /// <summary>回收入账后：约 3s 眼前一亮的成就短曲</summary>
+        RecycleCollectShine = 52,
+        /// <summary>飞分 hop 起飞：短促上滑，跟落地轻啪同族，不是回收上扫</summary>
+        ScoreHudHop = 53
     }
 
     const int SampleRate = 44100;
@@ -124,6 +128,7 @@ public static class MitBitSfxGen
             case Kind.Land: return BuildLand();
             case Kind.Transform: return BuildTransform();
             case Kind.Move: return BuildMove();
+            case Kind.Clear: return BuildClearPulse();
             case Kind.Wall: return BuildWall();
             case Kind.ClearChord: return BuildClearChord();
             case Kind.ClearGain: return BuildClearGain();
@@ -172,6 +177,8 @@ public static class MitBitSfxGen
             case Kind.RecycleCollectHud: return BuildRecycleCollectHud();
             case Kind.RecycleCollectCarry: return BuildRecycleCollectCarry();
             case Kind.RecycleCollectBank: return BuildRecycleCollectBank();
+            case Kind.RecycleCollectShine: return BuildRecycleCollectShine();
+            case Kind.ScoreHudHop: return BuildScoreHudHop();
             default: return BuildClearPulse();
         }
     }
@@ -687,22 +694,27 @@ public static class MitBitSfxGen
         return buf;
     }
 
-    /// <summary>分数飞入：~0.55s 上行空气扫，贴数字飘过去。</summary>
+    /// <summary>分数 hop 飞入：贴回收金币数字 0.62s 上扫，更亮一点更好接落地。</summary>
     static float[] BuildScoreFlyWhoosh()
     {
-        float[] buf = Alloc(0.58f);
-        WriteSweepFast(buf, 0, (int)(SampleRate * 0.52f), 240f, 1520f, 0.5f, false);
-        WriteSweepFast(buf, (int)(SampleRate * 0.03f), (int)(SampleRate * 0.42f), 420f, 1980f, 0.2f, true);
-        WriteTone(buf, 0, (int)(SampleRate * 0.16f), 180f, 0.2f, true, false, 22f, 0.3f);
+        const float dur = 0.62f;
+        float[] buf = Alloc(dur);
+        int s = SampleRate;
+        WriteSweepFast(buf, 0, (int)(s * 0.56f), 280f, 1980f, 0.42f, false);
+        WriteSweepFast(buf, (int)(s * 0.03f), (int)(s * 0.46f), 440f, 2460f, 0.16f, true);
+        WriteTone(buf, 0, (int)(s * 0.14f), 392f, 0.14f, true, false, 9f, 0.14f);
+        WriteTone(buf, (int)(s * 0.2f), (int)(s * 0.24f), 784f, 0.12f, true, false, 5f, 0.1f);
+        WriteTone(buf, (int)(s * 0.38f), (int)(s * 0.22f), 1568f, 0.11f, true, true);
+        WriteChirp(buf, (int)(s * 0.44f), (int)(s * 0.16f), 988f, 1976f, 0.16f, 0.004f, 16f);
         for (int i = 0; i < buf.Length; i++)
         {
-            float t = i / (float)SampleRate;
-            float u = t / 0.58f;
-            float env = Mathf.Sin(Mathf.PI * Mathf.Clamp01(u)) * (1f - u * 0.25f);
-            buf[i] += Noise(i, 53) * Sine(220f * t) * 0.07f * env;
+            float t = i / (float)s;
+            float u = Mathf.Clamp01(t / dur);
+            float air = Mathf.Sin(Mathf.PI * u) * (0.32f + 0.68f * u);
+            buf[i] += Noise(i, 67) * Sine(240f * t) * 0.05f * air;
         }
         SoftClip(buf, 1.12f);
-        NormalizePeak(buf, 0.86f);
+        NormalizePeak(buf, 0.88f);
         return buf;
     }
 
@@ -875,7 +887,21 @@ public static class MitBitSfxGen
         return buf;
     }
 
-    /// <summary>飞分白档：短薄偏高轻啪，对齐 score-fly-tier-sfx demo。</summary>
+    /// <summary>
+    /// 飞分起飞：跟落地轻啪同族的短促上滑（约 0.09s）。
+    /// 不要用回收 Carry 那种 0.62s 上扫，否则会盖住消除/落地/回收。
+    /// </summary>
+    static float[] BuildScoreHudHop()
+    {
+        float[] buf = Alloc(0.09f);
+        WriteScoreSnap(buf, 11, 0.16f, 7200f, 0.22f);
+        int ding = (int)(SampleRate * 0.006f);
+        WriteChirp(buf, ding, (int)(SampleRate * 0.055f), 1760f, 2794f, 0.52f, 0.0005f, 90f);
+        WriteChirp(buf, ding, (int)(SampleRate * 0.022f), 3520f, 4186f, 0.12f, 0.0004f, 110f);
+        return FinishScoreHudBuf(buf, 0.05f, 0.03f, 0.7f);
+    }
+
+    /// <summary>飞分白档：短薄偏高轻啪，对齐第一版。</summary>
     static float[] BuildScoreHudLandWhite()
     {
         float[] buf = Alloc(0.11f);
@@ -886,7 +912,7 @@ public static class MitBitSfxGen
         return FinishScoreHudBuf(buf, 0.07f, 0.04f, 0.78f);
     }
 
-    /// <summary>飞分绿档：主音+大三度泛音，比白档厚。</summary>
+    /// <summary>飞分绿档：主音 + 大三度，比白档满。</summary>
     static float[] BuildScoreHudLandGreen()
     {
         float[] buf = Alloc(0.16f);
@@ -898,7 +924,7 @@ public static class MitBitSfxGen
         return FinishScoreHudBuf(buf, 0.11f, 0.05f, 0.88f);
     }
 
-    /// <summary>飞分紫档：根音+五度+八度，更长更满。</summary>
+    /// <summary>飞分紫档：根音 + 五度 + 八度。</summary>
     static float[] BuildScoreHudLandPurple()
     {
         float[] buf = Alloc(0.22f);
@@ -1481,6 +1507,60 @@ public static class MitBitSfxGen
         }
         SoftClip(buf, 1.14f);
         NormalizePeak(buf, 0.92f);
+        return buf;
+    }
+
+    /// <summary>回收入账后约 3s：闪光上扬 → 大调和弦亮起 → 高音余晖，眼前一亮的成就感。</summary>
+    static float[] BuildRecycleCollectShine()
+    {
+        const float dur = 3.05f;
+        float[] buf = Alloc(dur);
+        int s = SampleRate;
+
+        WriteSweepFast(buf, 0, (int)(s * 0.42f), 240f, 2480f, 0.36f, false);
+        WriteSweepFast(buf, (int)(s * 0.05f), (int)(s * 0.32f), 520f, 3120f, 0.14f, true);
+        WriteChirp(buf, (int)(s * 0.08f), (int)(s * 0.18f), 1760f, 2794f, 0.16f, 0.004f, 10f);
+
+        WriteTone(buf, (int)(s * 0.14f), (int)(s * 2.1f), 130.81f, 0.12f, true, false, 3f, 0.08f);
+        WriteTone(buf, (int)(s * 0.16f), (int)(s * 2.0f), 196f, 0.07f, true, false, 2f, 0.06f);
+
+        WriteTone(buf, (int)(s * 0.18f), (int)(s * 0.55f), 523.25f, 0.24f, true, false, 4f, 0.1f);
+        WriteTone(buf, (int)(s * 0.36f), (int)(s * 0.58f), 659.25f, 0.22f, true, false, 4f, 0.1f);
+        WriteTone(buf, (int)(s * 0.54f), (int)(s * 0.62f), 783.99f, 0.22f, true, false, 3f, 0.08f);
+        WriteTone(buf, (int)(s * 0.74f), (int)(s * 0.85f), 1046.5f, 0.28f, true, false, 5f, 0.1f);
+        WriteTone(buf, (int)(s * 0.82f), (int)(s * 0.55f), 1318.5f, 0.12f, true, true);
+        WriteTone(buf, (int)(s * 0.9f), (int)(s * 0.4f), 1568f, 0.07f, true, true);
+
+        WriteTone(buf, (int)(s * 1.08f), (int)(s * 0.48f), 739.99f, 0.09f, true, false, 3f, 0.06f);
+        WriteChirp(buf, (int)(s * 1.12f), (int)(s * 0.22f), 1568f, 2217f, 0.12f, 0.004f, 12f);
+
+        WriteTone(buf, (int)(s * 1.42f), (int)(s * 0.7f), 783.99f, 0.14f, true, false, 3f, 0.08f);
+        WriteTone(buf, (int)(s * 1.58f), (int)(s * 0.85f), 659.25f, 0.12f, true, false, 3f, 0.08f);
+        WriteTone(buf, (int)(s * 1.72f), (int)(s * 1.12f), 1046.5f, 0.2f, true, false, 4f, 0.1f);
+        WriteTone(buf, (int)(s * 1.78f), (int)(s * 1.05f), 523.25f, 0.1f, true, false, 2f, 0.06f);
+        WriteTone(buf, (int)(s * 1.88f), (int)(s * 0.7f), 1318.5f, 0.08f, true, true);
+
+        WriteChirp(buf, (int)(s * 0.62f), (int)(s * 0.14f), 1976f, 2637f, 0.1f, 0.003f, 14f);
+        WriteChirp(buf, (int)(s * 1.28f), (int)(s * 0.16f), 1568f, 2093f, 0.1f, 0.003f, 12f);
+        WriteChirp(buf, (int)(s * 1.92f), (int)(s * 0.2f), 1318f, 1976f, 0.09f, 0.004f, 10f);
+        WriteChirp(buf, (int)(s * 2.28f), (int)(s * 0.22f), 1046f, 1568f, 0.08f, 0.005f, 9f);
+
+        for (int i = 0; i < buf.Length; i++)
+        {
+            float t = i / (float)s;
+            float u = Mathf.Clamp01(t / dur);
+            float bloom = Mathf.Sin(Mathf.PI * Mathf.Clamp01(u * 1.08f));
+            bloom *= 0.45f + 0.55f * Mathf.Clamp01(u * 1.6f);
+            if (t < 0.08f)
+                bloom *= t / 0.08f;
+            if (t > 2.28f)
+                bloom *= Mathf.Clamp01(1f - (t - 2.28f) / 0.77f);
+            buf[i] += Noise(i, 73) * Sine(420f + 980f * u) * 0.028f * bloom;
+            buf[i] += Sine((1046.5f * 2f) * t) * 0.018f * bloom * bloom;
+        }
+
+        SoftClip(buf, 1.1f);
+        NormalizePeak(buf, 0.86f);
         return buf;
     }
 }

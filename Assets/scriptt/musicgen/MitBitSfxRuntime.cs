@@ -38,7 +38,9 @@ public static class MitBitSfxRuntime
     public static AudioClip ScoreHudLand { get; private set; }
     public static AudioClip ScoreHudLandGreen { get; private set; }
     public static AudioClip ScoreHudLandPurple { get; private set; }
+    public static AudioClip ScoreHudHop { get; private set; }
     public static AudioClip CoinHudLand { get; private set; }
+    public static AudioClip CoinBurstDing { get; private set; }
 
     public static void EnsureCountdownClips()
     {
@@ -58,8 +60,11 @@ public static class MitBitSfxRuntime
             && ScoreFlyWhoosh != null && ScoreFlyPlus != null
             && ScoreFlyRoll != null && ScoreFlyPunch != null
             && ClipNamed(ScoreFlyDrop, "drop_v2") && AchievementStamp != null
+            && ClipNamed(ScoreFlyWhoosh, "whoosh_v2")
             && ClipNamed(ScoreHudLand, "white_v1") && ClipNamed(ScoreHudLandGreen, "green_v1")
-            && ClipNamed(ScoreHudLandPurple, "purple_v1") && ClipNamed(CoinHudLand, "sparkle_v9")
+            && ClipNamed(ScoreHudLandPurple, "purple_v1") && ClipNamed(ScoreHudHop, "zip_v1")
+            && ClipNamed(CoinHudLand, "sparkle_v9")
+            && ClipNamed(CoinBurstDing, "ding_v1")
             && ClipNamed(Ui, "ui_soft") && ClipNamed(UiClick, "ui_soft"))
             return;
 
@@ -100,8 +105,8 @@ public static class MitBitSfxRuntime
             CollapseFall = Gen(MitBitSfxGen.Kind.CollapseFall, "collapse_fall");
         if (WaterScaleDrum == null)
             WaterScaleDrum = Gen(MitBitSfxGen.Kind.WaterScaleDrum, "water_scale_drum");
-        if (ScoreFlyWhoosh == null)
-            ScoreFlyWhoosh = Gen(MitBitSfxGen.Kind.ScoreFlyWhoosh, "score_fly_whoosh");
+        if (ScoreFlyWhoosh == null || !ClipNamed(ScoreFlyWhoosh, "whoosh_v2"))
+            ScoreFlyWhoosh = Gen(MitBitSfxGen.Kind.ScoreFlyWhoosh, "score_fly_whoosh_v2");
         if (ScoreFlyPlus == null)
             ScoreFlyPlus = Gen(MitBitSfxGen.Kind.ScoreFlyPlus, "score_fly_plus");
         if (ScoreFlyRoll == null)
@@ -118,8 +123,12 @@ public static class MitBitSfxRuntime
             ScoreHudLandGreen = Gen(MitBitSfxGen.Kind.ScoreHudLandGreen, "score_pop_green_v1");
         if (ScoreHudLandPurple == null || !ClipNamed(ScoreHudLandPurple, "purple_v1"))
             ScoreHudLandPurple = Gen(MitBitSfxGen.Kind.ScoreHudLandPurple, "score_pop_purple_v1");
+        if (ScoreHudHop == null || !ClipNamed(ScoreHudHop, "zip_v1"))
+            ScoreHudHop = Gen(MitBitSfxGen.Kind.ScoreHudHop, "score_fly_zip_v1");
         if (CoinHudLand == null || !ClipNamed(CoinHudLand, "sparkle_v9"))
             CoinHudLand = Gen(MitBitSfxGen.Kind.CoinHudLand, "coin_sparkle_v9");
+        if (CoinBurstDing == null || !ClipNamed(CoinBurstDing, "ding_v1"))
+            CoinBurstDing = Gen(MitBitSfxGen.Kind.CoinBurstDing, "gold_burst_ding_v1");
         ready = true;
     }
 
@@ -146,7 +155,9 @@ public static class MitBitSfxRuntime
         ScoreHudLand = null;
         ScoreHudLandGreen = null;
         ScoreHudLandPurple = null;
+        ScoreHudHop = null;
         CoinHudLand = null;
+        CoinBurstDing = null;
         EnsureLoaded();
     }
 
@@ -188,13 +199,15 @@ public static class MitBitSfxRuntime
     public static void ResetHudFlyNoteRound()
     {
         s_hudFlyNote = 0;
-        s_scorePopStep = 0;
         s_scorePopBurstCount = 0;
         s_lastScorePopAt = -10f;
         s_scorePopBurstStart = -10f;
         s_coinPopBurstCount = 0;
         s_lastCoinPopAt = -10f;
         s_coinPopBurstStart = -10f;
+        s_lastScoreHopAt = -10f;
+        s_scoreHopBurstStart = -10f;
+        s_scoreHopBurstCount = 0;
     }
 
     public static int NextHudFlyNote()
@@ -208,47 +221,75 @@ public static class MitBitSfxRuntime
     /// <summary>哆来咪发索拉西哆，再倒着下来，循环。与 sfx-lab demo 一致。</summary>
     static readonly int[] CoinScaleCycle = { 0, 2, 4, 5, 7, 9, 11, 12, 11, 9, 7, 5, 4, 2, 0 };
 
-    /// <summary>得分「啪叮」：连消只做极轻升调，不走音阶，避免听成旋律。</summary>
-    static readonly float[] ScorePopPitches = { 1f, 1.03f, 1.06f, 1.09f, 1.12f };
-    const float ScorePopMinGap = 0.042f;
-    const float ScorePopIdleReset = 0.32f;
-    const float ScorePopBurstWindow = 0.52f;
-    const int ScorePopMaxBurst = 12;
+    /// <summary>飞分落地：金币同款叮，固定音高不升调。</summary>
+    const float ScorePopMinGap = 0.02f;
+    const float ScorePopBurstWindow = 0.7f;
+    const int ScorePopMaxBurst = 16;
     static float s_lastScorePopAt = -10f;
     static float s_scorePopBurstStart = -10f;
     static int s_scorePopBurstCount;
-    static int s_scorePopStep;
+    static float s_lastScoreHopAt = -10f;
+    static float s_scoreHopBurstStart = -10f;
+    static int s_scoreHopBurstCount;
+    const float ScoreHopMinGap = 0.07f;
+    const float ScoreHopBurstWindow = 0.7f;
+    const int ScoreHopMaxBurst = 4;
 
-    public static void PlayScoreHudLand(float volume = 0.46f)
-    {
-        PlayScoreHudLandClip(ScoreHudLand, volume);
-    }
-
-    /// <summary>飞分落地：+1 白轻啪，+2～4 绿亮叮，+5 起紫和弦。</summary>
-    public static void PlayScoreHudLandForAmount(int amount, float volume = 0.46f)
+    public static void PlayScoreHopCarry(int amount)
     {
         EnsureLoaded();
-        AudioClip clip = ScoreHudLand;
+        if (ScoreHudHop == null) return;
+        if (AudioListener.pause) return;
+
+        float now = Time.unscaledTime;
+        if (now - s_scoreHopBurstStart >= ScoreHopBurstWindow)
+        {
+            s_scoreHopBurstStart = now;
+            s_scoreHopBurstCount = 0;
+        }
+        if (now - s_lastScoreHopAt < ScoreHopMinGap)
+            return;
+        if (s_scoreHopBurstCount >= ScoreHopMaxBurst)
+            return;
+
+        float pitch = 1f;
+        float vol = 0.28f;
         if (amount >= 5)
         {
-            clip = ScoreHudLandPurple;
-            volume *= 1.08f;
+            pitch = 1.04f;
+            vol = 0.34f;
         }
         else if (amount >= 2)
-            clip = ScoreHudLandGreen;
-        PlayScoreHudLandClip(clip, volume);
+        {
+            pitch = 1.02f;
+            vol = 0.31f;
+        }
+        float fade = Mathf.Lerp(1f, 0.5f, s_scoreHopBurstCount / (float)Mathf.Max(1, ScoreHopMaxBurst - 1));
+        PlayHudFlyOneShot(ScoreHudHop, pitch, vol * fade);
+        s_scoreHopBurstCount++;
+        s_lastScoreHopAt = now;
+    }
+
+    public static void PlayScoreHudLand(float volume = 0.9f)
+    {
+        EnsureLoaded();
+        PlayScoreHudLandClip(CoinBurstDing != null ? CoinBurstDing : ScoreHudLand, volume);
+    }
+
+    /// <summary>飞分落地：金币三角叮，固定音高。</summary>
+    public static void PlayScoreHudLandForAmount(int amount, float volume = 0.9f)
+    {
+        PlayScoreHudLand(volume);
     }
 
     static void PlayScoreHudLandClip(AudioClip clip, float volume)
     {
         EnsureLoaded();
-        if (clip == null) clip = ScoreHudLand;
+        if (clip == null) clip = CoinBurstDing != null ? CoinBurstDing : ScoreHudLand;
         if (clip == null) return;
         if (AudioListener.pause) return;
 
         float now = Time.unscaledTime;
-        if (now - s_lastScorePopAt >= ScorePopIdleReset)
-            s_scorePopStep = 0;
         if (now - s_scorePopBurstStart >= ScorePopBurstWindow)
         {
             s_scorePopBurstStart = now;
@@ -259,12 +300,8 @@ public static class MitBitSfxRuntime
         if (s_scorePopBurstCount >= ScorePopMaxBurst)
             return;
 
-        int step = Mathf.Clamp(s_scorePopStep, 0, ScorePopPitches.Length - 1);
-        float pitch = ScorePopPitches[step] + Random.Range(-0.01f, 0.01f);
-        if (!PlayHudFlyOnFreeVoice(clip, pitch, volume))
-            return;
+        PlayHudFlyOneShot(clip, 1f, volume);
 
-        s_scorePopStep = Mathf.Min(s_scorePopStep + 1, ScorePopPitches.Length - 1);
         s_scorePopBurstCount++;
         s_lastScorePopAt = now;
     }
@@ -286,8 +323,7 @@ public static class MitBitSfxRuntime
 
         int deg = CoinScaleCycle[Mathf.Abs(noteIndex) % CoinScaleCycle.Length];
         float pitch = Mathf.Pow(2f, deg / 12f);
-        if (!PlayHudFlyOnFreeVoice(clip, pitch, volume))
-            return;
+        PlayHudFlyOneShot(clip, pitch, volume);
 
         s_coinPopBurstCount++;
         s_lastCoinPopAt = now;
@@ -297,32 +333,7 @@ public static class MitBitSfxRuntime
     {
         if (clip == null) return;
         if (AudioListener.pause) return;
-        PlayHudFlyOnFreeVoice(clip, RisingLandPitch(noteIndex), volume);
-    }
-
-    static bool PlayHudFlyOnFreeVoice(AudioClip clip, float pitch, float volume)
-    {
-        EnsureHudFlySources();
-        AudioSource src = null;
-        for (int n = 0; n < s_hudFlySrc.Length; n++)
-        {
-            int i = (s_hudFlySrcI + n) % s_hudFlySrc.Length;
-            AudioSource cand = s_hudFlySrc[i];
-            if (cand == null) continue;
-            if (cand.isPlaying) continue;
-            src = cand;
-            s_hudFlySrcI = (i + 1) % s_hudFlySrc.Length;
-            break;
-        }
-        if (src == null)
-            return false;
-
-        src.Stop();
-        src.clip = clip;
-        src.pitch = Mathf.Clamp(pitch, 0.5f, 2.5f);
-        src.volume = Mathf.Clamp01(volume);
-        src.Play();
-        return true;
+        PlayHudFlyOneShot(clip, RisingLandPitch(noteIndex), volume);
     }
 
     static void PlayHudFlyOneShot(AudioClip clip, float pitch, float volume)
@@ -350,7 +361,7 @@ public static class MitBitSfxRuntime
                     break;
                 }
             }
-            if (host != null)
+            if (host != null && host.name == "HudFlyLandSfx")
                 Object.Destroy(host);
             s_hudFlySrc = null;
         }
