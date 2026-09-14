@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Collections.Generic;
 using DG.Tweening;
 using UnityEngine;
@@ -23,6 +24,7 @@ public static class HouseSupplyPad
     static Transform s_floorRoot;
     static Texture2D s_tex;
     static Sprite s_sprite;
+    static bool s_buildingTex;
     static readonly HashSet<GameObject> popping = new HashSet<GameObject>();
     static readonly HashSet<GameObject> readyToPool = new HashSet<GameObject>();
     const string ClearPopTweenId = "HouseClearPop";
@@ -290,6 +292,57 @@ public static class HouseSupplyPad
 
     public static void Prewarm()
     {
+        GetHouseSprite();
+    }
+
+    /// <summary>分多帧生成房子图标，避免启动白屏动画跟着卡死。</summary>
+    public static IEnumerator CoPrewarm()
+    {
+        string name = "HouseSupplyTex_v" + IconVersion;
+        if (s_tex != null && s_tex.name == name)
+        {
+            GetHouseSprite();
+            yield break;
+        }
+        if (s_buildingTex)
+        {
+            while (s_buildingTex)
+                yield return null;
+            GetHouseSprite();
+            yield break;
+        }
+
+        s_buildingTex = true;
+        if (s_tex != null)
+            Object.Destroy(s_tex);
+        if (s_sprite != null)
+        {
+            Object.Destroy(s_sprite);
+            s_sprite = null;
+        }
+
+        int n = IconSize;
+        var tex = new Texture2D(n, n, TextureFormat.RGBA32, false);
+        tex.filterMode = FilterMode.Bilinear;
+        tex.wrapMode = TextureWrapMode.Clamp;
+        tex.anisoLevel = 8;
+        var px = new Color32[n * n];
+        for (int y = 0; y < n; y++)
+        {
+            float v = (y + 0.5f) / n;
+            for (int x = 0; x < n; x++)
+            {
+                float u = (x + 0.5f) / n;
+                px[y * n + x] = SampleIcon(u, v);
+            }
+            if ((y & 15) == 15)
+                yield return null;
+        }
+        tex.SetPixels32(px);
+        tex.Apply(false, false);
+        tex.name = name;
+        s_tex = tex;
+        s_buildingTex = false;
         GetHouseSprite();
     }
 

@@ -79,6 +79,36 @@ public class HtmlStyleHomeMenu : MonoBehaviour
             OnMainPanelShown();
     }
 
+    /// <summary>启动白屏下把首页画布、背景贴图、线框方块先建好并画几帧。</summary>
+    public IEnumerator CoPrewarmHome()
+    {
+        for (int i = 0; i < 60; i++)
+        {
+            if (UIManager.Instance != null && UIManager.Instance.GetPanel("main") != null)
+                break;
+            yield return null;
+        }
+
+        ApplyInitStyle();
+        ApplyMainStyle();
+        var main = UIManager.Instance != null ? UIManager.Instance.GetPanel("main") : null;
+        if (main != null)
+        {
+            var mainRt = main.transform as RectTransform;
+            EnsureSolidBackdrop(mainRt);
+            EnsureWorldBackdrop(mainRt);
+            EnsureUiCubes(mainRt);
+            EnsureExtraMenuButtons();
+        }
+        Canvas.ForceUpdateCanvases();
+        if (HomeMenuCubeField.Instance != null)
+            HomeMenuCubeField.Instance.WarmRender();
+        yield return null;
+        if (HomeMenuCubeField.Instance != null)
+            HomeMenuCubeField.Instance.WarmRender();
+        yield return null;
+    }
+
     public void OnMainPanelShown()
     {
         ApplyMainStyle();
@@ -689,12 +719,14 @@ public class HtmlStyleHomeMenu : MonoBehaviour
         Color greenLine = new Color(0f, 0.87f, 0.09f, 0.03f);
         float cell = 40f * (w / 1920f);
         if (cell < 18f) cell = 18f;
+        int cellI = Mathf.Max(1, Mathf.RoundToInt(cell));
+        var px = new Color[w * h];
         for (int y = 0; y < h; y++)
         {
+            float v = y / (float)(h - 1);
             for (int x = 0; x < w; x++)
             {
                 float u = x / (float)(w - 1);
-                float v = y / (float)(h - 1);
                 float dx = (u - 0.5f) / 0.35f;
                 float dy = (v - 0.60f) / 0.25f;
                 float radial = 1f - Mathf.Clamp01(Mathf.Sqrt(dx * dx + dy * dy));
@@ -702,15 +734,16 @@ public class HtmlStyleHomeMenu : MonoBehaviour
                 Color c = Color.Lerp(Color.black, center, radial * 0.85f);
                 float mask = Mathf.Clamp01(1f - Mathf.Sqrt(dx * dx + dy * dy) * 0.55f);
                 mask = Mathf.Pow(mask, 1.4f) * 0.7f;
-                bool onH = (y % Mathf.RoundToInt(cell)) == 0;
-                bool onV = (x % Mathf.RoundToInt(cell)) == 0;
+                bool onH = (y % cellI) == 0;
+                bool onV = (x % cellI) == 0;
                 if (onH)
                     c = Color.Lerp(c, new Color(cyanLine.r, cyanLine.g, cyanLine.b, 1f), cyanLine.a * mask * 8f);
                 if (onV)
                     c = Color.Lerp(c, new Color(greenLine.r, greenLine.g, greenLine.b, 1f), greenLine.a * mask * 8f);
-                tex.SetPixel(x, y, c);
+                px[y * w + x] = c;
             }
         }
+        tex.SetPixels(px);
         tex.Apply(false, true);
         return tex;
     }

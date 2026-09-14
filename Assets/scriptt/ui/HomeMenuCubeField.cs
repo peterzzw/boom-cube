@@ -9,7 +9,7 @@ using UnityEngine.UI;
 public class HomeMenuCubeField : MonoBehaviour
 {
     /// <summary>升版本会销毁旧 DontDestroyOnLoad 实例，避免仍跑下落实心方块。</summary>
-    public const int ModeVersion = 4;
+    public const int ModeVersion = 5;
 
     static readonly Color[] Palette =
     {
@@ -59,8 +59,9 @@ public class HomeMenuCubeField : MonoBehaviour
     const float StageHalfH = 2.6f;
     const float FallPlaneLocalZ = 1.2f;
     const float EdgeThickness = 0.045f;
-    const int MaxAmbient = 16;
-    const int MaxPool = 36;
+    const int MaxAmbient = 12;
+    const int MaxPool = 20;
+    const int WarmPool = 16;
     const int HomeCubeLayer = 30;
 
     public int modeVersion => builtVersion;
@@ -193,8 +194,8 @@ public class HomeMenuCubeField : MonoBehaviour
             int sh = Screen.height;
             if (sw < 16) sw = 1280;
             if (sh < 16) sh = 720;
-            int w = Mathf.Clamp(sw, 640, 1920);
-            int h = Mathf.Clamp(sh, 360, 1080);
+            int w = Mathf.Clamp(sw / 2, 480, 960);
+            int h = Mathf.Clamp(sh / 2, 270, 540);
             if (rt != null)
             {
                 cubeCam.targetTexture = null;
@@ -306,7 +307,7 @@ public class HomeMenuCubeField : MonoBehaviour
         if (sharedCubeMat != null) Destroy(sharedCubeMat);
         sharedCubeMat = MakeSharedMat();
 
-        for (int i = 0; i < MaxPool; i++)
+        for (int i = 0; i < WarmPool; i++)
             pool.Enqueue(CreateCube());
 
         builtVersion = ModeVersion;
@@ -372,16 +373,16 @@ public class HomeMenuCubeField : MonoBehaviour
 
     static Shader ResolveCubeShader()
     {
-        // 打包后 Find 可能失败；先从 Resources 材质抠已经进包的 shader
+        Shader s = Shader.Find("Universal Render Pipeline/Unlit");
+        if (s != null) return s;
+        s = Shader.Find("Universal Render Pipeline/Simple Lit");
+        if (s != null) return s;
+
+        // 打包后 Find 可能失败；从已进包材质抠 shader
         var src = Resources.Load<Material>("Chapter2/Chapter2Block");
         if (src != null && src.shader != null) return src.shader;
         src = Resources.Load<Material>("BlockCycle/BlockCycleMetal1");
         if (src != null && src.shader != null) return src.shader;
-
-        Shader s = Shader.Find("Universal Render Pipeline/Lit");
-        if (s != null) return s;
-        s = Shader.Find("Universal Render Pipeline/Simple Lit");
-        if (s != null) return s;
         return Shader.Find("Sprites/Default");
     }
 
@@ -389,6 +390,7 @@ public class HomeMenuCubeField : MonoBehaviour
     {
         if (cubeShader == null) return null;
         var mat = new Material(cubeShader) { name = "HomeMenuWireShared" };
+        mat.enableInstancing = true;
         Color col = Palette[0];
         if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", col);
         if (mat.HasProperty("_Color")) mat.SetColor("_Color", col);
@@ -400,6 +402,22 @@ public class HomeMenuCubeField : MonoBehaviour
             mat.SetColor("_EmissionColor", col * 0.55f);
         }
         return mat;
+    }
+
+    /// <summary>白屏期间强制画一帧，把 shader / RT 编译掉。</summary>
+    public void WarmRender()
+    {
+        BuildIfNeeded();
+        BindRenderTarget();
+        SeedAmbientIfNeeded();
+        if (cubeCam == null || rt == null || !rt.IsCreated()) return;
+        cubeCam.targetTexture = rt;
+        cubeCam.Render();
+        if (targetImage != null)
+        {
+            targetImage.texture = rt;
+            targetImage.enabled = true;
+        }
     }
 
     void EnsureMpb()

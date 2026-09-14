@@ -169,7 +169,7 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         Instance = this;
         CacheFonts();
         LocalizationManager.OnLanguageChanged += OnLanguageChanged;
-        StartCoroutine(Prewarm());
+        StartCoroutine(CoPrewarmUi());
     }
 
     void OnDestroy()
@@ -295,20 +295,36 @@ public class HtmlStyleLevelSelect : MonoBehaviour
             uiFont = TMP_Settings.defaultFontAsset;
     }
 
-    IEnumerator Prewarm()
+    bool prewarmingUi;
+
+    /// <summary>启动白屏期间把选关页建好，避免白屏关掉后才生成 960 贴图和格子。</summary>
+    public IEnumerator CoPrewarmUi()
     {
-        // 等 UIManager / level 面板就绪后一次性建好，跳转只做显隐
-        for (int i = 0; i < 120; i++)
+        if (built && overlay != null)
+        {
+            overlay.SetActive(false);
+            yield break;
+        }
+        if (prewarmingUi)
+        {
+            while (prewarmingUi && !built)
+                yield return null;
+            yield break;
+        }
+
+        prewarmingUi = true;
+        for (int i = 0; i < 180; i++)
         {
             var level = UIManager.Instance != null ? UIManager.Instance.GetPanel("level") : null;
             if (level != null)
             {
                 EnsureBuilt(level.transform as RectTransform);
                 if (overlay != null) overlay.SetActive(false);
-                yield break;
+                break;
             }
             yield return null;
         }
+        prewarmingUi = false;
     }
 
     void EnsureBuilt(RectTransform levelRt)
@@ -2302,14 +2318,15 @@ public class HtmlStyleLevelSelect : MonoBehaviour
             wrapMode = TextureWrapMode.Repeat,
             filterMode = FilterMode.Point
         };
+        var px = new Color[w * h];
+        Color line = new Color(Boom.r, Boom.g, Boom.b, 0.06f);
         for (int y = 0; y < h; y++)
-        for (int x = 0; x < w; x++)
         {
-            bool line = (y % 4) == 0;
-            scanTex.SetPixel(x, y, line
-                ? new Color(Boom.r, Boom.g, Boom.b, 0.06f)
-                : Color.clear);
+            Color c = (y % 4) == 0 ? line : Color.clear;
+            for (int x = 0; x < w; x++)
+                px[y * w + x] = c;
         }
+        scanTex.SetPixels(px);
         scanTex.Apply(false, false);
         return scanTex;
     }
@@ -2317,38 +2334,37 @@ public class HtmlStyleLevelSelect : MonoBehaviour
     static Texture2D GetWorldTex()
     {
         if (worldTex != null) return worldTex;
-        int w = 960, h = 540;
+        int w = 640, h = 360;
         worldTex = new Texture2D(w, h, TextureFormat.RGBA32, false)
         {
             filterMode = FilterMode.Bilinear,
             wrapMode = TextureWrapMode.Clamp
         };
+        var px = new Color[w * h];
         for (int y = 0; y < h; y++)
-        for (int x = 0; x < w; x++)
         {
-            float u = x / (float)(w - 1);
             float v = y / (float)(h - 1); // 0=底 1=顶
-            // linear #0a1524 → #02040a → #000
-            Color c = v > 0.55f
-                ? Color.Lerp(new Color(0.008f, 0.016f, 0.039f), new Color(0.039f, 0.082f, 0.141f), (v - 0.55f) / 0.45f)
-                : Color.Lerp(Color.black, new Color(0.008f, 0.016f, 0.039f), v / 0.55f);
+            for (int x = 0; x < w; x++)
+            {
+                float u = x / (float)(w - 1);
+                Color c = v > 0.55f
+                    ? Color.Lerp(new Color(0.008f, 0.016f, 0.039f), new Color(0.039f, 0.082f, 0.141f), (v - 0.55f) / 0.45f)
+                    : Color.Lerp(Color.black, new Color(0.008f, 0.016f, 0.039f), v / 0.55f);
 
-            // 顶部青色光晕
-            float dx = (u - 0.5f) / 0.45f;
-            float dy = (v - 1.05f) / 0.55f;
-            float rad = Mathf.Clamp01(1f - Mathf.Sqrt(dx * dx + dy * dy));
-            c = Color.Lerp(c, new Color(0f, 0.55f, 0.65f), rad * rad * 0.28f);
+                float dx = (u - 0.5f) / 0.45f;
+                float dy = (v - 1.05f) / 0.55f;
+                float rad = Mathf.Clamp01(1f - Mathf.Sqrt(dx * dx + dy * dy));
+                c = Color.Lerp(c, new Color(0f, 0.55f, 0.65f), rad * rad * 0.28f);
 
-            // 右下绿
-            float g = Mathf.Clamp01(1f - Vector2.Distance(new Vector2(u, v), new Vector2(0.85f, 0.2f)) / 0.5f);
-            c = Color.Lerp(c, new Color(0f, 0.35f, 0.06f), g * g * 0.14f);
+                float g = Mathf.Clamp01(1f - Vector2.Distance(new Vector2(u, v), new Vector2(0.85f, 0.2f)) / 0.5f);
+                c = Color.Lerp(c, new Color(0f, 0.35f, 0.06f), g * g * 0.14f);
 
-            // 左下黄
-            float yel = Mathf.Clamp01(1f - Vector2.Distance(new Vector2(u, v), new Vector2(0.1f, 0.3f)) / 0.42f);
-            c = Color.Lerp(c, new Color(0.35f, 0.28f, 0.02f), yel * yel * 0.08f);
-
-            worldTex.SetPixel(x, y, c);
+                float yel = Mathf.Clamp01(1f - Vector2.Distance(new Vector2(u, v), new Vector2(0.1f, 0.3f)) / 0.42f);
+                c = Color.Lerp(c, new Color(0.35f, 0.28f, 0.02f), yel * yel * 0.08f);
+                px[y * w + x] = c;
+            }
         }
+        worldTex.SetPixels(px);
         worldTex.Apply(false, true);
         return worldTex;
     }
@@ -2362,17 +2378,21 @@ public class HtmlStyleLevelSelect : MonoBehaviour
             wrapMode = TextureWrapMode.Repeat,
             filterMode = FilterMode.Bilinear
         };
+        var px = new Color[s * s];
         for (int y = 0; y < s; y++)
-        for (int x = 0; x < s; x++)
         {
-            bool line = (x % 32) == 0 || (y % 32) == 0;
-            float cx = (x - s * 0.5f) / (s * 0.5f);
-            float cy = (y - s * 0.5f) / (s * 0.5f);
-            float rad = Mathf.Clamp01(1f - Mathf.Sqrt(cx * cx + cy * cy));
-            arenaGridTex.SetPixel(x, y, line
-                ? new Color(Boom.r, Boom.g, Boom.b, 0.22f + rad * 0.2f)
-                : new Color(0f, 0.05f, 0.08f, 0.12f + rad * 0.2f));
+            for (int x = 0; x < s; x++)
+            {
+                bool line = (x % 32) == 0 || (y % 32) == 0;
+                float cx = (x - s * 0.5f) / (s * 0.5f);
+                float cy = (y - s * 0.5f) / (s * 0.5f);
+                float rad = Mathf.Clamp01(1f - Mathf.Sqrt(cx * cx + cy * cy));
+                px[y * s + x] = line
+                    ? new Color(Boom.r, Boom.g, Boom.b, 0.22f + rad * 0.2f)
+                    : new Color(0f, 0.05f, 0.08f, 0.12f + rad * 0.2f);
+            }
         }
+        arenaGridTex.SetPixels(px);
         arenaGridTex.Apply(false, true);
         return arenaGridTex;
     }

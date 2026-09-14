@@ -30,17 +30,37 @@ public class LevelStartCountdown : MonoBehaviour
         gameplayWarmed = false;
     }
 
-    /// <summary>启动白屏期间预热：倒计时字形、音效、视频 RT、第三章画布、房子贴图。</summary>
+    /// <summary>启动白屏期间预热：首页、选关、倒计时字形、音效、视频 RT、第三章画布、房子贴图。</summary>
     public static IEnumerator CoBootPrewarm()
     {
         Prewarm();
         yield return null;
+
+        for (int i = 0; i < 30 && HtmlStyleHomeMenu.Instance == null; i++)
+            yield return null;
+        if (HtmlStyleHomeMenu.Instance != null)
+        {
+            var home = HtmlStyleHomeMenu.Instance.CoPrewarmHome();
+            while (home.MoveNext())
+                yield return null;
+        }
+
+        for (int i = 0; i < 30 && HtmlStyleLevelSelect.Instance == null; i++)
+            yield return null;
+        if (HtmlStyleLevelSelect.Instance != null)
+        {
+            var select = HtmlStyleLevelSelect.Instance.CoPrewarmUi();
+            while (select.MoveNext())
+                yield return null;
+        }
+
         ClearFogScatterVideo.PrewarmHardware();
         yield return null;
         Chapter3CurveBackdrop.PrewarmCanvas();
         yield return null;
-        HouseSupplyPad.Prewarm();
-        yield return null;
+        var house = HouseSupplyPad.CoPrewarm();
+        while (house.MoveNext())
+            yield return null;
         MitBitSfxRuntime.EnsureCountdownClips();
         yield return null;
         Level5PhotoBackdrop.PreloadForGameplay();
