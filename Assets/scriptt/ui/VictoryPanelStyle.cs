@@ -25,6 +25,7 @@ public static class VictoryPanelStyle
     static readonly Color GhostFill = new Color(0.05f, 0.09f, 0.16f, 0.72f);
     static readonly Color NextFill = new Color(1f, 0.922f, 0.016f, 1f);
     static readonly Color NextInk = new Color(0.102f, 0.078f, 0f, 1f);
+    static readonly Color Fail = new Color(1f, 0.42f, 0.32f, 1f);
 
     static Sprite s_round22;
     static Sprite s_round14;
@@ -78,6 +79,48 @@ public static class VictoryPanelStyle
         DOVirtual.DelayedCall(0f, () => Restyle(bu as RectTransform, stats as RectTransform, remark)).SetUpdate(true);
         DOVirtual.DelayedCall(0.12f, () => Restyle(bu as RectTransform, stats as RectTransform, remark)).SetUpdate(true);
         DOVirtual.DelayedCall(0.28f, () => Restyle(bu as RectTransform, stats as RectTransform, remark)).SetUpdate(true);
+    }
+
+    /// <summary>失败弹窗收成与通关卡同一套卡片：青描边、黄主按钮、幽灵次按钮。不改场景 YAML。</summary>
+    public static void ApplyDefeat(Transform defeatRoot)
+    {
+        if (defeatRoot == null) return;
+
+        DimOverlay(defeatRoot);
+        HideQuiet(defeatRoot, "bg");
+        HideQuiet(defeatRoot, "Text (TMP)");
+        HideQuiet(defeatRoot, "Image (1)");
+        HideQuiet(defeatRoot, "Image");
+
+        RectTransform card = EnsureCard(defeatRoot);
+        RectTransform wish = EnsureDefeatWishlist(card);
+        RectTransform bu = EnsureDefeatButtons(card);
+        Transform retry = FindNamed(defeatRoot, "try");
+        Transform home = FindNamed(defeatRoot, "bmain");
+        if (retry != null)
+            retry.SetParent(bu, false);
+        if (home != null)
+            home.SetParent(bu, false);
+
+        Transform head = card.Find("Head");
+        if (head != null)
+            wish.SetSiblingIndex(head.GetSiblingIndex() + 1);
+        bu.SetAsLastSibling();
+
+        StyleDefeatWishlist(wish);
+        StyleDefeatButtons(bu, retry as RectTransform, home as RectTransform);
+        RefreshDefeatTitles(card);
+        LayoutRebuilder.ForceRebuildLayoutImmediate(card);
+        DOVirtual.DelayedCall(0f, () =>
+        {
+            StyleDefeatWishlist(wish);
+            StyleDefeatButtons(bu, retry as RectTransform, home as RectTransform);
+        }).SetUpdate(true);
+        DOVirtual.DelayedCall(0.12f, () =>
+        {
+            StyleDefeatWishlist(wish);
+            StyleDefeatButtons(bu, retry as RectTransform, home as RectTransform);
+        }).SetUpdate(true);
     }
 
     static void Restyle(RectTransform bu, RectTransform stats, victoryRemark remark)
@@ -305,6 +348,138 @@ public static class VictoryPanelStyle
                 Boom, Hot);
             title.color = Color.white;
         }
+    }
+
+    static void RefreshDefeatTitles(RectTransform card)
+    {
+        Transform head = card.Find("Head");
+        if (head == null) return;
+        var eyebrow = head.Find("Eyebrow")?.GetComponent<TextMeshProUGUI>();
+        var title = head.Find("Title")?.GetComponent<TextMeshProUGUI>();
+        if (eyebrow != null)
+        {
+            UiNumberFont.Apply(eyebrow);
+            eyebrow.text = Loc("Defeat_Eyebrow", "FAILED");
+            eyebrow.color = Fail;
+            eyebrow.characterSpacing = 12f;
+        }
+        if (title != null)
+        {
+            LocalizationManager.ApplyFont(title, LocalizationManager.GetCurrentFont());
+            title.text = Loc("Defeat_Title", "失败");
+            title.fontSize = 36f;
+            title.fontStyle = FontStyles.Bold;
+            title.characterSpacing = 14f;
+            title.enableVertexGradient = true;
+            title.colorGradient = new VertexGradient(
+                Color.white, Fail,
+                Fail, Hot);
+            title.color = Color.white;
+        }
+    }
+
+    static RectTransform EnsureDefeatButtons(RectTransform card)
+    {
+        Transform exist = card.Find("bu");
+        if (exist != null)
+            return exist as RectTransform;
+
+        var go = new GameObject("bu", typeof(RectTransform), typeof(HorizontalLayoutGroup));
+        go.transform.SetParent(card, false);
+        var rt = go.GetComponent<RectTransform>();
+        StretchLayout(rt, 50f);
+        return rt;
+    }
+
+    const string DefeatWishName = "DefeatWishlist";
+
+    static RectTransform EnsureDefeatWishlist(RectTransform card)
+    {
+        Transform exist = card.Find(DefeatWishName);
+        if (exist != null)
+            return exist as RectTransform;
+
+        var go = new GameObject(DefeatWishName, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        go.transform.SetParent(card, false);
+        return go.GetComponent<RectTransform>();
+    }
+
+    static void StyleDefeatWishlist(RectTransform wish)
+    {
+        if (wish == null) return;
+        if (!DemoGate.IsDemo)
+        {
+            wish.gameObject.SetActive(false);
+            return;
+        }
+
+        wish.gameObject.SetActive(true);
+        StretchLayout(wish, 208f);
+        var img = wish.GetComponent<Image>();
+        if (img != null)
+            PaintSliced(img, Round14(), new Color(1f, 1f, 1f, 0.04f));
+
+        ApplyAchievementWishlistMask(wish);
+        Transform mask = wish.Find(WishlistMaskName);
+        if (mask is RectTransform maskRt)
+        {
+            maskRt.offsetMin = Vector2.zero;
+            maskRt.offsetMax = Vector2.zero;
+        }
+    }
+
+    static void StyleDefeatButtons(RectTransform bu, RectTransform retry, RectTransform home)
+    {
+        if (bu == null) return;
+        StretchLayout(bu, 50f);
+        var hlg = ReplaceLayoutGroup<HorizontalLayoutGroup>(bu.gameObject);
+        if (hlg != null)
+        {
+            hlg.spacing = 10f;
+            hlg.childAlignment = TextAnchor.MiddleCenter;
+            hlg.childControlWidth = true;
+            hlg.childControlHeight = true;
+            hlg.childForceExpandWidth = true;
+            hlg.childForceExpandHeight = true;
+            hlg.padding = new RectOffset(0, 0, 0, 0);
+        }
+
+        if (home != null)
+            home.SetSiblingIndex(0);
+        if (retry != null)
+            retry.SetSiblingIndex(1);
+
+        Button homeBtn = home != null ? home.GetComponent<Button>() : null;
+        Button retryBtn = retry != null ? retry.GetComponent<Button>() : null;
+        if (homeBtn != null)
+        {
+            PaintButton(homeBtn, false);
+            SetButtonLoc(homeBtn, "Button_Back", "返回");
+        }
+        if (retryBtn != null)
+        {
+            PaintButton(retryBtn, true);
+            SetButtonLoc(retryBtn, "Button_Retry", "重试");
+        }
+    }
+
+    static Transform FindNamed(Transform root, string name)
+    {
+        Transform direct = DirectChild(root, name);
+        if (direct != null) return direct;
+        RectTransform card = root.Find(CardName) as RectTransform;
+        if (card != null)
+        {
+            Transform inCard = DirectChild(card, name);
+            if (inCard != null) return inCard;
+            Transform bu = card.Find("bu");
+            if (bu != null)
+            {
+                Transform inBu = DirectChild(bu, name);
+                if (inBu != null) return inBu;
+            }
+        }
+        return null;
     }
 
     static void StyleAchievements(RectTransform ach, victoryRemark remark)

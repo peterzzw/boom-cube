@@ -87,7 +87,23 @@ public static class MitBitSfxGen
         /// <summary>飞分落地绿档：+2～4 亮叮</summary>
         ScoreHudLandGreen = 42,
         /// <summary>飞分落地紫档：+5 起和弦闪</summary>
-        ScoreHudLandPurple = 43
+        ScoreHudLandPurple = 43,
+        /// <summary>智能填充：闪烁循环，0.36s 对齐高亮 yoyo</summary>
+        SmartFillPulse = 44,
+        /// <summary>智能填充：选中锁定，短晶叮</summary>
+        SmartFillArm = 45,
+        /// <summary>智能填充：拆开飞出 whoosh</summary>
+        SmartFillFly = 46,
+        /// <summary>智能填充：落到格点卡位</summary>
+        SmartFillLand = 47,
+        /// <summary>回收三角飞向本局金币：约 1.2s 吸入上扫 + 加速旋叮</summary>
+        RecycleCollectFly = 48,
+        /// <summary>接到本局金币数字：金币吸入叮</summary>
+        RecycleCollectHud = 49,
+        /// <summary>带着数字飞向总余额：约 0.62s 上扫</summary>
+        RecycleCollectCarry = 50,
+        /// <summary>落入总余额：落袋 + 亮叮</summary>
+        RecycleCollectBank = 51
     }
 
     const int SampleRate = 44100;
@@ -148,6 +164,14 @@ public static class MitBitSfxGen
             case Kind.HouseSupplyFly: return BuildHouseSupplyFly();
             case Kind.HouseSupplySpark: return BuildHouseSupplySpark();
             case Kind.UiClick: return BuildUiClick();
+            case Kind.SmartFillPulse: return BuildSmartFillPulse();
+            case Kind.SmartFillArm: return BuildSmartFillArm();
+            case Kind.SmartFillFly: return BuildSmartFillFly();
+            case Kind.SmartFillLand: return BuildSmartFillLand();
+            case Kind.RecycleCollectFly: return BuildRecycleCollectFly();
+            case Kind.RecycleCollectHud: return BuildRecycleCollectHud();
+            case Kind.RecycleCollectCarry: return BuildRecycleCollectCarry();
+            case Kind.RecycleCollectBank: return BuildRecycleCollectBank();
             default: return BuildClearPulse();
         }
     }
@@ -1270,6 +1294,193 @@ public static class MitBitSfxGen
         }
         SoftClip(buf, 1.12f);
         NormalizePeak(buf, 0.9f);
+        return buf;
+    }
+
+    /// <summary>智能填充闪烁：0.36s 无缝循环，中间最亮对齐自发光 yoyo。</summary>
+    static float[] BuildSmartFillPulse()
+    {
+        const float loopSec = 0.36f;
+        float[] buf = Alloc(loopSec);
+        int n = buf.Length;
+        for (int i = 0; i < n; i++)
+        {
+            float t = i / (float)SampleRate;
+            float u = i / (float)n;
+            float swell = 0.5f - 0.5f * Mathf.Cos(u * Mathf.PI * 2f);
+            buf[i] += Sine(660f * t) * (0.08f + 0.18f * swell);
+            buf[i] += Sine(990f * t) * (0.06f + 0.16f * swell);
+            buf[i] += Sine(1320f * t) * 0.10f * swell;
+            buf[i] += Sine(1980f * t) * 0.05f * swell;
+            float spark = Mathf.Exp(-Mathf.Pow((u - 0.5f) * 14f, 2f));
+            buf[i] += Sine(2640f * t) * 0.08f * spark;
+            buf[i] += Noise(i, 67) * 0.025f * swell;
+        }
+        SoftClip(buf, 1.08f);
+        NormalizePeak(buf, 0.62f);
+        return buf;
+    }
+
+    /// <summary>选中锁定：短扫描 + 晶叮。</summary>
+    static float[] BuildSmartFillArm()
+    {
+        float[] buf = Alloc(0.22f);
+        int s = SampleRate;
+        WriteSweepFast(buf, 0, (int)(s * 0.12f), 480f, 1480f, 0.32f, false);
+        WriteTone(buf, (int)(s * 0.04f), (int)(s * 0.14f), 880f, 0.22f, true, false, 8f, 0.16f);
+        WriteTone(buf, (int)(s * 0.07f), (int)(s * 0.12f), 1320f, 0.18f, true, false, 6f, 0.12f);
+        WriteTone(buf, (int)(s * 0.09f), (int)(s * 0.08f), 1980f, 0.1f, true, true, 0f, 0f);
+        for (int i = 0; i < buf.Length; i++)
+        {
+            float t = i / (float)s;
+            buf[i] += Noise(i, 41) * 0.04f * Mathf.Exp(-t * 22f);
+        }
+        SoftClip(buf, 1.08f);
+        NormalizePeak(buf, 0.8f);
+        return buf;
+    }
+
+    /// <summary>拆开飞出：空气上扫，约 0.36s 贴飞行动画前半。</summary>
+    static float[] BuildSmartFillFly()
+    {
+        float[] buf = Alloc(0.36f);
+        int s = SampleRate;
+        WriteSweepFast(buf, 0, (int)(s * 0.28f), 180f, 1680f, 0.42f, false);
+        WriteSweepFast(buf, (int)(s * 0.02f), (int)(s * 0.22f), 320f, 2100f, 0.18f, true);
+        WriteTone(buf, 0, (int)(s * 0.12f), 220f, 0.16f, true, false, 18f, 0.22f);
+        for (int i = 0; i < buf.Length; i++)
+        {
+            float t = i / (float)s;
+            float u = t / 0.36f;
+            float env = Mathf.Sin(Mathf.PI * Mathf.Clamp01(u)) * (1f - u * 0.2f);
+            buf[i] += Noise(i, 59) * Sine(260f * t) * 0.06f * env;
+        }
+        SoftClip(buf, 1.1f);
+        NormalizePeak(buf, 0.84f);
+        return buf;
+    }
+
+    /// <summary>落到格点：轻啪 + 亮叮。</summary>
+    static float[] BuildSmartFillLand()
+    {
+        float[] buf = Alloc(0.16f);
+        int s = SampleRate;
+        WriteTone(buf, 0, (int)(s * 0.05f), 140f, 0.28f, true, false, 22f, 0.28f);
+        WriteTone(buf, (int)(s * 0.008f), (int)(s * 0.1f), 1760f, 0.26f, true, false, 10f, 0.18f);
+        WriteTone(buf, (int)(s * 0.012f), (int)(s * 0.08f), 2349f, 0.12f, true, true, 0f, 0f);
+        for (int i = 0; i < buf.Length; i++)
+        {
+            float t = i / (float)s;
+            buf[i] += Noise(i, 17) * 0.05f * Mathf.Exp(-t * 48f);
+        }
+        SoftClip(buf, 1.08f);
+        NormalizePeak(buf, 0.82f);
+        return buf;
+    }
+
+    /// <summary>回收三角飞 1.22s：吸入感上扫，旋叮越来越密。</summary>
+    static float[] BuildRecycleCollectFly()
+    {
+        const float dur = 1.22f;
+        float[] buf = Alloc(dur);
+        int s = SampleRate;
+        int n = buf.Length;
+        float phase = 0f;
+        float phase2 = 0f;
+        for (int i = 0; i < n; i++)
+        {
+            float u = i / (float)Mathf.Max(1, n - 1);
+            float env = Mathf.Sin(Mathf.PI * Mathf.Clamp01(u * 1.05f));
+            env *= 0.38f + 0.62f * u;
+            if (u < 0.06f)
+                env *= u / 0.06f;
+            if (u > 0.86f)
+                env *= 1f - (u - 0.86f) / 0.14f;
+
+            float freq = Mathf.Lerp(140f, 1320f, u * u);
+            phase += freq / SampleRate;
+            phase2 += (freq * 1.48f) / SampleRate;
+            buf[i] += Sine(phase) * 0.32f * env;
+            buf[i] += Tri(phase2) * 0.11f * env;
+            buf[i] += Noise(i, 41) * Sine(160f + 620f * u) * 0.048f * env;
+        }
+
+        WriteChirp(buf, 0, (int)(s * 0.18f), 320f, 980f, 0.2f, 0.008f, 14f);
+        WriteSweepFast(buf, (int)(s * 0.34f), (int)(s * 0.12f), 540f, 1540f, 0.2f, true);
+        WriteTone(buf, (int)(s * 0.34f), (int)(s * 0.1f), 880f, 0.14f, true, false, 8f, 0.12f);
+        WriteSweepFast(buf, (int)(s * 0.72f), (int)(s * 0.14f), 720f, 1960f, 0.24f, true);
+        WriteTone(buf, (int)(s * 0.72f), (int)(s * 0.12f), 1174.7f, 0.16f, true, false, 6f, 0.1f);
+        WriteChirp(buf, (int)(s * 0.98f), (int)(s * 0.16f), 900f, 1880f, 0.18f, 0.004f, 18f);
+
+        SoftClip(buf, 1.08f);
+        NormalizePeak(buf, 0.82f);
+        return buf;
+    }
+
+    /// <summary>接到本局金币：吸入后的金币叮。</summary>
+    static float[] BuildRecycleCollectHud()
+    {
+        float[] buf = Alloc(0.3f);
+        int s = SampleRate;
+        WriteTone(buf, 0, (int)(s * 0.07f), 180f, 0.22f, true, false, 16f, 0.2f);
+        WriteSweepFast(buf, 0, (int)(s * 0.07f), 420f, 1560f, 0.22f, false);
+        WriteTone(buf, (int)(s * 0.008f), (int)(s * 0.2f), 1174.7f, 0.34f, true, false, 7f, 0.14f);
+        WriteTone(buf, (int)(s * 0.014f), (int)(s * 0.16f), 1760f, 0.2f, true, false, 5f, 0.1f);
+        WriteTone(buf, (int)(s * 0.02f), (int)(s * 0.11f), 2349f, 0.1f, true, true);
+        for (int i = 0; i < buf.Length; i++)
+        {
+            float t = i / (float)s;
+            buf[i] += Noise(i, 29) * 0.038f * Mathf.Exp(-t * 30f);
+        }
+        SoftClip(buf, 1.12f);
+        NormalizePeak(buf, 0.9f);
+        return buf;
+    }
+
+    /// <summary>带着数字飞向总余额：0.62s 上扫。</summary>
+    static float[] BuildRecycleCollectCarry()
+    {
+        const float dur = 0.62f;
+        float[] buf = Alloc(dur);
+        int s = SampleRate;
+        WriteSweepFast(buf, 0, (int)(s * 0.56f), 260f, 1860f, 0.38f, false);
+        WriteSweepFast(buf, (int)(s * 0.03f), (int)(s * 0.46f), 400f, 2280f, 0.14f, true);
+        WriteTone(buf, 0, (int)(s * 0.14f), 349.23f, 0.12f, true, false, 9f, 0.14f);
+        WriteTone(buf, (int)(s * 0.22f), (int)(s * 0.24f), 698.46f, 0.1f, true, false, 5f, 0.1f);
+        WriteTone(buf, (int)(s * 0.4f), (int)(s * 0.2f), 1396.91f, 0.09f, true, true);
+        WriteChirp(buf, (int)(s * 0.46f), (int)(s * 0.14f), 880f, 1760f, 0.12f, 0.004f, 16f);
+        for (int i = 0; i < buf.Length; i++)
+        {
+            float t = i / (float)s;
+            float u = Mathf.Clamp01(t / dur);
+            float air = Mathf.Sin(Mathf.PI * u) * (0.35f + 0.65f * u);
+            buf[i] += Noise(i, 67) * Sine(220f * t) * 0.046f * air;
+        }
+        SoftClip(buf, 1.1f);
+        NormalizePeak(buf, 0.84f);
+        return buf;
+    }
+
+    /// <summary>落入总余额：落袋厚声 + 金币亮叮。</summary>
+    static float[] BuildRecycleCollectBank()
+    {
+        float[] buf = Alloc(0.42f);
+        int s = SampleRate;
+        WriteTone(buf, 0, (int)(s * 0.09f), 148f, 0.3f, true, false, 20f, 0.26f);
+        WriteTone(buf, 0, (int)(s * 0.06f), 92f, 0.16f, true, false, 12f, 0.18f);
+        WriteSweepFast(buf, 0, (int)(s * 0.08f), 380f, 1480f, 0.18f, false);
+        WriteTone(buf, (int)(s * 0.012f), (int)(s * 0.24f), 783.99f, 0.3f, true, false, 7f, 0.12f);
+        WriteTone(buf, (int)(s * 0.02f), (int)(s * 0.2f), 1174.7f, 0.24f, true, false, 6f, 0.1f);
+        WriteTone(buf, (int)(s * 0.03f), (int)(s * 0.16f), 1567.98f, 0.14f, true, false, 4f, 0.08f);
+        WriteTone(buf, (int)(s * 0.08f), (int)(s * 0.14f), 1975.53f, 0.08f, true, true);
+        WriteTone(buf, (int)(s * 0.11f), (int)(s * 0.18f), 987.77f, 0.12f, true, false, 5f, 0.08f);
+        for (int i = 0; i < buf.Length; i++)
+        {
+            float t = i / (float)s;
+            buf[i] += Noise(i, 13) * 0.04f * Mathf.Exp(-t * 34f);
+        }
+        SoftClip(buf, 1.14f);
+        NormalizePeak(buf, 0.92f);
         return buf;
     }
 }

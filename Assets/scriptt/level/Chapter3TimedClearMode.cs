@@ -19,6 +19,7 @@ public static class Chapter3TimedClearMode
     static float timeLeft;
     static bool timedOut;
     static Chapter3TimedClearRunner runner;
+    static int lastMusicTier = -1;
 
     static bool frozenForGuide;
 
@@ -93,6 +94,8 @@ public static class Chapter3TimedClearMode
         timeLeft = timeLimit;
         timedOut = false;
         running = true;
+        lastMusicTier = -1;
+        SyncCountdownMusic();
 
         EnsureRunner();
 
@@ -142,6 +145,7 @@ public static class Chapter3TimedClearMode
         running = false;
         timedOut = false;
         frozenForGuide = false;
+        lastMusicTier = -1;
         if (TimerManager.Instance != null)
             TimerManager.Instance.SetClassicTimerTextVisible(true);
         Chapter3TimerBar.Hide();
@@ -152,11 +156,13 @@ public static class Chapter3TimedClearMode
     {
         if (!Active || timedOut) return;
         if (frozenForGuide) return;
+        if (SkillUseOverlayUi.IsOpen) return;
         if (StatusContant.FLAG == 2 || StatusContant.UPDATEFLAG == 2) return;
 
         float before = timeLeft;
         timeLeft -= dt;
         RefreshHalfwayFallSpeed(before);
+        SyncCountdownMusic();
         if (timeLeft > 0f) return;
 
         timeLeft = 0f;
@@ -240,6 +246,46 @@ public static class Chapter3TimedClearMode
         if (ChapterUtil.IsChapter3)
             return DefaultTimeLimitSeconds;
         return p != null ? p.timeLimitSeconds : DefaultTimeLimitSeconds;
+    }
+
+    /// <summary>倒计时剩余 → 四分轨音阶档 4/3/2/1（满时最厚，时间越少层越少）。</summary>
+    public static int MusicTierFromTime()
+    {
+        if (!running || !UsesTimer || timeLimit <= 0.01f)
+            return 4;
+        float remain = Mathf.Clamp01(timeLeft / timeLimit);
+        if (remain >= 0.75f) return 4;
+        if (remain >= 0.5f) return 3;
+        if (remain >= 0.25f) return 2;
+        if (remain > 0f) return 1;
+        return 0;
+    }
+
+    /// <summary>音轨刚加载完 / PowerUI.reset 后强制按倒计时再套一档。</summary>
+    public static void ForceResyncMusic()
+    {
+        lastMusicTier = -1;
+        SyncCountdownMusic();
+    }
+
+    static void SyncCountdownMusic()
+    {
+        // 倒计时音阶只跟 house 四分轨走；曲线关不抢档
+        if (!Active || !UsesTimer)
+            return;
+        if (!LevelAtmosphereGate.UsesLevel5PhotoAtmosphere)
+            return;
+        int tier = MusicTierFromTime();
+        int current = FourStemMusicController.Instance != null
+            ? FourStemMusicController.Instance.musicLevel
+            : lastMusicTier;
+        if (tier == lastMusicTier && tier == current)
+            return;
+        lastMusicTier = tier;
+        AtmosphereProxy.SetMusicLevel(tier);
+        PowerUI.Instance?.SyncAtmosphereLevel(tier);
+        if (SceneLightManager1.Instance != null)
+            SceneLightManager1.Instance.ForceBright();
     }
 }
 

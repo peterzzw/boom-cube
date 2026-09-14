@@ -3,7 +3,7 @@
 
 /// <summary>
 /// 章节约定：每章 20 关。levelIndex 1–20 → 第 1 章，21–40 → 第 2 章玩法，41–60 → 第 3 章。
-/// 选关页：第四章进入原第二章关卡（21–40）；第二章为肉鸽节点图。
+/// 选关页：第三章进入 21–40；第四章进入 41–60；第二章为肉鸽节点图。
 /// </summary>
 public static class ChapterUtil
 {
@@ -12,16 +12,25 @@ public static class ChapterUtil
     /// <summary>选关页「第二章」下标（0 起）。</summary>
     public const int UiChapter2Index = 1;
 
-    /// <summary>选关页「第四章」下标（0 起）：进入原第二章玩法。</summary>
+    /// <summary>选关页「第三章」下标（0 起）：进入 21–40。</summary>
+    public const int UiChapter3Index = 2;
+
+    /// <summary>选关页「第四章」下标（0 起）：进入 41–60。</summary>
     public const int UiChapter4Index = 3;
 
+    /// <summary>实际玩法第 3 章（0 起）：关卡 41–60。</summary>
+    public const int PlayChapter3Index = 2;
+
     /// <summary>
-    /// 选关页章节 → 实际关卡章节（0 起）。第四章映射到第二章的 21–40。
+    /// 选关页章节 → 实际关卡章节（0 起）。
+    /// 第三章 → 21–40；第四章 → 41–60。
     /// </summary>
     public static int GetPlayChapterIndex(int uiChapterIndex0)
     {
-        if (uiChapterIndex0 == UiChapter4Index)
+        if (uiChapterIndex0 == UiChapter3Index)
             return UiChapter2Index;
+        if (uiChapterIndex0 == UiChapter4Index)
+            return PlayChapter3Index;
         return uiChapterIndex0;
     }
 
@@ -70,8 +79,8 @@ public static class ChapterUtil
     public static bool IsChapter3 => IsChapter(3);
 
     /// <summary>
-    /// 场景跟第三章同一套：Quad3 曲线画布、藏 house4、Cube1。
-    /// 含正式第三章、第二章（含选关页肉鸽遇遇）。
+    /// 场景跟 Quad3 曲线套：画布、藏 house4。
+    /// 选关第四章（41–60）与肉鸽遇遇。选关第三章（21–40）走 house 静图。
     /// </summary>
     public static bool UsesChapter3Scene => UsesChapter3SceneForLevel(StatusContant.levelIndex);
 
@@ -79,8 +88,7 @@ public static class ChapterUtil
     {
         if (levelIndex == RoguelikeMap.EncounterLevelId)
             return true;
-        int ch = GetChapter(levelIndex);
-        return ch == 2 || ch == 3;
+        return GetChapter(levelIndex) == 3;
     }
 
     /// <summary>
@@ -104,10 +112,15 @@ public static class ChapterUtil
         || PlaysLikeChapter2First
         || IsChapter3;
 
+    /// <summary>第二章第 1 关，或肉鸽征途第一节战斗。</summary>
+    public static bool IsChapter2Section1 =>
+        StatusContant.levelIndex == Chapter2FirstLevelId
+        || (IsRoguelikeEncounter && RoguelikeMap.IsFirstEncounter);
+
     /// <summary>第二章已改为纯黑背景，不再启用能量林地。</summary>
     public static bool UsesEnergyGroveAtmosphere => false;
 
-    /// <summary>纯黑相机背景：仅第 1 关。第二章先跟第三章同一套场景。</summary>
+    /// <summary>纯黑相机背景：仅第 1 关。选关第四章走曲线画布，选关第三章走 house 静图。</summary>
     public static bool UsesBlackVoidBackdrop =>
         StatusContant.levelIndex == 1;
 

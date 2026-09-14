@@ -73,6 +73,7 @@ public class HouseSupplyUi : MonoBehaviour
     Vector3 pendingFlyWorld;
     bool queued;
     bool sessionOpen;
+    bool overlayAudioHeld;
     static Sprite whiteSprite;
     static Sprite round22;
     static Sprite round12;
@@ -200,6 +201,7 @@ public class HouseSupplyUi : MonoBehaviour
         }
         queued = false;
         sessionOpen = true;
+        HoldOverlayAudio();
         CancelInvoke(nameof(WaitFliesThenShow));
         CancelInvoke(nameof(ShowOffer));
         if (!EnsureUi())
@@ -291,6 +293,7 @@ public class HouseSupplyUi : MonoBehaviour
         }
         queued = false;
         sessionOpen = true;
+        HoldOverlayAudio();
         CancelInvoke(nameof(ShowOffer));
         CancelInvoke(nameof(WaitFliesThenShow));
         if (!EnsureUi())
@@ -405,10 +408,25 @@ public class HouseSupplyUi : MonoBehaviour
         CloseAll();
     }
 
+    void HoldOverlayAudio()
+    {
+        if (overlayAudioHeld) return;
+        overlayAudioHeld = true;
+        HintOverlayAudio.Pause();
+    }
+
+    void ReleaseOverlayAudio()
+    {
+        if (!overlayAudioHeld) return;
+        overlayAudioHeld = false;
+        HintOverlayAudio.Resume();
+    }
+
     void CloseAll()
     {
         queued = false;
         sessionOpen = false;
+        ReleaseOverlayAudio();
         CancelInvoke(nameof(WaitFliesThenShow));
         CancelInvoke(nameof(ShowOffer));
         KillFlyIcon();

@@ -163,6 +163,7 @@ public class MusicMain : MonoBehaviour,MusicInterface
         }
         RangeBlastArmedSfx.Stop();
         BlockMergeMagnetSfx.Stop();
+        SmartFillSfx.Stop();
     }
     public void PlayDownMusic1(){
         MitBitSfxRuntime.EnsureLoaded();
@@ -571,62 +572,60 @@ public class MusicMain : MonoBehaviour,MusicInterface
         lastClearCombo = Mathf.Max(1, combo);
 
         AudioClip pulse = MitBitSfxRuntime.Clear != null ? MitBitSfxRuntime.Clear : clipCut;
-        AudioClip chord = MitBitSfxRuntime.ClearChord;
 
-        // 1~2 层：单脉冲升调；音量略收，给连消阶梯留空间
-        if (combo < 3)
+        // 爆炸当下只打脉冲；NICE/GOOD 和弦高潮改到夸奖字放到最大那一拍
+        float pitch = combo <= 1 ? 1f : (combo == 2 ? 1.14f : 1f);
+        float vol = combo < 3 ? 0.92f : 0.42f;
+        if (sourceBoom != null)
         {
-            float pitch = combo <= 1 ? 1f : 1.14f;
-            float vol = 0.92f;
-            if (sourceBoom != null)
-            {
-                sourceBoom.pitch = pitch;
-                if (pulse != null)
-                    sourceBoom.PlayOneShot(pulse, vol);
-            }
-            else
-                PlaySfxPitched(pulse, pitch, vol);
-            return;
+            sourceBoom.pitch = pitch;
+            if (pulse != null)
+                sourceBoom.PlayOneShot(pulse, vol);
         }
-
-        // 3+：脉冲底轻一点；首层和弦走无 pitch 源，更高层再叠升调（避免同音源改 pitch 拧掉前一层）
-        PlaySfx(pulse, 0.42f);
-        if (chord != null)
-        {
-            PlaySfx(chord, 0.88f);
-            if (combo >= 4)
-                PlaySfxPitched(chord, 1.14f, 0.78f);
-            if (combo >= 5)
-                PlaySfxPitched(chord, 1.28f, 0.68f);
-            if (combo >= 6)
-                PlaySfxPitched(chord, 1.42f, 0.58f);
-        }
-        else if (pulse != null)
-        {
-            PlaySfxPitched(pulse, 1.2f, 0.8f);
-            PlaySfxPitched(pulse, 1.5f, 0.65f);
-        }
+        else
+            PlaySfxPitched(pulse, pitch, vol);
     }
 
-    /// <summary>连击链结束：短促增益爆音。</summary>
+    /// <summary>夸奖字放到最大：按 NICE/GOOD 档打高潮音。</summary>
     public void KillMusicFinale(int combo = -1)
     {
         MitBitSfxRuntime.EnsureLoaded();
         int c = combo >= 0 ? combo : lastClearCombo;
-        if (c <= 0) return;
+        if (c < 2) return;
 
+        AudioClip pulse = MitBitSfxRuntime.Clear != null ? MitBitSfxRuntime.Clear : clipCut;
+        AudioClip chord = MitBitSfxRuntime.ClearChord;
         AudioClip gain = MitBitSfxRuntime.ClearGain != null
             ? MitBitSfxRuntime.ClearGain
             : (MitBitSfxRuntime.Clear != null ? MitBitSfxRuntime.Clear : clipBoom);
-        float vol = c >= 3 ? 1f : 0.75f;
+
+        float gainVol = c >= 5 ? 1f : (c >= 3 ? 0.92f : 0.72f);
         if (sourceBoom != null)
         {
             sourceBoom.pitch = 1f;
             if (gain != null)
-                sourceBoom.PlayOneShot(gain, vol);
+                sourceBoom.PlayOneShot(gain, gainVol);
         }
         else
-            PlaySfx(gain, vol);
+            PlaySfx(gain, gainVol);
+
+        if (chord != null)
+        {
+            PlaySfx(chord, c >= 3 ? 0.88f : 0.7f);
+            if (c >= 4)
+                PlaySfxPitched(chord, 1.14f, 0.78f);
+            if (c >= 5)
+                PlaySfxPitched(chord, 1.28f, 0.68f);
+            if (c >= 6)
+                PlaySfxPitched(chord, 1.42f, 0.58f);
+            if (c >= 8)
+                PlaySfxPitched(chord, 1.56f, 0.48f);
+        }
+        else if (pulse != null && c >= 3)
+        {
+            PlaySfxPitched(pulse, 1.2f, 0.8f);
+            PlaySfxPitched(pulse, 1.5f, 0.65f);
+        }
 
         lastClearCombo = 0;
     }

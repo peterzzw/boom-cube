@@ -13,7 +13,9 @@ public class Chapter2DefeatUi : MonoBehaviour
     public static Chapter2DefeatUi Instance { get; private set; }
 
     const int CanvasSort = 12100;
+    const int UiVersion = 5;
     const float CardW = 520f;
+    const float BtnH = 46f;
     static readonly Color Ink = new Color(0.918f, 0.965f, 1f, 1f);
     static readonly Color Muted = new Color(0.745f, 0.843f, 0.922f, 0.72f);
     static readonly Color Hot = new Color(1f, 0.922f, 0.016f, 1f);
@@ -29,6 +31,7 @@ public class Chapter2DefeatUi : MonoBehaviour
     Canvas canvas;
     CanvasGroup group;
     RectTransform cardRt;
+    int builtVersion;
     Text eyebrowText;
     Text titleText;
     Text hintText;
@@ -75,8 +78,13 @@ public class Chapter2DefeatUi : MonoBehaviour
 
     void ShowInternal()
     {
-        if (canvas == null)
+        if (canvas == null || builtVersion != UiVersion)
+        {
+            if (canvas != null)
+                Destroy(canvas.gameObject);
+            canvas = null;
             Build();
+        }
         RefreshTexts();
         open = true;
         canvas.gameObject.SetActive(true);
@@ -115,6 +123,7 @@ public class Chapter2DefeatUi : MonoBehaviour
     {
         Font titleFont = LocalizationManager.GetCurrentOsFont(40);
         Font bodyFont = LocalizationManager.GetCurrentOsFont(22);
+        Font btnFont = LocalizationManager.GetCurrentOsFont(18);
         if (eyebrowText != null)
         {
             UiNumberFont.Apply(eyebrowText);
@@ -132,12 +141,14 @@ public class Chapter2DefeatUi : MonoBehaviour
         }
         if (retryLabel != null)
         {
-            if (bodyFont != null) retryLabel.font = bodyFont;
+            if (btnFont != null) retryLabel.font = btnFont;
+            retryLabel.fontSize = 18;
             retryLabel.text = Loc("Chapter2_DefeatRetry", "从第一节开始");
         }
         if (mapLabel != null)
         {
-            if (bodyFont != null) mapLabel.font = bodyFont;
+            if (btnFont != null) mapLabel.font = btnFont;
+            mapLabel.fontSize = 18;
             mapLabel.text = Loc("Chapter2_DefeatMap", "返回地图");
         }
     }
@@ -173,14 +184,7 @@ public class Chapter2DefeatUi : MonoBehaviour
         RoguelikeMap.ResetRun();
         Chapter2SectionComplete.ClearLatch();
         HideInternal();
-        Time.timeScale = 1f;
-        StatusContant.levelIndex = RoguelikeMap.EncounterLevelId;
-        if (MusicManager.Instance != null)
-            MusicManager.Instance.StopAll();
-        MainManager.OverGame();
-        if (UIManager.Instance != null)
-            UIManager.Instance.ShowOnly("level");
-        HtmlStyleLevelSelect.Instance?.SelectChapter(ChapterUtil.UiChapter2Index);
+        HtmlStyleLevelSelect.ShowChapter2Map();
     }
 
     static void StartEncounterLoad()
@@ -246,8 +250,8 @@ public class Chapter2DefeatUi : MonoBehaviour
         shadow.effectDistance = new Vector2(0f, -10f);
 
         var vlg = cardGo.GetComponent<VerticalLayoutGroup>();
-        vlg.padding = new RectOffset(22, 22, 26, 20);
-        vlg.spacing = 14f;
+        vlg.padding = new RectOffset(28, 28, 26, 24);
+        vlg.spacing = 16f;
         vlg.childAlignment = TextAnchor.UpperCenter;
         vlg.childControlWidth = true;
         vlg.childControlHeight = true;
@@ -282,9 +286,9 @@ public class Chapter2DefeatUi : MonoBehaviour
         hintText.horizontalOverflow = HorizontalWrapMode.Wrap;
         LayoutH(hintText.gameObject, 44f);
 
-        var btns = Pane(cardRt, "Btns", 52f);
+        var btns = Pane(cardRt, "Btns", BtnH);
         var hlg = btns.gameObject.AddComponent<HorizontalLayoutGroup>();
-        hlg.spacing = 12f;
+        hlg.spacing = 16f;
         hlg.childAlignment = TextAnchor.MiddleCenter;
         hlg.childControlWidth = true;
         hlg.childControlHeight = true;
@@ -297,6 +301,7 @@ public class Chapter2DefeatUi : MonoBehaviour
         retryBtn.onClick.AddListener(OnRetryFromFirst);
 
         canvas.gameObject.SetActive(false);
+        builtVersion = UiVersion;
     }
 
     static Button MakeButton(Transform parent, string name, Color fill, Color ink, out Text label, bool primary)
@@ -304,29 +309,43 @@ public class Chapter2DefeatUi : MonoBehaviour
         var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button), typeof(LayoutElement));
         go.transform.SetParent(parent, false);
         var le = go.GetComponent<LayoutElement>();
-        le.minHeight = 46f;
-        le.preferredHeight = 46f;
-        le.flexibleWidth = primary ? 1.35f : 1f;
+        le.minHeight = BtnH;
+        le.preferredHeight = BtnH;
+        le.flexibleWidth = 1f;
+        le.minWidth = 0f;
+        le.preferredWidth = 0f;
         var img = go.GetComponent<Image>();
         PaintSliced(img, Round12(), fill);
         var btn = go.GetComponent<Button>();
         btn.targetGraphic = img;
         btn.transition = Selectable.Transition.None;
-        Outline ol = null;
-        if (!primary)
+        Outline ol = go.AddComponent<Outline>();
+        Color lineOff;
+        Color lineOn;
+        Color fillOn;
+        Color inkOn;
+        if (primary)
         {
-            ol = go.AddComponent<Outline>();
-            ol.effectColor = GhostLine;
-            ol.effectDistance = new Vector2(1.1f, -1.1f);
+            lineOff = new Color(Hot.r, Hot.g, Hot.b, 0.28f);
+            lineOn = new Color(0f, 0.941f, 1f, 1f);
+            fillOn = new Color(1f, 0.82f, 0.08f, 1f);
+            inkOn = ConfirmInk;
         }
+        else
+        {
+            lineOff = GhostLine;
+            lineOn = Hot;
+            fillOn = new Color(0.12f, 0.2f, 0.32f, 0.96f);
+            inkOn = Color.white;
+        }
+        ol.effectColor = lineOff;
+        ol.effectDistance = new Vector2(1.2f, -1.2f);
         label = UiText(go.transform, "L", 18, ink, TextAnchor.MiddleCenter);
         Stretch(label.rectTransform);
         label.fontStyle = FontStyle.Bold;
         label.raycastTarget = false;
-        if (primary)
-            DialogButtonVisual.BindPrimary(btn, img, label, fill, ink);
-        else
-            DialogButtonVisual.BindGhost(btn, img, label, fill, ink, ol);
+        DialogButtonVisual.Bind(btn, img, label, fill, fillOn, ink, inkOn, ol, lineOff, lineOn)
+            ?.WithStrongFocus();
         return btn;
     }
 

@@ -131,7 +131,7 @@ public static class AtmosphereProxy
             current.OnClearReact(lineCount, comboStep);
         ClearBackgroundFx.React(lineCount, comboStep);
 
-        // 第三章 / 第二章（先共用 Quad3）/ 无限模式：每次消除追加一条曲线
+        // 第二章曲线 / 无限模式：每次消除追加一条曲线
         if (ChapterUtil.UsesChapter3Scene || EndlessMode.Active)
             Chapter3CurveBackdrop.OnClear(lineCount, comboStep);
 
@@ -145,7 +145,7 @@ public static class AtmosphereProxy
         else
             LevelClearPass.OnClearEvent(rows);
 
-        // 第 11 关（原第 5 关静图轮换）：每次消除切一张背景图
+        // 第三章：每次消除切一张前面面板静图
         if (LevelAtmosphereGate.UsesLevel5PhotoAtmosphere)
             Level5PhotoBackdrop.AdvanceOnClear();
 

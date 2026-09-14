@@ -167,12 +167,16 @@ public class Level2ClearHintUi : MonoBehaviour
         if (continueBtn != null)
             continueBtn.SetActive(false);
         root.SetActive(true);
+        bool wasVisible = visible;
         visible = true;
+        if (!wasVisible)
+            HintOverlayAudio.Pause();
         ApplyLocalizedTexts();
     }
 
     void HideInternal()
     {
+        bool wasVisible = visible;
         visible = false;
         busy = false;
         waitingForProgress = false;
@@ -180,6 +184,8 @@ public class Level2ClearHintUi : MonoBehaviour
         onContinue = null;
         if (root != null)
             root.SetActive(false);
+        if (wasVisible)
+            HintOverlayAudio.Resume();
     }
 
     void BuildUi()

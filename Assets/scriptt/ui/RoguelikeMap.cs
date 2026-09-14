@@ -38,6 +38,7 @@ public static class RoguelikeMap
     const string PrefCurrent = "BoomCube.Rogue2.Current";
     const string PrefCleared = "BoomCube.Rogue2.Cleared";
     const string PrefPending = "BoomCube.Rogue2.Pending";
+    const string PrefRunScore = "BoomCube.Rogue2.RunScore";
 
     static RoguelikeNode[] nodes;
     static int seed;
@@ -46,6 +47,16 @@ public static class RoguelikeMap
     static readonly HashSet<int> cleared = new HashSet<int>();
 
     public static bool ActiveEncounter => pendingId >= 0;
+
+    /// <summary>本局尚未打过任何节点：第一节战斗。</summary>
+    public static bool IsFirstEncounter
+    {
+        get
+        {
+            Ensure();
+            return pendingId >= 0 && cleared.Count == 0;
+        }
+    }
 
     public static IReadOnlyList<RoguelikeNode> Nodes
     {
@@ -81,8 +92,8 @@ public static class RoguelikeMap
         get
         {
             Ensure();
-            if (nodes == null || nodes.Length <= 1) return 0f;
-            return Mathf.Clamp01(cleared.Count / (float)(nodes.Length - 1));
+            if (nodes == null || nodes.Length == 0) return 0f;
+            return Mathf.Clamp01(cleared.Count / (float)nodes.Length);
         }
     }
 
@@ -97,7 +108,10 @@ public static class RoguelikeMap
             PlayerPrefs.Save();
         }
         nodes = Build(seed);
-        currentId = PlayerPrefs.GetInt(PrefCurrent, nodes[0].id);
+        if (!PlayerPrefs.HasKey(PrefCurrent))
+            currentId = -1;
+        else
+            currentId = PlayerPrefs.GetInt(PrefCurrent, -1);
         pendingId = PlayerPrefs.GetInt(PrefPending, -1);
         cleared.Clear();
         string raw = PlayerPrefs.GetString(PrefCleared, "");
@@ -110,6 +124,10 @@ public static class RoguelikeMap
                     cleared.Add(id);
             }
         }
+        // 旧存档把未开打的当前位置写成起点 0，继续会跳进第二节
+        if (currentId == 0 && cleared.Count == 0)
+            currentId = -1;
+        RunScore = Mathf.Max(0, PlayerPrefs.GetInt(PrefRunScore, 0));
         if (SelectedId < 0)
             SelectedId = FirstReachableId();
     }
@@ -120,6 +138,7 @@ public static class RoguelikeMap
         PlayerPrefs.DeleteKey(PrefCurrent);
         PlayerPrefs.DeleteKey(PrefCleared);
         PlayerPrefs.DeleteKey(PrefPending);
+        PlayerPrefs.DeleteKey(PrefRunScore);
         PlayerPrefs.Save();
         nodes = null;
         currentId = -1;
@@ -135,49 +154,27 @@ public static class RoguelikeMap
     public static bool TryRestartFromFirst(out int levelId)
     {
         ResetRun();
-        Ensure();
-        for (int n = 0; n < NodeCount + 2; n++)
-        {
-            int id = FirstReachableId();
-            RoguelikeNode node = Get(id);
-            if (node == null)
-            {
-                levelId = 0;
-                return false;
-            }
-            if (node.kind == RoguelikeNodeKind.Rest
-                || node.kind == RoguelikeNodeKind.Shop
-                || node.kind == RoguelikeNodeKind.Event)
-            {
-                if (!IsReachable(id))
-                {
-                    levelId = 0;
-                    return false;
-                }
-                CompleteNode(id);
-                continue;
-            }
-            if (node.kind == RoguelikeNodeKind.Start)
-            {
-                levelId = 0;
-                return false;
-            }
-            SelectedId = id;
-            return TryBeginNode(id, out levelId);
-        }
-        levelId = 0;
-        return false;
+        return TryBeginNextEncounter(out levelId);
     }
 
     public static RoguelikeNode Get(int id)
     {
+        RoguelikeNode n = FindNode(id);
+        if (n != null) return n;
         Ensure();
+        return nodes != null && nodes.Length > 0 ? nodes[0] : null;
+    }
+
+    static RoguelikeNode FindNode(int id)
+    {
+        Ensure();
+        if (nodes == null || id < 0) return null;
         for (int i = 0; i < nodes.Length; i++)
         {
             if (nodes[i].id == id)
                 return nodes[i];
         }
-        return nodes[0];
+        return null;
     }
 
     public static bool IsCleared(int id) => cleared.Contains(id);
@@ -185,17 +182,15 @@ public static class RoguelikeMap
     public static bool IsReachable(int id)
     {
         Ensure();
-        if (IsCleared(id)) return false;
-        RoguelikeNode cur = Get(currentId);
-        if (cur.kind == RoguelikeNodeKind.Start && cur.id == id)
-            return false;
-        if (cur.next != null)
+        if (id < 0 || IsCleared(id)) return false;
+        if (currentId < 0)
+            return nodes != null && nodes.Length > 0 && id == nodes[0].id;
+        RoguelikeNode cur = FindNode(currentId);
+        if (cur == null || cur.next == null) return false;
+        for (int i = 0; i < cur.next.Count; i++)
         {
-            for (int i = 0; i < cur.next.Count; i++)
-            {
-                if (cur.next[i] == id)
-                    return true;
-            }
+            if (cur.next[i] == id)
+                return true;
         }
         return false;
     }
@@ -203,21 +198,42 @@ public static class RoguelikeMap
     public static int FirstReachableId()
     {
         Ensure();
-        RoguelikeNode cur = Get(currentId);
-        if (cur.next != null && cur.next.Count > 0)
+        if (nodes == null || nodes.Length == 0) return -1;
+        if (currentId < 0)
+            return nodes[0].id;
+        RoguelikeNode cur = FindNode(currentId);
+        if (cur != null && cur.next != null && cur.next.Count > 0)
             return cur.next[0];
-        return cur.id;
+        return -1;
     }
 
     public static bool TryBeginSelected(out int levelId)
     {
+        return TryBeginNextEncounter(out levelId);
+    }
+
+    /// <summary>从当前进度继续：跳过憩/店/事，进入下一场战斗。新开局从第一节开始。</summary>
+    public static bool TryBeginNextEncounter(out int levelId)
+    {
         levelId = 0;
         Ensure();
-        int id = SelectedId;
-        if (id < 0) id = FirstReachableId();
-        if (!IsReachable(id))
-            return false;
-        return TryBeginNode(id, out levelId);
+        for (int n = 0; n < NodeCount + 2; n++)
+        {
+            int id = FirstReachableId();
+            if (id < 0) return false;
+            RoguelikeNode node = FindNode(id);
+            if (node == null || !IsReachable(id)) return false;
+            if (node.kind == RoguelikeNodeKind.Rest
+                || node.kind == RoguelikeNodeKind.Shop
+                || node.kind == RoguelikeNodeKind.Event
+                || node.kind == RoguelikeNodeKind.Start)
+            {
+                CompleteNode(id);
+                continue;
+            }
+            return TryBeginNode(id, out levelId);
+        }
+        return false;
     }
 
     public static bool TryBeginNode(int id, out int levelId)
@@ -231,7 +247,8 @@ public static class RoguelikeMap
         SelectedId = id;
         if (node.kind == RoguelikeNodeKind.Rest
             || node.kind == RoguelikeNodeKind.Shop
-            || node.kind == RoguelikeNodeKind.Event)
+            || node.kind == RoguelikeNodeKind.Event
+            || node.kind == RoguelikeNodeKind.Start)
         {
             CompleteNode(id);
             return false;
@@ -248,7 +265,15 @@ public static class RoguelikeMap
     public static bool IsBossPending()
     {
         if (pendingId < 0) return false;
-        return Get(pendingId).kind == RoguelikeNodeKind.Boss;
+        RoguelikeNode n = FindNode(pendingId);
+        return n != null && n.kind == RoguelikeNodeKind.Boss;
+    }
+
+    public static bool IsRunCleared()
+    {
+        Ensure();
+        if (nodes == null || nodes.Length == 0) return false;
+        return IsCleared(nodes[nodes.Length - 1].id);
     }
 
     /// <summary>第二章肉鸽遇遇达线且不是 Boss：走小节完成，不是 Run 结束。</summary>
@@ -276,38 +301,18 @@ public static class RoguelikeMap
     public static void AddSectionScoreToRun(int sectionScore)
     {
         RunScore += Mathf.Max(0, sectionScore);
+        PlayerPrefs.SetInt(PrefRunScore, RunScore);
+        PlayerPrefs.Save();
     }
 
     /// <summary>结束当前遇遇，跳过憩/店/事，装上下一战/精/首领配置。没有下一战返回 false。</summary>
     public static bool TryAdvanceToNextEncounter()
     {
         CompletePendingIfAny();
-        Ensure();
-        for (int n = 0; n < NodeCount + 2; n++)
-        {
-            int id = FirstReachableId();
-            RoguelikeNode node = Get(id);
-            if (node == null) return false;
-            if (node.kind == RoguelikeNodeKind.Rest
-                || node.kind == RoguelikeNodeKind.Shop
-                || node.kind == RoguelikeNodeKind.Event)
-            {
-                if (!IsReachable(id)) return false;
-                CompleteNode(id);
-                continue;
-            }
-            if (node.kind == RoguelikeNodeKind.Start)
-                return false;
-            if (!IsReachable(id)) return false;
-            pendingId = id;
-            SelectedId = id;
-            PlayerPrefs.SetInt(PrefPending, pendingId);
-            PlayerPrefs.Save();
-            InstallEncounterConfig(node.kind);
-            ApplyInstalledConfigToStatus();
-            return true;
-        }
-        return false;
+        if (!TryBeginNextEncounter(out _))
+            return false;
+        ApplyInstalledConfigToStatus();
+        return true;
     }
 
     static void ApplyInstalledConfigToStatus()
@@ -407,7 +412,7 @@ public static class RoguelikeMap
 
     static RoguelikeNodeKind PickKind(System.Random rng, int index)
     {
-        if (index == 0) return RoguelikeNodeKind.Start;
+        if (index == 0) return RoguelikeNodeKind.Fight;
         if (index == NodeCount - 1) return RoguelikeNodeKind.Boss;
         int r = rng.Next(100);
         if (index == 7 || index == 15 || index == 23)

@@ -41,6 +41,7 @@ public class FourStemMusicController : MonoBehaviour,IAtmosphereController
     bool useSingleTrack;
     Coroutine loadTracksRoutine;
     bool silenced;
+    bool holdUntilGameplay;
     public bool IsLoadingTracks => loadTracksRoutine != null;
     static AudioClip cachedEmptyClip;
 
@@ -113,6 +114,7 @@ public class FourStemMusicController : MonoBehaviour,IAtmosphereController
         DOTween.Kill("AtmosphereMasterVolume");
         musicLevel = 0;
         volumeScale = 0f;
+        holdUntilGameplay = false;
         for (int i = 0; i < 4; i++)
         {
             if (fadeRoutines[i] != null)
@@ -148,9 +150,45 @@ public class FourStemMusicController : MonoBehaviour,IAtmosphereController
     public void LoadLevelTracks(int levelID)
     {
         silenced = false;
+        // 选关第三章 house：loading / 3-2-1 只预载，倒计时结束再出声
+        if (LevelAtmosphereGate.UsesLevel5PhotoAtmosphere)
+            holdUntilGameplay = true;
         if (loadTracksRoutine != null)
             StopCoroutine(loadTracksRoutine);
         loadTracksRoutine = StartCoroutine(LoadLevelTracksAsync(levelID));
+    }
+
+    /// <summary>3-2-1 结束后开始播预载好的四分轨。</summary>
+    public void ReleaseGameplayHold()
+    {
+        holdUntilGameplay = false;
+        if (silenced) return;
+        if (loadTracksRoutine != null)
+            return;
+        BeginAudiblePlayback();
+    }
+
+    void FinishTracksReady()
+    {
+        loadTracksRoutine = null;
+        if (silenced) return;
+        if (holdUntilGameplay)
+        {
+            musicLevel = 0;
+            volumeScale = 0f;
+            ApplyLevelVolumesNow();
+            return;
+        }
+        BeginAudiblePlayback();
+    }
+
+    void BeginAudiblePlayback()
+    {
+        volumeScale = 1f;
+        musicLevel = ResolveStartMusicLevel();
+        ApplyLevelVolumesNow();
+        if (LevelAtmosphereGate.UsesLevel5PhotoAtmosphere)
+            Chapter3TimedClearMode.ForceResyncMusic();
     }
 
     IEnumerator LoadLevelTracksAsync(int levelID)
@@ -167,7 +205,8 @@ public class FourStemMusicController : MonoBehaviour,IAtmosphereController
             mainClip = mainReq.asset as AudioClip;
         }
         if (silenced) { loadTracksRoutine = null; yield break; }
-        if (mainClip != null)
+        // 第三章 house 必须走四分轨：倒计时减层是「音阶变稀」，不是单曲音量
+        if (mainClip != null && !LevelAtmosphereGate.UsesLevel5PhotoAtmosphere)
         {
             Debug.Log($"[FourStem] 单曲模式 Main_Audio → Level_{levelID} ({mainClip.name})");
             LoadSingleTrack(mainClip);
@@ -175,7 +214,10 @@ public class FourStemMusicController : MonoBehaviour,IAtmosphereController
             yield break;
         }
 
-        Debug.LogWarning($"[FourStem] 未找到 Main_Audio，回退四分轨 Level_{levelID}");
+        if (mainClip != null && LevelAtmosphereGate.UsesLevel5PhotoAtmosphere)
+            Debug.Log($"[FourStem] 第三章跳过 Main_Audio，走四分轨 Level_{levelID}");
+        else
+            Debug.LogWarning($"[FourStem] 未找到 Main_Audio，回退四分轨 Level_{levelID}");
         string[] paths = new string[4] {
             $"music/Level_{levelID}/Voice_Audio",
             $"music/Level_{levelID}/Bass_Audio",
@@ -214,9 +256,8 @@ public class FourStemMusicController : MonoBehaviour,IAtmosphereController
             ParticleBreath.Instance.SetParticles(0);
         if (BeatAnalyzer.Instance != null)
             BeatAnalyzer.Instance.SetMusicSource(tracks[2]);
-        musicLevel = 0;
-        ApplyLevel();
-        loadTracksRoutine = null;
+        FinishTracksReady();
+        yield break;
     }
 
     static AudioClip LoadResourceClip(string path)
@@ -247,9 +288,18 @@ public class FourStemMusicController : MonoBehaviour,IAtmosphereController
         if (BeatAnalyzer.Instance != null)
             BeatAnalyzer.Instance.SetMusicSource(tracks[0]);
 
-        // 单曲模式：进关静音待命，等消除升气氛再出声（避免加载期底噪/杂音）
-        musicLevel = 0;
+        // house 关：开局按气氛音阶出声；其它关仍等消除升档
+        musicLevel = ResolveStartMusicLevel();
         ApplyLevel();
+        if (LevelAtmosphereGate.UsesLevel5PhotoAtmosphere)
+            Chapter3TimedClearMode.ForceResyncMusic();
+    }
+
+    static int ResolveStartMusicLevel()
+    {
+        if (LevelAtmosphereGate.UsesLevel5PhotoAtmosphere)
+            return Chapter3TimedClearMode.MusicTierFromTime();
+        return 0;
     }
 
     float GetLevelVolume(int trackIndex)
@@ -264,7 +314,8 @@ public class FourStemMusicController : MonoBehaviour,IAtmosphereController
     {
         musicLevel = Mathf.Clamp(musicLevel + 1, 0, 4);
         ApplyLevel();
-        if (SceneLightManager1.Instance != null)
+        if (SceneLightManager1.Instance == null) return;
+        if (!LevelAtmosphereGate.UsesLevel5PhotoAtmosphere)
             SceneLightManager1.Instance.EnterIntense();
     }
 
@@ -272,17 +323,27 @@ public class FourStemMusicController : MonoBehaviour,IAtmosphereController
     {
         musicLevel = Mathf.Clamp(musicLevel - 1, 0, 4);
         ApplyLevel();
-        if (SceneLightManager1.Instance != null)
+        if (SceneLightManager1.Instance == null) return;
+        if (!LevelAtmosphereGate.UsesLevel5PhotoAtmosphere)
             SceneLightManager1.Instance.ExitIntense();
     }
 
     public void SetMusicLevel(int targetLevel)
     {
         targetLevel = Mathf.Clamp(targetLevel, 0, 4);
-        if(targetLevel == musicLevel) return;
+        if (LevelAtmosphereGate.UsesLevel5PhotoAtmosphere)
+        {
+            if (targetLevel != musicLevel)
+            {
+                musicLevel = targetLevel;
+                ApplyLevel();
+            }
+            return;
+        }
 
-        // 升档
-        while(musicLevel < targetLevel)
+        if (targetLevel == musicLevel) return;
+
+        while (musicLevel < targetLevel)
         {
             musicLevel++;
             ApplyLevel();
@@ -290,8 +351,7 @@ public class FourStemMusicController : MonoBehaviour,IAtmosphereController
                 SceneLightManager1.Instance.EnterIntense();
         }
 
-        // 降档
-        while(musicLevel > targetLevel)
+        while (musicLevel > targetLevel)
         {
             musicLevel--;
             ApplyLevel();
@@ -394,6 +454,10 @@ public class FourStemMusicController : MonoBehaviour,IAtmosphereController
     public void OnClearReact(int lineCount, int comboStep)
     {
         if (MistyForestAmbientBgm.MuteOriginalBgm)
+            return;
+
+        // 第三章 house：音阶只跟倒计时走，消除不抢档、不把灯打暗
+        if (LevelAtmosphereGate.UsesLevel5PhotoAtmosphere)
             return;
 
         lineCount = Mathf.Max(1, lineCount);

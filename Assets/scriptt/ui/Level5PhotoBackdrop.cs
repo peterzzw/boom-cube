@@ -7,7 +7,7 @@ using UnityEngine;
 using UnityEngine.Rendering;
 
 /// <summary>
-/// 第二章第 1 关（11）：背景静图常驻缓存；进关预热 GPU，消除时只换贴图。
+/// 选关第三章：背景静图常驻缓存；进关预热 GPU，消除时只换前面面板贴图。
 /// （效果由原第一章第 5 关迁来。）
 /// </summary>
 public class Level5PhotoBackdrop : MonoBehaviour
@@ -100,9 +100,10 @@ public class Level5PhotoBackdrop : MonoBehaviour
             instance.bindRoutine = null;
         }
 
-        // 静图关结束：藏 Quad2，把第一章视频用的 Quad 还给场景
+        // 静图关结束：藏 Quad2。曲线关不要把视频 Quad 抢回来盖住画线。
         SetPhotoQuadVisible(false);
-        SetVideoQuadVisible(true);
+        if (!ChapterUtil.UsesChapter3Scene && !EndlessMode.Active)
+            SetVideoQuadVisible(true);
         boundQuad = null;
         quadBound = false;
         currentTex = null;

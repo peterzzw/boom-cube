@@ -6,7 +6,8 @@ using UnityEngine;
 /// <summary>
 /// 关卡气氛隔离。
 /// 第一章：第 1 关黑底 / 第 2、3 关雾林视频（同款场景）。
-/// 第二章先跟第三章同一套：Quad3 曲线画布、藏 house4。
+/// 选关第三章（21–40）：四周墙壁 house，前面面板消除后切静图；四分轨跟气氛走。
+/// 选关第四章（41–60）：Quad3 曲线画布。
 /// </summary>
 public static class LevelAtmosphereGate
 {
@@ -46,8 +47,18 @@ public static class LevelAtmosphereGate
     /// <summary>雨滴玻璃已停用：第 3 关场景与第 2 关一致走雾林。</summary>
     public static bool UsesRainGlassAtmosphere => false;
 
-    /// <summary>第二章前三关原先的静图轮换：场景已改跟第三章，先关掉。</summary>
-    public static bool UsesLevel5PhotoAtmosphere => false;
+    /// <summary>选关第三章（21–40）：四周墙壁 house + 前面面板静图，消除后切下一张。</summary>
+    public static bool UsesLevel5PhotoAtmosphere =>
+        UsesLevel5PhotoAtmosphereForLevel(StatusContant.levelIndex);
+
+    public static bool UsesLevel5PhotoAtmosphereForLevel(int levelIndex)
+    {
+        if (EndlessMode.Active)
+            return false;
+        if (levelIndex == RoguelikeMap.EncounterLevelId)
+            return false;
+        return ChapterUtil.GetChapter(levelIndex) == 2;
+    }
 
     static bool appliedThisEntry;
     static bool audioStartedThisEntry;
@@ -58,6 +69,7 @@ public static class LevelAtmosphereGate
         appliedThisEntry = false;
         audioStartedThisEntry = false;
         LevelStartCountdown.ResetWarm();
+        HintOverlayAudio.Reset();
     }
 
     /// <summary>进关 / 切关时同步整套气氛开关。</summary>
@@ -100,7 +112,7 @@ public static class LevelAtmosphereGate
 
         if (fog)
             CyberGameplayRestyle.SetEnabled(true);
-        else
+        else if (!photoCycle)
             CyberGameplayRestyle.ForceClassicLook();
         yield return null;
 
@@ -147,7 +159,7 @@ public static class LevelAtmosphereGate
         }
         if (fog)
             CyberGameplayRestyle.SetEnabled(true);
-        else
+        else if (!photoCycle)
             CyberGameplayRestyle.ForceClassicLook();
         ApplyBackdropAndVideo(fog, black, rainGlass, photoCycle);
         ApplyHudFx(fog);
@@ -207,7 +219,12 @@ public static class LevelAtmosphereGate
         if (!fog)
         {
             MistyForestAmbientBgm.NotifyGameplayEnded();
-            try { AtmosphereProxy.RestoreMasterVolume(0.35f); } catch { /* ignore */ }
+            try
+            {
+                AtmosphereProxy.RestoreMasterVolume(
+                    UsesLevel5PhotoAtmosphere ? 1f : 0.35f);
+            }
+            catch { /* ignore */ }
         }
     }
 
@@ -220,6 +237,10 @@ public static class LevelAtmosphereGate
             AtmosphereLightCycle.CycleEnabled = true;
             AtmosphereLightCycle.EnsureReadyForChapter2();
         }
+        else if (photoCycle)
+        {
+            AtmosphereLightCycle.EnsureBrightForHousePhoto();
+        }
         else
         {
             AtmosphereLightCycle.CycleEnabled = false;
@@ -231,21 +252,21 @@ public static class LevelAtmosphereGate
         else
             QuadRainGlassBackdrop.Clear();
 
+        // 先关静图再开曲线，避免 Clear 把视频 Quad 盖在 Quad3 上
         if (photoCycle)
         {
+            Chapter3CurveBackdrop.Clear();
             Level5PhotoBackdrop.Apply();
+            PhotoCycleHouseSync.Activate();
             PhotoCycleHouseSync.LoadTracksIfReady();
         }
         else
-            Level5PhotoBackdrop.Clear();
-
-        if (ChapterUtil.UsesChapter3Scene)
         {
-            if (ChapterUtil.IsChapter3)
-                HousePanelClearPressure.StopAndRestore();
-            Chapter3CurveBackdrop.Apply();
+            Level5PhotoBackdrop.Clear();
+            if (ChapterUtil.UsesChapter3Scene)
+                Chapter3CurveBackdrop.Apply();
+            else
+                Chapter3CurveBackdrop.Clear();
         }
-        else
-            Chapter3CurveBackdrop.Clear();
     }
 }

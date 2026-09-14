@@ -36,14 +36,20 @@ public class LevelScorePanel : MonoBehaviour
 
     const string SkillRemainHudName = "SkillRemainHud";
     const string GoldHudName = "GoldCountHud";
+    const string GoldBalanceHudName = "GoldBalanceHud";
     const string ResourceDockName = "ResourceDock";
     const float DockLeft = 18f;
     const float DockBottom = 24f;
+    const float DockRight = 18f;
+    const float DockTop = 24f;
     const float ChipW = 128f;
     const float ChipH = 40f;
     const float ChipGap = 6f;
     const float ChipIcon = 28f;
     const float ChipIconWell = 32f;
+    const float BalanceChipW = 148f;
+    const float BalanceAvatar = 32f;
+    const float BalanceCoin = 20f;
     const int ChipFont = 24;
     static readonly Color ChipFill = new Color(0.055f, 0.075f, 0.145f, 0.92f);
     static readonly Color GoldInk = new Color(1f, 0.86f, 0.34f, 1f);
@@ -53,6 +59,7 @@ public class LevelScorePanel : MonoBehaviour
 
     static Sprite cachedSprite;
     static Sprite cachedSkillRemainSprite;
+    static Sprite cachedProfileSprite;
     static Sprite cachedChipSprite;
     static Sprite cachedCircleSprite;
     // OS font via LocalizationManager.GetCurrentOsFont
@@ -68,6 +75,11 @@ public class LevelScorePanel : MonoBehaviour
     GameObject goldHudRoot;
     Image goldHudIcon;
     Text goldHudLabel;
+    GameObject goldBalanceRoot;
+    Image goldBalanceIcon;
+    Image goldBalanceCoin;
+    Text goldBalanceLabel;
+    Text goldBalancePlus;
     GameObject noSkillToastRoot;
     CanvasGroup noSkillToastGroup;
     Text noSkillToastLabel;
@@ -77,6 +89,8 @@ public class LevelScorePanel : MonoBehaviour
     CanvasGroup formulaGroup;
     Text formulaLabel;
     Sequence formulaSeq;
+    Tween balanceCountTween;
+    bool countingBalance;
 
     static LevelScorePanel()
     {
@@ -98,6 +112,7 @@ public class LevelScorePanel : MonoBehaviour
             Instance.StripLegacyScoreBox();
             Instance.EnsureSkillRemainBox();
             Instance.EnsureGoldHud();
+            Instance.EnsureGoldBalanceHud();
             Instance.HideFormulaCoinLeftover();
             Instance.Refresh();
             return;
@@ -157,6 +172,7 @@ public class LevelScorePanel : MonoBehaviour
         StripLegacyScoreBox();
         EnsureSkillRemainBox();
         EnsureGoldHud();
+        EnsureGoldBalanceHud();
         BuildFormulaLabel();
     }
 
@@ -418,10 +434,7 @@ public class LevelScorePanel : MonoBehaviour
         EnsureResourceDock();
         if (IsStyledChip(goldHudRoot) && resourceDock != null
             && goldHudRoot.transform.parent == resourceDock.transform)
-        {
-            RefreshGoldHud();
             return;
-        }
 
         if (goldHudRoot != null)
             Destroy(goldHudRoot);
@@ -451,6 +464,179 @@ public class LevelScorePanel : MonoBehaviour
             out goldHudLabel);
         goldHudRoot.transform.SetAsFirstSibling();
         RefreshGoldHud();
+    }
+
+    void EnsureGoldBalanceHud()
+    {
+        if (IsGoldBalanceChip(goldBalanceRoot))
+        {
+            RefreshGoldBalanceHud();
+            return;
+        }
+
+        if (goldBalanceRoot != null)
+            Destroy(goldBalanceRoot);
+        goldBalanceRoot = null;
+        goldBalanceIcon = null;
+        goldBalanceCoin = null;
+        goldBalanceLabel = null;
+        goldBalancePlus = null;
+
+        Transform parent = ResolveParent();
+        if (parent == null)
+            return;
+
+        Transform leftover = parent.Find(GoldBalanceHudName);
+        if (leftover != null)
+            Destroy(leftover.gameObject);
+
+        goldBalanceRoot = BuildGoldBalanceChip(parent);
+        RefreshGoldBalanceHud();
+    }
+
+    bool IsGoldBalanceChip(GameObject root)
+    {
+        if (root == null)
+            return false;
+        Transform text = root.transform.Find("ValueRow/ValueText");
+        if (text == null || text.GetComponent<ContentSizeFitter>() != null)
+            return false;
+        return root.transform.Find("ChipBg") != null
+            && root.transform.Find("Icon") != null
+            && root.transform.Find("ValueRow/SuffixCoin") != null
+            && root.transform.Find("PlusText") != null;
+    }
+
+    GameObject BuildGoldBalanceChip(Transform parent)
+    {
+        var go = new GameObject(GoldBalanceHudName, typeof(RectTransform));
+        go.transform.SetParent(parent, false);
+
+        RectTransform boxRt = go.GetComponent<RectTransform>();
+        boxRt.anchorMin = boxRt.anchorMax = boxRt.pivot = new Vector2(1f, 1f);
+        boxRt.anchoredPosition = new Vector2(-DockRight, -DockTop);
+        boxRt.sizeDelta = new Vector2(BalanceChipW, ChipH);
+
+        var bgGo = new GameObject("ChipBg", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Shadow), typeof(Outline));
+        bgGo.transform.SetParent(go.transform, false);
+        RectTransform bgRt = bgGo.GetComponent<RectTransform>();
+        bgRt.anchorMin = Vector2.zero;
+        bgRt.anchorMax = Vector2.one;
+        bgRt.offsetMin = Vector2.zero;
+        bgRt.offsetMax = Vector2.zero;
+        Image bg = bgGo.GetComponent<Image>();
+        bg.sprite = GetChipSprite();
+        bg.type = Image.Type.Sliced;
+        bg.color = ChipFill;
+        bg.raycastTarget = false;
+        var shadow = bgGo.GetComponent<Shadow>();
+        shadow.effectColor = new Color(0f, 0f, 0f, 0.4f);
+        shadow.effectDistance = new Vector2(0f, -2f);
+        var ol = bgGo.GetComponent<Outline>();
+        ol.effectColor = GoldEdge;
+        ol.effectDistance = new Vector2(1f, -1f);
+
+        GameObject accentGo = CreateImageRect("Accent", go.transform, Vector2.zero, new Vector2(3f, ChipH - 14f));
+        RectTransform accentRt = accentGo.GetComponent<RectTransform>();
+        accentRt.anchorMin = accentRt.anchorMax = accentRt.pivot = new Vector2(0f, 0.5f);
+        accentRt.anchoredPosition = new Vector2(5f, 0f);
+        accentRt.sizeDelta = new Vector2(3f, ChipH - 14f);
+        Image accent = accentGo.GetComponent<Image>();
+        accent.color = new Color(GoldInk.r, GoldInk.g, GoldInk.b, 0.9f);
+
+        GameObject iconGo = CreateImageRect("Icon", go.transform, Vector2.zero, new Vector2(BalanceAvatar, BalanceAvatar));
+        RectTransform iconRt = iconGo.GetComponent<RectTransform>();
+        iconRt.anchorMin = iconRt.anchorMax = iconRt.pivot = new Vector2(0f, 0.5f);
+        iconRt.anchoredPosition = new Vector2(14f, 0f);
+        iconRt.sizeDelta = new Vector2(BalanceAvatar, BalanceAvatar);
+        goldBalanceIcon = iconGo.GetComponent<Image>();
+        goldBalanceIcon.preserveAspect = true;
+        goldBalanceIcon.raycastTarget = false;
+        goldBalanceIcon.color = Color.white;
+        goldBalanceIcon.sprite = GetProfileUserSprite();
+
+        GameObject rowGo = new GameObject("ValueRow", typeof(RectTransform));
+        rowGo.transform.SetParent(go.transform, false);
+        RectTransform rowRt = rowGo.GetComponent<RectTransform>();
+        rowRt.anchorMin = Vector2.zero;
+        rowRt.anchorMax = Vector2.one;
+        rowRt.offsetMin = new Vector2(50f, 0f);
+        rowRt.offsetMax = new Vector2(-8f, -2f);
+
+        GameObject coinGo = CreateImageRect("SuffixCoin", rowGo.transform, Vector2.zero, new Vector2(BalanceCoin, BalanceCoin));
+        RectTransform coinRt = coinGo.GetComponent<RectTransform>();
+        coinRt.anchorMin = coinRt.anchorMax = coinRt.pivot = new Vector2(1f, 0.5f);
+        coinRt.anchoredPosition = Vector2.zero;
+        coinRt.sizeDelta = new Vector2(BalanceCoin, BalanceCoin);
+        goldBalanceCoin = coinGo.GetComponent<Image>();
+        goldBalanceCoin.preserveAspect = true;
+        goldBalanceCoin.raycastTarget = false;
+        goldBalanceCoin.color = Color.white;
+        goldBalanceCoin.sprite = GoldWallet.GetCoinSprite();
+
+        GameObject textGo = new GameObject("ValueText", typeof(RectTransform));
+        textGo.transform.SetParent(rowGo.transform, false);
+        RectTransform textRt = textGo.GetComponent<RectTransform>();
+        textRt.anchorMin = Vector2.zero;
+        textRt.anchorMax = Vector2.one;
+        textRt.offsetMin = Vector2.zero;
+        textRt.offsetMax = new Vector2(-(BalanceCoin + 4f), 0f);
+        goldBalanceLabel = textGo.AddComponent<Text>();
+        goldBalanceLabel.alignment = TextAnchor.MiddleRight;
+        goldBalanceLabel.fontSize = ChipFont;
+        goldBalanceLabel.resizeTextForBestFit = false;
+        goldBalanceLabel.fontStyle = FontStyle.Bold;
+        goldBalanceLabel.color = GoldInk;
+        goldBalanceLabel.raycastTarget = false;
+        goldBalanceLabel.horizontalOverflow = HorizontalWrapMode.Overflow;
+        goldBalanceLabel.verticalOverflow = VerticalWrapMode.Overflow;
+        goldBalanceLabel.supportRichText = false;
+        goldBalanceLabel.text = "0";
+        ApplyOsFont(goldBalanceLabel);
+        Outline countOutline = textGo.AddComponent<Outline>();
+        countOutline.effectColor = new Color(0f, 0f, 0f, 0.7f);
+        countOutline.effectDistance = new Vector2(1f, -1f);
+        Shadow countShadow = textGo.AddComponent<Shadow>();
+        countShadow.effectColor = new Color(GoldInk.r, GoldInk.g, GoldInk.b, 0.18f);
+        countShadow.effectDistance = new Vector2(0f, -1.4f);
+
+        EnsureGoldBalancePlus(go.transform);
+        return go;
+    }
+
+    void EnsureGoldBalancePlus(Transform chip)
+    {
+        if (chip == null)
+            return;
+        Transform existing = chip.Find("PlusText");
+        GameObject plusGo = existing != null ? existing.gameObject : new GameObject("PlusText", typeof(RectTransform));
+        if (existing == null)
+            plusGo.transform.SetParent(chip, false);
+        RectTransform plusRt = plusGo.GetComponent<RectTransform>();
+        plusRt.anchorMin = plusRt.anchorMax = plusRt.pivot = new Vector2(0.5f, 1f);
+        plusRt.anchoredPosition = new Vector2(0f, 8f);
+        plusRt.sizeDelta = new Vector2(180f, 36f);
+        plusRt.localScale = Vector3.one;
+        goldBalancePlus = plusGo.GetComponent<Text>();
+        if (goldBalancePlus == null)
+            goldBalancePlus = plusGo.AddComponent<Text>();
+        goldBalancePlus.alignment = TextAnchor.LowerCenter;
+        goldBalancePlus.fontSize = 22;
+        goldBalancePlus.fontStyle = FontStyle.Bold;
+        goldBalancePlus.color = GoldInk;
+        goldBalancePlus.raycastTarget = false;
+        goldBalancePlus.horizontalOverflow = HorizontalWrapMode.Overflow;
+        goldBalancePlus.verticalOverflow = VerticalWrapMode.Overflow;
+        goldBalancePlus.supportRichText = false;
+        goldBalancePlus.text = "";
+        ApplyOsFont(goldBalancePlus);
+        if (plusGo.GetComponent<Outline>() == null)
+        {
+            Outline plusOl = plusGo.AddComponent<Outline>();
+            plusOl.effectColor = new Color(0f, 0f, 0f, 0.75f);
+            plusOl.effectDistance = new Vector2(1.2f, -1.2f);
+        }
+        plusGo.SetActive(false);
     }
 
     GameObject BuildResourceChip(
@@ -654,6 +840,146 @@ public class LevelScorePanel : MonoBehaviour
         RefreshResourceDockVisibility();
     }
 
+    void RefreshGoldBalanceHud()
+    {
+        if (countingBalance)
+            return;
+        if (goldBalanceRoot != null)
+            goldBalanceRoot.SetActive(!hiddenForVictory);
+        if (goldBalanceRoot == null || !goldBalanceRoot.activeSelf || goldBalanceLabel == null)
+            return;
+        if (goldBalanceLabel.font == null)
+            ApplyOsFont(goldBalanceLabel);
+        goldBalanceLabel.text = GoldWallet.Get().ToString();
+        if (goldBalanceIcon != null && goldBalanceIcon.sprite == null)
+            goldBalanceIcon.sprite = GetProfileUserSprite();
+        if (goldBalanceCoin != null && goldBalanceCoin.sprite == null)
+            goldBalanceCoin.sprite = GoldWallet.GetCoinSprite();
+        FitGoldBalanceFont();
+    }
+
+    public static void PlayBalanceCountUp(int from, int to, float duration = 0.9f)
+    {
+        EnsureVisible();
+        if (Instance == null)
+            return;
+        Instance.countingBalance = true;
+        Instance.EnsureGoldBalanceHud();
+        Instance.PlayBalanceCountUpInternal(from, to, duration);
+    }
+
+    void PlayBalanceCountUpInternal(int from, int to, float duration)
+    {
+        if (goldBalanceRoot != null && goldBalancePlus == null)
+            EnsureGoldBalancePlus(goldBalanceRoot.transform);
+        if (goldBalanceLabel == null)
+        {
+            countingBalance = false;
+            return;
+        }
+        if (balanceCountTween != null && balanceCountTween.IsActive())
+            balanceCountTween.Kill(false);
+        countingBalance = true;
+        from = Mathf.Max(0, from);
+        to = Mathf.Max(from, to);
+        int delta = to - from;
+        if (goldBalanceRoot != null)
+            goldBalanceRoot.SetActive(!hiddenForVictory);
+        goldBalanceLabel.DOKill(false);
+        goldBalanceLabel.text = from.ToString();
+        goldBalanceLabel.color = Color.white;
+        if (goldBalanceLabel.font == null)
+            ApplyOsFont(goldBalanceLabel);
+        FitGoldBalanceFont();
+
+        ShowBalancePlus(delta);
+
+        if (goldBalanceRoot != null)
+        {
+            RectTransform boxRt = goldBalanceRoot.transform as RectTransform;
+            boxRt.DOKill(false);
+            boxRt.localScale = Vector3.one;
+            boxRt.DOPunchScale(new Vector3(0.08f, 0.12f, 0f), 0.32f, 8, 0.55f).SetUpdate(true);
+        }
+
+        float v = from;
+        float dur = Mathf.Max(0.45f, duration);
+        balanceCountTween = DOTween.To(() => v, x =>
+        {
+            v = x;
+            if (goldBalanceLabel == null)
+                return;
+            goldBalanceLabel.text = Mathf.RoundToInt(v).ToString();
+            FitGoldBalanceFont();
+        }, to, dur)
+            .SetEase(Ease.OutCubic)
+            .SetUpdate(true)
+            .OnComplete(() =>
+            {
+                if (goldBalanceLabel != null)
+                {
+                    goldBalanceLabel.text = to.ToString();
+                    goldBalanceLabel.DOKill(false);
+                    goldBalanceLabel.color = GoldInk;
+                    goldBalanceLabel.DOColor(Color.white, 0.12f).SetLoops(2, LoopType.Yoyo).SetUpdate(true);
+                }
+                countingBalance = false;
+                balanceCountTween = null;
+                FitGoldBalanceFont();
+            });
+    }
+
+    void ShowBalancePlus(int delta)
+    {
+        if (goldBalanceRoot != null && goldBalancePlus == null)
+            EnsureGoldBalancePlus(goldBalanceRoot.transform);
+        if (goldBalancePlus == null || delta <= 0)
+            return;
+        goldBalancePlus.DOKill(true);
+        goldBalancePlus.gameObject.SetActive(true);
+        goldBalancePlus.text = "+" + delta;
+        goldBalancePlus.color = GoldInk;
+        if (goldBalancePlus.font == null)
+            ApplyOsFont(goldBalancePlus);
+        RectTransform rt = goldBalancePlus.rectTransform;
+        rt.DOKill(true);
+        rt.anchoredPosition = new Vector2(0f, 8f);
+        rt.localScale = Vector3.one * 0.4f;
+        Sequence plusSeq = DOTween.Sequence().SetUpdate(true).SetTarget(goldBalancePlus);
+        plusSeq.Append(rt.DOScale(1.25f, 0.2f).SetEase(Ease.OutBack));
+        plusSeq.Join(rt.DOAnchorPos(new Vector2(0f, 36f), 0.85f).SetEase(Ease.OutCubic));
+        plusSeq.Insert(0.55f, goldBalancePlus.DOFade(0f, 0.35f));
+        plusSeq.OnComplete(() =>
+        {
+            if (goldBalancePlus == null) return;
+            goldBalancePlus.gameObject.SetActive(false);
+            goldBalancePlus.color = GoldInk;
+            goldBalancePlus.rectTransform.anchoredPosition = new Vector2(0f, 8f);
+            goldBalancePlus.rectTransform.localScale = Vector3.one;
+        });
+    }
+
+    void FitGoldBalanceFont()
+    {
+        if (goldBalanceRoot == null || goldBalanceLabel == null)
+            return;
+
+        RectTransform boxRt = goldBalanceRoot.transform as RectTransform;
+        if (boxRt != null)
+            boxRt.sizeDelta = new Vector2(BalanceChipW, ChipH);
+
+        goldBalanceLabel.resizeTextForBestFit = false;
+        goldBalanceLabel.horizontalOverflow = HorizontalWrapMode.Overflow;
+        goldBalanceLabel.verticalOverflow = VerticalWrapMode.Overflow;
+        goldBalanceLabel.fontSize = ChipFont;
+        Canvas.ForceUpdateCanvases();
+
+        float avail = goldBalanceLabel.rectTransform.rect.width;
+        float preferred = goldBalanceLabel.preferredWidth;
+        if (avail > 1f && preferred > avail)
+            goldBalanceLabel.fontSize = Mathf.Clamp(Mathf.FloorToInt(ChipFont * avail / preferred), 11, ChipFont);
+    }
+
     void RefreshResourceDockVisibility()
     {
         if (resourceDock == null)
@@ -700,6 +1026,27 @@ public class LevelScorePanel : MonoBehaviour
             new Vector2(0.5f, 0.5f),
             100f);
         return cachedSkillRemainSprite;
+    }
+
+    static Sprite GetProfileUserSprite()
+    {
+        if (cachedProfileSprite != null)
+            return cachedProfileSprite;
+
+        cachedProfileSprite = Resources.Load<Sprite>("UI/profile_user");
+        if (cachedProfileSprite != null)
+            return cachedProfileSprite;
+
+        Texture2D tex = Resources.Load<Texture2D>("UI/profile_user");
+        if (tex == null)
+            return null;
+
+        cachedProfileSprite = Sprite.Create(
+            tex,
+            new Rect(0f, 0f, tex.width, tex.height),
+            new Vector2(0.5f, 0.5f),
+            100f);
+        return cachedProfileSprite;
     }
 
     void BuildFormulaLabel()
@@ -803,6 +1150,8 @@ public class LevelScorePanel : MonoBehaviour
             Instance.skillRemainRoot.SetActive(false);
         if (Instance.goldHudRoot != null)
             Instance.goldHudRoot.SetActive(false);
+        if (Instance.goldBalanceRoot != null)
+            Instance.goldBalanceRoot.SetActive(false);
     }
 
     public static void ReleaseVictoryHide()
@@ -829,6 +1178,8 @@ public class LevelScorePanel : MonoBehaviour
         }
         Instance.RefreshSkillRemain();
         Instance.RefreshGoldHud();
+        Instance.EnsureGoldBalanceHud();
+        Instance.RefreshGoldBalanceHud();
     }
 
     public static void ShowVictoryBonus(int add)
@@ -1045,6 +1396,8 @@ public class LevelScorePanel : MonoBehaviour
     public static RectTransform TryGetGoldHudRect()
     {
         if (Instance == null) return null;
+        if (Instance.goldHudRoot != null)
+            return Instance.goldHudRoot.transform as RectTransform;
         Instance.EnsureGoldHud();
         return Instance.goldHudRoot != null ? Instance.goldHudRoot.transform as RectTransform : null;
     }
@@ -1052,6 +1405,8 @@ public class LevelScorePanel : MonoBehaviour
     public static RectTransform TryGetGoldHudIconRect()
     {
         if (Instance == null) return null;
+        if (Instance.goldHudIcon != null)
+            return Instance.goldHudIcon.rectTransform;
         Instance.EnsureGoldHud();
         if (Instance.goldHudIcon != null)
             return Instance.goldHudIcon.rectTransform;
@@ -1062,6 +1417,27 @@ public class LevelScorePanel : MonoBehaviour
     public static Text TryGetGoldHudLabel()
     {
         return Instance != null ? Instance.goldHudLabel : null;
+    }
+
+    /// <summary>右上角总余额条。</summary>
+    public static RectTransform TryGetGoldBalanceRect()
+    {
+        if (Instance == null) return null;
+        Instance.EnsureGoldBalanceHud();
+        return Instance.goldBalanceRoot != null ? Instance.goldBalanceRoot.transform as RectTransform : null;
+    }
+
+    public static RectTransform TryGetGoldBalanceLabelRect()
+    {
+        if (Instance == null) return null;
+        Instance.EnsureGoldBalanceHud();
+        return Instance.goldBalanceLabel != null ? Instance.goldBalanceLabel.rectTransform : null;
+    }
+
+    public static void RefreshRunGoldHud()
+    {
+        if (Instance != null)
+            Instance.RefreshGoldHud();
     }
 
     /// <summary>左下剩余技能数量；不创建 HUD。</summary>
@@ -1220,6 +1596,8 @@ public class LevelScorePanel : MonoBehaviour
         RefreshSkillRemain();
         EnsureGoldHud();
         RefreshGoldHud();
+        EnsureGoldBalanceHud();
+        RefreshGoldBalanceHud();
     }
 
     void RefreshSkillRemain()
@@ -1493,27 +1871,38 @@ public class LevelScorePanel : MonoBehaviour
     void OnEnable()
     {
         SkillLoadout.OnRemainingChanged += RefreshSkillRemain;
+        GoldWallet.OnChanged += RefreshGoldBalanceHud;
         RefreshSkillRemain();
+        RefreshGoldBalanceHud();
     }
 
     void OnDisable()
     {
         SkillLoadout.OnRemainingChanged -= RefreshSkillRemain;
+        GoldWallet.OnChanged -= RefreshGoldBalanceHud;
         if (resourceDock != null)
             resourceDock.SetActive(false);
         else if (skillRemainRoot != null)
             skillRemainRoot.SetActive(false);
+        if (goldBalanceRoot != null)
+            goldBalanceRoot.SetActive(false);
     }
 
     void OnDestroy()
     {
         SkillLoadout.OnRemainingChanged -= RefreshSkillRemain;
+        GoldWallet.OnChanged -= RefreshGoldBalanceHud;
         if (formulaSeq != null && formulaSeq.IsActive())
             formulaSeq.Kill();
+        if (balanceCountTween != null && balanceCountTween.IsActive())
+            balanceCountTween.Kill();
+        countingBalance = false;
         if (skillRemainRoot != null)
             Destroy(skillRemainRoot);
         if (goldHudRoot != null)
             Destroy(goldHudRoot);
+        if (goldBalanceRoot != null)
+            Destroy(goldBalanceRoot);
         if (resourceDock != null)
             Destroy(resourceDock);
         if (noSkillToastRoot != null)

@@ -35,6 +35,7 @@ public class Level1:MonoBehaviour,LevelInterface{
     public GameObject yindao;
     public List<TextMeshProUGUI> tishiTexts;
     private GuideHighlight guideHighlight;
+    bool guideOverlayAudioHeld;
     private MoveKeyGuideProgress keyGuideProgress;
     private bool keyGuideRunning;
     enum ShapeGuidePhase
@@ -244,7 +245,7 @@ public class Level1:MonoBehaviour,LevelInterface{
                 randomPoints = GameUtils.GenerateLevel2ClusterBlocks(boardColor);
                 StatusContant.moveType = 1;
             }
-            else if (StatusContant.levelIndex == ChapterUtil.Chapter2FirstLevelId)
+            else if (ChapterUtil.IsChapter2Section1)
             {
                 randomPoints = GameUtils.GenerateBlocks(
                     boardColors,
@@ -285,6 +286,11 @@ public class Level1:MonoBehaviour,LevelInterface{
             else if (StatusContant.levelIndex == 6)
             {
                 randomPoints = GameUtils.GenerateLevel6StartBlocks(boardColor);
+                StatusContant.moveType = 1;
+            }
+            else if (StatusContant.levelIndex == 7)
+            {
+                randomPoints = GameUtils.GenerateLevel7StartBlocks(boardColor);
                 StatusContant.moveType = 1;
             }
             else if (StatusContant.levelIndex==3 || StatusContant.levelIndex==4)
@@ -2310,6 +2316,20 @@ public class Level1:MonoBehaviour,LevelInterface{
             guideHighlight.maskRight.gameObject.SetActive(visible);
         if (guideHighlight.hole != null)
             guideHighlight.hole.gameObject.SetActive(visible);
+
+        if (visible)
+        {
+            if (!guideOverlayAudioHeld)
+            {
+                guideOverlayAudioHeld = true;
+                HintOverlayAudio.Pause();
+            }
+        }
+        else if (guideOverlayAudioHeld)
+        {
+            guideOverlayAudioHeld = false;
+            HintOverlayAudio.Resume();
+        }
     }
 
     /// <summary>引导全部结束后：收束 UI，弹「开启挑战」，不直接开打。</summary>

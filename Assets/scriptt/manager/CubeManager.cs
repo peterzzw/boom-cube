@@ -125,6 +125,7 @@ public class CubeManager : MonoBehaviour
         OmniClearFace.ClearFromBlock(cube);
         GlobalCollapseFace.ClearFromBlock(cube);
         HouseSupplyPad.ClearFromBlock(cube);
+        GoldRecycleFace.ClearFromBlock(cube);
         cube.SetActive(false);
         // cube.transform.SetParent(this.transform);
         cubePool.Enqueue(cube);

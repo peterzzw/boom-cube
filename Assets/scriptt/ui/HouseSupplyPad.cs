@@ -4,7 +4,7 @@ using UnityEngine;
 using UnityEngine.Rendering;
 
 /// <summary>
-/// 第六关：靠右墙一格房子补给点。落到该格的方块贴房子，消除后触发技能补给。
+/// 房子补给点。第六关 1 格，第七关 2 格。落到该格的方块贴房子，消除后触发技能补给。
 /// </summary>
 public static class HouseSupplyPad
 {
@@ -16,6 +16,7 @@ public static class HouseSupplyPad
     const float FloorSize = 0.94f;
     const int PadX = 5;
     const int PadZ = 0;
+    static readonly List<(int x, int z)> pads = new List<(int x, int z)>();
     const int IconVersion = 5;
     const int IconSize = 1024;
 
@@ -33,7 +34,13 @@ public static class HouseSupplyPad
     public static void Begin()
     {
         Clear();
-        if (EndlessMode.Active || StatusContant.levelIndex != 6)
+        if (EndlessMode.Active)
+            return;
+        if (StatusContant.levelIndex == 6)
+            pads.Add((PadX, PadZ));
+        else if (StatusContant.levelIndex == 7)
+            PickLevel7Pads(2);
+        else
             return;
         Active = true;
         SpawnFloor();
@@ -43,6 +50,7 @@ public static class HouseSupplyPad
     public static void Clear()
     {
         Active = false;
+        pads.Clear();
         KillClearPops();
         if (s_floorRoot != null)
         {
@@ -53,8 +61,37 @@ public static class HouseSupplyPad
 
     public static bool MatchesPad(Vector3 worldPos)
     {
-        if (!Active) return false;
-        return Mathf.RoundToInt(worldPos.x) == PadX && Mathf.RoundToInt(worldPos.z) == PadZ;
+        if (!Active || pads.Count == 0) return false;
+        int x = Mathf.RoundToInt(worldPos.x);
+        int z = Mathf.RoundToInt(worldPos.z);
+        for (int i = 0; i < pads.Count; i++)
+        {
+            if (pads[i].x == x && pads[i].z == z)
+                return true;
+        }
+        return false;
+    }
+
+    static void PickLevel7Pads(int count)
+    {
+        pads.Clear();
+        var pool = new List<(int x, int z)>(100);
+        for (int x = GoldLaneRound.MinCoord; x <= GoldLaneRound.MaxCoord; x++)
+        {
+            for (int z = GoldLaneRound.MinCoord; z <= GoldLaneRound.MaxCoord; z++)
+            {
+                if (GoldLaneRound.OccupiesCell(x, z))
+                    continue;
+                pool.Add((x, z));
+            }
+        }
+        count = Mathf.Clamp(count, 1, pool.Count);
+        for (int n = 0; n < count && pool.Count > 0; n++)
+        {
+            int pick = Random.Range(0, pool.Count);
+            pads.Add(pool[pick]);
+            pool.RemoveAt(pick);
+        }
     }
 
     public static bool IsStamped(GameObject block)
@@ -393,22 +430,25 @@ public static class HouseSupplyPad
                 break;
             }
         }
-        Vector3 pos = new Vector3(PadX + CellCenterOffset, FloorY, PadZ + CellCenterOffset);
         Sprite sprite = GetHouseSprite();
         if (sprite == null) return;
-        var icon = new GameObject("HouseIcon");
-        icon.layer = layer;
-        icon.transform.SetParent(s_floorRoot, false);
-        icon.transform.position = pos + Vector3.up * IconLift;
-        icon.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
-        float w = sprite.rect.width / Mathf.Max(1f, sprite.pixelsPerUnit);
-        float s = FloorSize / Mathf.Max(0.01f, w);
-        icon.transform.localScale = new Vector3(s, s, s);
-        var sr = icon.AddComponent<SpriteRenderer>();
-        sr.sprite = sprite;
-        sr.color = Color.white;
-        sr.sortingOrder = 120;
-        sr.shadowCastingMode = ShadowCastingMode.Off;
-        sr.receiveShadows = false;
+        for (int i = 0; i < pads.Count; i++)
+        {
+            Vector3 pos = new Vector3(pads[i].x + CellCenterOffset, FloorY, pads[i].z + CellCenterOffset);
+            var icon = new GameObject("HouseIcon");
+            icon.layer = layer;
+            icon.transform.SetParent(s_floorRoot, false);
+            icon.transform.position = pos + Vector3.up * IconLift;
+            icon.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
+            float w = sprite.rect.width / Mathf.Max(1f, sprite.pixelsPerUnit);
+            float s = FloorSize / Mathf.Max(0.01f, w);
+            icon.transform.localScale = new Vector3(s, s, s);
+            var sr = icon.AddComponent<SpriteRenderer>();
+            sr.sprite = sprite;
+            sr.color = Color.white;
+            sr.sortingOrder = 120;
+            sr.shadowCastingMode = ShadowCastingMode.Off;
+            sr.receiveShadows = false;
+        }
     }
 }

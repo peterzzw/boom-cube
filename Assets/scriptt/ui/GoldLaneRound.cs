@@ -10,6 +10,7 @@ using UnityEngine.Rendering;
 public static class GoldLaneRound
 {
     public const string FaceRootName = "GoldCoinFace";
+    public const string GlowRootName = "GoldCoinFaceGlow";
     public const int MinCoord = -4;
     public const int MaxCoord = 5;
 
@@ -19,21 +20,35 @@ public static class GoldLaneRound
     const float FloorY = 0.12f;
     const float CoinLift = 0.08f;
     const float PlateSize = 0.92f;
-    const float FloorCoinSize = 0.7f;
-    const float FaceCoinSize = 0.56f;
+    const float FloorCoinSize = 0.21f;
+    const float FloorGlowSize = 0.39f;
+    const float FaceCoreSize = 0.20f;
+    const float FaceGlowSize = 0.39f;
+    const string TexVer = "s1";
+    const int StampPx = 256;
+    public const float GlowPeakLum = 12f;
+    public const float GlowDimLum = 1.5f;
+    public static readonly Color GlowGold = new Color(1f, 0.84f, 0.18f, 1f);
 
     static readonly HashSet<int> selected = new HashSet<int>();
+    static readonly HashSet<(int x, int z)> selectedCells = new HashSet<(int x, int z)>();
     static readonly Color PlateGold = new Color(1f, 0.78f, 0.18f, 1f);
 
     static Material s_plateMat;
+    static Material s_coreMat;
+    static Material s_glowMat;
+    static Texture2D s_coreTex;
+    static Texture2D s_glowTex;
     static Mesh s_quad;
     static Transform s_floorRoot;
 
     static bool s_stampQueued;
 
-    /// <summary>true = 竖列（同 X）；false = 横排（同 Z）。</summary>
+    /// <summary>true = 竖列（同 X）；false = 横排（同 Z）。散点模式忽略。</summary>
     public static bool IsColumnMode { get; private set; }
     public static bool Active { get; private set; }
+    /// <summary>第 7 关：零散格子，不是整列/整排。</summary>
+    public static bool CellMode { get; private set; }
 
     public static void BeginNewRound()
     {
@@ -44,7 +59,9 @@ public static class GoldLaneRound
             return;
 
         Active = true;
-        if (StatusContant.levelIndex == 3)
+        if (StatusContant.levelIndex == 7)
+            PickScatteredCells(20);
+        else if (StatusContant.levelIndex == 3)
             PickLevel3GoldZone();
         else
         {
@@ -54,15 +71,20 @@ public static class GoldLaneRound
         }
         SpawnFloorDecals();
         StampExistingBoard();
-        Debug.Log("[GoldLaneRound] " + (IsColumnMode ? "列" : "排")
-                  + " n=" + selected.Count + " ids=" + string.Join(",", selected));
+        if (CellMode)
+            Debug.Log("[GoldLaneRound] 散点 n=" + selectedCells.Count);
+        else
+            Debug.Log("[GoldLaneRound] " + (IsColumnMode ? "列" : "排")
+                      + " n=" + selected.Count + " ids=" + string.Join(",", selected));
     }
 
     public static void Clear()
     {
         Active = false;
+        CellMode = false;
         s_stampQueued = false;
         selected.Clear();
+        selectedCells.Clear();
         DOTween.Kill(GameUtils.GoldStampDelayId);
         if (s_floorRoot != null)
         {
@@ -73,9 +95,27 @@ public static class GoldLaneRound
 
     public static bool MatchesLane(Vector3 worldPos)
     {
-        if (!Active || selected.Count == 0)
+        if (!Active)
             return false;
-        int v = IsColumnMode ? Mathf.RoundToInt(worldPos.x) : Mathf.RoundToInt(worldPos.z);
+        int x = Mathf.RoundToInt(worldPos.x);
+        int z = Mathf.RoundToInt(worldPos.z);
+        if (CellMode)
+            return selectedCells.Count > 0 && selectedCells.Contains((x, z));
+        if (selected.Count == 0)
+            return false;
+        int v = IsColumnMode ? x : z;
+        return selected.Contains(v);
+    }
+
+    public static bool OccupiesCell(int x, int z)
+    {
+        if (!Active)
+            return false;
+        if (CellMode)
+            return selectedCells.Contains((x, z));
+        if (selected.Count == 0)
+            return false;
+        int v = IsColumnMode ? x : z;
         return selected.Contains(v);
     }
 
@@ -90,9 +130,10 @@ public static class GoldLaneRound
             if (clone == null) continue;
             if (!MatchesLane(clone.transform.position)) continue;
             Cube cube = clone.GetComponent<Cube>();
+            if (cube != null && cube.goldRecycleStamped) continue;
             if (cube != null && cube.goldCoinStamped)
             {
-                Transform existing = GameUtils.FindDirectChild(clone.transform, FaceRootName);
+                Transform existing = GameUtils.FindDirectChild(clone.transform, GlowRootName);
                 if (existing != null && existing.gameObject.activeSelf)
                     continue;
             }
@@ -178,31 +219,52 @@ public static class GoldLaneRound
     public static bool TryGetWorldBounds(out Bounds bounds)
     {
         bounds = default;
-        if (!Active || selected.Count == 0)
+        if (!Active)
             return false;
 
         bool any = false;
+        if (CellMode)
+        {
+            if (selectedCells.Count == 0)
+                return false;
+            foreach (var cellCoord in selectedCells)
+            {
+                float x = cellCoord.x + CellCenterOffset;
+                float z = cellCoord.z + CellCenterOffset;
+                EncapsulateCell(ref bounds, ref any, x, z);
+            }
+            return any;
+        }
+
+        if (selected.Count == 0)
+            return false;
+
         foreach (int lane in selected)
         {
             for (int other = MinCoord; other <= MaxCoord; other++)
             {
                 float x = (IsColumnMode ? lane : other) + CellCenterOffset;
                 float z = (IsColumnMode ? other : lane) + CellCenterOffset;
-                var cell = new Bounds(
-                    new Vector3(x, FloorY, z),
-                    new Vector3(PlateSize, 0.4f, PlateSize));
-                if (!any)
-                {
-                    bounds = cell;
-                    any = true;
-                }
-                else
-                {
-                    bounds.Encapsulate(cell);
-                }
+                EncapsulateCell(ref bounds, ref any, x, z);
             }
         }
         return any;
+    }
+
+    static void EncapsulateCell(ref Bounds bounds, ref bool any, float x, float z)
+    {
+        var cell = new Bounds(
+            new Vector3(x, FloorY, z),
+            new Vector3(PlateSize, 0.4f, PlateSize));
+        if (!any)
+        {
+            bounds = cell;
+            any = true;
+        }
+        else
+        {
+            bounds.Encapsulate(cell);
+        }
     }
 
     public static void ClearFromBlock(GameObject block)
@@ -214,11 +276,16 @@ public static class GoldLaneRound
         Transform root = GameUtils.FindDirectChild(block.transform, FaceRootName);
         if (root != null)
             root.gameObject.SetActive(false);
+        Transform glow = GameUtils.FindDirectChild(block.transform, GlowRootName);
+        if (glow != null)
+            glow.gameObject.SetActive(false);
     }
 
     static void PickLanes(int count)
     {
+        CellMode = false;
         selected.Clear();
+        selectedCells.Clear();
         var pool = new List<int>(MaxCoord - MinCoord + 1);
         for (int i = MinCoord; i <= MaxCoord; i++)
             pool.Add(i);
@@ -234,10 +301,33 @@ public static class GoldLaneRound
     /// <summary>第 3 关：靠近镜头的两排（负 Z）作为金币区。</summary>
     static void PickLevel3GoldZone()
     {
+        CellMode = false;
         IsColumnMode = false;
         selected.Clear();
+        selectedCells.Clear();
         selected.Add(MinCoord);
         selected.Add(MinCoord + 1);
+    }
+
+    static void PickScatteredCells(int count)
+    {
+        CellMode = true;
+        IsColumnMode = false;
+        selected.Clear();
+        selectedCells.Clear();
+        var pool = new List<(int x, int z)>(100);
+        for (int x = MinCoord; x <= MaxCoord; x++)
+        {
+            for (int z = MinCoord; z <= MaxCoord; z++)
+                pool.Add((x, z));
+        }
+        count = Mathf.Clamp(count, 1, pool.Count);
+        for (int n = 0; n < count; n++)
+        {
+            int pick = Random.Range(0, pool.Count);
+            selectedCells.Add(pool[pick]);
+            pool.RemoveAt(pick);
+        }
     }
 
     static void SpawnFloorDecals()
@@ -255,6 +345,17 @@ public static class GoldLaneRound
                 layer = pc.blocks[i].layer;
                 break;
             }
+        }
+
+        if (CellMode)
+        {
+            foreach (var cell in selectedCells)
+            {
+                float x = cell.x + CellCenterOffset;
+                float z = cell.z + CellCenterOffset;
+                CreateFloorCell(s_floorRoot, new Vector3(x, FloorY, z), layer);
+            }
+            return;
         }
 
         foreach (int lane in selected)
@@ -284,158 +385,219 @@ public static class GoldLaneRound
         mr.receiveShadows = false;
         mr.sortingOrder = GameUtils.FaceDecalSortOrder;
 
-        Sprite sprite = GoldWallet.GetCoinSprite();
-        if (sprite == null)
-            return;
+        EnsureStampAssets();
+        PlaceFloorStamp(parent, "GoldStar", pos + Vector3.up * CoinLift, layer, FloorCoinSize, s_coreMat, false);
+        PlaceFloorStamp(parent, "GoldStarGlow", pos + Vector3.up * (CoinLift - 0.004f), layer, FloorGlowSize, s_glowMat, true);
+    }
 
-        var coin = new GameObject("GoldCoin");
-        coin.layer = layer;
-        coin.transform.SetParent(parent, false);
-        coin.transform.position = pos + Vector3.up * CoinLift;
-        coin.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
-        FitSpriteScale(coin.transform, sprite, FloorCoinSize);
-        var sr = coin.AddComponent<SpriteRenderer>();
-        sr.sprite = sprite;
-        sr.color = Color.white;
-        sr.sortingOrder = GameUtils.FaceDecalSortOrder;
-        sr.shadowCastingMode = ShadowCastingMode.Off;
-        sr.receiveShadows = false;
+    static void PlaceFloorStamp(Transform parent, string name, Vector3 pos, int layer, float size, Material mat, bool pulse)
+    {
+        if (mat == null) return;
+        var go = new GameObject(name);
+        go.layer = layer;
+        go.transform.SetParent(parent, false);
+        go.transform.position = pos;
+        go.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
+        go.transform.localScale = new Vector3(size, size, 1f);
+        var mf = go.AddComponent<MeshFilter>();
+        mf.sharedMesh = GetQuadMesh();
+        var mr = go.AddComponent<MeshRenderer>();
+        mr.sharedMaterial = mat;
+        mr.shadowCastingMode = ShadowCastingMode.Off;
+        mr.receiveShadows = false;
+        mr.sortingOrder = GameUtils.FaceDecalSortOrder;
+        if (pulse)
+            go.AddComponent<GoldStarGlowPulse>().Bind();
     }
 
     static void ApplyCoinFaces(GameObject block)
     {
         if (block == null) return;
         Cube cube = block.GetComponent<Cube>();
-        if (cube != null && cube.goldCoinStamped)
-        {
-            Transform existing = GameUtils.FindDirectChild(block.transform, FaceRootName);
-            if (existing != null && existing.gameObject.activeSelf)
-                return;
-        }
-
-        Sprite sprite = GoldWallet.GetCoinSprite();
-        if (sprite == null)
+        if (cube != null && cube.goldRecycleStamped)
             return;
 
-        Transform root = EnsureFaceRoot(block.transform);
-        GetFaceLayout(block.transform, out Vector3 center, out Vector3 ext);
-        const float eps = 0.03f;
-        PlaceSpriteFace(root, "Z+", sprite, center + new Vector3(0f, 0f, ext.z + eps), Quaternion.LookRotation(Vector3.forward));
-        PlaceSpriteFace(root, "Z-", sprite, center + new Vector3(0f, 0f, -ext.z - eps), Quaternion.LookRotation(Vector3.back));
-        PlaceSpriteFace(root, "X+", sprite, center + new Vector3(ext.x + eps, 0f, 0f), Quaternion.LookRotation(Vector3.right));
-        PlaceSpriteFace(root, "X-", sprite, center + new Vector3(-ext.x - eps, 0f, 0f), Quaternion.LookRotation(Vector3.left));
-        PlaceSpriteFace(root, "Y+", sprite, center + new Vector3(0f, ext.y + eps, 0f), Quaternion.LookRotation(Vector3.up));
+        EnsureStampAssets();
+        if (s_coreTex == null || s_glowTex == null) return;
+
+        DestroyNamedChild(block.transform, FaceRootName);
+        DestroyNamedChild(block.transform, GlowRootName);
+
+        GameUtils.ApplyBlockFaceDecals(block.transform, FaceRootName, s_coreTex, FaceCoreSize, 0.018f);
+        GameUtils.ApplyBlockFaceDecals(block.transform, GlowRootName, s_glowTex, FaceGlowSize, 0.028f);
+        AssignMat(GameUtils.FindDirectChild(block.transform, FaceRootName), s_coreMat);
+        Transform glowRoot = GameUtils.FindDirectChild(block.transform, GlowRootName);
+        AssignMat(glowRoot, s_glowMat);
+        if (glowRoot != null)
+        {
+            GoldStarGlowPulse pulse = glowRoot.GetComponent<GoldStarGlowPulse>();
+            if (pulse == null) pulse = glowRoot.gameObject.AddComponent<GoldStarGlowPulse>();
+            pulse.Bind();
+        }
 
         if (cube != null)
             cube.goldCoinStamped = true;
         BlockFaceDigit.RestackAboveGold(block);
     }
 
-    static Transform EnsureFaceRoot(Transform blockRoot)
+    static void DestroyNamedChild(Transform parent, string name)
     {
-        Transform root = GameUtils.FindDirectChild(blockRoot, FaceRootName);
-        if (root != null)
-        {
-            root.gameObject.SetActive(true);
-            return root;
-        }
-        var go = new GameObject(FaceRootName);
-        go.layer = blockRoot.gameObject.layer;
-        go.transform.SetParent(blockRoot, false);
-        go.transform.localPosition = Vector3.zero;
-        go.transform.localRotation = Quaternion.identity;
-        go.transform.localScale = Vector3.one;
-        return go.transform;
+        Transform t = GameUtils.FindDirectChild(parent, name);
+        if (t == null) return;
+        t.name = name + "_old";
+        Object.Destroy(t.gameObject);
     }
 
-    static void PlaceSpriteFace(Transform root, string faceName, Sprite sprite, Vector3 localPos, Quaternion localRot)
+    static void AssignMat(Transform root, Material mat)
     {
-        Transform face = GameUtils.FindDirectChild(root, faceName);
-        SpriteRenderer sr;
-        if (face == null)
-        {
-            var go = new GameObject(faceName);
-            go.layer = root.gameObject.layer;
-            face = go.transform;
-            face.SetParent(root, false);
-            sr = go.AddComponent<SpriteRenderer>();
-        }
-        else
-        {
-            sr = face.GetComponent<SpriteRenderer>();
-            if (sr == null)
-                sr = face.gameObject.AddComponent<SpriteRenderer>();
-            face.gameObject.SetActive(true);
-        }
-
-        face.localPosition = localPos;
-        face.localRotation = localRot;
-        FitSpriteScale(face, sprite, FaceCoinSize);
-        sr.sprite = sprite;
-        sr.color = Color.white;
-        sr.sortingOrder = GameUtils.FaceDecalSortOrder;
-        sr.shadowCastingMode = ShadowCastingMode.Off;
-        sr.receiveShadows = false;
-    }
-
-    static void FitSpriteScale(Transform t, Sprite sprite, float worldSize)
-    {
-        if (t == null || sprite == null) return;
-        float w = sprite.rect.width / Mathf.Max(1f, sprite.pixelsPerUnit);
-        if (w < 0.01f) w = 1f;
-        float s = worldSize / w;
-        t.localScale = new Vector3(s, s, s);
-    }
-
-    static void GetFaceLayout(Transform blockRoot, out Vector3 center, out Vector3 ext)
-    {
-        center = Vector3.zero;
-        ext = new Vector3(0.5f, 0.5f, 0.5f);
-        Renderer[] rs = GameUtils.GetBlockVisualRenderers(blockRoot);
-        bool any = false;
-        Bounds localBounds = new Bounds(Vector3.zero, Vector3.one);
+        if (root == null || mat == null) return;
+        MeshRenderer[] rs = root.GetComponentsInChildren<MeshRenderer>(true);
         for (int i = 0; i < rs.Length; i++)
         {
-            Renderer r = rs[i];
-            if (r == null || r is SpriteRenderer) continue;
-            MeshFilter mf = r.GetComponent<MeshFilter>();
-            if (mf == null || mf.sharedMesh == null) continue;
-            Bounds mb = mf.sharedMesh.bounds;
-            Transform tr = r.transform;
-            Vector3 e = mb.extents;
-            Vector3[] corners =
+            if (rs[i] != null)
+                rs[i].sharedMaterial = mat;
+        }
+    }
+
+    static void EnsureStampAssets()
+    {
+        EnsureTextures();
+        if (s_coreTex == null || s_glowTex == null) return;
+        if (s_coreMat == null)
+        {
+            Shader sh = Shader.Find("Custom/UnlitStampAlpha");
+            if (sh == null) sh = Shader.Find("Sprites/Default");
+            s_coreMat = new Material(sh) { name = "GoldStarCore" };
+            s_coreMat.SetTexture("_MainTex", s_coreTex);
+            s_coreMat.mainTexture = s_coreTex;
+            if (s_coreMat.HasProperty("_Color")) s_coreMat.SetColor("_Color", GlowGold);
+            if (s_coreMat.HasProperty("_BaseColor")) s_coreMat.SetColor("_BaseColor", GlowGold);
+            s_coreMat.color = GlowGold;
+            s_coreMat.renderQueue = 3000;
+        }
+        if (s_glowMat == null)
+        {
+            s_glowMat = CubeParticleBurstFx.MakeBloomStampMat(s_glowTex);
+            s_glowMat.name = "GoldStarGlow";
+            PulseSharedGlow(1f);
+        }
+    }
+
+    public static void PulseSharedGlow(float flash)
+    {
+        if (s_glowMat == null) return;
+        Color c = GlowGold;
+        float targetLum = Mathf.Lerp(GlowDimLum, GlowPeakLum, flash);
+        float lum = 0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b;
+        if (lum < 0.04f) lum = 0.04f;
+        float k = targetLum / lum;
+        c.r *= k;
+        c.g *= k;
+        c.b *= k;
+        c.a = 1f;
+        if (s_glowMat.HasProperty("_Color")) s_glowMat.SetColor("_Color", c);
+        s_glowMat.color = c;
+    }
+
+    static void EnsureTextures()
+    {
+        if (s_coreTex != null && s_coreTex.name == "GoldStarCore_" + TexVer
+            && s_glowTex != null && s_glowTex.name == "GoldStarRing_" + TexVer)
+            return;
+        s_coreTex = BuildTex("GoldStarCore_" + TexVer, SampleCore);
+        s_glowTex = BuildTex("GoldStarRing_" + TexVer, SampleOutline);
+        s_coreMat = null;
+        s_glowMat = null;
+    }
+
+    static Texture2D BuildTex(string name, System.Func<float, float, Color32> sample)
+    {
+        var tex = new Texture2D(StampPx, StampPx, TextureFormat.RGBA32, false)
+        {
+            name = name,
+            wrapMode = TextureWrapMode.Clamp,
+            filterMode = FilterMode.Bilinear
+        };
+        Color32[] px = new Color32[StampPx * StampPx];
+        for (int y = 0; y < StampPx; y++)
+        {
+            float v = (y + 0.5f) / StampPx;
+            for (int x = 0; x < StampPx; x++)
             {
-                mb.center + new Vector3( e.x,  e.y,  e.z),
-                mb.center + new Vector3( e.x,  e.y, -e.z),
-                mb.center + new Vector3( e.x, -e.y,  e.z),
-                mb.center + new Vector3( e.x, -e.y, -e.z),
-                mb.center + new Vector3(-e.x,  e.y,  e.z),
-                mb.center + new Vector3(-e.x,  e.y, -e.z),
-                mb.center + new Vector3(-e.x, -e.y,  e.z),
-                mb.center + new Vector3(-e.x, -e.y, -e.z),
-            };
-            for (int c = 0; c < corners.Length; c++)
-            {
-                Vector3 local = blockRoot.InverseTransformPoint(tr.TransformPoint(corners[c]));
-                if (!any)
-                {
-                    localBounds = new Bounds(local, Vector3.zero);
-                    any = true;
-                }
-                else
-                {
-                    localBounds.Encapsulate(local);
-                }
+                float u = (x + 0.5f) / StampPx;
+                px[y * StampPx + x] = sample(u, v);
             }
         }
-
-        if (!any) return;
-        center = localBounds.center;
-        ext = localBounds.extents;
-        if (ext.x < 0.05f) ext.x = 0.5f;
-        if (ext.y < 0.05f) ext.y = 0.5f;
-        if (ext.z < 0.05f) ext.z = 0.5f;
+        tex.SetPixels32(px);
+        tex.Apply(false, false);
+        return tex;
     }
+
+    static Color32 SampleCore(float u, float v)
+    {
+        float d = SdStar(u, v, 0.44f);
+        if (d > 0.04f) return new Color32(0, 0, 0, 0);
+        float a = 1f - Smooth01(d / 0.04f);
+        return new Color(1f, 1f, 1f, a);
+    }
+
+    static Color32 SampleOutline(float u, float v)
+    {
+        float d = SdStar(u, v, 0.46f);
+        const float mid = -0.04f;
+        float dist = Mathf.Abs(d - mid);
+        if (d > 0.07f || d < -0.14f) return new Color32(0, 0, 0, 0);
+        float stroke = 1f - Smooth01(dist / 0.03f);
+        float halo = 1f - Smooth01(dist / 0.10f);
+        float a = Mathf.Max(stroke, halo * 0.55f);
+        if (a < 0.02f) return new Color32(0, 0, 0, 0);
+        return new Color(a, a, a, a);
+    }
+
+    static float SdStar(float u, float v, float radius)
+    {
+        const float cx = 0.5f;
+        const float cy = 0.48f;
+        const float inner = 0.40f;
+        const float step = Mathf.PI / 5f;
+        var verts = new Vector2[10];
+        for (int i = 0; i < 10; i++)
+        {
+            float ang = Mathf.PI * 0.5f + i * step;
+            float r = (i & 1) == 0 ? radius : radius * inner;
+            verts[i] = new Vector2(cx + Mathf.Cos(ang) * r, cy + Mathf.Sin(ang) * r);
+        }
+        return SdPolygon(u, v, verts);
+    }
+
+    static float SdPolygon(float px, float py, Vector2[] v)
+    {
+        Vector2 p = new Vector2(px, py);
+        float d = Vector2.Dot(p - v[0], p - v[0]);
+        float s = 1f;
+        int n = v.Length;
+        for (int i = 0, j = n - 1; i < n; j = i++)
+        {
+            Vector2 e = v[j] - v[i];
+            Vector2 w = p - v[i];
+            float ee = Vector2.Dot(e, e);
+            Vector2 b = w - e * (ee > 1e-8f ? Mathf.Clamp01(Vector2.Dot(w, e) / ee) : 0f);
+            d = Mathf.Min(d, Vector2.Dot(b, b));
+            bool c0 = p.y >= v[i].y;
+            bool c1 = p.y < v[j].y;
+            bool c2 = e.x * w.y > e.y * w.x;
+            if ((c0 && c1 && c2) || (!c0 && !c1 && !c2))
+                s = -s;
+        }
+        return s * Mathf.Sqrt(d);
+    }
+
+    static float Smooth01(float t)
+    {
+        t = Mathf.Clamp01(t);
+        return t * t * (3f - 2f * t);
+    }
+
 
     static Material ResolvePlateMaterial()
     {
@@ -490,5 +652,43 @@ public static class GoldLaneRound
         mesh.RecalculateBounds();
         s_quad = mesh;
         return s_quad;
+    }
+}
+
+public sealed class GoldStarGlowPulse : MonoBehaviour
+{
+    readonly List<Transform> faces = new List<Transform>(8);
+    readonly List<Vector3> baseScale = new List<Vector3>(8);
+
+    public void Bind()
+    {
+        faces.Clear();
+        baseScale.Clear();
+        if (transform.childCount == 0)
+        {
+            faces.Add(transform);
+            baseScale.Add(transform.localScale);
+            return;
+        }
+        for (int i = 0; i < transform.childCount; i++)
+        {
+            Transform c = transform.GetChild(i);
+            if (c == null) continue;
+            faces.Add(c);
+            baseScale.Add(c.localScale);
+        }
+    }
+
+    void LateUpdate()
+    {
+        float breath = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 2.4f);
+        float flash = breath * breath;
+        GoldLaneRound.PulseSharedGlow(flash);
+        float s = 0.94f + 0.10f * breath;
+        for (int i = 0; i < faces.Count; i++)
+        {
+            if (faces[i] == null) continue;
+            faces[i].localScale = baseScale[i] * s;
+        }
     }
 }

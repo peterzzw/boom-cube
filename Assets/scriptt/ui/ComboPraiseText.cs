@@ -22,11 +22,15 @@ public class ComboPraiseText : MonoBehaviour
     RectTransform rt;
     Sequence playSeq;
 
+    public static int ResolveLevel(int combo, int lineCount)
+    {
+        return Mathf.Max(Mathf.Max(1, combo), Mathf.Max(1, lineCount));
+    }
+
     public static void ShowForClear(int combo, int lineCount)
     {
         // 连消步数、或单次满行+满列条数，取较高档
-        int level = Mathf.Max(Mathf.Max(1, combo), Mathf.Max(1, lineCount));
-        Show(level);
+        Show(ResolveLevel(combo, lineCount));
     }
 
     public static void Show(int level)
@@ -72,7 +76,7 @@ public class ComboPraiseText : MonoBehaviour
         popup.rt = rect;
         popup.tmp = label;
         current = popup;
-        popup.Play(color);
+        popup.Play(color, level);
     }
 
     void KillImmediate()
@@ -205,7 +209,7 @@ public class ComboPraiseText : MonoBehaviour
         return null;
     }
 
-    void Play(Color color)
+    void Play(Color color, int level)
     {
         tmp.color = color;
         rt.localScale = Vector3.one * 0.35f;
@@ -218,6 +222,8 @@ public class ComboPraiseText : MonoBehaviour
         playSeq = DOTween.Sequence();
         playSeq.Append(rt.DOScale(1.22f, PopDuration).SetEase(Ease.OutBack));
         playSeq.Join(rt.DOLocalRotate(Vector3.zero, PopDuration).SetEase(Ease.OutQuad));
+        // 字放到最大这一拍才打高潮音，避免爆音早于 NICE/GOOD、或拖到连消链结束
+        playSeq.AppendCallback(() => MainManager.KillMusicFinale(level));
         playSeq.Append(rt.DOScale(1f, 0.1f).SetEase(Ease.OutQuad));
         playSeq.AppendInterval(HoldDuration);
         playSeq.Append(

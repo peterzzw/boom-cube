@@ -4,7 +4,7 @@ using UnityEngine;
 
 /// <summary>
 /// 消除时主相机子 Quad 的 local Z 与镜头同步：推到 60，停住后再回到 80。
-/// 第二章动 Quad2；无限模式动 Quad3（曲线画布）。
+/// 第三章静图关动 Quad2；无限模式动 Quad3（曲线画布）。
 /// </summary>
 public static class Chapter2Quad2ClearMove
 {
@@ -48,6 +48,7 @@ public static class Chapter2Quad2ClearMove
     static string ResolveQuadName()
     {
         if (EndlessMode.Active) return "Quad3";
+        if (LevelAtmosphereGate.UsesLevel5PhotoAtmosphere) return "Quad2";
         if (ChapterUtil.IsChapter2) return "Quad2";
         return null;
     }

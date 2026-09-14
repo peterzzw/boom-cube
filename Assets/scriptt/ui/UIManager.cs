@@ -341,6 +341,7 @@ public class UIManager : MonoBehaviour
         UnityEngine.UI.Button retry = null;
         UnityEngine.UI.Button home = null;
         UnityEngine.UI.Button next = null;
+        UnityEngine.UI.Button steam = null;
         var extras = new List<UnityEngine.UI.Button>();
         UnityEngine.UI.Button[] all = panel.GetComponentsInChildren<UnityEngine.UI.Button>(true);
         for (int i = 0; i < all.Length; i++)
@@ -348,7 +349,9 @@ public class UIManager : MonoBehaviour
             UnityEngine.UI.Button btn = all[i];
             if (btn == null || !btn.interactable || !btn.gameObject.activeInHierarchy)
                 continue;
-            if (IsDefeatRetryButton(btn))
+            if (btn.name == "SteamBtn")
+                steam = btn;
+            else if (IsDefeatRetryButton(btn))
                 retry = btn;
             else if (IsVictoryNextLevelButton(btn))
                 next = btn;
@@ -370,13 +373,18 @@ public class UIManager : MonoBehaviour
                 ordered.Add(btn);
         }
         Add(retry);
+        Add(steam);
         Add(home);
         Add(next);
         for (int i = 0; i < extras.Count; i++)
             Add(extras[i]);
 
-        for (int i = 0; i < ordered.Count; i++)
-            AttachDefeatButtonVisual(ordered[i], ordered[i] == retry);
+        bool restyled = panel.Find("VictoryCard") != null;
+        if (!restyled)
+        {
+            for (int i = 0; i < ordered.Count; i++)
+                AttachDefeatButtonVisual(ordered[i], ordered[i] == retry);
+        }
         ButtonTabNavigator.Bind(ordered);
     }
 
@@ -418,7 +426,7 @@ public class UIManager : MonoBehaviour
         if (Instance != null && Instance.retryButton == btn) return true;
         if (HasLoc(btn, "Button_Retry")) return true;
         string n = btn.gameObject.name.ToLowerInvariant();
-        if (n.Contains("retry") || n.Contains("restart") || n.Contains("button (2)"))
+        if (n == "try" || n.Contains("retry") || n.Contains("restart") || n.Contains("button (2)"))
             return true;
         return HasClick(btn, "OnRetryButtonClicked", "restartGame", "retryGame");
     }
@@ -429,7 +437,7 @@ public class UIManager : MonoBehaviour
         if (Instance != null && Instance.mainMenuButton == btn) return true;
         if (HasLoc(btn, "Button_Back") || HasLoc(btn, "Button_MainMenu")) return true;
         string n = btn.gameObject.name.ToLowerInvariant();
-        if (n.Contains("home") || n.Contains("menu") || n.Contains("back"))
+        if (n == "bmain" || n.Contains("home") || n.Contains("menu") || n.Contains("back"))
             return true;
         return HasClick(btn, "OnMainMenuButtonClicked");
     }
@@ -517,7 +525,7 @@ public class UIManager : MonoBehaviour
         if (key == "main" || key == "level")
             EndlessMode.End();
 
-        if (key != "victory")
+        if (key != "victory" && key != "defeat")
         {
             VictoryPanelStyle.DismissOverlay();
         }
@@ -786,6 +794,7 @@ public class UIManager : MonoBehaviour
         LevelScorePanel.ShowForGameplay();
         // 开局即启动气氛圆进度（消除后会重置回 30 秒）
         HousePanelClearPressure.NotifyGameplayStarted();
+        PhotoCycleHouseSync.NotifyGameplayStarted();
         if (StatusContant.levelIndex != 1)
         {
             UIManager.Instance.ShowOnly("no");
@@ -847,6 +856,12 @@ public class UIManager : MonoBehaviour
     public void OnMainMenuButtonClicked()
     {
         EndlessMode.End();
+        if (RoguelikeMap.ActiveEncounter)
+        {
+            GoldWallet.BeginRun();
+            RoguelikeMap.ResetRun();
+            Chapter2SectionComplete.ClearLatch();
+        }
         UIManager.Instance.ShowOnly("main");
         MusicManager.Instance.musicMain.stopAllAudio();
         MainManager.OverGame();
@@ -940,37 +955,25 @@ public class UIManager : MonoBehaviour
             VictoryPanelStyle.Apply(panel.transform);
             VictoryPanelStyle.PresentOverlay(panel.transform);
         }
+        else if (key == "defeat")
+        {
+            VictoryPanelStyle.ApplyDefeat(panel.transform);
+            VictoryPanelStyle.PresentOverlay(panel.transform);
+        }
 
         RectTransform rectTransform = panel.GetComponent<RectTransform>();
         rectTransform.localScale = Vector3.one;
         rectTransform.anchoredPosition = Vector2.zero;
 
-        if (key == "defeat") // 失败面板：从上方掉落
+        if (key == "defeat")
         {
-            Transform firstChild = panel.transform.GetChild(0);
-            UnityEngine.UI.Image img = firstChild.GetComponent<UnityEngine.UI.Image>();
-
-            if (img != null)
+            Transform card = panel.transform.Find("VictoryCard");
+            if (card != null)
             {
-                // 先设置成透明
-                Color startColor = img.color;
-                startColor.a = 0f;
-                img.color = startColor;
-
-                // 渐变到全黑 (黑色 + alpha=1)
-                img.DOColor(new Color(0f, 0f, 0f, 1f), 10f);
+                DOTween.Kill(card);
+                card.localScale = Vector3.one * 0.86f;
+                card.DOScale(1f, 0.34f).SetEase(Ease.OutBack).SetUpdate(true);
             }
-            // CanvasGroup canvasGroup = panel.GetComponent<CanvasGroup>();
-
-            // if (canvasGroup == null)
-            // {
-            //     canvasGroup = panel.AddComponent<CanvasGroup>();
-            // }
-
-            // firstChild.alpha = 0f;
-
-            // 渐变显示
-            // firstChild.DOFade(1f, 8f);  // 1.5秒淡入
         }
         else if (key == "victory") // 胜利面板：从下方弹到屏幕正中
         {

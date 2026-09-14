@@ -110,6 +110,13 @@ public class AtmosphereLightCycle : MonoBehaviour
 
     void LateUpdate()
     {
+        // 第四章 house：方块主光跟第一章相同；墙面明暗另走材质
+        if (LevelAtmosphereGate.UsesLevel5PhotoAtmosphere)
+        {
+            ApplyChapter1PresetNow(silent: true);
+            return;
+        }
+
         if (!LockToChapter1Preset || CycleEnabled || ChapterUtil.IsChapter2)
             return;
 
@@ -132,6 +139,36 @@ public class AtmosphereLightCycle : MonoBehaviour
             color = Chapter1Color,
             intensity = Chapter1Intensity
         };
+    }
+
+    /// <summary>第四章 house：方块主光锁成第一章灰光；墙面倒计时另改材质。</summary>
+    public static void EnsureBrightForHousePhoto()
+    {
+        CycleEnabled = false;
+        LockToChapter1Preset = true;
+        EnsureInstance();
+        if (Instance.restoreRoutine != null)
+        {
+            Instance.StopCoroutine(Instance.restoreRoutine);
+            Instance.restoreRoutine = null;
+        }
+        Instance.transitionSequence?.Kill(false);
+        Instance.transitionSequence = null;
+        Instance.ApplyChapter1PresetNow(silent: false);
+    }
+
+    public static void ReleaseChapter1Lock()
+    {
+        CycleEnabled = false;
+        LockToChapter1Preset = false;
+        EnsureInstance();
+        if (Instance.restoreRoutine != null)
+        {
+            Instance.StopCoroutine(Instance.restoreRoutine);
+            Instance.restoreRoutine = null;
+        }
+        Instance.transitionSequence?.Kill(false);
+        Instance.transitionSequence = null;
     }
 
     /// <summary>回第一章：锁死 cMain/c1/Directional Light (3)，intensity=1。</summary>

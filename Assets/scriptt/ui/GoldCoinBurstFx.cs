@@ -12,7 +12,7 @@ public class GoldCoinBurstFx : MonoBehaviour
     const int CoinsPerBlock = 5;
     const int MaxCoinsPerOrigin = 400;
     const int MaxPoolSize = 160;
-    const int PrewarmCount = 16;
+    const int PrewarmCount = 64;
     const int MaxSparkPool = 64;
     const string ScheduleId = "GoldCoinBurstSchedule";
     const float DemoH = 620f;
@@ -34,8 +34,7 @@ public class GoldCoinBurstFx : MonoBehaviour
     struct PendingFly
     {
         public Sprite sprite;
-        public Vector3 world;
-        public float iconW;
+        public Vector2 start;
         public int noteIndex;
     }
 
@@ -91,6 +90,8 @@ public class GoldCoinBurstFx : MonoBehaviour
     int dingSrcI;
     float lastDingAt = -10f;
     float lastPunchTime = -999f;
+    Vector2 magnetTarget;
+    bool magnetCached;
     static Sprite s_sparkSprite;
     static readonly int[] DingScale = { 0, 2, 4, 5, 7, 9, 11, 12, 11, 9, 7, 5, 4, 2, 0 };
     const int DingVoices = 6;
@@ -197,15 +198,11 @@ public class GoldCoinBurstFx : MonoBehaviour
             return;
         }
 
-        RectTransform iconRt = LevelScorePanel.TryGetGoldHudIconRect()
-            ?? LevelScorePanel.TryGetGoldHudRect()
-            ?? LevelScorePanel.TryGetScoreBoxRect();
-        float iconW = 32f;
-        if (iconRt != null && iconRt.rect.width > 1f)
-            iconW = iconRt.rect.width;
-
-        var jobs = new List<(Vector3 world, int note)>(32);
+        var jobs = new List<(Vector2 start, int note)>(32);
         int leftoverTotal = 0;
+        Camera worldCam = Camera.main;
+        CacheMagnet();
+        var sparked = new HashSet<(int, int, int)>();
         for (int i = 0; i < worldPoints.Count; i++)
         {
             Vector3 world = worldPoints[i];
@@ -217,8 +214,23 @@ public class GoldCoinBurstFx : MonoBehaviour
                 leftoverTotal += want - MaxCoinsPerOrigin;
                 want = MaxCoinsPerOrigin;
             }
+
+            Vector2 start = Vector2.zero;
+            bool mapped = worldCam != null && TryWorldToHud(world, worldCam, out start);
+            if (mapped)
+            {
+                var cell = (Mathf.RoundToInt(world.x), Mathf.RoundToInt(world.y), Mathf.RoundToInt(world.z));
+                if (sparked.Add(cell))
+                    SpawnSparks(start);
+            }
+            else
+            {
+                leftoverTotal += want;
+                continue;
+            }
+
             for (int k = 0; k < want; k++)
-                jobs.Add((world, jobs.Count));
+                jobs.Add((start, jobs.Count));
         }
 
         if (leftoverTotal > 0)
@@ -228,22 +240,11 @@ public class GoldCoinBurstFx : MonoBehaviour
 
         int n = jobs.Count;
         s_scheduled += n;
-        var sparked = new HashSet<(int, int, int)>();
-        Camera worldCam = Camera.main;
-        if (worldCam == null)
-            worldCam = Object.FindObjectOfType<Camera>();
         for (int i = 0; i < n; i++)
-        {
-            Vector3 world = jobs[i].world;
-            var cell = (Mathf.RoundToInt(world.x), Mathf.RoundToInt(world.y), Mathf.RoundToInt(world.z));
-            if (sparked.Add(cell) && worldCam != null && TryWorldToHud(world, worldCam, out Vector2 origin))
-                SpawnSparks(origin);
-            Launch(sprite, world, iconW, jobs[i].note);
-        }
+            Launch(sprite, jobs[i].start, jobs[i].note);
 
         lastBurstAt = Time.unscaledTime;
         dingNote = 0;
-        Debug.Log("[GoldCoinBurstFx] 2D fly coins=" + n + (force ? " victory" : ""));
     }
 
     static Sprite LoadFlyCoinSprite()
@@ -264,49 +265,19 @@ public class GoldCoinBurstFx : MonoBehaviour
         return s_flySprite;
     }
 
-    void Launch(Sprite sprite, Vector3 world, float iconW, int noteIndex)
+    void Launch(Sprite sprite, Vector2 start, int noteIndex)
     {
         s_scheduled = Mathf.Max(0, s_scheduled - 1);
-        if (!TryStartFromWorld(sprite, world, iconW, noteIndex))
+        if (!FlyOne(sprite, start, noteIndex))
         {
             pending.Enqueue(new PendingFly
             {
                 sprite = sprite,
-                world = world,
-                iconW = iconW,
+                start = start,
                 noteIndex = noteIndex
             });
         }
         NotifyIdleIfDone();
-    }
-
-    bool TryStartFromWorld(Sprite sprite, Vector3 world, float iconW, int noteIndex)
-    {
-        if (!EnsureLayer())
-        {
-            LevelScorePanel.NotifyGoldAdded(1);
-            return true;
-        }
-
-        RectTransform iconRt = LevelScorePanel.TryGetGoldHudIconRect()
-            ?? LevelScorePanel.TryGetGoldHudRect()
-            ?? LevelScorePanel.TryGetScoreBoxRect();
-        if (!TryHudLocal(iconRt, out _))
-        {
-            LevelScorePanel.NotifyGoldAdded(1);
-            return true;
-        }
-
-        Camera worldCam = Camera.main;
-        if (worldCam == null)
-            worldCam = Object.FindObjectOfType<Camera>();
-        if (worldCam == null || !TryWorldToHud(world, worldCam, out Vector2 start))
-        {
-            LevelScorePanel.NotifyGoldAdded(1);
-            return true;
-        }
-
-        return FlyOne(sprite, start, noteIndex);
     }
 
     bool FlyOne(Sprite sprite, Vector2 start, int noteIndex)
@@ -384,12 +355,11 @@ public class GoldCoinBurstFx : MonoBehaviour
     void TickCoins(float dt)
     {
         if (live.Count == 0) return;
-        TryHudLocal(
-            LevelScorePanel.TryGetGoldHudIconRect()
-            ?? LevelScorePanel.TryGetGoldHudRect()
-            ?? LevelScorePanel.TryGetScoreBoxRect(),
-            out Vector2 target);
-        float g = Gravity * ScaleK();
+        if (!magnetCached)
+            CacheMagnet();
+        Vector2 target = magnetTarget;
+        float k = ScaleK();
+        float g = Gravity * k;
         for (int i = live.Count - 1; i >= 0; i--)
         {
             CoinState c = live[i];
@@ -418,7 +388,7 @@ public class GoldCoinBurstFx : MonoBehaviour
             {
                 c.u = Mathf.Min(1f, c.u + dt / Mathf.Max(0.08f, c.flyDur));
                 float e = c.u * c.u * c.u;
-                float lift = Mathf.Sin(c.u * Mathf.PI) * 36f * ScaleK();
+                float lift = Mathf.Sin(c.u * Mathf.PI) * 36f * k;
                 Vector2 tu = target - c.spawn;
                 float tcx = tu.x;
                 float tcy = -tu.y;
@@ -440,7 +410,7 @@ public class GoldCoinBurstFx : MonoBehaviour
     void SpawnSparks(Vector2 origin)
     {
         float k = ScaleK();
-        int n = 18;
+        int n = 8;
         for (int i = 0; i < n; i++)
         {
             Image img = RentSpark();
@@ -541,10 +511,18 @@ public class GoldCoinBurstFx : MonoBehaviour
         while (pending.Count > 0)
         {
             PendingFly next = pending.Peek();
-            if (!TryStartFromWorld(next.sprite, next.world, next.iconW, next.noteIndex))
+            if (!FlyOne(next.sprite, next.start, next.noteIndex))
                 break;
             pending.Dequeue();
         }
+    }
+
+    void CacheMagnet()
+    {
+        RectTransform rt = LevelScorePanel.TryGetGoldHudIconRect()
+            ?? LevelScorePanel.TryGetGoldHudRect()
+            ?? LevelScorePanel.TryGetScoreBoxRect();
+        magnetCached = TryHudLocal(rt, out magnetTarget);
     }
 
     void NotifyIdleIfDone()
@@ -692,8 +670,7 @@ public class GoldCoinBurstFx : MonoBehaviour
         img.gameObject.SetActive(false);
         if (layerRt != null)
             img.transform.SetParent(layerRt, false);
-        if (!free.Contains(img))
-            free.Enqueue(img);
+        free.Enqueue(img);
         landNotes.Remove(img);
     }
 
@@ -829,8 +806,7 @@ public class GoldCoinBurstFx : MonoBehaviour
         img.gameObject.SetActive(false);
         if (layerRt != null)
             img.transform.SetParent(layerRt, false);
-        if (!sparkFree.Contains(img))
-            sparkFree.Enqueue(img);
+        sparkFree.Enqueue(img);
     }
 
     void PlayLandSfx(int _)

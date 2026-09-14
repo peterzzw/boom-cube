@@ -29,6 +29,9 @@ public class SceneLightManager1 : MonoBehaviour
     [Header("墙面亮度档位（0~4）")]
     private float[] wallIntensityLevels = { 0f, 0.05f, 0.1f, 0.15f, 0.2f };
 
+    /// <summary>house 倒计时：1=30秒最亮，0=0秒最暗。只改墙/面板材质。</summary>
+    float photoWallRemain = 1f;
+
     [Header("墙面颜色维度（到顶切换）")]
     public Color[] wallBaseColors;
 
@@ -58,6 +61,12 @@ public class SceneLightManager1 : MonoBehaviour
 
     public void EnterIntense()
     {
+        if (LevelAtmosphereGate.UsesLevel5PhotoAtmosphere)
+        {
+            ApplyAtmosphereTier(Mathf.Min(4, wallLevel + 1));
+            return;
+        }
+
         if (wallLevel < 4) // 改为 4 档
         {
             wallLevel++;
@@ -75,6 +84,12 @@ public class SceneLightManager1 : MonoBehaviour
 
     public void ExitIntense()
     {
+        if (LevelAtmosphereGate.UsesLevel5PhotoAtmosphere)
+        {
+            ApplyAtmosphereTier(Mathf.Max(0, wallLevel - 1));
+            return;
+        }
+
         wallLevel = Mathf.Max(0, wallLevel - 1);
         ApplyWall();
 
@@ -103,7 +118,9 @@ public class SceneLightManager1 : MonoBehaviour
 
     private void ApplyWall()
     {
-        if (HousePanelClearPressure.OwnsFailCondition) return;
+        if (!LevelAtmosphereGate.UsesLevel5PhotoAtmosphere
+            && HousePanelClearPressure.OwnsFailCondition)
+            return;
         if (wallMaterial == null) return;
         if (wallBaseColors == null || wallBaseColors.Length == 0) return;
     
@@ -113,7 +130,9 @@ public class SceneLightManager1 : MonoBehaviour
         Debug.Log(string.Join(", ", wallIntensityLevels));
         
         wallLevel= Mathf.Clamp(wallLevel, 0, 4);
-        float intensity = wallIntensityLevels[wallLevel];
+        float intensity = LevelAtmosphereGate.UsesLevel5PhotoAtmosphere
+            ? photoWallRemain
+            : wallIntensityLevels[wallLevel];
         Debug.Log("-----------------");
         Debug.Log(colorIndex);
         Color baseColor = wallBaseColors[colorIndex];
@@ -133,11 +152,16 @@ public class SceneLightManager1 : MonoBehaviour
 
     private void ApplyWallImmediate()
     {
-        if (HousePanelClearPressure.OwnsFailCondition) return;
+        if (!LevelAtmosphereGate.UsesLevel5PhotoAtmosphere
+            && HousePanelClearPressure.OwnsFailCondition)
+            return;
         if (wallMaterial == null) return;
         if (wallBaseColors == null || wallBaseColors.Length == 0) return;
 
-        Color color = wallBaseColors[colorIndex] * wallIntensityLevels[wallLevel];
+        float mul = LevelAtmosphereGate.UsesLevel5PhotoAtmosphere
+            ? photoWallRemain
+            : wallIntensityLevels[Mathf.Clamp(wallLevel, 0, wallIntensityLevels.Length - 1)];
+        Color color = wallBaseColors[colorIndex] * mul;
 
         if (wallMaterial.HasProperty("_BaseColor"))
             wallMaterial.SetColor("_BaseColor", color);
@@ -148,6 +172,38 @@ public class SceneLightManager1 : MonoBehaviour
     /*──────────────────────
      * 灯光 & 发光
      *──────────────────────*/
+
+    /// <summary>开局墙面最亮。</summary>
+    public void ForceBright()
+    {
+        ApplyWallBrightness01(1f);
+    }
+
+    /// <summary>倒计时剩余 1=30秒最亮，0=0秒最暗。只改墙/面板，不改场景灯。</summary>
+    public void ApplyWallBrightness01(float remain01)
+    {
+        photoWallRemain = Mathf.Clamp01(remain01);
+        wallLevel = Mathf.RoundToInt(photoWallRemain * 4f);
+        if (wallMaterial != null)
+            DOTween.Kill(wallMaterial);
+        if (emissiveMaterial != null)
+            DOTween.Kill(emissiveMaterial);
+
+        ApplyWallImmediate();
+
+        if (emissiveMaterial != null && emissiveMaterial.HasProperty("_EmissionColor"))
+        {
+            emissiveMaterial.EnableKeyword("_EMISSION");
+            Color emit = Color.Lerp(darkEmissionColor, brightEmissionColor, photoWallRemain);
+            emissiveMaterial.SetColor("_EmissionColor", emit * brightEmissionIntensity * photoWallRemain);
+        }
+    }
+
+    /// <summary>兼容旧档位调用：4→最亮，0→最暗。</summary>
+    public void ApplyAtmosphereTier(int tier)
+    {
+        ApplyWallBrightness01(Mathf.Clamp(tier, 0, 4) / 4f);
+    }
 
     private void SetLightBright()
     {
@@ -211,6 +267,12 @@ public class SceneLightManager1 : MonoBehaviour
         if (mainLight2 != null) mainLight2.DOKill();
         if (emissiveMaterial != null) emissiveMaterial.DOKill();
 
+        if (LevelAtmosphereGate.UsesLevel5PhotoAtmosphere)
+        {
+            ApplyAtmosphereTier(wallLevel);
+            return;
+        }
+
         SetLightDark();
         SetEmission(darkEmissionColor, darkEmissionIntensity);
     }
@@ -221,6 +283,12 @@ public class SceneLightManager1 : MonoBehaviour
 
     public void SetWallLevel(int level)
     {
+        if (LevelAtmosphereGate.UsesLevel5PhotoAtmosphere)
+        {
+            ApplyAtmosphereTier(level);
+            return;
+        }
+
         level = Mathf.Clamp(level, 0, 4);
 
         while (wallLevel < level)

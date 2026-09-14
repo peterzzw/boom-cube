@@ -1,33 +1,39 @@
+using System;
 using UnityEngine;
 
 /// <summary>
-/// 总金币存档在 PlayerPrefs。关内另记本局金币：每关从 0 起；小节/过关才并入总额。
+/// 总金币存档在 PlayerPrefs。关内另记未入库金币：回收方块会提前划进总额；
+/// 小节/整章通关把剩下的未回收金币一并入库。失败或中途退出丢弃未入库部分。
 /// </summary>
 public static class GoldWallet
 {
     const string PrefKey = "BoomCube.Gold";
     const string Seeded20kKey = "BoomCube.Gold.Seeded20k";
     const string LocalForceKey = "BoomCube.Gold.Local3232323";
+    const string ClearedZeroKey = "BoomCube.Gold.ClearedZero.20260914";
     const int StartGold = 20000;
-    const int LocalForceGold = 3232323;
 
     static int s_runGold;
     static bool s_runCommitted;
 
+    public static event Action OnChanged;
+
     public static int Get()
     {
+        if (PlayerPrefs.GetInt(ClearedZeroKey, 0) == 0)
+        {
+            PlayerPrefs.SetInt(ClearedZeroKey, 1);
+            PlayerPrefs.SetInt(Seeded20kKey, 1);
+            PlayerPrefs.SetInt(LocalForceKey, 1);
+            Set(0);
+            return 0;
+        }
+
         if (PlayerPrefs.GetInt(Seeded20kKey, 0) == 0)
         {
             PlayerPrefs.SetInt(Seeded20kKey, 1);
             Set(StartGold);
             return StartGold;
-        }
-
-        if (PlayerPrefs.GetInt(LocalForceKey, 0) == 0)
-        {
-            PlayerPrefs.SetInt(LocalForceKey, 1);
-            Set(LocalForceGold);
-            return LocalForceGold;
         }
 
         return Mathf.Max(0, PlayerPrefs.GetInt(PrefKey, StartGold));
@@ -51,8 +57,18 @@ public static class GoldWallet
             Add(delta);
     }
 
+    /// <summary>拿走本局金币（不入总额）。飞行动画落地后再 Add。</summary>
+    public static int TakeRun()
+    {
+        int n = Mathf.Max(0, s_runGold);
+        s_runGold = 0;
+        if (s_runCommitted)
+            return 0;
+        return n;
+    }
+
     /// <summary>
-    /// 小节结算：把本节金币从本局未入账划进总额。
+    /// 小节结算：把指定数量的未入库金币划进总额。
     /// 不结束本局，技能折现仍等整次 Run 结束。
     /// </summary>
     public static int CommitSection(int amount)
@@ -65,6 +81,12 @@ public static class GoldWallet
         s_runGold -= amount;
         Add(amount);
         return amount;
+    }
+
+    /// <summary>通关回收：把剩下的未入库金币全部划进总额。</summary>
+    public static int CommitAllRun()
+    {
+        return CommitSection(GetRun());
     }
 
     /// <summary>过关结算：本局金币 + 技能兑换，一次性加进总额。重复调用无效。</summary>
@@ -89,6 +111,7 @@ public static class GoldWallet
     {
         PlayerPrefs.SetInt(PrefKey, Mathf.Max(0, amount));
         PlayerPrefs.Save();
+        OnChanged?.Invoke();
     }
 
     public static void Add(int delta)

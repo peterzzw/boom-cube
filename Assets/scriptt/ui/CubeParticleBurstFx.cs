@@ -135,6 +135,7 @@ public class CubeParticleBurstFx : MonoBehaviour
 
     Volume bloomVolume;
     Bloom bloom;
+    bool bloomLive;
     readonly List<(UniversalAdditionalCameraData data, bool pp)> camBackup =
         new List<(UniversalAdditionalCameraData, bool)>(4);
 
@@ -160,6 +161,7 @@ public class CubeParticleBurstFx : MonoBehaviour
 
     void OnDestroy()
     {
+        bloomLive = false;
         EndBloomImmediate();
         if (instance == this) instance = null;
         if (mat != null) Destroy(mat);
@@ -213,6 +215,28 @@ public class CubeParticleBurstFx : MonoBehaviour
 
         buf = new ParticleSystem.Particle[16384];
         ps.Play(true);
+    }
+
+    /// <summary>面贴 HDR Additive 材质，写入超过 Bloom 阈值的颜色。</summary>
+    public static Material MakeBloomStampMat(Texture tex)
+    {
+        Shader sh = Shader.Find("BoomCube/HdrAdditiveUnlit");
+        Material m;
+        if (sh != null)
+        {
+            m = new Material(sh) { name = "BloomStampMat" };
+            if (tex != null)
+            {
+                m.SetTexture("_MainTex", tex);
+                m.mainTexture = tex;
+            }
+            m.SetColor("_Color", Color.white);
+            m.renderQueue = 3100;
+            return m;
+        }
+        m = MakeAdditiveMat(tex);
+        m.name = "BloomStampMat";
+        return m;
     }
 
     static Material MakeAdditiveMat(Texture tex)
@@ -398,6 +422,26 @@ public class CubeParticleBurstFx : MonoBehaviour
         bloom.highQualityFiltering.Override(true);
     }
 
+    void EnableCameraPostProcessing()
+    {
+        if (bloomLive) return;
+        camBackup.Clear();
+        var cams = Object.FindObjectsOfType<Camera>(true);
+        for (int i = 0; i < cams.Length; i++)
+        {
+            Camera cam = cams[i];
+            if (cam == null) continue;
+            cam.allowHDR = true;
+            var data = cam.GetComponent<UniversalAdditionalCameraData>();
+            if (data == null)
+                data = cam.gameObject.AddComponent<UniversalAdditionalCameraData>();
+            camBackup.Add((data, data.renderPostProcessing));
+            data.renderPostProcessing = true;
+            data.volumeLayerMask |= 1;
+        }
+        bloomLive = true;
+    }
+
     void BeginBloom()
     {
         if (!BloomEnabled)
@@ -407,24 +451,21 @@ public class CubeParticleBurstFx : MonoBehaviour
         }
         EnsureBloomVolume();
         ApplyBloomSettingsInternal();
-        camBackup.Clear();
-        var cams = Object.FindObjectsOfType<Camera>();
-        for (int i = 0; i < cams.Length; i++)
+        DOTween.Kill("VictoryBloom");
+        EnableCameraPostProcessing();
+        if (bloomVolume != null)
         {
-            Camera cam = cams[i];
-            if (cam == null || !cam.isActiveAndEnabled) continue;
-            var data = cam.GetComponent<UniversalAdditionalCameraData>();
-            if (data == null) continue;
-            camBackup.Add((data, data.renderPostProcessing));
-            data.renderPostProcessing = true;
+            bloomVolume.isGlobal = true;
+            bloomVolume.priority = 999f;
+            bloomVolume.weight = 1f;
         }
-        bloomVolume.weight = 1f;
     }
 
     void EndBloomImmediate()
     {
         DOTween.Kill("VictoryBloom");
         if (bloomVolume != null) bloomVolume.weight = 0f;
+        bloomLive = false;
         for (int i = 0; i < camBackup.Count; i++)
         {
             if (camBackup[i].data != null)

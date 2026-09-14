@@ -24,6 +24,9 @@ public class Cube : MonoBehaviour
     /// <summary>本局金币列/排落地后已贴金币。</summary>
     public bool goldCoinStamped;
 
+    /// <summary>测试用回收核心外观；消除逻辑仍当普通块。</summary>
+    public bool goldRecycleStamped;
+
     /// <summary>第六关落到房子补给格后已贴房子。</summary>
     public bool houseStamped;
 
@@ -49,6 +52,7 @@ public class Cube : MonoBehaviour
     public void ClearStampFlags()
     {
         goldCoinStamped = false;
+        goldRecycleStamped = false;
         houseStamped = false;
         doubleDropStamped = false;
         rangeBlastStamped = false;

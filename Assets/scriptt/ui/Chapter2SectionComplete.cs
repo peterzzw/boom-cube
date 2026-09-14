@@ -1,17 +1,20 @@
 // SPDX-License-Identifier: MIT
+using System.Collections.Generic;
 using DG.Tweening;
 using UnityEngine;
 using UnityEngine.UI;
 
 /// <summary>
-/// 第二章小节完成：确认音 + 短结算 + 继续同一 Run。不是关卡通关。
+/// 第二章小节完成：未回收金币入库，返回即存档回地图，继续则打下一节。
 /// </summary>
 public class Chapter2SectionComplete : MonoBehaviour
 {
     public static Chapter2SectionComplete Instance { get; private set; }
 
     const int CanvasSort = 12000;
+    const int UiVersion = 5;
     const float CardW = 520f;
+    const float BtnH = 46f;
     static readonly Color Ink = new Color(0.918f, 0.965f, 1f, 1f);
     static readonly Color Muted = new Color(0.745f, 0.843f, 0.922f, 0.62f);
     static readonly Color Boom = new Color(0f, 0.941f, 1f, 1f);
@@ -19,8 +22,10 @@ public class Chapter2SectionComplete : MonoBehaviour
     static readonly Color Hot = new Color(1f, 0.922f, 0.016f, 1f);
     static readonly Color CardFill = new Color(0.055f, 0.094f, 0.149f, 0.96f);
     static readonly Color ConfirmInk = new Color(0.102f, 0.078f, 0f, 1f);
-    static readonly Color DockFill = new Color(0.22f, 0.18f, 0.04f, 0.82f);
-    static readonly Color DockLine = new Color(1f, 0.922f, 0.016f, 0.38f);
+    static readonly Color DockFill = new Color(0.05f, 0.11f, 0.18f, 0.92f);
+    static readonly Color DockLine = new Color(0f, 0.941f, 1f, 0.28f);
+    static readonly Color GhostFill = new Color(0.05f, 0.09f, 0.16f, 0.88f);
+    static readonly Color GhostLine = new Color(1f, 1f, 1f, 0.22f);
 
     static Sprite s_round22;
     static Sprite s_round14;
@@ -32,13 +37,15 @@ public class Chapter2SectionComplete : MonoBehaviour
     RectTransform cardRt;
     Text eyebrowText;
     Text titleText;
-    Text goldCaption;
-    Text goldValue;
-    Text balanceCaption;
-    Text balanceValue;
+    Text achCaption;
+    Text achBody;
+    Text saveHintText;
     Text continueLabel;
+    Text backLabel;
     Button continueBtn;
+    Button backBtn;
     Image continueImg;
+    Image backImg;
     AudioSource sfx;
     AudioClip sectionClip;
     bool latch;
@@ -47,8 +54,8 @@ public class Chapter2SectionComplete : MonoBehaviour
     bool debugPreview;
     float savedTimeScale = 1f;
     int pendingSectionScore;
-    int pendingSectionGold;
-    int pendingBalance;
+    readonly List<string> pendingAchNames = new List<string>();
+    int builtVersion;
 
     public static bool IsOpen => Instance != null && Instance.open;
 
@@ -116,8 +123,7 @@ public class Chapter2SectionComplete : MonoBehaviour
     {
         latch = true;
         pendingSectionScore = Score2Manager.Instance != null ? Score2Manager.Instance.LogicalScore : 0;
-        pendingSectionGold = RoguelikeMap.SectionGoldEarned();
-        pendingBalance = GoldWallet.Get();
+        SnapshotAchievements();
         Score2Manager.Instance?.ClearPendingVictory();
 
         SlowBorderPowerController.Instance?.ForceEndSlowTime();
@@ -129,24 +135,21 @@ public class Chapter2SectionComplete : MonoBehaviour
 
         PlaySectionSfx();
         ShowUi();
-        Debug.Log($"[Chapter2SectionComplete] 小节完成 score={pendingSectionScore} gold=+{pendingSectionGold}");
+        Debug.Log($"[Chapter2SectionComplete] 小节完成 score={pendingSectionScore} ach={pendingAchNames.Count}");
     }
 
     void TriggerDebug()
     {
         debugPreview = true;
         pendingSectionScore = Score2Manager.Instance != null ? Score2Manager.Instance.LogicalScore : 0;
-        pendingSectionGold = RoguelikeMap.SectionGoldEarned();
-        if (pendingSectionGold <= 0)
-            pendingSectionGold = 120;
-        pendingBalance = GoldWallet.Get();
+        SnapshotAchievements();
         savedTimeScale = Time.timeScale > 0.01f ? Time.timeScale : 1f;
         Time.timeScale = 0f;
         InputStatus.SetAll(false);
         UnityEngine.Cursor.visible = true;
         PlaySectionSfx();
         ShowUi();
-        Debug.Log($"[Chapter2SectionComplete] 调试预览 score={pendingSectionScore} gold=+{pendingSectionGold}");
+        Debug.Log($"[Chapter2SectionComplete] 调试预览 score={pendingSectionScore} ach={pendingAchNames.Count}");
     }
 
     void CloseDebugPreview()
@@ -172,8 +175,6 @@ public class Chapter2SectionComplete : MonoBehaviour
         RefreshTexts();
         goldSettled = false;
         SetContinueReady(false);
-        if (goldValue != null)
-            goldValue.text = "";
         open = true;
         canvas.gameObject.SetActive(true);
         UnityEngine.Cursor.visible = true;
@@ -187,18 +188,18 @@ public class Chapter2SectionComplete : MonoBehaviour
         {
             DOTween.Kill(group);
             group.alpha = 0f;
-            group.DOFade(1f, 0.22f).SetUpdate(true).OnComplete(PlayGoldSettle);
+            group.DOFade(1f, 0.22f).SetUpdate(true).OnComplete(FinishSettle);
         }
         else
         {
-            PlayGoldSettle();
+            FinishSettle();
         }
     }
 
     void EnsureCard()
     {
         Transform card = canvas != null ? canvas.transform.Find("SectionCard") : null;
-        if (card != null && card.Find("ScorePane") == null)
+        if (card != null && card.Find("AchDock") != null && builtVersion == UiVersion)
             return;
         if (canvas != null)
             Destroy(canvas.gameObject);
@@ -221,106 +222,79 @@ public class Chapter2SectionComplete : MonoBehaviour
             if (titleFont != null) titleText.font = titleFont;
             titleText.text = Loc("Chapter2_SectionTitle", "阶段完成");
         }
-        if (goldCaption != null)
+        if (achCaption != null)
         {
-            if (bodyFont != null) goldCaption.font = bodyFont;
-            goldCaption.text = Loc("Chapter2_SectionGold", "获得金币");
+            if (bodyFont != null) achCaption.font = bodyFont;
+            achCaption.text = Loc("Info_achievement_text", "本局获得成就");
         }
-        if (balanceCaption != null)
+        if (achBody != null)
         {
-            if (bodyFont != null) balanceCaption.font = bodyFont;
-            balanceCaption.text = Loc("Victory_GoldBalance", "金币余额");
-        }
-        if (goldValue != null)
-        {
-            UiNumberFont.Apply(goldValue);
-            goldValue.color = Hot;
-            goldValue.alignment = TextAnchor.MiddleRight;
-            goldValue.text = "";
-        }
-        if (balanceValue != null)
-        {
-            UiNumberFont.Apply(balanceValue);
-            balanceValue.alignment = TextAnchor.MiddleRight;
-            balanceValue.text = pendingBalance.ToString();
+            if (bodyFont != null) achBody.font = bodyFont;
+            if (pendingAchNames.Count <= 0)
+            {
+                achBody.color = Muted;
+                achBody.text = Loc("Info_achievement_text_no", "本局游戏未取得任何成就....");
+            }
+            else
+            {
+                achBody.color = Ink;
+                int n = Mathf.Min(pendingAchNames.Count, 4);
+                var sb = new System.Text.StringBuilder();
+                for (int i = 0; i < n; i++)
+                {
+                    if (i > 0) sb.Append('\n');
+                    sb.Append(pendingAchNames[i]);
+                }
+                if (pendingAchNames.Count > n)
+                    sb.Append("\n…");
+                achBody.text = sb.ToString();
+            }
         }
         if (continueLabel != null)
         {
             if (bodyFont != null) continueLabel.font = bodyFont;
             continueLabel.text = Loc("Chapter2_SectionContinue", "继续");
         }
+        if (backLabel != null)
+        {
+            if (bodyFont != null) backLabel.font = bodyFont;
+            backLabel.text = Loc("Chapter2_SectionBack", "返回");
+        }
+        if (saveHintText != null)
+        {
+            if (bodyFont != null) saveHintText.font = bodyFont;
+            saveHintText.fontSize = 14;
+            saveHintText.text = Loc("Chapter2_SectionSaveHint", "返回即存档，下次从地图继续");
+        }
     }
 
-    void PlayGoldSettle()
+    void FinishSettle()
     {
         if (!open) return;
-        if (pendingSectionGold <= 0)
-        {
-            if (goldValue != null)
-                goldValue.text = "+0";
-            SetContinueReady(true);
-            return;
-        }
-
-        RectTransform landOn = goldValue != null ? goldValue.rectTransform : null;
-        VictoryScoreFlyFx.PlaySectionThenLand(pendingSectionGold, landOn, OnGoldLanded);
-    }
-
-    void OnGoldLanded()
-    {
-        if (!open) return;
-
         if (!debugPreview)
-            GoldWallet.CommitSection(pendingSectionGold);
-        if (goldValue != null)
         {
-            goldValue.DOKill();
-            goldValue.transform.DOKill();
-            goldValue.text = "+" + pendingSectionGold;
-            goldValue.color = Hot;
-            goldValue.transform.localScale = Vector3.one;
-            goldValue.transform.DOPunchScale(Vector3.one * 0.14f, 0.35f, 6, 0.6f).SetUpdate(true);
-            Color gray = new Color(0.58f, 0.6f, 0.64f, 1f);
-            goldValue.DOColor(gray, 0.28f).SetDelay(0.12f).SetUpdate(true);
-        }
-
-        int to = debugPreview
-            ? pendingBalance + pendingSectionGold
-            : GoldWallet.Get();
-        if (!debugPreview)
+            GoldWallet.CommitAllRun();
             LevelScorePanel.Instance?.Refresh();
-        if (balanceValue == null)
-        {
-            SetContinueReady(true);
-            return;
         }
+        SetContinueReady(true);
+    }
 
-        balanceValue.DOKill();
-        balanceValue.transform.DOKill();
-        float shown = pendingBalance;
-        DOTween.To(
-                () => shown,
-                x =>
-                {
-                    shown = x;
-                    balanceValue.text = Mathf.RoundToInt(x).ToString();
-                },
-                to,
-                0.55f)
-            .SetEase(Ease.OutCubic)
-            .SetUpdate(true)
-            .SetTarget(balanceValue)
-            .OnComplete(() =>
-            {
-                if (balanceValue != null)
-                {
-                    balanceValue.text = to.ToString();
-                    balanceValue.transform.localScale = Vector3.one;
-                    balanceValue.transform.DOPunchScale(Vector3.one * 0.12f, 0.32f, 6, 0.6f).SetUpdate(true);
-                }
-                if (open)
-                    SetContinueReady(true);
-            });
+    void SnapshotAchievements()
+    {
+        pendingAchNames.Clear();
+        if (AchievementManager.Instance == null) return;
+        List<Achievement> list = AchievementManager.Instance.GetAllcompletedThisGame();
+        if (list == null) return;
+        for (int i = 0; i < list.Count; i++)
+        {
+            Achievement a = list[i];
+            if (a == null) continue;
+            string t = LocalizationManager.GetText(a.name, a.num);
+            if (string.IsNullOrEmpty(t) || t == a.name)
+                t = a.id;
+            if (!string.IsNullOrEmpty(t))
+                pendingAchNames.Add(t);
+        }
     }
 
     void SetContinueReady(bool ready)
@@ -328,16 +302,25 @@ public class Chapter2SectionComplete : MonoBehaviour
         goldSettled = ready;
         if (continueBtn != null)
             continueBtn.interactable = ready;
-        if (continueImg != null)
-            continueImg.color = ready ? Hot : new Color(Hot.r, Hot.g, Hot.b, 0.38f);
-        if (continueLabel != null)
-            continueLabel.color = ready
-                ? ConfirmInk
-                : new Color(ConfirmInk.r, ConfirmInk.g, ConfirmInk.b, 0.45f);
-        if (ready)
-            ButtonTabNavigator.Bind(continueBtn);
-        else
+        if (backBtn != null)
+            backBtn.interactable = ready;
+        if (!ready)
+        {
+            if (continueImg != null)
+                continueImg.color = new Color(Hot.r, Hot.g, Hot.b, 0.38f);
+            if (continueLabel != null)
+                continueLabel.color = new Color(ConfirmInk.r, ConfirmInk.g, ConfirmInk.b, 0.45f);
+            if (backImg != null)
+                backImg.color = new Color(GhostFill.r, GhostFill.g, GhostFill.b, 0.45f);
+            if (backLabel != null)
+                backLabel.color = new Color(Ink.r, Ink.g, Ink.b, 0.4f);
             ButtonTabNavigator.Clear();
+            return;
+        }
+
+        continueBtn?.GetComponent<DialogButtonVisual>()?.Refresh();
+        backBtn?.GetComponent<DialogButtonVisual>()?.Refresh();
+        ButtonTabNavigator.Bind(backBtn, continueBtn);
     }
 
     void OnContinue()
@@ -363,6 +346,21 @@ public class Chapter2SectionComplete : MonoBehaviour
         ContinueSameRun();
     }
 
+    void OnBack()
+    {
+        if (!open || !goldSettled) return;
+        UiButtonClickSfx.PlayClick();
+        if (debugPreview)
+        {
+            CloseDebugPreview();
+            return;
+        }
+        HideUi();
+        RoguelikeMap.AddSectionScoreToRun(pendingSectionScore);
+        RoguelikeMap.CompletePendingIfAny();
+        HtmlStyleLevelSelect.ShowChapter2Map();
+    }
+
     void HideUi()
     {
         open = false;
@@ -370,16 +368,8 @@ public class Chapter2SectionComplete : MonoBehaviour
         ButtonTabNavigator.Clear();
         if (cardRt != null)
             cardRt.DOKill();
-        if (goldValue != null)
-        {
-            goldValue.DOKill();
-            goldValue.transform.DOKill();
-        }
-        if (balanceValue != null)
-        {
-            balanceValue.DOKill();
-            balanceValue.transform.DOKill();
-        }
+        if (achBody != null)
+            achBody.DOKill();
         if (group != null)
         {
             DOTween.Kill(group);
@@ -484,99 +474,92 @@ public class Chapter2SectionComplete : MonoBehaviour
         titleText.fontStyle = FontStyle.Bold;
         LayoutH(titleText.gameObject, 46f);
 
-        var dock = Pane(cardRt, "GoldDock", DockFill, 118f);
+        var dock = Pane(cardRt, "AchDock", DockFill, 118f);
         PaintSliced(dock.GetComponent<Image>(), Round14(), DockFill);
         var dockOl = dock.gameObject.AddComponent<Outline>();
         dockOl.effectColor = DockLine;
         dockOl.effectDistance = new Vector2(1.2f, -1.2f);
         var dockV = dock.gameObject.AddComponent<VerticalLayoutGroup>();
-        dockV.padding = new RectOffset(4, 4, 4, 4);
-        dockV.spacing = 0f;
-        dockV.childAlignment = TextAnchor.UpperCenter;
+        dockV.padding = new RectOffset(16, 16, 10, 10);
+        dockV.spacing = 4f;
+        dockV.childAlignment = TextAnchor.UpperLeft;
         dockV.childControlWidth = true;
         dockV.childControlHeight = true;
         dockV.childForceExpandWidth = true;
         dockV.childForceExpandHeight = false;
 
-        goldCaption = null;
-        goldValue = null;
-        MakeStatRow(dock, "GoldRow", 32, Hot, out goldCaption, out goldValue);
-        var line = Img(dock, "Line", new Color(1f, 1f, 1f, 0.08f));
-        line.raycastTarget = false;
-        var lineLe = line.gameObject.AddComponent<LayoutElement>();
-        lineLe.minHeight = 1f;
-        lineLe.preferredHeight = 1f;
-        lineLe.flexibleWidth = 1f;
-        balanceCaption = null;
-        balanceValue = null;
-        MakeStatRow(dock, "BalRow", 26, Ink, out balanceCaption, out balanceValue);
+        achCaption = UiText(dock, "AchCap", 15, Muted, TextAnchor.MiddleLeft);
+        LayoutH(achCaption.gameObject, 26f);
+        achBody = UiText(dock, "AchBody", 18, Ink, TextAnchor.UpperLeft);
+        achBody.horizontalOverflow = HorizontalWrapMode.Wrap;
+        achBody.verticalOverflow = VerticalWrapMode.Truncate;
+        LayoutH(achBody.gameObject, 68f);
 
-        var btn = new GameObject("Continue", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button), typeof(LayoutElement));
-        btn.transform.SetParent(cardRt, false);
-        var btnLe = btn.GetComponent<LayoutElement>();
-        btnLe.minHeight = 46f;
-        btnLe.preferredHeight = 46f;
-        btnLe.flexibleWidth = 1f;
-        continueImg = btn.GetComponent<Image>();
-        PaintSliced(continueImg, Round12(), Hot);
-        continueBtn = btn.GetComponent<Button>();
-        continueBtn.targetGraphic = continueImg;
-        continueBtn.transition = Selectable.Transition.None;
-        continueBtn.onClick.AddListener(OnContinue);
-        continueLabel = UiText(btn.transform, "L", 18, ConfirmInk, TextAnchor.MiddleCenter);
-        Stretch(continueLabel.rectTransform);
-        continueLabel.fontStyle = FontStyle.Bold;
-        continueLabel.raycastTarget = false;
-        DialogButtonVisual.BindPrimary(continueBtn, continueImg, continueLabel, Hot, ConfirmInk);
+        saveHintText = UiText(cardRt, "SaveHint", 14, Muted, TextAnchor.MiddleCenter);
+        saveHintText.horizontalOverflow = HorizontalWrapMode.Wrap;
+        LayoutH(saveHintText.gameObject, 28f);
 
-        canvas.gameObject.SetActive(false);
-    }
-
-    static void MakeStatRow(Transform parent, string name, int valueSize, Color valueColor, out Text caption, out Text value)
-    {
-        var go = new GameObject(name, typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
-        go.transform.SetParent(parent, false);
-        var le = go.GetComponent<LayoutElement>();
-        le.minHeight = 52f;
-        le.preferredHeight = 52f;
-        le.flexibleWidth = 1f;
-        var hlg = go.GetComponent<HorizontalLayoutGroup>();
-        hlg.padding = new RectOffset(16, 14, 8, 8);
-        hlg.spacing = 8f;
+        var btns = Pane(cardRt, "Btns", null, BtnH);
+        var hlg = btns.gameObject.AddComponent<HorizontalLayoutGroup>();
+        hlg.spacing = 16f;
         hlg.childAlignment = TextAnchor.MiddleCenter;
         hlg.childControlWidth = true;
         hlg.childControlHeight = true;
-        hlg.childForceExpandWidth = false;
+        hlg.childForceExpandWidth = true;
         hlg.childForceExpandHeight = true;
 
-        caption = UiText(go.transform, "Cap", 15, Muted, TextAnchor.MiddleLeft);
-        var capLe = caption.gameObject.AddComponent<LayoutElement>();
-        capLe.flexibleWidth = 1f;
-        capLe.preferredHeight = 36f;
-        capLe.minWidth = 80f;
+        backBtn = MakeButton(btns, "Back", GhostFill, Ink, out backLabel, out backImg, false);
+        backBtn.onClick.AddListener(OnBack);
+        continueBtn = MakeButton(btns, "Continue", Hot, ConfirmInk, out continueLabel, out continueImg, true);
+        continueBtn.onClick.AddListener(OnContinue);
 
-        value = UiText(go.transform, "Val", valueSize, valueColor, TextAnchor.MiddleRight);
-        value.fontStyle = FontStyle.Bold;
-        value.horizontalOverflow = HorizontalWrapMode.Overflow;
-        var valLe = value.gameObject.AddComponent<LayoutElement>();
-        valLe.preferredWidth = 168f;
-        valLe.minWidth = 88f;
-        valLe.preferredHeight = 36f;
-        valLe.flexibleWidth = 0f;
+        canvas.gameObject.SetActive(false);
+        builtVersion = UiVersion;
+    }
 
-        var coinHold = new GameObject("Coin", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(LayoutElement));
-        coinHold.transform.SetParent(go.transform, false);
-        var coinLe = coinHold.GetComponent<LayoutElement>();
-        coinLe.preferredWidth = 24f;
-        coinLe.preferredHeight = 24f;
-        coinLe.minWidth = 24f;
-        coinLe.minHeight = 24f;
-        coinLe.flexibleWidth = 0f;
-        var coinImg = coinHold.GetComponent<Image>();
-        coinImg.sprite = GoldWallet.GetCoinSprite();
-        coinImg.preserveAspect = true;
-        coinImg.raycastTarget = false;
-        coinImg.color = Color.white;
+    static Button MakeButton(Transform parent, string name, Color fill, Color ink, out Text label, out Image img, bool primary)
+    {
+        var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button), typeof(LayoutElement));
+        go.transform.SetParent(parent, false);
+        var le = go.GetComponent<LayoutElement>();
+        le.minHeight = BtnH;
+        le.preferredHeight = BtnH;
+        le.flexibleWidth = 1f;
+        le.minWidth = 0f;
+        le.preferredWidth = 0f;
+        img = go.GetComponent<Image>();
+        PaintSliced(img, Round12(), fill);
+        var btn = go.GetComponent<Button>();
+        btn.targetGraphic = img;
+        btn.transition = Selectable.Transition.None;
+        Outline ol = go.AddComponent<Outline>();
+        Color lineOff;
+        Color lineOn;
+        Color fillOn;
+        Color inkOn;
+        if (primary)
+        {
+            lineOff = new Color(Hot.r, Hot.g, Hot.b, 0.28f);
+            lineOn = Boom;
+            fillOn = new Color(1f, 0.82f, 0.08f, 1f);
+            inkOn = ConfirmInk;
+        }
+        else
+        {
+            lineOff = GhostLine;
+            lineOn = Hot;
+            fillOn = new Color(0.12f, 0.2f, 0.32f, 0.96f);
+            inkOn = Color.white;
+        }
+        ol.effectColor = lineOff;
+        ol.effectDistance = new Vector2(1.2f, -1.2f);
+        label = UiText(go.transform, "L", 18, ink, TextAnchor.MiddleCenter);
+        Stretch(label.rectTransform);
+        label.fontStyle = FontStyle.Bold;
+        label.raycastTarget = false;
+        DialogButtonVisual.Bind(btn, img, label, fill, fillOn, ink, inkOn, ol, lineOff, lineOn)
+            ?.WithStrongFocus();
+        return btn;
     }
 
     static RectTransform Pane(Transform parent, string name, Color? fill, float height)

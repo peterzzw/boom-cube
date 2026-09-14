@@ -203,6 +203,7 @@ public class CubewuManager : MonoBehaviour
         OmniClearFace.ClearFromBlock(cube);
         GlobalCollapseFace.ClearFromBlock(cube);
         HouseSupplyPad.ClearFromBlock(cube);
+        GoldRecycleFace.ClearFromBlock(cube);
         cube.SetActive(false);
         cubePool.Enqueue(cube);
         activeCubes.Remove(cube);

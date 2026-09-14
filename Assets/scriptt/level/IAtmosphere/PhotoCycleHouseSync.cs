@@ -3,7 +3,7 @@
 using UnityEngine;
 
 /// <summary>
-/// 第 11 关（原第 5 关）：激活 house 上的四分轨音乐 + 灯光/鼓点场景互动，
+/// 选关第三章 house：激活四分轨音乐 + 灯光/鼓点场景互动，
 /// 并停掉 house4 上那套，避免音轨打到未激活物体上导致「没 BGM」。
 /// </summary>
 public static class PhotoCycleHouseSync
@@ -51,9 +51,11 @@ public static class PhotoCycleHouseSync
         if (light != null)
         {
             light.enabled = true;
-            if (SceneLightManager1.Instance == null)
-                SceneLightManager1.Instance = light;
+            SceneLightManager1.Instance = light;
+            light.ApplyWallBrightness01(1f);
         }
+
+        AtmosphereLightCycle.EnsureBrightForHousePhoto();
 
         Debug.Log("[PhotoCycleHouseSync] house 音乐/灯光互动已接管 AtmosphereProxy");
     }
@@ -65,8 +67,17 @@ public static class PhotoCycleHouseSync
 
         Activate();
         AtmosphereProxy.LoadLevelTracks(StatusContant.levelConfig.music);
-        AtmosphereProxy.RestoreMasterVolume(0.2f);
         Debug.Log("[PhotoCycleHouseSync] LoadLevelTracks music=" + StatusContant.levelConfig.music);
+    }
+
+    /// <summary>3-2-1 结束、真正开打：四分轨才出声。</summary>
+    public static void NotifyGameplayStarted()
+    {
+        if (!LevelAtmosphereGate.UsesLevel5PhotoAtmosphere) return;
+        Activate();
+        if (FourStemMusicController.Instance != null)
+            FourStemMusicController.Instance.ReleaseGameplayHold();
+        AtmosphereProxy.RestoreMasterVolume(1f);
     }
 
     static void SilenceController4()

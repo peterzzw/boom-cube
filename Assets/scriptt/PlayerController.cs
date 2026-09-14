@@ -445,6 +445,8 @@ public class PlayerController : MonoBehaviour
         // setEvelCubes();
         GoldLaneRound.BeginNewRound();
         HouseSupplyPad.Begin();
+        SmartFillFace.BeginRound();
+        GoldRecycleFace.TryStampOneInitial(blocks);
         downCubeType = yCubeDownFlag;
         if (!Level1.IsClearTutorialRunning && !Level1.IsMoveKeyGuideRunning)
             clearTutorialPauseAutoFall = false;
@@ -702,6 +704,7 @@ public class PlayerController : MonoBehaviour
         OmniClearFace.Disarm();
         GlobalCollapseFace.ClearFromBlocks(clones);
         GlobalCollapseFace.Disarm();
+        SmartFillFace.Disarm();
         OmniClearLineFx.Cancel();
         frameTime = 0;
         boxIndex = 0;
@@ -943,10 +946,11 @@ public class PlayerController : MonoBehaviour
     public bool CurrentFallingHasSkill()
     {
         if (DoubleDropFace.Armed || RangeBlastFace.Armed || BlockMergeFace.Armed
-            || RangeMergeFace.Armed || OmniClearFace.Armed || GlobalCollapseFace.Armed)
+            || RangeMergeFace.Armed || OmniClearFace.Armed || GlobalCollapseFace.Armed
+            || SmartFillFace.Armed)
             return true;
         return downCubeType == 3 || downCubeType == 4 || downCubeType == 6 || downCubeType == 7
-            || downCubeType == 8 || downCubeType == 9;
+            || downCubeType == 8 || downCubeType == 9 || downCubeType == 10;
     }
 
     public void ApplySkillFromLoadout(int skillIndex)
@@ -963,6 +967,24 @@ public class PlayerController : MonoBehaviour
             changeDoingCubeType(8);
         else if (skillIndex == 5)
             changeDoingCubeType(9);
+        else if (skillIndex == 6)
+            changeDoingCubeType(10);
+    }
+
+    public void BeginSmartFill()
+    {
+        downCubeType = 10;
+        SmartFillFace.Play(this);
+    }
+
+    public void FinishSmartFillLanding()
+    {
+        GoldLaneRound.StampLanded(clones);
+        HouseSupplyPad.StampLanded(clones);
+        GameUtils.ApplyLandingBounceFromScore(this);
+        EnableLandedBlockShadows();
+        ScheduleLandingFallback();
+        FinishLanding();
     }
 
     public void changeDoingCubeType(int type){
@@ -995,6 +1017,12 @@ public class PlayerController : MonoBehaviour
         if (type == 9)
         {
             GlobalCollapseFace.Arm(clones);
+            return;
+        }
+        if (type == 10)
+        {
+            downCubeType = 10;
+            SmartFillFace.Arm(this);
             return;
         }
         if (clones == null || clones.Count == 0)
@@ -1898,6 +1926,63 @@ public class PlayerController : MonoBehaviour
         {
             if (tsCube != null)
                 tsCube.SetActive(false);
+        }
+    }
+
+    /// <summary>智能填充：用 yingzi 幽灵标出预定飞入格，不改材质。</summary>
+    public void PlaceYingziGhosts(IList<Vector3> positions)
+    {
+        if (positions == null || positions.Count == 0)
+        {
+            HideTsCube();
+            return;
+        }
+        EnsureYingziCount(positions.Count);
+        if (tsCubes == null) return;
+        int n = Mathf.Min(positions.Count, tsCubes.Count);
+        for (int i = 0; i < n; i++)
+        {
+            GameObject ts = tsCubes[i];
+            if (ts == null) continue;
+            Vector3 p = positions[i];
+            ts.transform.position = new Vector3(Mathf.Round(p.x), Mathf.Round(p.y), Mathf.Round(p.z));
+            ts.transform.rotation = Quaternion.identity;
+            ts.SetActive(true);
+        }
+        for (int i = n; i < tsCubes.Count; i++)
+        {
+            if (tsCubes[i] != null)
+                tsCubes[i].SetActive(false);
+        }
+    }
+
+    void EnsureYingziCount(int n)
+    {
+        if (tsCubes == null)
+            tsCubes = new List<GameObject>();
+        GameObject proto = null;
+        for (int i = 0; i < tsCubes.Count; i++)
+        {
+            if (tsCubes[i] != null)
+            {
+                proto = tsCubes[i];
+                break;
+            }
+        }
+        if (proto == null)
+        {
+            proto = GameObject.Find("yingzi");
+            if (proto == null)
+                proto = GameObject.FindWithTag("tsCube");
+        }
+        if (proto == null)
+            return;
+        while (tsCubes.Count < n)
+        {
+            GameObject clone = Instantiate(proto);
+            clone.name = "yingzi_ghost_" + tsCubes.Count;
+            clone.SetActive(false);
+            tsCubes.Add(clone);
         }
     }
     /// <summary>
@@ -3689,14 +3774,11 @@ public class PlayerController : MonoBehaviour
         DOTween.Kill("BoomFallback");
         DOTween.Kill("GamePlay");
         int endedCombo = killCount;
-        // 3 层以上连击结束后补短促增益爆音；单层只保留脉冲
         if (endedCombo >= 2)
             AtmosphereProxy.OnClearComboEnd(endedCombo);
         // 第三章：落地消除链结束；仅连消/多消时收回 Quad3 已画曲线
         if (endedCombo >= 1)
             Chapter3CurveBackdrop.OnClearChainEnd(endedCombo);
-        if (endedCombo >= 3)
-            MainManager.KillMusicFinale(endedCombo);
 
         isBoomCombe = false;
         isDownboom = false;
@@ -4133,7 +4215,7 @@ public class PlayerController : MonoBehaviour
                         SlowBorderPowerController.Instance.SetColor(c);
                     AtmosphereProxy.SetTheme(c);
                 }
-                MainManager.KillMusic(killCount);
+                MainManager.KillMusic(ComboPraiseText.ResolveLevel(killCount, approxLines));
                 MainManager.PlayBoom(desList, killCount, approxLines);
                 foreach (GameObject b in desList)
                 {
@@ -4298,7 +4380,7 @@ public class PlayerController : MonoBehaviour
         bool multiRow = !asRowColClear && (lineCount >= 2 || distinctYs >= 2 || desList.Count >= CollapseMinClearCount);
         bool isCombo = killCount >= 2;
         bool chapter3StrokeRecolor = ChapterUtil.UsesChapter3Scene && !EndlessMode.Active;
-        // 第三章：每次消除跟刚画的线同色。其它关：连消/多消才整场变色。
+        // 第二章曲线场景：每次消除跟刚画的线同色。其它关：连消/多消才整场变色。
         bool shouldThemeRecolor = !EndlessMode.Active
             && GameUtils.PlayColorThemeEnabled
             && (chapter3StrokeRecolor || multiRow || isCombo);
@@ -4326,7 +4408,7 @@ public class PlayerController : MonoBehaviour
             if (SlowBorderPowerController.Instance != null)
                 SlowBorderPowerController.Instance.SetColor(clearColor);
             AtmosphereProxy.SetTheme(clearColor);
-            if (multiRow || isCombo)
+            if (chapter3StrokeRecolor || multiRow || isCombo)
                 Chapter3CurveBackdrop.SetBackdropColor(clearColor);
         }
         if (shouldRetractCurves)
@@ -4430,7 +4512,7 @@ public class PlayerController : MonoBehaviour
                 lineBases = fallback > 0 ? new List<int> { fallback } : new List<int>();
             }
         }
-        MainManager.KillMusic(killCount);
+        MainManager.KillMusic(ComboPraiseText.ResolveLevel(killCount, lineCount));
         MainManager.PlayBoom(desList, killCount, lineCount, lineBases);
         foreach (GameObject b in desList)
         {
@@ -5056,6 +5138,9 @@ public class PlayerController : MonoBehaviour
         // 落地卡死时 GAMESTATUS=2，也要能恢复（不能放进下面 GAMESTATUS==1 分支）
         RecoverStuckFallingState();
 
+        if (SmartFillFace.Waiting)
+            SmartFillFace.TryLaunch(this);
+
         // CreateBox();
         
         if(StatusContant.GAMESTATUS==1 || Level1.IsClearTutorialRunning || Level1.IsMoveKeyGuideRunning){
@@ -5069,11 +5154,14 @@ public class PlayerController : MonoBehaviour
             // if(clonesType==0){
                 MainManager.CallMyAction();
                 // 先更新短按/长按状态，再下落（避免跨过 200ms 当帧仍用普通速度）
-                UpdateFastDropTapHold();
-                if (fastDropAccelActive && StatusContant.GAMESTATUS == 1)
-                    ApplyFastDropAccelFall();
-                else if (!clearTutorialPauseAutoFall)
-                    autoDownType2();
+                if (!SmartFillFace.Waiting)
+                {
+                    UpdateFastDropTapHold();
+                    if (fastDropAccelActive && StatusContant.GAMESTATUS == 1)
+                        ApplyFastDropAccelFall();
+                    else if (!clearTutorialPauseAutoFall)
+                        autoDownType2();
+                }
                 hideOrShow();
             // }else{
             // autoDown();
@@ -5238,9 +5326,10 @@ public class PlayerController : MonoBehaviour
                 changeCube();
             }
 
-            // 本帧位移/变形之后再算幽灵落点（与真实整格落地一致）
-            if (StatusContant.GAMESTATUS == 1
-                || ((Level1.IsClearTutorialRunning || Level1.IsMoveKeyGuideRunning) && clones != null && clones.Count > 0))
+            // 智能填充等待时 yingzi 停在预定飞入格，不要被落地预览覆盖
+            if (!SmartFillFace.Waiting
+                && (StatusContant.GAMESTATUS == 1
+                    || ((Level1.IsClearTutorialRunning || Level1.IsMoveKeyGuideRunning) && clones != null && clones.Count > 0)))
                 updateTS();
         }
         

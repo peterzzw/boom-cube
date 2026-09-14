@@ -1,20 +1,20 @@
 using UnityEngine;
 
 /// <summary>
-/// 首页技能列表：20 个技能格。0–5 会随关卡开放，其余未解锁。
-/// 第 4 关前三个；第 5 关第 4–5 个；第 6 关第 6 个。
+/// 首页技能列表：20 个技能格。0–6 会随关卡开放，其余未解锁。
+/// 第 4 关前三个；第 5 关第 4–5 个；第 6 关第 6 个；第 7 关第 7 个。
 /// </summary>
 public static class SkillCatalog
 {
     public const int Count = 20;
-    public const int UnlockedCount = 6;
+    public const int UnlockedCount = 7;
     const int CampaignMaxLevelId = 60;
     const string PrefKey = "BoomCube.SkillOwned.";
 
     static readonly string[] DefaultNames =
     {
         "二次掉落", "范围消除", "方位合并", "方位消除",
-        "范围合并", "全局崩塌", "未解锁", "未解锁",
+        "范围合并", "全局崩塌", "智能填充", "未解锁",
         "未解锁", "未解锁", "未解锁", "未解锁",
         "未解锁", "未解锁", "未解锁", "未解锁",
         "未解锁", "未解锁", "未解锁", "未解锁"
@@ -23,7 +23,8 @@ public static class SkillCatalog
     static readonly string[] DefaultDescs =
     {
         "加速砸下，瞬间落地", "落地由内向外炸开三圈", "同排同列同纵吸过来重合", "落下后消除同排、同列、同纵的方块",
-        "3格内方块吸过来重合消除", "落地后整场震塌，与消除三排相同", "", "",
+        "3格内方块吸过来重合消除", "落地后整场震塌，与消除三排相同",
+        "选中时下落块闪烁，确认后飞向能凑满整行整列的空位", "",
         "", "", "", "",
         "", "", "", "",
         "", "", "", ""
@@ -59,7 +60,7 @@ public static class SkillCatalog
     public static bool IsCatalogUnlocked(int index) =>
         IsOwned(index);
 
-    /// <summary>进关携带费用：仅已开放技能。0–5 为 50 / 100 / 150 / 100 / 200 / 250。</summary>
+    /// <summary>进关携带费用：仅已开放技能。0–6 为 50 / 100 / 150 / 100 / 200 / 250 / 200。</summary>
     public static int GetUseCost(int index)
     {
         if (index < 0 || index >= UnlockedCount) return 0;
@@ -69,16 +70,18 @@ public static class SkillCatalog
         if (index == 3) return 100;
         if (index == 4) return 200;
         if (index == 5) return 250;
+        if (index == 6) return 200;
         return 0;
     }
 
-    /// <summary>技能随关卡开放：0–2 第 4 关，3–4 第 5 关，5 第 6 关。</summary>
+    /// <summary>技能随关卡开放：0–2 第 4 关，3–4 第 5 关，5 第 6 关，6 第 7 关。</summary>
     public static int GetUnlockLevel(int index)
     {
         if (index < 0 || index >= UnlockedCount) return int.MaxValue;
         if (index <= 2) return 4;
         if (index <= 4) return 5;
-        return 6;
+        if (index == 5) return 6;
+        return 7;
     }
 
     /// <summary>进关选技能只看本关；未在进关流程时看通关进度。</summary>
@@ -89,6 +92,7 @@ public static class SkillCatalog
             && SkillLoadout.GetMaxPicksForLevel(playing) > 0)
             return playing;
 
+        if (DemoGate.IsLevelCleared(6)) return 7;
         if (DemoGate.IsLevelCleared(5)) return 6;
         if (DemoGate.IsLevelCleared(4)) return 5;
         if (DemoGate.IsLevelCleared(3)) return 4;

@@ -5,10 +5,11 @@ using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 /// <summary>
-/// 弹窗按钮：键盘选中 / 鼠标划过都有放大、变亮，并播选中音。
+/// 弹窗按钮：键盘选中 / 鼠标划过都有描边与轻微反馈，并播选中音。
 /// </summary>
 public class DialogButtonVisual : MonoBehaviour,
-    ISelectHandler, IDeselectHandler, IPointerEnterHandler, IPointerExitHandler
+    ISelectHandler, IDeselectHandler, IPointerEnterHandler, IPointerExitHandler,
+    IPointerDownHandler, IPointerUpHandler
 {
     Image bg;
     Text label;
@@ -23,6 +24,10 @@ public class DialogButtonVisual : MonoBehaviour,
     Vector3 baseScale = Vector3.one;
     bool hovering;
     bool selected;
+    bool pressed;
+    float hoverScale = 1.05f;
+    bool growOutline = true;
+    float outlineOnDist = 2f;
 
     public static DialogButtonVisual BindPrimary(Button btn, Image bg, Text label, Color fill, Color ink)
     {
@@ -109,6 +114,28 @@ public class DialogButtonVisual : MonoBehaviour,
         return vis;
     }
 
+    public DialogButtonVisual WithoutGrow()
+    {
+        hoverScale = 1f;
+        growOutline = false;
+        Apply();
+        return this;
+    }
+
+    public DialogButtonVisual WithStrongFocus()
+    {
+        hoverScale = 1.02f;
+        growOutline = true;
+        outlineOnDist = 2f;
+        Apply();
+        return this;
+    }
+
+    public void Refresh()
+    {
+        Apply();
+    }
+
     public void OnSelect(BaseEventData eventData)
     {
         selected = true;
@@ -134,6 +161,19 @@ public class DialogButtonVisual : MonoBehaviour,
     public void OnPointerExit(PointerEventData eventData)
     {
         hovering = false;
+        pressed = false;
+        Apply();
+    }
+
+    public void OnPointerDown(PointerEventData eventData)
+    {
+        pressed = true;
+        Apply();
+    }
+
+    public void OnPointerUp(PointerEventData eventData)
+    {
+        pressed = false;
         Apply();
     }
 
@@ -141,7 +181,14 @@ public class DialogButtonVisual : MonoBehaviour,
     {
         bool on = hovering || selected;
         if (bg != null)
-            bg.color = on ? fillOn : fillOff;
+        {
+            Color fill = fillOff;
+            if (pressed)
+                fill = Color.Lerp(fillOff, new Color(0.35f, 0.22f, 0f), 0.28f);
+            else if (on)
+                fill = fillOn;
+            bg.color = fill;
+        }
         if (label != null)
             label.color = on ? inkOn : inkOff;
         if (tmp != null)
@@ -152,9 +199,11 @@ public class DialogButtonVisual : MonoBehaviour,
         if (outline != null)
         {
             outline.effectColor = on ? lineOn : lineOff;
-            outline.effectDistance = on ? new Vector2(2f, -2f) : new Vector2(1.1f, -1.1f);
+            float d = on && growOutline ? outlineOnDist : 1.2f;
+            outline.effectDistance = new Vector2(d, -d);
         }
         transform.DOKill();
-        transform.DOScale(on ? baseScale * 1.05f : baseScale, 0.1f).SetEase(Ease.OutQuad).SetUpdate(true);
+        float s = pressed ? 0.98f : (on ? hoverScale : 1f);
+        transform.DOScale(baseScale * s, 0.1f).SetEase(Ease.OutQuad).SetUpdate(true);
     }
 }

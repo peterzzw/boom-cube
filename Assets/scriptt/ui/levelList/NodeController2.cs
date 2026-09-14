@@ -163,15 +163,15 @@ public class NodeController2 : MonoBehaviour
     {
         int unlockedLevel = SaveManager.GetMaxUnlockedLevel();
         int uiChapter0 = chapterIndex - 1;
-        // 第 3 / 4 章至少开放第 1 关（第四章映射到原第二章 21）
+        // 第 3 / 4 章至少开放第 1 关
         if (chapterIndex >= 3)
         {
             int chapterFirstProgress = ChapterUtil.LevelIdOf(uiChapter0, 0) - 1;
             if (unlockedLevel < chapterFirstProgress)
                 unlockedLevel = chapterFirstProgress;
         }
-        // 第四章（原第二章玩法）额外开放第 2 关
-        if (uiChapter0 == ChapterUtil.UiChapter4Index)
+        // 第三章（21–40）额外开放第 2 关
+        if (uiChapter0 == ChapterUtil.UiChapter3Index)
         {
             int chapterSecondProgress = ChapterUtil.LevelIdOf(uiChapter0, 1) - 1;
             if (unlockedLevel < chapterSecondProgress)

@@ -71,6 +71,7 @@ public static class MainManager
         PowerUI.Instance?.OnBlocksEliminated(list != null ? list.Count : 0);
         HousePanelClearPressure.NotifyClear();
         GoldCoinBurstFx.PlayFromBlocks(list);
+        GoldRecycleCollectFx.PlayFromBlocks(list);
         ile.PlayBoom(list);
         if (awardLineScore)
             Level1.NotifyLevel2FirstClear();

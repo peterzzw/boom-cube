@@ -270,19 +270,19 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         string.IsNullOrEmpty(value) || value == key;
 
     static readonly string[] ChapterTitleZh =
-        { "第一章:冷启动", "第二章:肉鸽征途", "第三章:加速段", "第四章:能量流", "第五章:资源枯萎" };
+        { "第一章:冷启动", "第二章:分叉段", "第三章:加速段", "第四章:能量流", "第五章:资源枯萎" };
     static readonly string[] ChapterTitleEn =
-        { "Chapter 1: Cold Start", "Chapter 2: Rogue Path", "Chapter 3: Acceleration", "Chapter 4: Energy Flow", "Chapter 5: Withering Resources" };
+        { "Chapter 1: Cold Start", "Chapter 2: Branching", "Chapter 3: Acceleration", "Chapter 4: Energy Flow", "Chapter 5: Withering Resources" };
     static readonly string[] ChapterShortZh =
-        { "冷启动", "肉鸽征途", "加速段", "能量流", "资源枯萎" };
+        { "冷启动", "分叉段", "加速段", "能量流", "资源枯萎" };
     static readonly string[] ChapterShortEn =
-        { "Cold Start", "Rogue Path", "Acceleration", "Energy Flow", "Withering Resources" };
+        { "Cold Start", "Branching", "Acceleration", "Energy Flow", "Withering Resources" };
     static readonly string[] ChapterDisZh =
-        { "冷启动阶段，熟悉基础操作。", "选择路线，沿节点连线推进。", "节奏加快，考验反应。", "能量流动，开始连锁消除。", "有限的方块数量去消除固定方块或者规定的分数。" };
+        { "冷启动阶段，熟悉基础操作。", "选择路线，沿节点连线推进。", "能量流动，开始连锁消除。", "节奏加快，考验反应。", "有限的方块数量去消除固定方块或者规定的分数。" };
     static readonly string[] ChapterTipZh =
-        { "熟悉移动、旋转与凑满消除。", "只能走向相连的下一站", "规定时间内完成分数", "倒计时前请完成新的消除", "有限的方块数量去消除固定方块或者规定的分数" };
+        { "熟悉移动、旋转与凑满消除。", "只能走向相连的下一站", "倒计时前请完成新的消除", "规定时间内完成分数", "有限的方块数量去消除固定方块或者规定的分数" };
     static readonly string[] ChapterTipEn =
-        { "Learn move, rotate, and fill-to-clear.", "Only connected nodes can be entered.", "Reach the target score within the time limit.", "Complete a new clear before the countdown.", "Use limited blocks to clear fixed targets or reach the score." };
+        { "Learn move, rotate, and fill-to-clear.", "Only connected nodes can be entered.", "Complete a new clear before the countdown.", "Reach the target score within the time limit.", "Use limited blocks to clear fixed targets or reach the score." };
 
     static void CacheFonts()
     {
@@ -402,6 +402,19 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         SetupKeyboardFocus(preferLevel: true);
         // 首页用 Enter 打开本页时，同帧 GetKeyDown 仍为 true，不能立刻当「开第一关」
         ignoreConfirmUntilFrame = Time.frameCount + 1;
+    }
+
+    /// <summary>小节返回存档、失败回地图：打开第二章节点图，不重置征途。</summary>
+    public static void ShowChapter2Map()
+    {
+        Time.timeScale = 1f;
+        StatusContant.levelIndex = RoguelikeMap.EncounterLevelId;
+        if (MusicManager.Instance != null)
+            MusicManager.Instance.StopAll();
+        MainManager.OverGame();
+        if (UIManager.Instance != null)
+            UIManager.Instance.ShowOnly("level");
+        Instance?.SelectChapter(ChapterUtil.UiChapter2Index);
     }
 
     public void SelectChapter(int index)
@@ -777,7 +790,7 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         gridHost.offsetMax = new Vector2(-8f, -96f);
 
         rogueMap = RoguelikeMapView.Ensure(gridHost, whiteSprite);
-        rogueMap.OnNodeChosen = OnRogueNodeChosen;
+        rogueMap.OnNodeChosen = null;
         rogueMap.OnMapChanged = RefreshDetail;
         rogueMap.SetVisible(false);
 
@@ -1240,10 +1253,10 @@ public class HtmlStyleLevelSelect : MonoBehaviour
                 RefreshDetail();
                 ApplyFocusVisual();
 
-                // 前三章试玩未开放关（完整版）：点选即跳转 Steam
+                // 试玩未开放关（完整版）：点选引导去 Steam 收藏
                 int id = LevelIdOf(li);
                 if (GetStatus(id) == "full")
-                    DemoGate.OpenSteamPage();
+                    DemoGate.OpenWishlistPage();
             });
 
             levelCells.Add(cell);
@@ -1458,10 +1471,14 @@ public class HtmlStyleLevelSelect : MonoBehaviour
     void RefreshRogueDetail()
     {
         RoguelikeMap.Ensure();
-        var n = RoguelikeMap.Get(RoguelikeMap.SelectedId);
-        bool open = RoguelikeMap.IsReachable(n.id);
-        bool done = RoguelikeMap.IsCleared(n.id);
-        bool bossDone = n.kind == RoguelikeNodeKind.Boss && done;
+        int nextId = RoguelikeMap.FirstReachableId();
+        var n = nextId >= 0 ? RoguelikeMap.Get(nextId) : RoguelikeMap.Get(RoguelikeMap.CurrentId);
+        bool runClear = RoguelikeMap.IsRunCleared();
+        if (runClear)
+            n = RoguelikeMap.Get(RoguelikeMap.NodeCount - 1);
+        bool open = n != null && RoguelikeMap.IsReachable(n.id);
+        bool done = n != null && RoguelikeMap.IsCleared(n.id);
+        bool bossDone = runClear;
         string stLabel = bossDone ? L("Rogue_RunClear")
             : done ? L("Info_Togame_3")
             : open ? L("Info_Togame_2")
@@ -1479,7 +1496,7 @@ public class HtmlStyleLevelSelect : MonoBehaviour
                 legend = "战 战斗 · 精 精英 · 憩 休整 · 店 商店 · 事 事件 · 首 首领";
             legendTmp.text = legend;
         }
-        if (levelNoTmp != null)
+        if (levelNoTmp != null && n != null)
         {
             levelNoTmp.text = n.kind == RoguelikeNodeKind.Boss
                 ? L("Rogue_Kind_Champion")
@@ -1488,7 +1505,7 @@ public class HtmlStyleLevelSelect : MonoBehaviour
                 levelNoTmp.text = "夺冠";
         }
         if (levelChapterTmp != null) levelChapterTmp.text = ChapterTitle(chapterIndex);
-        if (levelTipTmp != null)
+        if (levelTipTmp != null && n != null)
         {
             string tip = ChapterTip(chapterIndex);
             levelTipTmp.text = RoguelikeMap.KindTip(n.kind) + "\n" +
@@ -1510,11 +1527,21 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         if (playBtn != null) playBtn.interactable = canPlay;
         if (playLabelTmp != null)
         {
-            string label = bossDone ? L("Rogue_NewRun") : L("Rogue_Advance");
-            if (IsMissingLoc(label, "Rogue_NewRun")) label = bossDone ? "新的征途" : label;
-            if (IsMissingLoc(label, "Rogue_Advance")) label = "进入节点";
-            if (bossDone) label = IsMissingLoc(L("Rogue_NewRun"), "Rogue_NewRun") ? "新的征途" : L("Rogue_NewRun");
-            else if (!open) label = L("Info_Togame_1");
+            string label;
+            if (bossDone)
+            {
+                label = L("Rogue_NewRun");
+                if (IsMissingLoc(label, "Rogue_NewRun")) label = "新的征途";
+            }
+            else if (open)
+            {
+                label = L("Chapter2_SectionContinue");
+                if (IsMissingLoc(label, "Chapter2_SectionContinue")) label = "继续";
+            }
+            else
+            {
+                label = L("Info_Togame_1");
+            }
             playLabelTmp.text = label;
             playLabelTmp.color = canPlay
                 ? new Color(0.04f, 0.05f, 0.06f)
@@ -1533,28 +1560,12 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         RefreshDemoOverlay();
     }
 
-    void OnRogueNodeChosen(int id)
-    {
-        RoguelikeMap.SelectedId = id;
-        RefreshRogueDetail();
-        if (!RoguelikeMap.IsReachable(id))
-            return;
-        PlayRogueSelection();
-    }
-
     void PlayRogueSelection()
     {
         RoguelikeMap.Ensure();
-        var n = RoguelikeMap.Get(RoguelikeMap.SelectedId);
-        if (n.kind == RoguelikeNodeKind.Boss && RoguelikeMap.IsCleared(n.id))
-        {
+        if (RoguelikeMap.IsRunCleared())
             RoguelikeMap.ResetRun();
-            rogueMap?.Rebuild();
-            RefreshChapterVisuals();
-            RefreshRogueDetail();
-            return;
-        }
-        if (RoguelikeMap.TryBeginSelected(out int levelId))
+        if (RoguelikeMap.TryBeginNextEncounter(out int levelId))
         {
             StartLockedLevel(levelId);
             return;
@@ -1612,7 +1623,7 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         string st = GetStatus(id);
         if (st == "full" || DemoGate.IsFullGameOnlyLevel(id))
         {
-            DemoGate.OpenSteamPage();
+            DemoGate.OpenWishlistPage();
             return;
         }
         if (st == "locked")
@@ -1666,7 +1677,12 @@ public class HtmlStyleLevelSelect : MonoBehaviour
     void SetupKeyboardFocus(bool preferLevel)
     {
         RebuildFocusList();
-        if (preferLevel && levelCells.Count > 0)
+        if (preferLevel && IsRogueChapter && playBtn != null)
+        {
+            focusZone = FocusZone.Play;
+            focusIndex = IndexOfFocusButton(playBtn);
+        }
+        else if (preferLevel && levelCells.Count > 0)
         {
             focusZone = FocusZone.Level;
             focusIndex = IndexOfFocusButton(levelCells[Mathf.Clamp(levelIndex, 0, levelCells.Count - 1)].btn);
@@ -1687,8 +1703,11 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         if (backBtn != null) focusButtons.Add(backBtn);
         for (int i = 0; i < chapterCells.Count; i++)
             if (chapterCells[i]?.btn != null) focusButtons.Add(chapterCells[i].btn);
-        for (int i = 0; i < levelCells.Count; i++)
-            if (levelCells[i]?.btn != null) focusButtons.Add(levelCells[i].btn);
+        if (!IsRogueChapter)
+        {
+            for (int i = 0; i < levelCells.Count; i++)
+                if (levelCells[i]?.btn != null) focusButtons.Add(levelCells[i].btn);
+        }
         if (playBtn != null) focusButtons.Add(playBtn);
     }
 
@@ -1744,7 +1763,10 @@ public class HtmlStyleLevelSelect : MonoBehaviour
                 else if (dy > 0)
                     SetFocusBack();
                 else if (dy < 0)
-                    SetFocusLevel(Mathf.Clamp(chapterIndex, 0, Slots - 1)); // 落到同列附近
+                {
+                    if (IsRogueChapter) SetFocusPlay();
+                    else SetFocusLevel(Mathf.Clamp(chapterIndex, 0, Slots - 1));
+                }
                 break;
 
             case FocusZone.Level:
@@ -1774,7 +1796,14 @@ public class HtmlStyleLevelSelect : MonoBehaviour
             }
 
             case FocusZone.Play:
-                if (dx < 0)
+                if (IsRogueChapter)
+                {
+                    if (dx < 0 || dy > 0)
+                        SetFocusChapter(chapterIndex);
+                    else if (dx > 0 || dy < 0)
+                        SetFocusBack();
+                }
+                else if (dx < 0)
                     SetFocusLevel(Mathf.Min(levelIndex, Slots - 1));
                 else if (dy > 0)
                     SetFocusLevel(Mathf.Min((Slots - 5) + (levelIndex % 5), Slots - 1));
@@ -1872,11 +1901,31 @@ public class HtmlStyleLevelSelect : MonoBehaviour
 
         if (playFocusOl != null)
         {
-            playFocusOl.effectColor = playOn ? Hot : new Color(0.56f, 0.47f, 0f, 1f);
-            playFocusOl.effectDistance = playOn ? new Vector2(2f, -6f) : new Vector2(0f, -5f);
+            if (IsRogueChapter)
+            {
+                if (playBtn != null)
+                    playBtn.transition = Selectable.Transition.None;
+                if (playImg != null && playBtn != null && playBtn.interactable)
+                    playImg.color = Color.white;
+                playFocusOl.effectColor = playOn
+                    ? Boom
+                    : new Color(0.56f, 0.47f, 0f, 0.9f);
+                playFocusOl.effectDistance = playOn
+                    ? new Vector2(2.2f, -2.2f)
+                    : new Vector2(0f, -5f);
+            }
+            else
+            {
+                if (playBtn != null)
+                    playBtn.transition = Selectable.Transition.ColorTint;
+                playFocusOl.effectColor = playOn ? Hot : new Color(0.56f, 0.47f, 0f, 1f);
+                playFocusOl.effectDistance = playOn ? new Vector2(2f, -6f) : new Vector2(0f, -5f);
+            }
         }
         if (playLabelTmp != null && playBtn != null && playBtn.interactable)
-            playLabelTmp.color = playOn ? new Color(0.15f, 0.1f, 0f) : new Color(0.04f, 0.05f, 0.06f);
+            playLabelTmp.color = playOn ? new Color(0.12f, 0.08f, 0.02f) : new Color(0.04f, 0.05f, 0.06f);
+        if (playBtn != null)
+            playBtn.transform.localScale = IsRogueChapter && playOn ? new Vector3(1.02f, 1.02f, 1f) : Vector3.one;
 
         // 章节：焦点描边加亮
         for (int i = 0; i < chapterCells.Count; i++)

@@ -4,8 +4,8 @@ using UnityEngine;
 
 /// <summary>
 /// 试玩 / Demo 构建开关。
-/// 开放前 <see cref="OpenChapterCount"/> 章，每章前 <see cref="LevelsPerOpenChapter"/> 关；
-/// 其余章节选关页蒙层「未开放」并引导 Steam。
+/// 开放前 <see cref="OpenChapterCount"/> 章；第一章前 <see cref="Chapter1DemoLevels"/> 关，
+/// 其余开放章前 <see cref="LevelsPerOpenChapter"/> 关；未开放关引导 Steam 收藏。
 /// </summary>
 public static class DemoGate
 {
@@ -14,6 +14,8 @@ public static class DemoGate
 
     public const int OpenChapterCount = 3;
     public const int LevelsPerOpenChapter = 3;
+    /// <summary>第一章试玩只开放前几关，其余显示完整版并引导收藏。</summary>
+    public const int Chapter1DemoLevels = 7;
 
     public const string SteamStoreUrl =
         "https://store.steampowered.com/app/3716020/Boom_Cube/";
@@ -25,7 +27,7 @@ public static class DemoGate
     }
 
     /// <summary>
-    /// 选关 UI 蒙层：第四章可进（原第二章玩法）；第五章未开放。
+    /// 选关 UI 蒙层：第四章可进（41–60）；第五章未开放。
     /// 第二章为肉鸽节点图，不再蒙层。
     /// </summary>
     public static bool IsChapterComingSoon(int chapterIndex0)
@@ -43,17 +45,18 @@ public static class DemoGate
         int ch = (levelId - 1) / ChapterUtil.LevelsPerChapter;
         int slot = (levelId - 1) % ChapterUtil.LevelsPerChapter;
         if (ch == 0)
-            return slot < ChapterUtil.LevelsPerChapter;
+            return slot < Chapter1DemoLevels;
         return ch < OpenChapterCount && slot < LevelsPerOpenChapter;
     }
 
-    /// <summary>开章节内、但不在试玩关卡列表（完整版内容）。</summary>
+    /// <summary>开章节内、但不在试玩关卡列表（完整版内容，点选引导收藏）。</summary>
     public static bool IsFullGameOnlyLevel(int levelId)
     {
         if (!IsDemo || levelId < 1) return false;
         int ch = (levelId - 1) / ChapterUtil.LevelsPerChapter;
         int slot = (levelId - 1) % ChapterUtil.LevelsPerChapter;
-        if (ch == 0) return false;
+        if (ch == 0)
+            return slot >= Chapter1DemoLevels;
         return ch < OpenChapterCount && slot >= LevelsPerOpenChapter;
     }
 
@@ -80,7 +83,7 @@ public static class DemoGate
         return data != null && data.stars > 0;
     }
 
-    /// <summary>通关页「下一关」：试玩里第 3/13/23 关之后的顺序关未开放则隐藏。</summary>
+    /// <summary>通关页「下一关」：试玩未开放的下一关则隐藏。</summary>
     public static bool ShouldShowVictoryNextButton(int currentLevelId)
     {
         if (currentLevelId == RoguelikeMap.EncounterLevelId)

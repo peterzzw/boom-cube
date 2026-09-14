@@ -185,8 +185,9 @@ public class Chapter3CurveBackdrop : MonoBehaviour
             Upload();
         }
         SetQuadVisible(false);
-        // 离开第三章：把默认视频板还回去（具体黑底/雾林由气氛闸再刷）
-        SetNamedQuadVisible("Quad", true);
+        // 离开曲线关：非静图、非曲线才把视频 Quad 还回去
+        if (!LevelAtmosphereGate.UsesLevel5PhotoAtmosphere && !ShouldRun)
+            SetNamedQuadVisible("Quad", true);
     }
 
     void SpawnStroke()

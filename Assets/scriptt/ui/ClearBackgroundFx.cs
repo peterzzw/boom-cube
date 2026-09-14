@@ -87,18 +87,9 @@ public static class ClearBackgroundFx
     {
         strength = Mathf.Clamp01(strength);
 
-        // 第 11 关 / house 栈（原第 5 关）
+        // 第四章 house：消除只打鼓点，灯光跟倒计时档走
         if (LevelAtmosphereGate.UsesLevel5PhotoAtmosphere)
         {
-            if (SceneLightManager1.Instance != null)
-            {
-                SceneLightManager1.Instance.EnterIntense();
-                DOVirtual.DelayedCall(0.08f, () =>
-                {
-                    if (SceneLightManager1.Instance != null)
-                        SceneLightManager1.Instance.ExitIntense();
-                }).SetUpdate(true);
-            }
             AtmosphereProxy.OnDrum();
             return;
         }

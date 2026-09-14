@@ -214,6 +214,9 @@ public class PowerUI : MonoBehaviour
     void RaiseAtmosphereLevel(int steps)
     {
         if (steps <= 0) return;
+        // 第三章 house：音阶只跟倒计时走，消除不加档
+        if (LevelAtmosphereGate.UsesLevel5PhotoAtmosphere)
+            return;
 
         int previous = atmosphereLevel;
         atmosphereLevel = Mathf.Min(4, atmosphereLevel + steps);
@@ -782,7 +785,10 @@ public class PowerUI : MonoBehaviour
         atmosphereLevel = 0;
         currentMusicLevel = -1;
         lastPowerTier = -1;
-        AtmosphereProxy.SetMusicLevel(0);
+        if (LevelAtmosphereGate.UsesLevel5PhotoAtmosphere)
+            Chapter3TimedClearMode.ForceResyncMusic();
+        else
+            AtmosphereProxy.SetMusicLevel(0);
         isFinish=true;
         isSucssese = false;
         StatusContant.FILDTYPE = ChapterUtil.PlaysLikeChapter1Level2 ? 1 : 2;

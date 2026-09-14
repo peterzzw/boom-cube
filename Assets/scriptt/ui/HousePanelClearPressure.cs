@@ -143,12 +143,13 @@ public class HousePanelClearPressure : MonoBehaviour
         if (!CanArmPressure())
             return;
 
+        bool photo = LevelAtmosphereGate.UsesLevel5PhotoAtmosphere;
         bool entering = phase == Phase.Idle;
         EnsureMaterialsCached();
-        if (panelMats.Count == 0)
+        if (panelMats.Count == 0 && !photo)
             return;
 
-        if (entering && !restCaptured)
+        if (entering && !restCaptured && panelMats.Count > 0)
         {
             restBase = panelMats[0].GetColor(colorProp);
             restCaptured = true;
@@ -158,7 +159,7 @@ public class HousePanelClearPressure : MonoBehaviour
         KillTweens();
         lastSyncedMusicTier = -1;
 
-        if (resetPanelColor)
+        if (resetPanelColor && panelMats.Count > 0 && !photo)
         {
             vividColor = RandomHueSameBrightness(restCaptured ? restBase : panelMats[0].GetColor(colorProp));
             ApplyBaseColorOnly(vividColor);
@@ -169,9 +170,13 @@ public class HousePanelClearPressure : MonoBehaviour
         lastShownSec = -1;
         EnsureUi();
         DockBesideScore();
-        // 满进度 + 圈内预告 30
         ShowRingUi(fill: 1f, numberVisible: true, number: Mathf.CeilToInt(FadeSeconds));
         SetUrgentVisible(false);
+
+        fadeStartMusicLevel = 4;
+        AtmosphereProxy.SetMusicLevel(4);
+        PowerUI.Instance?.SyncAtmosphereLevel(4);
+        SceneLightManager1.Instance?.ApplyWallBrightness01(1f);
     }
 
     void StopInternal(bool restore)
@@ -195,6 +200,10 @@ public class HousePanelClearPressure : MonoBehaviour
         if (failing)
             return;
 
+        // Tab 选技能：整段倒计时停住，关掉后再从剩余时间继续
+        if (SkillUseOverlayUi.IsOpen)
+            return;
+
         if (frozenForGuide)
         {
             ShowRingUi(fill: 1f, numberVisible: true, number: Mathf.CeilToInt(FadeSeconds));
@@ -213,7 +222,8 @@ public class HousePanelClearPressure : MonoBehaviour
         if (panelMats.Count == 0)
         {
             EnsureMaterialsCached();
-            if (panelMats.Count == 0) return;
+            if (panelMats.Count == 0 && !LevelAtmosphereGate.UsesLevel5PhotoAtmosphere)
+                return;
         }
 
         float dt = Time.deltaTime;
@@ -253,6 +263,8 @@ public class HousePanelClearPressure : MonoBehaviour
             SetUrgentVisible(false);
 
         SyncAtmosphereWithFadeProgress();
+        if (LevelAtmosphereGate.UsesLevel5PhotoAtmosphere)
+            SceneLightManager1.Instance?.ApplyWallBrightness01(fadeLeft / FadeSeconds);
 
         if (phaseElapsed >= FadeSeconds)
             TriggerFail();
@@ -299,6 +311,10 @@ public class HousePanelClearPressure : MonoBehaviour
 
     void StartFadeTween()
     {
+        // 第四章 house：灯光按 4 档跳，不把墙连续刷成黑
+        if (LevelAtmosphereGate.UsesLevel5PhotoAtmosphere)
+            return;
+
         KillTweens();
         for (int i = 0; i < panelMats.Count; i++)
         {
@@ -323,7 +339,8 @@ public class HousePanelClearPressure : MonoBehaviour
         ApplyBaseColorOnly(Color.black);
         HideCountdownUi();
 
-        Debug.Log("[HousePanelClearPressure] 30s 渐黑结束 → 失败");
+        Debug.Log("[HousePanelClearPressure] 倒计时结束 → 失败");
+        SceneLightManager1.Instance?.ApplyWallBrightness01(0f);
         if (MainManager.ile != null)
             MainManager.ile.Defeat();
         else if (LevelManager.Instance != null)

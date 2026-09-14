@@ -183,7 +183,7 @@ public class RoguelikeMapView : MonoBehaviour
         var hit = go.GetComponent<Image>();
         hit.sprite = white;
         hit.color = new Color(1f, 1f, 1f, 0.001f);
-        hit.raycastTarget = true;
+        hit.raycastTarget = false;
 
         var glow = Img(go.transform, "Glow", GetCircle(), new Color(Boom.r, Boom.g, Boom.b, 0.28f));
         glow.rectTransform.sizeDelta = new Vector2(NodeSize * 1.55f, NodeSize * 1.55f);
@@ -214,8 +214,8 @@ public class RoguelikeMapView : MonoBehaviour
 
         var btn = go.GetComponent<Button>();
         btn.targetGraphic = hit;
-        int nid = n.id;
-        btn.onClick.AddListener(() => HandleClick(nid));
+        btn.interactable = false;
+        btn.transition = Selectable.Transition.None;
 
         nodeUis.Add(new NodeUi
         {
@@ -230,27 +230,18 @@ public class RoguelikeMapView : MonoBehaviour
         });
     }
 
-    void HandleClick(int id)
-    {
-        RoguelikeMap.SelectedId = id;
-        RefreshNodeVisuals();
-        OnMapChanged?.Invoke();
-        if (RoguelikeMap.IsReachable(id))
-            OnNodeChosen?.Invoke(id);
-    }
-
     public void RefreshNodeVisuals()
     {
-        int sel = RoguelikeMap.SelectedId;
+        int nextId = RoguelikeMap.FirstReachableId();
         int cur = RoguelikeMap.CurrentId;
         for (int i = 0; i < nodeUis.Count; i++)
         {
             var ui = nodeUis[i];
             var n = RoguelikeMap.Get(ui.id);
-            bool done = RoguelikeMap.IsCleared(ui.id) || n.kind == RoguelikeNodeKind.Start;
-            bool here = ui.id == cur;
+            bool done = RoguelikeMap.IsCleared(ui.id);
+            bool here = cur >= 0 && ui.id == cur;
             bool open = RoguelikeMap.IsReachable(ui.id);
-            bool selected = ui.id == sel;
+            bool selected = open && ui.id == nextId;
 
             Color fill;
             if (done || here) fill = new Color(0.05f, 0.22f, 0.12f, 0.98f);

@@ -700,6 +700,11 @@ public static class GameUtils
         }
         AddRangeUnique(set, PlayerController.AllBlocks);
         RecolorAllTrackedBlocks(set);
+        if (pc != null)
+        {
+            SyncBlocksToActivePlayColor(pc.clones, pc);
+            SyncBlocksToActivePlayColor(pc.PreviewBlocks, pc);
+        }
     }
 
     /// <summary>多排消除主题色：随机一档，尽量不与上次重复。</summary>
@@ -730,6 +735,7 @@ public static class GameUtils
         foreach (GameObject block in set)
         {
             if (block == null) continue;
+            if (IsLandingGhost(block)) continue;
             KillBlockColorTweens(block.transform);
             try { ShowBlockVisual(block.transform); } catch { /* ignore */ }
             ApplyChapter1StaticMaterial(block.transform);
@@ -755,6 +761,7 @@ public static class GameUtils
         foreach (GameObject block in blocks)
         {
             if (block == null) continue;
+            if (IsLandingGhost(block)) continue;
             // 含未激活子节点：消除瞬间外观可能刚切过
             KillBlockColorTweens(block.transform);
             try { ShowBlockVisual(block.transform); } catch { /* ignore */ }
@@ -764,6 +771,21 @@ public static class GameUtils
             SetBlockShadowCasting(block.transform, true);
         }
     }
+
+    static bool IsLandingGhost(GameObject go)
+    {
+        if (go == null) return false;
+        Transform t = go.transform;
+        while (t != null)
+        {
+            string n = t.name;
+            if (n == "yingzi" || n.StartsWith("yingzi_ghost_", System.StringComparison.Ordinal))
+                return true;
+            t = t.parent;
+        }
+        return false;
+    }
+
     /// <summary>开局盘面抽一次颜色；局内下落/消除变色仍走各自逻辑。</summary>
     public static BlockColorType PickUnifiedStartBoardColor()
     {
@@ -1090,13 +1112,17 @@ public static class GameUtils
             if (child == null) continue;
             if (child.name == FaceDigitChildName
                 || child.name == GoldLaneRound.FaceRootName
+                || child.name == GoldLaneRound.GlowRootName
                 || child.name == DoubleDropFace.RootName
                 || child.name == RangeBlastFace.RootName
                 || child.name == BlockMergeFace.RootName
                 || child.name == RangeMergeFace.RootName
                 || child.name == OmniClearFace.RootName
                 || child.name == GlobalCollapseFace.RootName
-                || child.name == HouseSupplyPad.FaceRootName)
+                || child.name == HouseSupplyPad.FaceRootName
+                || child.name == GoldRecycleFace.RootName
+                || child.name == GoldRecycleFace.GlowRootName
+                || child.name == GoldRecycleFace.SpinRootName)
                 continue;
             child.gameObject.SetActive(child.name == childNameToShow);
         }
@@ -1453,7 +1479,11 @@ public static class GameUtils
             Chapter2BlockStyle.ApplyForcedColor(blockRoot, color);
             Cube cubeCh2 = blockRoot.GetComponent<Cube>();
             if (cubeCh2 != null)
+            {
                 cubeCh2.setBlockColorType(color);
+                cubeCh2.prefabRestColor = color;
+                cubeCh2.hasPrefabRestColor = true;
+            }
             return;
         }
 
@@ -1491,7 +1521,11 @@ public static class GameUtils
 
         Cube cube = blockRoot.GetComponent<Cube>();
         if (cube != null)
+        {
             cube.setBlockColorType(color);
+            cube.prefabRestColor = color;
+            cube.hasPrefabRestColor = true;
+        }
     }
 
     /// <summary>爆炸粒子优先读通关改色后的 Cube.originalColor。</summary>
@@ -1624,35 +1658,11 @@ public static class GameUtils
         var pc = PlayerController.Instance;
         if (pc != null)
         {
-            if (pc.blocks != null)
-            {
-                for (int i = 0; i < pc.blocks.Count; i++)
-                {
-                    if (pc.blocks[i] != null)
-                        set.Add(pc.blocks[i]);
-                }
-            }
-            if (pc.clones != null)
-            {
-                for (int i = 0; i < pc.clones.Count; i++)
-                {
-                    if (pc.clones[i] != null)
-                        set.Add(pc.clones[i]);
-                }
-            }
+            AddRangeUnique(set, pc.blocks);
+            AddRangeUnique(set, pc.clones);
+            AddRangeUnique(set, pc.PreviewBlocks);
         }
-
-        // 再兜底扫场上带 Cube 的物体
-        if (set.Count == 0)
-        {
-            var cubes = UnityEngine.Object.FindObjectsOfType<Cube>();
-            for (int i = 0; i < cubes.Length; i++)
-            {
-                if (cubes[i] != null)
-                    set.Add(cubes[i].gameObject);
-            }
-        }
-
+        AddRangeUnique(set, PlayerController.AllBlocks);
         return new List<GameObject>(set);
     }
 
@@ -1960,6 +1970,7 @@ public static class GameUtils
         DOTween.Kill(blockRoot, "ClearRowFlash");
         DOTween.Kill(blockRoot, "ClearStyleFlash");
         DOTween.Kill(blockRoot, "ClearPreviewBlink");
+        DOTween.Kill(blockRoot, "SmartFillPulse");
     }
 
     /// <summary>消除行立刻刷成随机主题色（粒子/碎块取色用）。第一关跳过。</summary>
@@ -2173,10 +2184,7 @@ public static class GameUtils
         peak.a = 1f;
         Color peakEmis = rest * StampFlashEmissionScale;
 
-        Transform visual = GetBlockVisualRoot(blockRoot);
-        Renderer[] rs = visual != null
-            ? visual.GetComponentsInChildren<Renderer>(true)
-            : blockRoot.GetComponentsInChildren<Renderer>(true);
+        Renderer[] rs = GetClearStyleRenderers(blockRoot);
         if (rs == null || rs.Length == 0)
             return;
 
@@ -2204,16 +2212,9 @@ public static class GameUtils
             if (b == null) continue;
             CaptureBlockRestColor(b.transform);
             Color rest = GetBlockRestColor(b.transform);
-            rest.a = 1f;
-            Color restEmis = rest * (ForceGrayBlocks ? ThemeEmissionScale : BlockRimEmissionScale);
-            Color peak = Color.Lerp(rest, Color.white, 0.96f);
-            peak.a = 1f;
-            Color peakEmis = Color.Lerp(rest, Color.white, 0.55f) * 8.5f;
+            ClearHighlightColors(rest, out Color restEmis, out Color peak, out Color peakEmis);
 
-            Transform visual = GetBlockVisualRoot(b.transform);
-            Renderer[] rs = visual != null
-                ? visual.GetComponentsInChildren<Renderer>(true)
-                : b.GetComponentsInChildren<Renderer>(true);
+            Renderer[] rs = GetClearStyleRenderers(b.transform);
             if (rs == null || rs.Length == 0)
                 continue;
 
@@ -2238,6 +2239,103 @@ public static class GameUtils
     public static void StopClearPreviewBlink()
     {
         DOTween.Kill(ClearPreviewBlinkId);
+    }
+
+    static int s_skipClearBlinkRestore;
+
+    /// <summary>消除预览同款高亮：本色拉向白、自发光约 8.5 倍。</summary>
+    public static void ClearHighlightColors(Color rest, out Color restEmis, out Color peak, out Color peakEmis)
+    {
+        rest.a = 1f;
+        restEmis = rest * (ForceGrayBlocks ? ThemeEmissionScale : BlockRimEmissionScale);
+        peak = Color.Lerp(rest, Color.white, 0.96f);
+        peak.a = 1f;
+        peakEmis = Color.Lerp(rest, Color.white, 0.55f) * 8.5f;
+    }
+
+    public static void StartClearHighlightBlink(IList<GameObject> blocks, string tweenId)
+    {
+        KillClearHighlightBlink(tweenId, restore: false);
+        if (blocks == null || string.IsNullOrEmpty(tweenId))
+            return;
+        for (int i = 0; i < blocks.Count; i++)
+        {
+            GameObject b = blocks[i];
+            if (b == null) continue;
+            CaptureBlockRestColor(b.transform);
+            Color rest = GetBlockRestColor(b.transform);
+            ClearHighlightColors(rest, out Color restEmis, out Color peak, out Color peakEmis);
+            Renderer[] rs = GetClearStyleRenderers(b.transform);
+            if (rs == null || rs.Length == 0)
+                continue;
+
+            Sequence seq = DOTween.Sequence()
+                .SetUpdate(true)
+                .SetId(tweenId)
+                .SetTarget(b.transform)
+                .SetLoops(-1, LoopType.Yoyo);
+            seq.Append(DOVirtual.Float(0f, 1f, 0.36f, t =>
+            {
+                if (b == null) return;
+                WriteClearStyleColors(rs, Color.Lerp(rest, peak, t), Color.Lerp(restEmis, peakEmis, t));
+            }).SetEase(Ease.InOutSine));
+            seq.OnKill(() =>
+            {
+                if (s_skipClearBlinkRestore > 0 || b == null) return;
+                RestoreAfterClearStyleFlash(b.transform, rest);
+            });
+        }
+    }
+
+    public static void KillClearHighlightBlink(string tweenId, bool restore)
+    {
+        if (string.IsNullOrEmpty(tweenId)) return;
+        if (!restore) s_skipClearBlinkRestore++;
+        try
+        {
+            DOTween.Kill(tweenId);
+        }
+        finally
+        {
+            if (!restore) s_skipClearBlinkRestore--;
+        }
+    }
+
+    public static void HoldClearHighlight(IList<GameObject> blocks)
+    {
+        if (blocks == null) return;
+        for (int i = 0; i < blocks.Count; i++)
+        {
+            GameObject b = blocks[i];
+            if (b == null) continue;
+            CaptureBlockRestColor(b.transform);
+            KillBlockColorTweens(b.transform);
+            Color rest = GetBlockRestColor(b.transform);
+            ClearHighlightColors(rest, out _, out Color peak, out Color peakEmis);
+            Renderer[] rs = GetClearStyleRenderers(b.transform);
+            WriteClearStyleColors(rs, peak, peakEmis);
+        }
+    }
+
+    public static void RestoreClearHighlight(IList<GameObject> blocks)
+    {
+        if (blocks == null) return;
+        for (int i = 0; i < blocks.Count; i++)
+        {
+            GameObject b = blocks[i];
+            if (b == null) continue;
+            RestoreAfterClearStyleFlash(b.transform, GetBlockRestColor(b.transform));
+        }
+    }
+
+    static Renderer[] GetClearStyleRenderers(Transform blockRoot)
+    {
+        if (blockRoot == null)
+            return System.Array.Empty<Renderer>();
+        Transform visual = GetBlockVisualRoot(blockRoot);
+        return visual != null
+            ? visual.GetComponentsInChildren<Renderer>(true)
+            : blockRoot.GetComponentsInChildren<Renderer>(true);
     }
 
     static readonly MaterialPropertyBlock s_clearStyleMpb = new MaterialPropertyBlock();
@@ -2275,6 +2373,9 @@ public static class GameUtils
     static void RestoreAfterClearStyleFlash(Transform blockRoot, Color rest)
     {
         if (blockRoot == null) return;
+        if (ForceGrayBlocks)
+            rest = ForcedPlayColor;
+        rest.a = 1f;
         ForceSetBlockVisualColorRaw(blockRoot, rest, ForceGrayBlocks ? ThemeEmissionScale : BlockRimEmissionScale, skipPrefabKeep: true);
         RevealFaceDecals(blockRoot);
     }
@@ -2385,7 +2486,12 @@ public static class GameUtils
         bool digit = cube != null && cube.faceDigit != -1;
 
         SetDirectChildActive(blockRoot, GoldLaneRound.FaceRootName, gold);
+        SetDirectChildActive(blockRoot, GoldLaneRound.GlowRootName, gold);
         SetDirectChildActive(blockRoot, HouseSupplyPad.FaceRootName, house);
+        bool recycle = cube != null && cube.goldRecycleStamped;
+        SetDirectChildActive(blockRoot, GoldRecycleFace.RootName, recycle);
+        SetDirectChildActive(blockRoot, GoldRecycleFace.GlowRootName, recycle);
+        SetDirectChildActive(blockRoot, GoldRecycleFace.SpinRootName, recycle);
         SetDirectChildActive(blockRoot, DoubleDropFace.RootName, cube != null && cube.doubleDropStamped);
         SetDirectChildActive(blockRoot, RangeBlastFace.RootName, cube != null && cube.rangeBlastStamped);
         SetDirectChildActive(blockRoot, BlockMergeFace.RootName, cube != null && cube.blockMergeStamped);
@@ -2434,8 +2540,10 @@ public static class GameUtils
             if (n == DoubleDropFace.RootName || n == RangeBlastFace.RootName
                 || n == BlockMergeFace.RootName || n == RangeMergeFace.RootName                 || n == OmniClearFace.RootName
                 || n == GlobalCollapseFace.RootName
-                || n == GoldLaneRound.FaceRootName || n == BlockFaceDigit.RootName
-                || n == HouseSupplyPad.FaceRootName)
+                || n == GoldLaneRound.FaceRootName || n == GoldLaneRound.GlowRootName || n == BlockFaceDigit.RootName
+                || n == HouseSupplyPad.FaceRootName
+                || n == GoldRecycleFace.RootName || n == GoldRecycleFace.GlowRootName
+                || n == GoldRecycleFace.SpinRootName)
                 return true;
             t = t.parent;
         }
@@ -2500,7 +2608,11 @@ public static class GameUtils
     static Mesh GetFaceDecalQuad()
     {
         if (s_faceDecalQuad != null)
+        {
+            if (s_faceDecalQuad.colors == null || s_faceDecalQuad.colors.Length != 4)
+                s_faceDecalQuad.colors = new[] { Color.white, Color.white, Color.white, Color.white };
             return s_faceDecalQuad;
+        }
         var mesh = new Mesh { name = "SkillFaceQuad" };
         mesh.vertices = new[]
         {
@@ -2517,6 +2629,7 @@ public static class GameUtils
             new Vector2(1f, 1f),
         };
         mesh.triangles = new[] { 0, 2, 1, 2, 3, 1 };
+        mesh.colors = new[] { Color.white, Color.white, Color.white, Color.white };
         mesh.RecalculateNormals();
         mesh.RecalculateBounds();
         s_faceDecalQuad = mesh;
@@ -2672,6 +2785,7 @@ public static class GameUtils
             OmniClearFace.ClearFromBlock(block);
             GlobalCollapseFace.ClearFromBlock(block);
             HouseSupplyPad.ClearFromBlock(block);
+            GoldRecycleFace.ClearFromBlock(block);
             return;
         }
 
@@ -2685,6 +2799,7 @@ public static class GameUtils
         OmniClearFace.ClearFromBlock(block);
         GlobalCollapseFace.ClearFromBlock(block);
         HouseSupplyPad.ClearFromBlock(block);
+        GoldRecycleFace.ClearFromBlock(block);
 
         // 主题色锁定时直接用 ForcedPlayColor；否则再尝试对齐场上
         Color playColor = ForceGrayBlocks
@@ -3666,6 +3781,81 @@ public static class GameUtils
         Add(4, 2, 4);
         Add(5, 2, 4);
         Add(4, 3, 4);
+
+        return result;
+    }
+
+    /// <summary>
+    /// 第 7 关开局：30 块，最高 3 层（y=0/1/2），全部有支撑。
+    /// </summary>
+    public static List<BlockSpawnData> GenerateLevel7StartBlocks()
+    {
+        return GenerateLevel7StartBlocks(PickUnifiedStartBoardColor());
+    }
+
+    public static List<BlockSpawnData> GenerateLevel7StartBlocks(BlockColorType color)
+    {
+        var result = new List<BlockSpawnData>();
+        var used = new HashSet<Vector3Int>();
+        var ground = new List<Vector2Int>(18);
+        var mid = new List<Vector2Int>(8);
+
+        void Add(int x, int y, int z)
+        {
+            var p = new Vector3Int(x, y, z);
+            if (!used.Add(p))
+                return;
+            result.Add(new BlockSpawnData { pos = p, color = color });
+        }
+
+        var xz = new List<Vector2Int>(100);
+        for (int x = -4; x <= 5; x++)
+        {
+            for (int z = -4; z <= 5; z++)
+                xz.Add(new Vector2Int(x, z));
+        }
+        for (int i = xz.Count - 1; i > 0; i--)
+        {
+            int j = Random.Range(0, i + 1);
+            Vector2Int t = xz[i];
+            xz[i] = xz[j];
+            xz[j] = t;
+        }
+
+        int gi = 0;
+        while (ground.Count < 18 && gi < xz.Count)
+        {
+            Vector2Int c = xz[gi++];
+            Add(c.x, 0, c.y);
+            ground.Add(c);
+        }
+
+        for (int i = ground.Count - 1; i > 0; i--)
+        {
+            int j = Random.Range(0, i + 1);
+            Vector2Int t = ground[i];
+            ground[i] = ground[j];
+            ground[j] = t;
+        }
+        for (int i = 0; i < 8 && i < ground.Count; i++)
+        {
+            Vector2Int c = ground[i];
+            Add(c.x, 1, c.y);
+            mid.Add(c);
+        }
+
+        for (int i = mid.Count - 1; i > 0; i--)
+        {
+            int j = Random.Range(0, i + 1);
+            Vector2Int t = mid[i];
+            mid[i] = mid[j];
+            mid[j] = t;
+        }
+        for (int i = 0; i < 4 && i < mid.Count; i++)
+        {
+            Vector2Int c = mid[i];
+            Add(c.x, 2, c.y);
+        }
 
         return result;
     }

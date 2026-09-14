@@ -21,6 +21,7 @@ public class Level1ChallengeOffer : MonoBehaviour
     Text buttonLabel;
     bool busy;
     bool visible;
+    bool overlayAudioHeld;
     float ignoreInputUntil;
     Coroutine safetyStart;
 
@@ -38,6 +39,7 @@ public class Level1ChallengeOffer : MonoBehaviour
         }
         instance.busy = false;
         instance.BuildAndShow();
+        instance.HoldOverlayAudio();
     }
 
     void OnEnable()
@@ -228,6 +230,20 @@ public class Level1ChallengeOffer : MonoBehaviour
         return LocalizationManager.GetCurrentOsFont(36);
     }
 
+    void HoldOverlayAudio()
+    {
+        if (overlayAudioHeld) return;
+        overlayAudioHeld = true;
+        HintOverlayAudio.Pause();
+    }
+
+    void ReleaseOverlayAudio()
+    {
+        if (!overlayAudioHeld) return;
+        overlayAudioHeld = false;
+        HintOverlayAudio.Resume();
+    }
+
     void OnStartChallenge()
     {
         if (busy) return;
@@ -236,6 +252,8 @@ public class Level1ChallengeOffer : MonoBehaviour
 
         if (root != null)
             root.SetActive(false);
+
+        ReleaseOverlayAudio();
 
         if (UIManager.Instance != null)
             UIManager.Instance.ShowOnly("no");

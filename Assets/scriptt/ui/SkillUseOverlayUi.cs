@@ -4,6 +4,7 @@ using System.Collections;
 using UnityEngine;
 using UnityEngine.UI;
 using UnityEngine.InputSystem;
+using System.Collections.Generic;
 
 /// <summary>
 /// 游戏中 Tab：暂停（含音乐音效），半透明蒙层，居中横排本关剩余技能。
@@ -219,17 +220,19 @@ public class SkillUseOverlayUi : MonoBehaviour
         int skill = SkillLoadout.Remaining[selected];
         PlayConfirmSfx();
         SkillLoadout.TryConsumeRemainingAt(selected);
-        Close();
+        Close(keepSmartFillPreview: skill == SmartFillFace.SkillIndex);
         if (PlayerController.Instance != null)
             PlayerController.Instance.ApplySkillFromLoadout(skill);
     }
 
-    void Close()
+    void Close(bool keepSmartFillPreview = false)
     {
         if (!open) return;
         open = false;
         if (overlayRoot != null)
             overlayRoot.SetActive(false);
+        if (!keepSmartFillPreview)
+            SmartFillFace.SetSelectPreview(false, null);
         ApplyResume();
         RefreshHud();
     }
@@ -293,6 +296,19 @@ public class SkillUseOverlayUi : MonoBehaviour
             cards[i].index.color = sel ? Hot : Boom;
             cards[i].name.color = sel ? Hot : Ink;
         }
+        RefreshSmartFillPreview();
+    }
+
+    void RefreshSmartFillPreview()
+    {
+        bool pulse = false;
+        if (open && SkillLoadout.RemainingCount > 0)
+        {
+            int i = Mathf.Clamp(selected, 0, SkillLoadout.RemainingCount - 1);
+            pulse = SkillLoadout.Remaining[i] == SmartFillFace.SkillIndex;
+        }
+        IList<GameObject> cubes = PlayerController.Instance != null ? PlayerController.Instance.clones : null;
+        SmartFillFace.SetSelectPreview(pulse, cubes);
     }
 
     void RefreshHints()
