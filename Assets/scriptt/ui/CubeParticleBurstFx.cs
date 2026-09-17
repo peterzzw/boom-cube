@@ -102,16 +102,18 @@ public class CubeParticleBurstFx : MonoBehaviour
         return new List<GameObject>(set);
     }
 
+    static int LeftoverScoreOf(GameObject block)
+    {
+        if (block == null) return 0;
+        return TetrisChecker.HeightBaseFromY(Mathf.RoundToInt(block.transform.position.y)) * 10;
+    }
+
     static int SumLeftoverScore(IList<GameObject> blocks)
     {
         int extra = 0;
         if (blocks == null) return 0;
         for (int i = 0; i < blocks.Count; i++)
-        {
-            GameObject b = blocks[i];
-            if (b == null) continue;
-            extra += TetrisChecker.HeightBaseFromY(Mathf.RoundToInt(b.transform.position.y)) * 10;
-        }
+            extra += LeftoverScoreOf(blocks[i]);
         return extra;
     }
 
@@ -614,6 +616,9 @@ public class CubeParticleBurstFx : MonoBehaviour
             return null;
         }
 
+        LevelScorePanel.EnsureVisible();
+        LevelScorePanel.BringHudToFront();
+
         // 爆炸时仍保持较暗背景（不要把毛玻璃卸太透）
         try { VictoryScreenFx.SetFrostAmount(0.7f); } catch { /* ignore */ }
 
@@ -657,10 +662,13 @@ public class CubeParticleBurstFx : MonoBehaviour
 
                 var goldPts = new List<Vector3>(8);
                 var goldCounts = new List<int>(8);
+                int layerScore = 0;
                 for (int i = 0; i < layerBlocks.Count; i++)
                 {
                     GameObject b = layerBlocks[i];
                     if (b == null) continue;
+
+                    layerScore += LeftoverScoreOf(b);
 
                     Color c = Color.white;
                     try { c = GameUtils.GetBlockBurstColor(b.transform); }
@@ -685,6 +693,9 @@ public class CubeParticleBurstFx : MonoBehaviour
 
                 if (goldPts.Count > 0)
                     GoldCoinBurstFx.PlayFromWorldPoints(goldPts, goldCounts, true);
+
+                if (layerScore > 0 && Score2Manager.Instance != null)
+                    Score2Manager.Instance.AddScore(layerScore, allowDuringVictory: true, animate: true);
             });
 
             if (li < layerKeys.Count - 1)

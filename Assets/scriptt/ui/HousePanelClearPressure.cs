@@ -116,6 +116,17 @@ public class HousePanelClearPressure : MonoBehaviour
     public static void SetFrozenForGuide(bool frozen)
     {
         if (Instance == null) Bootstrap();
+        // 第一/三章没有压力圈；蒙层期间绝不能把第二章的「30」硬拉出来。
+        if (!UsesPressureUi())
+        {
+            Instance.frozenForGuide = false;
+            if (Instance.phase != Phase.Idle)
+                Instance.StopInternal(restore: true);
+            else
+                Instance.HideCountdownUi();
+            return;
+        }
+
         Instance.frozenForGuide = frozen;
         if (!frozen) return;
         Instance.failing = false;
@@ -206,6 +217,11 @@ public class HousePanelClearPressure : MonoBehaviour
 
         if (frozenForGuide)
         {
+            if (!UsesPressureUi())
+            {
+                HideCountdownUi();
+                return;
+            }
             ShowRingUi(fill: 1f, numberVisible: true, number: Mathf.CeilToInt(FadeSeconds));
             return;
         }
@@ -347,10 +363,15 @@ public class HousePanelClearPressure : MonoBehaviour
             LevelManager.Instance.Defeat();
     }
 
+    static bool UsesPressureUi()
+    {
+        return !ChapterUtil.IsChapter1 && !ChapterUtil.IsChapter3 && !EndlessMode.Active;
+    }
+
     static bool CanArmPressure()
     {
         // 第一/三章 / 无限模式：没有第二章压力倒计时 UI
-        if (ChapterUtil.IsChapter1 || ChapterUtil.IsChapter3 || EndlessMode.Active)
+        if (!UsesPressureUi())
             return false;
         if (Level1.IsTutorialFlowActive || Level1.IsClearTutorialRunning)
             return false;
@@ -363,7 +384,7 @@ public class HousePanelClearPressure : MonoBehaviour
 
     static bool CanKeepPressure()
     {
-        if (ChapterUtil.IsChapter1 || ChapterUtil.IsChapter3 || EndlessMode.Active)
+        if (!UsesPressureUi())
             return false;
         if (Level1.IsTutorialFlowActive || Level1.IsClearTutorialRunning)
             return false;
@@ -702,7 +723,11 @@ public class HousePanelClearPressure : MonoBehaviour
     {
         SetUrgentVisible(false);
         if (ringRoot != null)
+        {
             ringRoot.gameObject.SetActive(false);
+            if (canvas != null)
+                ringRoot.SetParent(canvas.transform, false);
+        }
         if (canvas != null)
             canvas.gameObject.SetActive(false);
         if (urgentNumber != null)

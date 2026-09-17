@@ -101,6 +101,7 @@ public class SkillPickPageUi : MonoBehaviour
     NavZone navZone = NavZone.Grid;
     Tween toastTween;
     bool supplyMode;
+    RectTransform supplyMark;
     Button confirmBtn;
     Button backBtn;
     Button payEnterBtn;
@@ -1007,6 +1008,10 @@ public class SkillPickPageUi : MonoBehaviour
         titleRt.pivot = new Vector2(0.5f, 0.5f);
         titleRt.sizeDelta = new Vector2(0f, TitleH);
         titleRt.anchoredPosition = new Vector2(0f, boardY + boardH * 0.5f + TitleToBoard + TitleH * 0.5f);
+
+        supplyMark = HouseSupplyUi.AttachHouseMark(root.transform, "SupplyMark", 56f);
+        Place(supplyMark, 0.5f, 0.5f, 0.5f, 0.5f, 0f, titleRt.anchoredPosition.y + 48f, 56f, 56f);
+        supplyMark.gameObject.SetActive(supplyMode);
 
         var left = MakePanel(board.transform, "LeftPanel", 0f, 1f, 0f, 1f, 0f, 0f, LeftW, BoardH);
         leftLabel = UiText(left, "H", 18, Boom, TextAnchor.MiddleLeft);

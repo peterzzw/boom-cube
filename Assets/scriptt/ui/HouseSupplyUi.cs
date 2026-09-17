@@ -42,6 +42,7 @@ public class HouseSupplyUi : MonoBehaviour
     static readonly Color DeniedInk = new Color(1f, 0.78f, 0.78f, 1f);
     static readonly Color DeniedBorder = new Color(1f, 0.62f, 0.64f, 1f);
     static readonly Color DeniedGlow = new Color(1f, 0.28f, 0.32f, 0.48f);
+    static readonly Color RingGreen = new Color(0.18f, 1f, 0.32f, 1f);
 
     GameObject root;
     GameObject offerGo;
@@ -77,6 +78,7 @@ public class HouseSupplyUi : MonoBehaviour
     static Sprite whiteSprite;
     static Sprite round22;
     static Sprite round12;
+    static Sprite glowRing;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Boot()
@@ -213,15 +215,6 @@ public class HouseSupplyUi : MonoBehaviour
         {
             ShowOffer();
             return;
-        }
-
-        Sprite house = HouseSupplyPad.GetHouseSprite();
-        Image img = flyIconRt.GetComponent<Image>();
-        if (house != null && img != null)
-        {
-            img.sprite = house;
-            img.preserveAspect = true;
-            img.color = Color.white;
         }
 
         flyIconRt.DOKill();
@@ -481,10 +474,29 @@ public class HouseSupplyUi : MonoBehaviour
                 BuildSuccessToast(parent);
             else if (successGo.transform.parent != parent)
                 successGo.transform.SetParent(parent, false);
+            if (flyIconRt != null && flyIconRt.Find("Mark") == null)
+            {
+                Destroy(flyIconRt.gameObject);
+                flyIconRt = null;
+            }
             if (flyIconRt == null)
                 BuildFlyIcon(parent);
             else if (flyIconRt.parent != parent)
                 flyIconRt.SetParent(parent, false);
+            if (offerGo != null)
+            {
+                Transform badge = offerGo.transform.Find("Badge");
+                if (badge != null && badge.Find("Halo") == null)
+                {
+                    Destroy(badge.gameObject);
+                    badge = null;
+                }
+                if (badge == null)
+                {
+                    var mark = AttachHouseMark(offerGo.transform, "Badge", 72f);
+                    Place(mark, 0.5f, 1f, 0.5f, 1f, 0f, -20f, 72f, 72f);
+                }
+            }
             return true;
         }
 
@@ -533,23 +545,14 @@ public class HouseSupplyUi : MonoBehaviour
     void BuildFlyIcon(Transform parent)
     {
         if (flyIconRt != null) return;
-        var go = new GameObject("HouseSupplyFlyIcon", typeof(RectTransform), typeof(Canvas), typeof(Image));
+        var go = new GameObject("HouseSupplyFlyIcon", typeof(RectTransform), typeof(Canvas));
         go.transform.SetParent(parent, false);
         flyIconRt = go.GetComponent<RectTransform>();
         Place(flyIconRt, 0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, IconRestSize, IconRestSize);
         var overlay = go.GetComponent<Canvas>();
         overlay.overrideSorting = true;
         overlay.sortingOrder = 5910;
-        var img = go.GetComponent<Image>();
-        img.raycastTarget = false;
-        img.preserveAspect = true;
-        img.color = Color.white;
-        Sprite house = HouseSupplyPad.GetHouseSprite();
-        if (house != null)
-        {
-            img.sprite = house;
-            img.type = Image.Type.Simple;
-        }
+        AttachHouseMark(go.transform, "Mark", IconRestSize);
         go.SetActive(false);
     }
 
@@ -746,22 +749,8 @@ public class HouseSupplyUi : MonoBehaviour
         Place(accent.rectTransform, 0.5f, 1f, 0.5f, 1f, 0f, -10f, 168f, 3f);
         PaintSliced(accent, Round12(), Accent);
 
-        var badge = Img(go.transform, "Badge", BadgeFill, false);
-        Place(badge.rectTransform, 0.5f, 1f, 0.5f, 1f, 0f, -28f, 72f, 72f);
-        PaintSliced(badge, Round22(), BadgeFill);
-        var badgeLine = badge.gameObject.AddComponent<Outline>();
-        badgeLine.effectColor = new Color(Accent.r, Accent.g, Accent.b, 0.7f);
-        badgeLine.effectDistance = new Vector2(1.2f, -1.2f);
-        var icon = Img(badge.transform, "House", Color.white, false);
-        Place(icon.rectTransform, 0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, 56f, 56f);
-        Sprite house = HouseSupplyPad.GetHouseSprite();
-        if (house != null)
-        {
-            icon.sprite = house;
-            icon.type = Image.Type.Simple;
-            icon.preserveAspect = true;
-            icon.color = Color.white;
-        }
+        var badge = AttachHouseMark(go.transform, "Badge", 72f);
+        Place(badge, 0.5f, 1f, 0.5f, 1f, 0f, -20f, 72f, 72f);
 
         offerEyebrow = Label(go.transform, "Eyebrow", 13, Accent, FontStyle.Bold, TextAnchor.MiddleCenter);
         Place(offerEyebrow.rectTransform, 0.5f, 1f, 0.5f, 1f, 0f, -108f, 440f, 22f);
@@ -962,6 +951,89 @@ public class HouseSupplyUi : MonoBehaviour
         rt.offsetMax = new Vector2(extra, extra);
     }
 
+    /// <summary>房子图标缩小一半，外圈绿色辉光呼吸。用于补给弹窗 / 飞入 / 购买页。</summary>
+    public static RectTransform AttachHouseMark(Transform parent, string name, float ringSize)
+    {
+        var go = new GameObject(name, typeof(RectTransform));
+        go.transform.SetParent(parent, false);
+        var rt = go.GetComponent<RectTransform>();
+        rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0.5f, 0.5f);
+        rt.sizeDelta = new Vector2(ringSize, ringSize);
+
+        float houseSize = ringSize * 0.5f;
+        Image halo = Img(go.transform, "Halo", new Color(RingGreen.r, RingGreen.g, RingGreen.b, 0.32f), false);
+        halo.sprite = GlowRing();
+        halo.type = Image.Type.Simple;
+        halo.preserveAspect = true;
+        Place(halo.rectTransform, 0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, ringSize * 1.22f, ringSize * 1.22f);
+
+        Image ring = Img(go.transform, "Ring", RingGreen, false);
+        ring.sprite = GlowRing();
+        ring.type = Image.Type.Simple;
+        ring.preserveAspect = true;
+        Place(ring.rectTransform, 0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, ringSize, ringSize);
+
+        Image icon = Img(go.transform, "House", Color.white, false);
+        Place(icon.rectTransform, 0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, houseSize, houseSize);
+        Sprite house = HouseSupplyPad.GetHouseSprite();
+        if (house != null)
+        {
+            icon.sprite = house;
+            icon.type = Image.Type.Simple;
+            icon.preserveAspect = true;
+            icon.color = Color.white;
+        }
+
+        HouseSupplyIconPulse pulse = go.GetComponent<HouseSupplyIconPulse>();
+        if (pulse == null) pulse = go.AddComponent<HouseSupplyIconPulse>();
+        pulse.Bind(halo, ring);
+        return rt;
+    }
+
+    static Sprite GlowRing()
+    {
+        if (glowRing != null) return glowRing;
+        const int n = 128;
+        var tex = new Texture2D(n, n, TextureFormat.RGBA32, false)
+        {
+            wrapMode = TextureWrapMode.Clamp,
+            filterMode = FilterMode.Bilinear
+        };
+        var px = new Color32[n * n];
+        for (int y = 0; y < n; y++)
+        {
+            float v = (y + 0.5f) / n;
+            for (int x = 0; x < n; x++)
+            {
+                float u = (x + 0.5f) / n;
+                float dx = u - 0.5f;
+                float dy = v - 0.5f;
+                float r = Mathf.Sqrt(dx * dx + dy * dy);
+                const float mid = 0.40f;
+                float dist = Mathf.Abs(r - mid);
+                if (r > 0.50f || r < 0.22f)
+                {
+                    px[y * n + x] = new Color32(0, 0, 0, 0);
+                    continue;
+                }
+                float t = Mathf.Clamp01(dist / 0.030f);
+                t = t * t * (3f - 2f * t);
+                float stroke = 1f - t;
+                float ht = Mathf.Clamp01(dist / 0.11f);
+                ht = ht * ht * (3f - 2f * ht);
+                float halo = 1f - ht;
+                float a = Mathf.Max(stroke, halo * 0.52f);
+                byte b = (byte)Mathf.Clamp(Mathf.RoundToInt(a * 255f), 0, 255);
+                px[y * n + x] = a < 0.02f ? new Color32(0, 0, 0, 0) : new Color32(255, 255, 255, b);
+            }
+        }
+        tex.SetPixels32(px);
+        tex.Apply(false, false);
+        glowRing = Sprite.Create(tex, new Rect(0f, 0f, n, n), new Vector2(0.5f, 0.5f), 100f);
+        glowRing.name = "HouseSupplyGlowRing";
+        return glowRing;
+    }
+
     static string Loc(string key, string fallback)
     {
         try
@@ -974,5 +1046,42 @@ public class HouseSupplyUi : MonoBehaviour
         {
             return fallback;
         }
+    }
+}
+
+public sealed class HouseSupplyIconPulse : MonoBehaviour
+{
+    static readonly Color Green = new Color(0.18f, 1f, 0.32f, 1f);
+    Image halo;
+    Image ring;
+    Vector3 haloBase = Vector3.one;
+    Vector3 ringBase = Vector3.one;
+
+    public void Bind(Image haloImg, Image ringImg)
+    {
+        halo = haloImg;
+        ring = ringImg;
+        haloBase = halo != null ? halo.rectTransform.localScale : Vector3.one;
+        ringBase = ring != null ? ring.rectTransform.localScale : Vector3.one;
+    }
+
+    void LateUpdate()
+    {
+        if (ring == null) return;
+        float breath = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 2.4f);
+        float flash = breath * breath;
+        Color c = Green;
+        float lum = Mathf.Lerp(0.55f, 1f, flash);
+        c.r *= lum;
+        c.g *= lum;
+        c.b *= lum;
+        c.a = 1f;
+        ring.color = c;
+        ring.rectTransform.localScale = ringBase * (0.96f + 0.08f * breath);
+        if (halo == null) return;
+        Color h = Green;
+        h.a = Mathf.Lerp(0.18f, 0.55f, flash);
+        halo.color = h;
+        halo.rectTransform.localScale = haloBase * (0.96f + 0.10f * breath);
     }
 }

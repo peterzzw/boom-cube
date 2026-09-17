@@ -134,6 +134,8 @@ public static class Chapter3TimedClearMode
     /// <summary>等本次消除加分后再通关。</summary>
     public static void FlushPendingVictory()
     {
+        if (HintOverlayAudio.IsHolding)
+            return;
         if (!pendingVictory)
             return;
         pendingVictory = false;

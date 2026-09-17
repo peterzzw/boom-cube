@@ -128,6 +128,32 @@ public class ScoreNumberBurstFx : MonoBehaviour
 
     public static bool IsBusy => !IsIdle();
 
+    static bool worldPaused;
+
+    public static void PauseWorld()
+    {
+        worldPaused = true;
+        if (instance == null)
+            return;
+        foreach (FlyItem item in instance.inFlight)
+        {
+            if (item != null && item.root != null)
+                DOTween.Pause(item.root);
+        }
+    }
+
+    public static void ResumeWorld()
+    {
+        worldPaused = false;
+        if (instance == null)
+            return;
+        foreach (FlyItem item in instance.inFlight)
+        {
+            if (item != null && item.root != null)
+                DOTween.Play(item.root);
+        }
+    }
+
     /// <summary>当前飞分全部落到得分栏后再回调；没有在飞则立刻执行。</summary>
     public static void WaitUntilIdle(System.Action done)
     {
@@ -251,6 +277,8 @@ public class ScoreNumberBurstFx : MonoBehaviour
             seq.Join(item.halo.DOFade(0f, BankFade));
         seq.OnComplete(() => FinishFly(item, credit: true));
         seq.OnKill(() => FinishFly(item, credit: true));
+        if (worldPaused)
+            seq.Pause();
         return true;
     }
 

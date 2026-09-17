@@ -654,6 +654,8 @@ public class UIManager : MonoBehaviour
     /// <summary>主页内嵌无限模式大厅（背景不变，只换按钮）。</summary>
     public void OpenEndlessLobby()
     {
+        if (!DemoGate.IsEndlessUnlocked())
+            return;
         var main = GetPanel("main");
         if (main == null || !main.activeInHierarchy)
             ShowOnly("main");
@@ -671,6 +673,8 @@ public class UIManager : MonoBehaviour
     /// <summary>进入无限模式：第三章整体气氛（无限不限时）+ 第 21 关玩法。</summary>
     public void StartEndlessMode()
     {
+        if (!DemoGate.IsEndlessUnlocked() && !EndlessMode.Active)
+            return;
         HtmlStyleHomeMenu.Instance?.ShowMainMenuButtons();
         EndlessMode.Begin();
         StatusContant.levelIndex = EndlessMode.ProxyLevelId;

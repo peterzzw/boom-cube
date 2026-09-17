@@ -83,6 +83,8 @@ public static class LevelClearPass
     /// <summary>等本次消除 n×m 加完分后再通关，避免最后一行分数被 FLAG 挡掉。</summary>
     public static void FlushPendingVictory()
     {
+        if (HintOverlayAudio.IsHolding)
+            return;
         if (!pendingVictory)
             return;
         pendingVictory = false;

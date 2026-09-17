@@ -13,7 +13,6 @@ public class Level2ClearHintUi : MonoBehaviour
     static readonly Color ToastFill = new Color(0.06f, 0.08f, 0.16f, 0.94f);
     static readonly Color ToastBorder = new Color(0.45f, 0.92f, 1f, 1f);
     static readonly Color ProgressTrack = new Color(0.45f, 0.92f, 1f, 0.22f);
-    static readonly Color ButtonFill = new Color(0f, 0.75f, 0.85f, 1f);
     static readonly Color DimFill = new Color(0f, 0f, 0f, 0.72f);
     const float ProgressDur = 2f;
     const float ProgressHeight = 3f;
@@ -22,10 +21,6 @@ public class Level2ClearHintUi : MonoBehaviour
     const float ToastHeightMax = 480f;
     const float TextPadX = 24f;
     const float TextPadY = 16f;
-    const float ContinueBtnW = 140f;
-    const float ContinueBtnH = 32f;
-    const int ContinueFont = 14;
-    const int EnterHintFont = 12;
 
     static Level2ClearHintUi instance;
     static Sprite whiteSprite;
@@ -267,29 +262,12 @@ public class Level2ClearHintUi : MonoBehaviour
         continueBtn = new GameObject("ContinueBtn", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
         continueBtn.transform.SetParent(root.transform, false);
         continueBtn.SetActive(false);
-        var btnGo = continueBtn;
-        var btnRt = btnGo.GetComponent<RectTransform>();
-        btnRt.anchorMin = new Vector2(0.5f, 0f);
-        btnRt.anchorMax = new Vector2(0.5f, 0f);
-        btnRt.pivot = new Vector2(0.5f, 0f);
-        btnRt.anchoredPosition = new Vector2(0f, 56f);
-        btnRt.sizeDelta = new Vector2(ContinueBtnW, ContinueBtnH);
-        var btnImg = btnGo.GetComponent<Image>();
-        btnImg.sprite = WhiteSprite();
-        btnImg.color = ButtonFill;
-        var btn = btnGo.GetComponent<Button>();
-        btn.targetGraphic = btnImg;
+        var btnRt = continueBtn.GetComponent<RectTransform>();
+        GuideContinueButtonStyle.PlaceAndStyle(btnRt);
+        var btn = continueBtn.GetComponent<Button>();
         btn.onClick.AddListener(OnContinueClicked);
-
-        buttonLabel = CreateLabel(
-            btnGo.transform, "Label", ContinueFont, Vector2.zero, Vector2.zero,
-            Vector2.zero, Vector2.one, Color.white, FontStyle.Bold, stretch: true);
-
-        enterHintLabel = CreateLabel(
-            btnGo.transform, "EnterHint", EnterHintFont, new Vector2(0f, -4f), new Vector2(200f, 16f),
-            new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Color(1f, 1f, 1f, 0.72f), FontStyle.Normal);
-        var hintRt = enterHintLabel.rectTransform;
-        hintRt.pivot = new Vector2(0.5f, 1f);
+        buttonLabel = GuideContinueButtonStyle.GetLabel(btnRt);
+        enterHintLabel = GuideContinueButtonStyle.GetHint(btnRt);
     }
 
     void ApplyLocalizedTexts()
@@ -301,24 +279,8 @@ public class Level2ClearHintUi : MonoBehaviour
             toastLabel.text = FormatBody(Loc(bodyLocKey, bodyFallback));
             FitToastToText();
         }
-        if (buttonLabel != null)
-        {
-            buttonLabel.font = LocalizationManager.GetCurrentOsFont(ContinueFont);
-            buttonLabel.fontSize = ContinueFont;
-            buttonLabel.text = Loc("Button_Continue", "继续");
-        }
-        if (enterHintLabel != null)
-        {
-            enterHintLabel.font = LocalizationManager.GetCurrentOsFont(EnterHintFont);
-            enterHintLabel.fontSize = EnterHintFont;
-            enterHintLabel.text = Loc("Button_ContinueEnterHint", "（按Enter键）");
-        }
         if (continueBtn != null)
-        {
-            var btnRt = continueBtn.GetComponent<RectTransform>();
-            if (btnRt != null)
-                btnRt.sizeDelta = new Vector2(ContinueBtnW, ContinueBtnH);
-        }
+            GuideContinueButtonStyle.RefreshTexts(continueBtn.GetComponent<RectTransform>());
     }
 
     void FitToastToText()
@@ -358,12 +320,8 @@ public class Level2ClearHintUi : MonoBehaviour
     {
         if (!visible || busy || waitingForProgress)
             return;
-        busy = true;
-        visible = false;
         Action cb = onContinue;
-        onContinue = null;
-        if (root != null)
-            root.SetActive(false);
+        HideInternal();
         cb?.Invoke();
     }
 
@@ -405,6 +363,124 @@ public class Level2ClearHintUi : MonoBehaviour
         Texture2D tex = Texture2D.whiteTexture;
         whiteSprite = Sprite.Create(tex, new Rect(0f, 0f, tex.width, tex.height), new Vector2(0.5f, 0.5f), 100f);
         return whiteSprite;
+    }
+
+    /// <summary>把场景里的引导「下一步」改成与后续关卡蒙层「继续」同一套样式。</summary>
+    public static void ApplyContinueButtonStyle(RectTransform btnRt)
+    {
+        if (btnRt == null)
+            return;
+
+        GameObject visibilityRoot = null;
+        GuideHighlight gh = btnRt.GetComponentInParent<GuideHighlight>();
+        if (gh != null)
+            visibilityRoot = gh.gameObject;
+
+        RectTransform host = EnsureGuideContinueHost(btnRt, visibilityRoot);
+        if (host != null && btnRt.parent != host)
+            btnRt.SetParent(host, false);
+        if (host != null)
+            host.gameObject.SetActive(true);
+
+        GuideContinueButtonStyle.PlaceAndStyle(btnRt);
+    }
+
+    static RectTransform continueHostRt;
+
+    public static void ApplyContinueButtonStyle(RectTransform btnRt, GameObject visibilityRoot)
+    {
+        ApplyContinueButtonStyle(btnRt);
+        BindContinueHostSync(btnRt, visibilityRoot);
+    }
+
+    static void BindContinueHostSync(RectTransform btnRt, GameObject visibilityRoot)
+    {
+        if (continueHostRt == null)
+            return;
+        var sync = continueHostRt.GetComponent<GuideContinueHostSync>();
+        if (sync == null)
+            sync = continueHostRt.gameObject.AddComponent<GuideContinueHostSync>();
+        if (visibilityRoot == null)
+        {
+            GuideHighlight gh = btnRt != null ? btnRt.GetComponentInParent<GuideHighlight>() : null;
+            visibilityRoot = gh != null ? gh.gameObject : sync.yindao;
+        }
+        sync.yindao = visibilityRoot;
+        sync.button = btnRt != null ? btnRt.gameObject : null;
+    }
+
+    static RectTransform EnsureGuideContinueHost(RectTransform btnRt, GameObject visibilityRoot)
+    {
+        if (continueHostRt != null)
+        {
+            ConfigureContinueHost(continueHostRt, btnRt, visibilityRoot);
+            return continueHostRt;
+        }
+
+        GameObject existingGo = GameObject.Find("GuideContinueHost");
+        Transform existing = existingGo != null ? existingGo.transform : null;
+        if (existing == null && visibilityRoot != null)
+            existing = visibilityRoot.transform.Find("GuideContinueHost");
+        if (existing == null && btnRt != null)
+        {
+            GuideHighlight gh = btnRt.GetComponentInParent<GuideHighlight>();
+            if (gh != null)
+                existing = gh.transform.Find("GuideContinueHost");
+        }
+
+        RectTransform rt;
+        if (existing != null)
+        {
+            existing.SetParent(null, false);
+            rt = existing as RectTransform;
+            if (rt == null)
+                rt = existing.gameObject.AddComponent<RectTransform>();
+        }
+        else
+        {
+            var go = new GameObject("GuideContinueHost", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
+            rt = go.GetComponent<RectTransform>();
+        }
+
+        continueHostRt = rt;
+        ConfigureContinueHost(rt, btnRt, visibilityRoot);
+        return rt;
+    }
+
+    static void ConfigureContinueHost(RectTransform rt, RectTransform btnRt, GameObject visibilityRoot)
+    {
+        if (rt == null)
+            return;
+
+        if (rt.parent != null)
+            rt.SetParent(null, false);
+
+        rt.anchorMin = Vector2.zero;
+        rt.anchorMax = Vector2.one;
+        rt.offsetMin = Vector2.zero;
+        rt.offsetMax = Vector2.zero;
+        rt.localScale = Vector3.one;
+        rt.localRotation = Quaternion.identity;
+
+        var canvas = rt.GetComponent<Canvas>();
+        if (canvas == null)
+            canvas = rt.gameObject.AddComponent<Canvas>();
+        canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+        canvas.overrideSorting = true;
+        canvas.sortingOrder = 32767;
+
+        var scaler = rt.GetComponent<CanvasScaler>();
+        if (scaler == null)
+            scaler = rt.gameObject.AddComponent<CanvasScaler>();
+        scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+        scaler.referenceResolution = new Vector2(1920f, 1080f);
+        scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
+        scaler.matchWidthOrHeight = 0f;
+
+        if (rt.GetComponent<GraphicRaycaster>() == null)
+            rt.gameObject.AddComponent<GraphicRaycaster>();
+
+        BindContinueHostSync(btnRt, visibilityRoot);
     }
 
     static Text CreateLabel(
@@ -450,5 +526,32 @@ public class Level2ClearHintUi : MonoBehaviour
         label.verticalOverflow = VerticalWrapMode.Overflow;
         label.supportRichText = false;
         return label;
+    }
+}
+
+class GuideContinueHostSync : MonoBehaviour
+{
+    public GameObject yindao;
+    public GameObject button;
+    GraphicRaycaster raycaster;
+
+    void Awake()
+    {
+        raycaster = GetComponent<GraphicRaycaster>();
+    }
+
+    void LateUpdate()
+    {
+        if (button == null)
+            return;
+
+        bool yindaoOn = yindao == null || yindao.activeInHierarchy;
+        if (!yindaoOn && button.activeSelf)
+            button.SetActive(false);
+
+        if (raycaster == null)
+            raycaster = GetComponent<GraphicRaycaster>();
+        if (raycaster != null)
+            raycaster.enabled = button.activeInHierarchy;
     }
 }

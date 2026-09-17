@@ -232,6 +232,7 @@ public class FakeLoadingBarManager : MonoBehaviour
             // RemoveAllListeners 清不掉 Inspector 常驻回调，直接换新事件
             btn.onClick = new Button.ButtonClickedEvent();
             btn.onClick.AddListener(OnTipNextClicked);
+            UiButtonClickSfx.Bind(btn);
         }
 
         if (EventSystem.current != null)
@@ -920,6 +921,7 @@ public class FakeLoadingBarManager : MonoBehaviour
     void OnTipNextClicked()
     {
         Debug.Log("[FakeLoadingBarManager] tip 下一步 clicked");
+        UiButtonClickSfx.PlayClick();
         if (Instance != null)
             Instance.goon();
         else

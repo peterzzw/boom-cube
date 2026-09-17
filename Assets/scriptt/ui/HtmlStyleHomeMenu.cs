@@ -159,6 +159,9 @@ public class HtmlStyleHomeMenu : MonoBehaviour
     {
         yield return null;
         LayoutMainMenuColumn();
+        RefreshEndlessModeLock();
+        if (playModeSelectOpen)
+            RegisterKeyboardNav();
         layoutRoutine = null;
     }
 
@@ -277,6 +280,11 @@ public class HtmlStyleHomeMenu : MonoBehaviour
 
     public void ShowEndlessLobby()
     {
+        if (!DemoGate.IsEndlessUnlocked())
+        {
+            ShowPlayModeSelect();
+            return;
+        }
         var main = UIManager.Instance != null ? UIManager.Instance.GetPanel("main") : null;
         if (main == null) return;
         playModeSelectOpen = false;
@@ -435,6 +443,8 @@ public class HtmlStyleHomeMenu : MonoBehaviour
         {
             if (btn != null) btn.interactable = on;
         }
+        if (on && Instance != null)
+            Instance.RefreshEndlessModeLock();
     }
 
     void RegisterKeyboardNav()
@@ -442,7 +452,8 @@ public class HtmlStyleHomeMenu : MonoBehaviour
         var main = UIManager.Instance != null ? UIManager.Instance.GetPanel("main") : null;
         if (main == null) return;
         var buttons = CollectMainMenuButtons(main.transform);
-        buttons.RemoveAll(b => b == null || !b.gameObject.activeInHierarchy);
+        RefreshEndlessModeLock();
+        buttons.RemoveAll(b => b == null || !b.gameObject.activeInHierarchy || !b.interactable);
         var nav = ButtonTabNavigator.EnsureExists();
         if (nav != null)
             nav.OnPanelOpened(buttons);
@@ -542,7 +553,9 @@ public class HtmlStyleHomeMenu : MonoBehaviour
             if (!loc.localizationKey.StartsWith("Button_")) continue;
             // 只收主菜单白名单，排除设置页等其它 Button_*
             if (MenuKeyRank(btn) >= 1000) continue;
-            if (!btn.interactable) btn.interactable = true;
+            if (!btn.interactable
+                && !(MenuKeyOf(btn) == "Button_EndlessMode" && !DemoGate.IsEndlessUnlocked()))
+                btn.interactable = true;
             list.Add(btn);
         }
         list.Sort((a, b) =>
@@ -842,7 +855,7 @@ public class HtmlStyleHomeMenu : MonoBehaviour
         btn.navigation = nav;
         btn.transition = Selectable.Transition.None;
 
-        var tmp = btn.GetComponentInChildren<TextMeshProUGUI>(true);
+        var tmp = FindMenuButtonLabel(btn.transform);
         if (tmp == null) return;
         // 场景里开了 Auto Size（min18/max72），会把字号改回去；必须关掉
         tmp.enableAutoSizing = false;
@@ -1389,6 +1402,124 @@ public class HtmlStyleHomeMenu : MonoBehaviour
         LayoutRebuilder.ForceRebuildLayoutImmediate(boardRt);
         if (showGold)
             LayoutGoldIcon();
+        RefreshEndlessModeLock();
+    }
+
+    const string EndlessLockMaskName = "EndlessLockMask";
+
+    /// <summary>无限模式按钮仍显示「无限模式」，蒙层只提示通关第 7 关后可玩。</summary>
+    void RefreshEndlessModeLock()
+    {
+        var main = UIManager.Instance != null ? UIManager.Instance.GetPanel("main") : null;
+        if (main == null) return;
+        var btn = FindMenuButtonByKey(main.transform, "Button_EndlessMode");
+        if (btn == null) return;
+
+        bool unlocked = DemoGate.IsEndlessUnlocked();
+        var mask = EnsureEndlessLockMask(btn.transform);
+        if (mask != null)
+            mask.gameObject.SetActive(!unlocked);
+        if (!unlocked)
+            btn.interactable = false;
+        ApplyEndlessLabelLayout(btn.transform, unlocked);
+    }
+
+    static TextMeshProUGUI FindMenuButtonLabel(Transform btn)
+    {
+        if (btn == null) return null;
+        var tmps = btn.GetComponentsInChildren<TextMeshProUGUI>(true);
+        for (int i = 0; i < tmps.Length; i++)
+        {
+            var tmp = tmps[i];
+            if (tmp == null) continue;
+            if (tmp.transform.parent != null && tmp.transform.parent.name == EndlessLockMaskName)
+                continue;
+            if (tmp.gameObject.name == "Hint") continue;
+            return tmp;
+        }
+        return null;
+    }
+
+    static void ApplyEndlessLabelLayout(Transform btn, bool unlocked)
+    {
+        var label = FindMenuButtonLabel(btn);
+        if (label == null) return;
+        var rt = label.rectTransform;
+        if (unlocked)
+        {
+            StretchFull(rt);
+            label.verticalAlignment = VerticalAlignmentOptions.Middle;
+            label.color = BoomCyan;
+            return;
+        }
+
+        rt.anchorMin = new Vector2(0f, 0.42f);
+        rt.anchorMax = Vector2.one;
+        rt.offsetMin = new Vector2(8f, 0f);
+        rt.offsetMax = new Vector2(-8f, -2f);
+        label.verticalAlignment = VerticalAlignmentOptions.Bottom;
+        label.color = new Color(BoomCyan.r, BoomCyan.g, BoomCyan.b, 0.92f);
+    }
+
+    RectTransform EnsureEndlessLockMask(Transform btn)
+    {
+        if (btn == null) return null;
+        var existing = btn.Find(EndlessLockMaskName) as RectTransform;
+        if (existing == null)
+        {
+            var go = new GameObject(EndlessLockMaskName, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            go.transform.SetParent(btn, false);
+            existing = go.GetComponent<RectTransform>();
+
+            var sink = go.AddComponent<Button>();
+            sink.transition = Selectable.Transition.None;
+            var nav = sink.navigation;
+            nav.mode = Navigation.Mode.None;
+            sink.navigation = nav;
+
+            var tmpGo = new GameObject("Hint", typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI));
+            tmpGo.transform.SetParent(go.transform, false);
+        }
+
+        existing.anchorMin = Vector2.zero;
+        existing.anchorMax = Vector2.one;
+        existing.offsetMin = existing.offsetMax = Vector2.zero;
+        existing.SetAsLastSibling();
+
+        var img = existing.GetComponent<Image>();
+        if (img != null)
+        {
+            img.color = new Color(0.01f, 0.02f, 0.04f, 0.46f);
+            img.raycastTarget = true;
+        }
+
+        var hintRt = existing.Find("Hint") as RectTransform;
+        if (hintRt != null)
+        {
+            hintRt.anchorMin = new Vector2(0f, 0f);
+            hintRt.anchorMax = new Vector2(1f, 0.46f);
+            hintRt.offsetMin = new Vector2(8f, 4f);
+            hintRt.offsetMax = new Vector2(-8f, 0f);
+        }
+
+        var hint = hintRt != null ? hintRt.GetComponent<TextMeshProUGUI>() : null;
+        if (hint != null)
+        {
+            hint.raycastTarget = false;
+            hint.enableWordWrapping = true;
+            hint.overflowMode = TextOverflowModes.Ellipsis;
+            hint.enableAutoSizing = true;
+            hint.fontSizeMin = 11f;
+            hint.fontSizeMax = 15f;
+            hint.fontStyle = FontStyles.Bold;
+            hint.alignment = TextAlignmentOptions.Center;
+            hint.verticalAlignment = VerticalAlignmentOptions.Top;
+            hint.color = SelectedYellow;
+            hint.characterSpacing = 1f;
+            var font = LocalizationManager.GetCurrentFont();
+            LocalizationManager.SafeSetText(hint, Loc("Endless_UnlockHint", "通关第七关解锁"), font);
+        }
+        return existing;
     }
 
     RectTransform EnsureMenuBoard(RectTransform mainRt)

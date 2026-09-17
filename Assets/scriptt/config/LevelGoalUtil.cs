@@ -3,6 +3,8 @@ using UnityEngine;
 /// <summary>读取本关独立目标总分（JSON <c>paramsData.targetScore</c>）。</summary>
 public static class LevelGoalUtil
 {
+    /// <summary>通关后清屏加分上限：比过关分最多再高这么多分。</summary>
+    public const int OverflowBonus = 200;
     const int FallbackDefault = 100;
 
     /// <summary>第一章设计表：关卡 → 目标总分。</summary>
@@ -10,7 +12,7 @@ public static class LevelGoalUtil
     {
         0,
         20,  // 1
-        30,  // 2
+        100, // 2
         40,  // 3
         200,  // 4
         70,  // 5
@@ -62,6 +64,15 @@ public static class LevelGoalUtil
         }
 
         return FallbackDefault;
+    }
+
+    /// <summary>得分显示/累计上限。无过关分时不封顶。</summary>
+    public static int GetScoreCap()
+    {
+        int goal = GetTargetScore();
+        if (goal <= 0)
+            return 0;
+        return goal + OverflowBonus;
     }
 
     public static int GetChapter1DesignedTarget(int levelId)

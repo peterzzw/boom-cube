@@ -21,10 +21,12 @@ public static class VictoryPanelStyle
     static readonly Color Muted = new Color(0.745f, 0.843f, 0.922f, 0.62f);
     static readonly Color DockFill = new Color(0.22f, 0.18f, 0.04f, 0.82f);
     static readonly Color DockLine = new Color(1f, 0.922f, 0.016f, 0.38f);
-    static readonly Color GhostLine = new Color(1f, 1f, 1f, 0.22f);
-    static readonly Color GhostFill = new Color(0.05f, 0.09f, 0.16f, 0.72f);
+    static readonly Color GhostLine = new Color(0f, 0.941f, 1f, 0.62f);
+    static readonly Color GhostFill = new Color(0.07f, 0.13f, 0.21f, 0.96f);
+    static readonly Color GhostInk = new Color(0.88f, 0.98f, 1f, 1f);
     static readonly Color NextFill = new Color(1f, 0.922f, 0.016f, 1f);
     static readonly Color NextInk = new Color(0.102f, 0.078f, 0f, 1f);
+    static readonly Color NextRing = new Color(1f, 0.96f, 0.55f, 0.95f);
     static readonly Color Fail = new Color(1f, 0.42f, 0.32f, 1f);
 
     static Sprite s_round22;
@@ -431,11 +433,11 @@ public static class VictoryPanelStyle
     static void StyleDefeatButtons(RectTransform bu, RectTransform retry, RectTransform home)
     {
         if (bu == null) return;
-        StretchLayout(bu, 50f);
+        StretchLayout(bu, 58f);
         var hlg = ReplaceLayoutGroup<HorizontalLayoutGroup>(bu.gameObject);
         if (hlg != null)
         {
-            hlg.spacing = 10f;
+            hlg.spacing = 28f;
             hlg.childAlignment = TextAnchor.MiddleCenter;
             hlg.childControlWidth = true;
             hlg.childControlHeight = true;
@@ -1531,10 +1533,10 @@ public static class VictoryPanelStyle
     static void StyleButtons(RectTransform bu)
     {
         if (bu == null) return;
-        StretchLayout(bu, 50f);
+        StretchLayout(bu, 58f);
         var hlg = ReplaceLayoutGroup<HorizontalLayoutGroup>(bu.gameObject);
         if (hlg == null) return;
-        hlg.spacing = 10f;
+        hlg.spacing = 28f;
         hlg.childAlignment = TextAnchor.MiddleCenter;
         hlg.childControlWidth = true;
         hlg.childControlHeight = true;
@@ -1665,16 +1667,19 @@ public static class VictoryPanelStyle
         var le = btn.GetComponent<LayoutElement>();
         if (le == null)
             le = btn.gameObject.AddComponent<LayoutElement>();
-        le.minHeight = 46f;
-        le.preferredHeight = 46f;
-        le.flexibleWidth = primary ? 1.35f : 1f;
+        le.minHeight = 52f;
+        le.preferredHeight = 52f;
+        le.minWidth = primary ? 228f : 148f;
+        le.preferredWidth = primary ? 268f : 168f;
+        le.flexibleWidth = primary ? 1.5f : 1f;
 
         Image[] images = btn.GetComponentsInChildren<Image>(true);
         for (int i = 0; i < images.Length; i++)
         {
             if (images[i] == null) continue;
             if (images[i].gameObject == btn.gameObject) continue;
-            if (images[i].transform.name == "VictoryFill") continue;
+            string childName = images[i].transform.name;
+            if (childName == "VictoryFill" || childName == "VictoryRing") continue;
             if (images[i].GetComponent<TextMeshProUGUI>() != null) continue;
             images[i].enabled = false;
             images[i].gameObject.SetActive(false);
@@ -1697,14 +1702,16 @@ public static class VictoryPanelStyle
             ol.enabled = false;
 
         Image fill = EnsureButtonFill(btn.transform, primary);
+        Image ring = EnsureButtonRing(btn.transform);
         TextMeshProUGUI tmp = btn.GetComponentInChildren<TextMeshProUGUI>(true);
         if (tmp != null)
         {
             LocalizationManager.ApplyFont(tmp, LocalizationManager.GetCurrentFont());
             tmp.enableAutoSizing = false;
-            tmp.fontSize = 16f;
+            tmp.fontSize = 18f;
             tmp.fontStyle = FontStyles.Bold;
-            tmp.color = primary ? NextInk : Color.white;
+            tmp.characterSpacing = LocalizationManager.IsChineseLanguage() ? 2f : 5f;
+            tmp.color = primary ? NextInk : GhostInk;
             tmp.faceColor = Color.white;
             tmp.raycastTarget = false;
             tmp.enableVertexGradient = false;
@@ -1716,9 +1723,10 @@ public static class VictoryPanelStyle
         var lockPaint = btn.GetComponent<VictoryButtonPaintLock>();
         if (lockPaint == null)
             lockPaint = btn.gameObject.AddComponent<VictoryButtonPaintLock>();
+        lockPaint.primary = primary;
         lockPaint.fill = primary ? NextFill : GhostFill;
-        lockPaint.ink = primary ? NextInk : Color.white;
-        lockPaint.Bind(img, fill, tmp);
+        lockPaint.ink = primary ? NextInk : GhostInk;
+        lockPaint.Bind(img, ring, fill, tmp);
     }
 
     static Image EnsureButtonFill(Transform btn, bool primary)
@@ -1736,24 +1744,59 @@ public static class VictoryPanelStyle
             fill = exist.GetComponent<Image>();
         }
 
-        fill.transform.SetSiblingIndex(0);
-        StretchFull(fill.rectTransform);
+        fill.transform.SetSiblingIndex(1);
+        StretchInset(fill.rectTransform, 3.2f);
         fill.material = null;
         fill.raycastTarget = false;
-        fill.sprite = primary ? YellowRound() : GhostRound();
+        fill.sprite = Round12();
         fill.type = Image.Type.Sliced;
-        fill.color = Color.white;
-        fill.canvasRenderer.SetColor(Color.white);
+        fill.pixelsPerUnitMultiplier = 1.1f;
+        fill.color = primary ? NextFill : GhostFill;
+        fill.canvasRenderer.SetColor(fill.color);
         fill.enabled = true;
         fill.gameObject.SetActive(true);
 
         var fol = fill.GetComponent<Outline>();
-        if (fol == null)
-            fol = fill.gameObject.AddComponent<Outline>();
-        fol.enabled = true;
-        fol.effectColor = primary ? new Color(Hot.r, Hot.g, Hot.b, 0.45f) : GhostLine;
-        fol.effectDistance = new Vector2(1.1f, -1.1f);
+        if (fol != null)
+            fol.enabled = false;
         return fill;
+    }
+
+    static Image EnsureButtonRing(Transform btn)
+    {
+        Transform exist = btn.Find("VictoryRing");
+        Image ring;
+        if (exist == null)
+        {
+            var go = new GameObject("VictoryRing", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            go.transform.SetParent(btn, false);
+            ring = go.GetComponent<Image>();
+        }
+        else
+        {
+            ring = exist.GetComponent<Image>();
+        }
+
+        ring.transform.SetSiblingIndex(0);
+        StretchFull(ring.rectTransform);
+        ring.material = null;
+        ring.raycastTarget = false;
+        ring.sprite = Round12();
+        ring.type = Image.Type.Sliced;
+        ring.pixelsPerUnitMultiplier = 1.05f;
+        ring.enabled = true;
+        ring.gameObject.SetActive(true);
+        return ring;
+    }
+
+    static void StretchInset(RectTransform rt, float inset)
+    {
+        if (rt == null) return;
+        rt.anchorMin = Vector2.zero;
+        rt.anchorMax = Vector2.one;
+        rt.offsetMin = new Vector2(inset, inset);
+        rt.offsetMax = new Vector2(-inset, -inset);
+        rt.localScale = Vector3.one;
     }
 
     static Sprite s_goldCoin;
@@ -2030,42 +2073,60 @@ public static class VictoryPanelStyle
     }
 }
 
-/// <summary>通关按钮每帧钉死配色，避免场景 ColorTint 把黄底乘成绿。选中/划过放大变亮。</summary>
+/// <summary>通关按钮钉死配色，避免场景 ColorTint 把黄底乘脏。选中/划过亮边并轻微放大。</summary>
 public class VictoryButtonPaintLock : MonoBehaviour,
-    ISelectHandler, IDeselectHandler, IPointerEnterHandler, IPointerExitHandler
+    ISelectHandler, IDeselectHandler, IPointerEnterHandler, IPointerExitHandler,
+    IPointerDownHandler, IPointerUpHandler
 {
+    public bool primary;
     public Color fill = Color.white;
     public Color ink = Color.white;
     Image target;
+    Image ringImg;
     Image fillImg;
     TextMeshProUGUI tmp;
     Button btn;
     Vector3 baseScale = Vector3.one;
     bool hovering;
     bool selected;
+    bool pressed;
 
-    public void Bind(Image tintTarget, Image visibleFill, TextMeshProUGUI label)
+    static readonly Color GhostRingOff = new Color(0f, 0.941f, 1f, 0.7f);
+    static readonly Color GhostRingOn = Color.white;
+    static readonly Color GhostFillOn = new Color(0.12f, 0.22f, 0.32f, 0.98f);
+    static readonly Color GhostInkOff = new Color(0.88f, 0.98f, 1f, 1f);
+    static readonly Color GhostInkOn = new Color(1f, 0.922f, 0.016f, 1f);
+    static readonly Color NextFillOn = new Color(1f, 0.97f, 0.42f, 1f);
+    static readonly Color NextRingOff = new Color(1f, 0.96f, 0.55f, 0.95f);
+    static readonly Color NextInk = new Color(0.102f, 0.078f, 0f, 1f);
+
+    public void Bind(Image tintTarget, Image ring, Image visibleFill, TextMeshProUGUI label)
     {
         target = tintTarget;
+        ringImg = ring;
         fillImg = visibleFill;
         tmp = label;
         btn = GetComponent<Button>();
-        baseScale = transform.localScale;
-        if (baseScale.sqrMagnitude < 0.01f)
-            baseScale = Vector3.one;
-        ApplyChrome();
+        baseScale = Vector3.one;
+        transform.localScale = Vector3.one;
+        ApplyChrome(true);
+    }
+
+    public void Bind(Image tintTarget, Image visibleFill, TextMeshProUGUI label)
+    {
+        Bind(tintTarget, null, visibleFill, label);
     }
 
     public void OnSelect(BaseEventData eventData)
     {
         selected = true;
-        ApplyChrome();
+        ApplyChrome(false);
     }
 
     public void OnDeselect(BaseEventData eventData)
     {
         selected = false;
-        ApplyChrome();
+        ApplyChrome(false);
     }
 
     public void OnPointerEnter(PointerEventData eventData)
@@ -2073,7 +2134,7 @@ public class VictoryButtonPaintLock : MonoBehaviour,
         if (!hovering)
             UiButtonClickSfx.PlayHover();
         hovering = true;
-        ApplyChrome();
+        ApplyChrome(false);
         if (EventSystem.current != null)
             EventSystem.current.SetSelectedGameObject(gameObject);
     }
@@ -2081,15 +2142,38 @@ public class VictoryButtonPaintLock : MonoBehaviour,
     public void OnPointerExit(PointerEventData eventData)
     {
         hovering = false;
-        ApplyChrome();
+        ApplyChrome(false);
+    }
+
+    public void OnPointerDown(PointerEventData eventData)
+    {
+        pressed = true;
+        ApplyChrome(false);
+    }
+
+    public void OnPointerUp(PointerEventData eventData)
+    {
+        pressed = false;
+        ApplyChrome(false);
     }
 
     void LateUpdate()
     {
-        ApplyChrome();
+        ApplyColors();
     }
 
-    void ApplyChrome()
+    void ApplyChrome(bool instant)
+    {
+        ApplyColors();
+        transform.DOKill();
+        float s = pressed ? 0.97f : ((hovering || selected) ? 1.045f : 1f);
+        if (instant)
+            transform.localScale = baseScale * s;
+        else
+            transform.DOScale(baseScale * s, 0.1f).SetEase(Ease.OutQuad).SetUpdate(true);
+    }
+
+    void ApplyColors()
     {
         if (btn != null)
             btn.transition = Selectable.Transition.None;
@@ -2100,22 +2184,44 @@ public class VictoryButtonPaintLock : MonoBehaviour,
         }
 
         bool on = hovering || selected;
+        Color fillC;
+        Color ringC;
+        Color inkC;
+        if (primary)
+        {
+            fillC = on ? NextFillOn : fill;
+            ringC = on ? new Color(0.25f, 0.95f, 1f, 1f) : NextRingOff;
+            inkC = NextInk;
+            if (pressed)
+                fillC = Color.Lerp(fillC, new Color(0.72f, 0.58f, 0f), 0.22f);
+        }
+        else
+        {
+            fillC = on ? GhostFillOn : fill;
+            ringC = on ? GhostRingOn : GhostRingOff;
+            inkC = on ? GhostInkOn : GhostInkOff;
+            if (pressed)
+                fillC = Color.Lerp(fillC, new Color(0.04f, 0.08f, 0.12f), 0.28f);
+        }
+
         if (fillImg != null)
         {
-            Color c = on ? Color.white : new Color(0.92f, 0.92f, 0.92f, 1f);
-            fillImg.color = c;
-            fillImg.canvasRenderer.SetColor(c);
+            fillImg.color = fillC;
+            fillImg.canvasRenderer.SetColor(fillC);
             var ol = fillImg.GetComponent<Outline>();
             if (ol != null)
-                ol.effectDistance = on ? new Vector2(2f, -2f) : new Vector2(1.1f, -1.1f);
+                ol.enabled = false;
+        }
+        if (ringImg != null)
+        {
+            ringImg.color = ringC;
+            ringImg.canvasRenderer.SetColor(ringC);
         }
         if (tmp != null)
         {
-            tmp.color = ink;
+            tmp.color = inkC;
             tmp.faceColor = Color.white;
             tmp.canvasRenderer.SetColor(Color.white);
         }
-
-        transform.localScale = on ? baseScale * 1.05f : baseScale;
     }
 }

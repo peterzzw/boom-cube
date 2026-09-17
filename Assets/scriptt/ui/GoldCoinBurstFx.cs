@@ -28,6 +28,7 @@ public class GoldCoinBurstFx : MonoBehaviour
     static float lastBurstAt = -999f;
     static int s_flying;
     static int s_scheduled;
+    static bool worldPaused;
     static System.Action s_onIdle;
     static Sprite s_flySprite;
 
@@ -170,6 +171,16 @@ public class GoldCoinBurstFx : MonoBehaviour
     }
 
     public static bool IsBusy => !IsIdle();
+
+    public static void PauseWorld()
+    {
+        worldPaused = true;
+    }
+
+    public static void ResumeWorld()
+    {
+        worldPaused = false;
+    }
 
     /// <summary>当前飞币全部落到金币数后再回调；没有在飞则立刻执行。</summary>
     public static void WaitUntilIdle(System.Action done)
@@ -345,6 +356,8 @@ public class GoldCoinBurstFx : MonoBehaviour
 
     void Update()
     {
+        if (worldPaused)
+            return;
         float dt = Time.unscaledDeltaTime;
         if (dt > 0.033f) dt = 0.033f;
         if (dt <= 0f) return;

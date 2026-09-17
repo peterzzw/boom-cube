@@ -130,7 +130,9 @@ public class ScoreRulesPageUi : MonoBehaviour
             "- 单排消除：该排高度基数 x 10\n\n" +
             "- 多排消除：每排（高度基数 x 20）再相加\n\n" +
             "- 连消：第 1/2/3 次倍数为 1 / 2 / 4 ...\n\n" +
-            "- 高度基数为消除所在层高（1-10），越高分越多");
+            "- 高度基数为消除所在层高（1-10），越高分越多\n\n" +
+            "- 合并数字：合并当场不加分。吸入块有数字用数字、没有算 1；核心写下吸入面值之和。之后消除：基础分 x（面值合计 / 块数）\n\n" +
+            "- 清场爆炸：过关后剩余块逐层爆炸仍加分。单块 = 层高基数 x 10（不乘面上数字）。最高到过关分 +200");
         string back = Loc("Button_Back", "返回");
 
         if (titleText != null)
@@ -204,7 +206,8 @@ public class ScoreRulesPageUi : MonoBehaviour
 
         var board = new GameObject("Board", typeof(RectTransform));
         board.transform.SetParent(page.transform, false);
-        Place(board.GetComponent<RectTransform>(), 0.5f, 1f, 0.5f, 1f, 0f, contentTop - 40f, 720f, 520f);
+        const float boardH = 620f;
+        Place(board.GetComponent<RectTransform>(), 0.5f, 1f, 0.5f, 1f, 0f, contentTop - 40f, 720f, boardH);
 
         Stretch(Img(board.transform, "BoardBg", new Color(0.02f, 0.03f, 0.05f, 0.82f)).rectTransform);
         Edge(board.transform, true);
@@ -213,16 +216,16 @@ public class ScoreRulesPageUi : MonoBehaviour
         Rail(board.transform, false);
 
         // 正文：UI.Text + 动态中文字体（一定能出字）
-        bodyText = UiText(board.transform, "Body", 28, Ink, TextAnchor.UpperLeft);
+        bodyText = UiText(board.transform, "Body", 24, Ink, TextAnchor.UpperLeft);
         bodyText.horizontalOverflow = HorizontalWrapMode.Wrap;
         bodyText.verticalOverflow = VerticalWrapMode.Overflow;
-        bodyText.lineSpacing = 1.15f;
-        Place(bodyText.rectTransform, 0.5f, 1f, 0.5f, 1f, 0f, -36f, 640f, 440f);
+        bodyText.lineSpacing = 1.12f;
+        Place(bodyText.rectTransform, 0.5f, 1f, 0.5f, 1f, 0f, -28f, 640f, 560f);
         bodyText.transform.SetAsLastSibling();
 
         var back = new GameObject("Back", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
         back.transform.SetParent(page.transform, false);
-        Place(back.GetComponent<RectTransform>(), 0.5f, 1f, 0.5f, 1f, 0f, contentTop - 40f - 520f - 40f, 200f, 46f);
+        Place(back.GetComponent<RectTransform>(), 0.5f, 1f, 0.5f, 1f, 0f, contentTop - 40f - boardH - 32f, 200f, 46f);
         var bImg = back.GetComponent<Image>();
         bImg.color = new Color(0f, 0.941f, 1f, 0.08f);
         var ol = back.AddComponent<Outline>();

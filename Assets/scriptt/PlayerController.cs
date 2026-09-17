@@ -339,7 +339,8 @@ public class PlayerController : MonoBehaviour
                 group.cubes[i].transform.position = group.anchor + shape[i];
         }
 
-        MainManager.changeCubeMusic();
+        if (!Level1.IsMoveKeyGuideRunning)
+            MainManager.changeCubeMusic();
         updateTS();
     }
 
@@ -447,6 +448,7 @@ public class PlayerController : MonoBehaviour
         HouseSupplyPad.Begin();
         SmartFillFace.BeginRound();
         GoldRecycleFace.TryStampOneInitial(blocks);
+        HouseSupplyPad.TryStampOneInitial(blocks);
         downCubeType = yCubeDownFlag;
         if (!Level1.IsClearTutorialRunning && !Level1.IsMoveKeyGuideRunning)
             clearTutorialPauseAutoFall = false;
@@ -803,6 +805,8 @@ public class PlayerController : MonoBehaviour
 
     void PlayLandingSoundIfNeeded()
     {
+        if (Level1.IsMoveKeyGuideRunning)
+            return;
         if (!isBoomCombe)
             MainManager.PlayDownMusic1();
     }
@@ -1194,7 +1198,8 @@ public class PlayerController : MonoBehaviour
             Vector3 p = dest[i];
             clones[i].transform.position = new Vector3(Mathf.Round(p.x), p.y, Mathf.Round(p.z));
         }
-        MainManager.changeCubeMusic();
+        if (!Level1.IsMoveKeyGuideRunning)
+            MainManager.changeCubeMusic();
     }
 
     /// <summary>
@@ -1390,6 +1395,21 @@ public class PlayerController : MonoBehaviour
                 }
             }
         }
+        PlayChapter1MoveSfx();
+    }
+
+    static void PlayChapter1MoveSfx()
+    {
+        if (ChapterUtil.GetChapter() != 1)
+            return;
+        if (Level1.IsMoveKeyGuideRunning)
+            return;
+        try
+        {
+            if (MusicManager.Instance != null && MusicManager.Instance.musicMain != null)
+                MusicManager.Instance.musicMain.PlayMoveMusic();
+        }
+        catch { /* 第一章移动音失败不影响操作 */ }
     }
     public void MusicDong(){
         if(StatusContant.GAMESTATUS!=1){
@@ -4881,7 +4901,8 @@ public class PlayerController : MonoBehaviour
         fastDropAccelActive = true;
         RefreshFastDropAccelSpeed();
         FallingBlockAccelTrail.Attach(clones);
-        FastDropAccelSfx.Start();
+        if (!Level1.IsMoveKeyGuideRunning)
+            FastDropAccelSfx.Start();
     }
 
     /// <summary>兼容旧名（已不再参与计算）。</summary>
@@ -5127,6 +5148,8 @@ public class PlayerController : MonoBehaviour
         if(StatusContant.FLAG==2){
             return;
         }
+        if (HintOverlayAudio.IsHolding)
+            return;
         if (HouseSupplyUi.IsOpen)
             return;
         if (SkillPickPageUi.IsVisible)

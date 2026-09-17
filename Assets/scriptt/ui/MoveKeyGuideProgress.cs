@@ -107,7 +107,13 @@ public class MoveKeyGuideProgress : MonoBehaviour
 
     void RegisterPress(string action)
     {
-        if (!pressCounts.ContainsKey(action) || pressCounts[action] >= requiredPresses)
+        if (!pressCounts.ContainsKey(action))
+            return;
+
+        // 第一关按键引导（含变形）统一轻敲；不走移动/变形等玩法音效。
+        UiButtonClickSfx.PlayClickShort();
+
+        if (pressCounts[action] >= requiredPresses)
             return;
 
         pressCounts[action]++;

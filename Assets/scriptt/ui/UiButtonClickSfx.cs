@@ -82,6 +82,12 @@ public class UiButtonClickSfx : MonoBehaviour
 
     public static void PlayClick()
     {
+        if (Level1.UsesShortGuideAdvanceClick)
+        {
+            PlayClickShort();
+            return;
+        }
+
         float now = Time.unscaledTime;
         if (now < suppressClickUntil) return;
         if (now - lastClickUnscaled < ClickDedup) return;
@@ -89,6 +95,19 @@ public class UiButtonClickSfx : MonoBehaviour
 
         if (MusicManager.Instance == null) return;
         try { MusicManager.Instance.ButtonClickMusic(); }
+        catch { /* ignore */ }
+    }
+
+    /// <summary>极短点击：给马上被下一层弹窗截断的按钮。</summary>
+    public static void PlayClickShort()
+    {
+        float now = Time.unscaledTime;
+        if (now < suppressClickUntil) return;
+        if (now - lastClickUnscaled < ClickDedup) return;
+        lastClickUnscaled = now;
+
+        if (MusicManager.Instance == null) return;
+        try { MusicManager.Instance.ButtonClickTapMusic(); }
         catch { /* ignore */ }
     }
 }

@@ -380,7 +380,8 @@ public class PowerUI : MonoBehaviour
         if (Chapter3TimedClearMode.Active)
             return;
         // 引导收尾 / 弹窗等待 / 未开打：禁止能量空导致失败
-        if (Level1.IsTutorialFlowActive || Level1ChallengeOffer.IsVisible || Level2ClearHintUi.IsVisible)
+        if (Level1.IsTutorialFlowActive || Level1ChallengeOffer.IsVisible || Level2ClearHintUi.IsVisible
+            || Level1.IsLevel2GoldBalanceGuideRunning || HintOverlayAudio.IsHolding)
             return;
         if (StatusContant.GAMESTATUS != 1 || StatusContant.FLAG != 1)
             return;
@@ -395,7 +396,8 @@ public class PowerUI : MonoBehaviour
         // 第 1 关引导中能量常为 0，绝不能因此判失败
         if (Level1.IsTutorialFlowActive || Level1.IsClearTutorialRunning || Level1.IsMoveKeyGuideRunning)
             return;
-        if (Level1ChallengeOffer.IsVisible || Level2ClearHintUi.IsVisible)
+        if (Level1ChallengeOffer.IsVisible || Level2ClearHintUi.IsVisible
+            || Level1.IsLevel2GoldBalanceGuideRunning || HintOverlayAudio.IsHolding)
             return;
         if (StatusContant.GAMESTATUS != 1 || StatusContant.FLAG != 1)
             return;

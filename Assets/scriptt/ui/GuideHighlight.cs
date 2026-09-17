@@ -82,7 +82,10 @@ public class GuideHighlight : MonoBehaviour
             
         }
     }
-    const float MaskEdgeBleed = 2f;
+    static readonly Color MaskColor = new Color(0f, 0f, 0f, 0.72f);
+    Color currentMaskColor = MaskColor;
+    const float MaskEdgeBleed = 8f;
+    static Sprite maskSprite;
 
     public void UpdateMask()
     {
@@ -152,33 +155,132 @@ public class GuideHighlight : MonoBehaviour
                 Mathf.Abs(rectSize.y * scale.y));
         }
 
-        hole.sizeDelta = holeSize + padding;
-        hole.localPosition = bounds.center;
+        Vector2 paddedSize = holeSize + padding;
+        SetCenteredRect(hole, paddedSize, bounds.center);
+        ClearHoleOverlay(hole);
 
         float canvasW = maskRoot.rect.width;
         float canvasH = maskRoot.rect.height;
+        float halfW = canvasW * 0.5f;
+        float halfH = canvasH * 0.5f;
 
         float holeLeft = hole.localPosition.x - hole.sizeDelta.x / 2f;
         float holeRight = hole.localPosition.x + hole.sizeDelta.x / 2f;
         float holeTop = hole.localPosition.y + hole.sizeDelta.y / 2f;
         float holeBottom = hole.localPosition.y - hole.sizeDelta.y / 2f;
-        float holeCenterX = (holeLeft + holeRight) / 2f;
-        float holeWidth = holeRight - holeLeft;
+        float holeCenterY = (holeTop + holeBottom) * 0.5f;
+        float holeHeight = Mathf.Max(0f, holeTop - holeBottom);
 
-        float topHeight = Mathf.Max(0f, canvasH / 2f - holeTop);
-        maskTop.sizeDelta = new Vector2(holeWidth + MaskEdgeBleed, topHeight + MaskEdgeBleed);
-        maskTop.localPosition = new Vector3(holeCenterX, holeTop + topHeight / 2f, 0f);
+        // 四块互不重叠：上下通栏，左右只填洞高；外沿多铺一点盖住屏幕缝。
+        float topHeight = Mathf.Max(0f, halfH - holeTop) + MaskEdgeBleed;
+        SetCenteredRect(maskTop, new Vector2(canvasW + MaskEdgeBleed * 2f, topHeight),
+            new Vector3(0f, holeTop + topHeight * 0.5f, 0f));
 
-        float bottomHeight = Mathf.Max(0f, holeBottom + canvasH / 2f);
-        maskBottom.sizeDelta = new Vector2(holeWidth + MaskEdgeBleed, bottomHeight + MaskEdgeBleed);
-        maskBottom.localPosition = new Vector3(holeCenterX, holeBottom - bottomHeight / 2f, 0f);
+        float bottomHeight = Mathf.Max(0f, holeBottom + halfH) + MaskEdgeBleed;
+        SetCenteredRect(maskBottom, new Vector2(canvasW + MaskEdgeBleed * 2f, bottomHeight),
+            new Vector3(0f, holeBottom - bottomHeight * 0.5f, 0f));
 
-        float leftWidth = Mathf.Max(0f, holeLeft + canvasW / 2f);
-        maskLeft.sizeDelta = new Vector2(leftWidth + MaskEdgeBleed, canvasH + MaskEdgeBleed);
-        maskLeft.localPosition = new Vector3(holeLeft - leftWidth / 2f, 0f, 0f);
+        float leftWidth = Mathf.Max(0f, holeLeft + halfW) + MaskEdgeBleed;
+        SetCenteredRect(maskLeft, new Vector2(leftWidth, holeHeight),
+            new Vector3(holeLeft - leftWidth * 0.5f, holeCenterY, 0f));
 
-        float rightWidth = Mathf.Max(0f, canvasW / 2f - holeRight);
-        maskRight.sizeDelta = new Vector2(rightWidth + MaskEdgeBleed, canvasH + MaskEdgeBleed);
-        maskRight.localPosition = new Vector3(holeRight + rightWidth / 2f, 0f, 0f);
+        float rightWidth = Mathf.Max(0f, halfW - holeRight) + MaskEdgeBleed;
+        SetCenteredRect(maskRight, new Vector2(rightWidth, holeHeight),
+            new Vector3(holeRight + rightWidth * 0.5f, holeCenterY, 0f));
+
+        UnifyMaskAppearance();
+    }
+
+    public void UnifyMaskAppearance()
+    {
+        ApplyMaskStyle(maskTop);
+        ApplyMaskStyle(maskBottom);
+        ApplyMaskStyle(maskLeft);
+        ApplyMaskStyle(maskRight);
+    }
+
+    public void SetMaskAlpha(float alpha)
+    {
+        currentMaskColor = new Color(0f, 0f, 0f, Mathf.Clamp01(alpha));
+        UnifyMaskAppearance();
+    }
+
+    public void ResetMaskColor()
+    {
+        currentMaskColor = MaskColor;
+        UnifyMaskAppearance();
+    }
+
+    static void SetCenteredRect(RectTransform rt, Vector2 size, Vector3 localPos)
+    {
+        if (rt == null)
+            return;
+        rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
+        rt.pivot = new Vector2(0.5f, 0.5f);
+        rt.sizeDelta = new Vector2(Mathf.Max(0f, size.x), Mathf.Max(0f, size.y));
+        rt.localPosition = localPos;
+        rt.localScale = Vector3.one;
+        rt.localRotation = Quaternion.identity;
+    }
+
+    void ApplyMaskStyle(RectTransform rt)
+    {
+        if (rt == null)
+            return;
+        Image img = rt.GetComponent<Image>();
+        if (img != null)
+        {
+            img.sprite = MaskSprite();
+            img.type = Image.Type.Simple;
+            img.preserveAspect = false;
+            img.fillCenter = true;
+            img.material = null;
+            img.color = currentMaskColor;
+            img.raycastTarget = true;
+            img.maskable = false;
+        }
+        Shadow[] shadows = rt.GetComponents<Shadow>();
+        for (int i = 0; i < shadows.Length; i++)
+        {
+            if (shadows[i] != null)
+                shadows[i].enabled = false;
+        }
+        Canvas extra = rt.GetComponent<Canvas>();
+        if (extra != null)
+            extra.overrideSorting = false;
+        CanvasGroup group = rt.GetComponent<CanvasGroup>();
+        if (group != null)
+        {
+            group.alpha = 1f;
+            group.blocksRaycasts = true;
+        }
+    }
+
+    static Sprite MaskSprite()
+    {
+        if (maskSprite != null)
+            return maskSprite;
+        Texture2D tex = Texture2D.whiteTexture;
+        maskSprite = Sprite.Create(
+            tex,
+            new Rect(0f, 0f, tex.width, tex.height),
+            new Vector2(0.5f, 0.5f),
+            100f,
+            0,
+            SpriteMeshType.FullRect);
+        return maskSprite;
+    }
+
+    /// <summary>挖洞节点不能自带黑色 Image，否则高亮目标上会叠一层更深的蒙层。</summary>
+    static void ClearHoleOverlay(RectTransform hole)
+    {
+        if (hole == null)
+            return;
+        Image img = hole.GetComponent<Image>();
+        if (img != null)
+        {
+            img.color = Color.clear;
+            img.raycastTarget = false;
+        }
     }
 }

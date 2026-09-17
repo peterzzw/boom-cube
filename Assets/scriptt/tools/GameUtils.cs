@@ -1120,6 +1120,7 @@ public static class GameUtils
                 || child.name == OmniClearFace.RootName
                 || child.name == GlobalCollapseFace.RootName
                 || child.name == HouseSupplyPad.FaceRootName
+                || child.name == HouseSupplyPad.GlowRootName
                 || child.name == GoldRecycleFace.RootName
                 || child.name == GoldRecycleFace.GlowRootName
                 || child.name == GoldRecycleFace.SpinRootName)
@@ -2488,6 +2489,7 @@ public static class GameUtils
         SetDirectChildActive(blockRoot, GoldLaneRound.FaceRootName, gold);
         SetDirectChildActive(blockRoot, GoldLaneRound.GlowRootName, gold);
         SetDirectChildActive(blockRoot, HouseSupplyPad.FaceRootName, house);
+        SetDirectChildActive(blockRoot, HouseSupplyPad.GlowRootName, house);
         bool recycle = cube != null && cube.goldRecycleStamped;
         SetDirectChildActive(blockRoot, GoldRecycleFace.RootName, recycle);
         SetDirectChildActive(blockRoot, GoldRecycleFace.GlowRootName, recycle);
@@ -2541,7 +2543,7 @@ public static class GameUtils
                 || n == BlockMergeFace.RootName || n == RangeMergeFace.RootName                 || n == OmniClearFace.RootName
                 || n == GlobalCollapseFace.RootName
                 || n == GoldLaneRound.FaceRootName || n == GoldLaneRound.GlowRootName || n == BlockFaceDigit.RootName
-                || n == HouseSupplyPad.FaceRootName
+                || n == HouseSupplyPad.FaceRootName || n == HouseSupplyPad.GlowRootName
                 || n == GoldRecycleFace.RootName || n == GoldRecycleFace.GlowRootName
                 || n == GoldRecycleFace.SpinRootName)
                 return true;
@@ -3567,8 +3569,7 @@ public static class GameUtils
     }
 
     /// <summary>
-    /// 第 2 关开局：预设块全部贴场地边（x=-4/5 或 z=-4/5）。
-    /// 每条边最多 5 格，不会直接凑满 10 格消除。
+    /// 第 2 关开局：几团贴在一起的边簇，最高两层，每行都不满 10 格。
     /// </summary>
     public static List<BlockSpawnData> GenerateLevel2ClusterBlocks()
     {
@@ -3579,8 +3580,6 @@ public static class GameUtils
     {
         var result = new List<BlockSpawnData>();
         var used = new HashSet<Vector3Int>();
-        const int min = -4;
-        const int max = 5;
 
         void Add(int x, int y, int z)
         {
@@ -3594,39 +3593,116 @@ public static class GameUtils
             });
         }
 
-        // 前边 z=-4：5 格，角落加一层
-        for (int x = min; x <= min + 4; x++)
+        // 前左厚簇：2×4 贴地 + 局部二层
+        for (int x = -4; x <= -1; x++)
         {
-            Add(x, 0, min);
-            if (x <= min + 2)
-                Add(x, 1, min);
+            Add(x, 0, -4);
+            Add(x, 0, -3);
         }
+        Add(-4, 0, -2);
+        Add(-3, 0, -2);
+        Add(-4, 1, -4);
+        Add(-3, 1, -4);
+        Add(-2, 1, -4);
+        Add(-4, 1, -3);
+        Add(-3, 1, -3);
 
-        // 左边 x=-4：再贴 4 格（角已占）
-        for (int z = min + 1; z <= min + 4; z++)
+        // 后右厚簇：2×4 贴地 + 局部二层
+        for (int x = 2; x <= 5; x++)
         {
-            Add(min, 0, z);
-            if (z <= min + 2)
-                Add(min, 1, z);
+            Add(x, 0, 5);
+            Add(x, 0, 4);
         }
+        Add(5, 0, 3);
+        Add(4, 0, 3);
+        Add(5, 1, 5);
+        Add(4, 1, 5);
+        Add(5, 1, 4);
 
-        // 后边 z=5：偏右 5 格
-        for (int x = max - 4; x <= max; x++)
+        // 右边中间厚条：2×4 + 局部二层
+        for (int z = -2; z <= 1; z++)
         {
-            Add(x, 0, max);
-            if (x >= max - 1)
-                Add(x, 1, max);
+            Add(5, 0, z);
+            Add(4, 0, z);
         }
+        Add(5, 1, -1);
+        Add(5, 1, 0);
+        Add(4, 1, 0);
 
-        // 右边 x=5：中间 5 格
-        for (int z = -2; z <= 2; z++)
-            Add(max, 0, z);
+        // 场内再一团 3×3 + 局部二层
+        for (int x = -1; x <= 1; x++)
+        {
+            for (int z = 1; z <= 3; z++)
+                Add(x, 0, z);
+        }
+        Add(0, 1, 1);
+        Add(0, 1, 2);
+        Add(1, 1, 2);
 
         return result;
     }
 
     /// <summary>
-    /// 第 3 关开局：一块连在一起的预设堆，最高两层，不含不可消除块。
+    /// 第 3 关开局：两团挨紧的 4×4 厚堆 + 一团短台，最高两层，每行都不满 10 格。
+    /// </summary>
+    public static List<BlockSpawnData> GenerateLevel3PackedStartBlocks()
+    {
+        return GenerateLevel3PackedStartBlocks(PickUnifiedStartBoardColor());
+    }
+
+    public static List<BlockSpawnData> GenerateLevel3PackedStartBlocks(BlockColorType color)
+    {
+        var result = new List<BlockSpawnData>();
+        var used = new HashSet<Vector3Int>();
+
+        void Add(int x, int y, int z)
+        {
+            var p = new Vector3Int(x, y, z);
+            if (!used.Add(p))
+                return;
+            result.Add(new BlockSpawnData
+            {
+                pos = p,
+                color = color
+            });
+        }
+
+        // 左中 4×4 贴地 + 2×2 二层
+        for (int x = -4; x <= -1; x++)
+        {
+            for (int z = -1; z <= 2; z++)
+                Add(x, 0, z);
+        }
+        Add(-3, 1, 0);
+        Add(-2, 1, 0);
+        Add(-3, 1, 1);
+        Add(-2, 1, 1);
+
+        // 右中 4×4 贴地 + 2×2 二层（中间隔一列，不会连成快满行）
+        for (int x = 1; x <= 4; x++)
+        {
+            for (int z = -1; z <= 2; z++)
+                Add(x, 0, z);
+        }
+        Add(2, 1, 0);
+        Add(3, 1, 0);
+        Add(2, 1, 1);
+        Add(3, 1, 1);
+
+        // 后边短台 3×2 + 两块二层
+        for (int x = 2; x <= 4; x++)
+        {
+            Add(x, 0, 4);
+            Add(x, 0, 5);
+        }
+        Add(3, 1, 4);
+        Add(4, 1, 5);
+
+        return result;
+    }
+
+    /// <summary>
+    /// 第 4 关开局：一块连在一起的预设堆，最高两层，不含不可消除块。
     /// </summary>
     public static List<BlockSpawnData> GenerateLevel3ClusterBlocks()
     {

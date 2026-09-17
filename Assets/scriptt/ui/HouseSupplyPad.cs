@@ -5,26 +5,32 @@ using UnityEngine;
 using UnityEngine.Rendering;
 
 /// <summary>
-/// 房子补给点。第六关 1 格，第七关 2 格。落到该格的方块贴房子，消除后触发技能补给。
+/// 房子补给。第六/七关是落位；第二章第一节开局直接盖 1 个补给块。
+/// 贴图与效果跟第二章一致：半尺寸房子 + 绿色呼吸辉光圈。
 /// </summary>
 public static class HouseSupplyPad
 {
     public const string FaceRootName = "HouseSupplyFace";
+    public const string GlowRootName = "HouseSupplyFaceGlow";
     const string FloorRootName = "HouseSupplyFloor";
     const float CellCenterOffset = -0.5f;
     const float FloorY = 0.12f;
     const float IconLift = 0.08f;
-    const float FloorSize = 0.94f;
+    /// <summary>相对方块面宽：房子贴图约为面宽三分之一；外圈辉光另贴。</summary>
+    const float HouseIconSize = 0.333f;
+    const float HouseRingSize = 0.573f;
     const int PadX = 5;
     const int PadZ = 0;
     static readonly List<(int x, int z)> pads = new List<(int x, int z)>();
-    const int IconVersion = 5;
-    const int IconSize = 1024;
+    const int IconVersion = 6;
+    const string IconResource = "UI/house_supply_icon";
 
     static Transform s_floorRoot;
     static Texture2D s_tex;
+    static Texture2D s_ringTex;
     static Sprite s_sprite;
-    static bool s_buildingTex;
+    static Mesh s_quad;
+    static bool s_texFromResource;
     static readonly HashSet<GameObject> popping = new HashSet<GameObject>();
     static readonly HashSet<GameObject> readyToPool = new HashSet<GameObject>();
     const string ClearPopTweenId = "HouseClearPop";
@@ -32,6 +38,36 @@ public static class HouseSupplyPad
     const float ClearPopDuration = 0.24f;
 
     public static bool Active { get; private set; }
+
+    /// <summary>第二章第一节：在开局盘面上盖 1 个技能补给块，不是落位。</summary>
+    public static bool TryStampOneInitial(IList<GameObject> blocks)
+    {
+        if (!ChapterUtil.IsChapter2Section1)
+            return false;
+        if (blocks == null || blocks.Count == 0) return false;
+
+        List<GameObject> pool = new List<GameObject>(blocks.Count);
+        for (int i = 0; i < blocks.Count; i++)
+        {
+            GameObject b = blocks[i];
+            if (b == null) continue;
+            Cube c = b.GetComponent<Cube>();
+            if (c == null) continue;
+            if (c.goldCoinStamped || c.goldRecycleStamped || c.houseStamped)
+                continue;
+            pool.Add(b);
+        }
+        if (pool.Count == 0) return false;
+
+        GameObject pick = pool[Random.Range(0, pool.Count)];
+        var hits = new List<GameObject> { pick };
+        GameUtils.StampWithFlash(hits, () =>
+        {
+            if (pick == null) return;
+            ApplyStamp(pick.transform);
+        });
+        return true;
+    }
 
     public static void Begin()
     {
@@ -128,19 +164,97 @@ public static class HouseSupplyPad
 
         GameUtils.StampWithFlash(hits, () =>
         {
-            Texture2D tex = GetHouseTexture();
-            if (tex == null) return;
             for (int i = 0; i < hits.Count; i++)
             {
                 GameObject b = hits[i];
                 if (b == null) continue;
                 if (!MatchesPad(b.transform.position)) continue;
-                GameUtils.ApplyBlockFaceDecals(b.transform, FaceRootName, tex, 0.98f, 0.016f);
-                Cube cube = b.GetComponent<Cube>();
-                if (cube != null)
-                    cube.houseStamped = true;
+                ApplyStamp(b.transform);
             }
         });
+    }
+
+    static void ApplyStamp(Transform root)
+    {
+        if (root == null) return;
+        Texture2D house = GetHouseTexture();
+        Texture2D ring = GetRingTexture();
+        if (house == null) return;
+
+        HouseSupplyFacePulse oldPulse = root.GetComponent<HouseSupplyFacePulse>();
+        if (oldPulse != null)
+            Object.Destroy(oldPulse);
+        DestroyNamedChild(root, FaceRootName);
+        DestroyNamedChild(root, GlowRootName);
+
+        float span = LocalFaceSpan(root);
+        float houseSize = HouseIconSize * span;
+        float ringSize = HouseRingSize * span;
+        GameUtils.ApplyBlockFaceDecals(root, FaceRootName, house, houseSize, 0.018f);
+        ForceDecalScale(root, FaceRootName, houseSize);
+        if (ring != null)
+        {
+            GameUtils.ApplyBlockFaceDecals(root, GlowRootName, ring, ringSize, 0.028f);
+            ForceDecalScale(root, GlowRootName, ringSize);
+        }
+        Cube cube = root.GetComponent<Cube>();
+        if (cube != null)
+            cube.houseStamped = true;
+
+        Transform glow = GameUtils.FindDirectChild(root, GlowRootName);
+        if (glow != null)
+        {
+            HouseSupplyFacePulse pulse = glow.GetComponent<HouseSupplyFacePulse>();
+            if (pulse == null) pulse = glow.gameObject.AddComponent<HouseSupplyFacePulse>();
+            pulse.Bind(glow, ring);
+        }
+    }
+
+    static void DestroyNamedChild(Transform parent, string name)
+    {
+        Transform t = GameUtils.FindDirectChild(parent, name);
+        if (t == null) return;
+        t.name = name + "_old";
+        Object.Destroy(t.gameObject);
+    }
+
+    static void ForceDecalScale(Transform block, string rootName, float size)
+    {
+        Transform t = GameUtils.FindDirectChild(block, rootName);
+        if (t == null) return;
+        for (int i = 0; i < t.childCount; i++)
+        {
+            Transform face = t.GetChild(i);
+            if (face == null) continue;
+            face.localScale = new Vector3(size, size, size);
+        }
+    }
+
+    static float LocalFaceSpan(Transform block)
+    {
+        Renderer[] rs = GameUtils.GetBlockVisualRenderers(block);
+        float max = 0f;
+        if (rs != null)
+        {
+            for (int i = 0; i < rs.Length; i++)
+            {
+                Renderer r = rs[i];
+                if (r == null) continue;
+                MeshFilter mf = r.GetComponent<MeshFilter>();
+                if (mf == null || mf.sharedMesh == null) continue;
+                Vector3 e = mf.sharedMesh.bounds.extents;
+                Vector3 lossy = r.transform.lossyScale;
+                Vector3 blockLossy = block.lossyScale;
+                float world = Mathf.Max(
+                    e.x * 2f * Mathf.Abs(lossy.x),
+                    e.y * 2f * Mathf.Abs(lossy.y),
+                    e.z * 2f * Mathf.Abs(lossy.z));
+                float local = world / Mathf.Max(0.001f, Mathf.Abs(blockLossy.x));
+                if (local > max)
+                    max = local;
+            }
+        }
+        return max > 0.2f ? max : 1f;
     }
 
     public static void StampExistingBoard()
@@ -231,9 +345,22 @@ public static class HouseSupplyPad
         Cube cube = block.GetComponent<Cube>();
         if (cube != null)
             cube.houseStamped = false;
+        HouseSupplyFacePulse pulse = block.GetComponent<HouseSupplyFacePulse>();
+        if (pulse != null)
+            Object.Destroy(pulse);
+        Transform glowPulse = GameUtils.FindDirectChild(block.transform, GlowRootName);
+        if (glowPulse != null)
+        {
+            HouseSupplyFacePulse gp = glowPulse.GetComponent<HouseSupplyFacePulse>();
+            if (gp != null)
+                Object.Destroy(gp);
+        }
         Transform root = GameUtils.FindDirectChild(block.transform, FaceRootName);
         if (root != null)
             root.gameObject.SetActive(false);
+        Transform glow = GameUtils.FindDirectChild(block.transform, GlowRootName);
+        if (glow != null)
+            glow.gameObject.SetActive(false);
     }
 
     public static void ConsumeStamped(IList<GameObject> blocks)
@@ -284,7 +411,7 @@ public static class HouseSupplyPad
         if (s_sprite != null && s_sprite.texture == tex)
             return s_sprite;
         if (s_sprite != null)
-            UnityEngine.Object.Destroy(s_sprite);
+            Object.Destroy(s_sprite);
         s_sprite = Sprite.Create(tex, new Rect(0f, 0f, tex.width, tex.height), new Vector2(0.5f, 0.5f), 100f);
         s_sprite.name = "HouseSupplyIcon_v" + IconVersion;
         return s_sprite;
@@ -293,65 +420,21 @@ public static class HouseSupplyPad
     public static void Prewarm()
     {
         GetHouseSprite();
+        GetRingTexture();
     }
 
-    /// <summary>分多帧生成房子图标，避免启动白屏动画跟着卡死。</summary>
     public static IEnumerator CoPrewarm()
     {
-        string name = "HouseSupplyTex_v" + IconVersion;
-        if (s_tex != null && s_tex.name == name)
-        {
-            GetHouseSprite();
-            yield break;
-        }
-        if (s_buildingTex)
-        {
-            while (s_buildingTex)
-                yield return null;
-            GetHouseSprite();
-            yield break;
-        }
-
-        s_buildingTex = true;
-        if (s_tex != null)
-            Object.Destroy(s_tex);
-        if (s_sprite != null)
-        {
-            Object.Destroy(s_sprite);
-            s_sprite = null;
-        }
-
-        int n = IconSize;
-        var tex = new Texture2D(n, n, TextureFormat.RGBA32, false);
-        tex.filterMode = FilterMode.Bilinear;
-        tex.wrapMode = TextureWrapMode.Clamp;
-        tex.anisoLevel = 8;
-        var px = new Color32[n * n];
-        for (int y = 0; y < n; y++)
-        {
-            float v = (y + 0.5f) / n;
-            for (int x = 0; x < n; x++)
-            {
-                float u = (x + 0.5f) / n;
-                px[y * n + x] = SampleIcon(u, v);
-            }
-            if ((y & 15) == 15)
-                yield return null;
-        }
-        tex.SetPixels32(px);
-        tex.Apply(false, false);
-        tex.name = name;
-        s_tex = tex;
-        s_buildingTex = false;
         GetHouseSprite();
+        GetRingTexture();
+        yield break;
     }
 
     public static Texture2D GetHouseTexture()
     {
-        string name = "HouseSupplyTex_v" + IconVersion;
-        if (s_tex != null && s_tex.name == name)
+        if (s_tex != null && s_texFromResource)
             return s_tex;
-        if (s_tex != null)
+        if (s_tex != null && !s_texFromResource)
             Object.Destroy(s_tex);
         if (s_sprite != null)
         {
@@ -359,113 +442,95 @@ public static class HouseSupplyPad
             s_sprite = null;
         }
 
-        int n = IconSize;
-        var tex = new Texture2D(n, n, TextureFormat.RGBA32, false);
-        tex.filterMode = FilterMode.Bilinear;
-        tex.wrapMode = TextureWrapMode.Clamp;
-        tex.anisoLevel = 8;
-        var px = new Color32[n * n];
-        for (int y = 0; y < n; y++)
+        Texture2D src = Resources.Load<Texture2D>(IconResource);
+        if (src == null)
         {
-            float v = (y + 0.5f) / n;
-            for (int x = 0; x < n; x++)
-            {
-                float u = (x + 0.5f) / n;
-                px[y * n + x] = SampleIcon(u, v);
-            }
+            Debug.LogWarning("[HouseSupplyPad] 找不到贴图 Resources/" + IconResource);
+            s_tex = null;
+            s_texFromResource = false;
+            return null;
         }
-        tex.SetPixels32(px);
-        tex.Apply(false, false);
-        tex.name = name;
-        s_tex = tex;
+
+        src.wrapMode = TextureWrapMode.Clamp;
+        src.filterMode = FilterMode.Bilinear;
+        s_tex = src;
+        s_texFromResource = true;
         return s_tex;
     }
 
-    static readonly Color CircleFill = new Color(0.149f, 0.149f, 0.149f, 1f);
-    static readonly Color HouseBlue = new Color(0.259f, 0.522f, 0.957f, 1f);
-    static readonly Color RoofShade = new Color(0.62f, 0.64f, 0.67f, 1f);
-
-    static Color32 SampleIcon(float u, float v)
+    static Texture2D GetRingTexture()
     {
-        float dx = u - 0.5f;
-        float dy = v - 0.5f;
-        float circleA = Cover(Mathf.Sqrt(dx * dx + dy * dy) - 0.478f);
-        if (circleA <= 0.001f)
-            return new Color32(0, 0, 0, 0);
-
-        Color c = CircleFill;
-        Blend(ref c, HouseBlue, Cover(BodySd(u, v)));
-        Blend(ref c, Color.white, Cover(WindowSd(u, v)));
-        Blend(ref c, HouseBlue, Cover(MullionSd(u, v)));
-        Blend(ref c, RoofShade, Cover(RoofSd(u - 0.012f, v + 0.012f)));
-        Blend(ref c, Color.white, Cover(RoofSd(u, v)));
-        c.a *= circleA;
-        return (Color32)c;
+        if (s_ringTex != null)
+            return s_ringTex;
+        const int px = 256;
+        s_ringTex = new Texture2D(px, px, TextureFormat.RGBA32, false)
+        {
+            name = "HouseSupplyRing_v1",
+            wrapMode = TextureWrapMode.Clamp,
+            filterMode = FilterMode.Bilinear
+        };
+        Color32[] cols = new Color32[px * px];
+        for (int y = 0; y < px; y++)
+        {
+            float v = (y + 0.5f) / px;
+            for (int x = 0; x < px; x++)
+            {
+                float u = (x + 0.5f) / px;
+                float dx = u - 0.5f;
+                float dy = v - 0.5f;
+                float d = Mathf.Sqrt(dx * dx + dy * dy);
+                const float mid = 0.40f;
+                float dist = Mathf.Abs(d - mid);
+                if (d > 0.50f || d < 0.24f)
+                {
+                    cols[y * px + x] = new Color32(0, 0, 0, 0);
+                    continue;
+                }
+                float stroke = 1f - Smooth01(dist / 0.028f);
+                float halo = 1f - Smooth01(dist / 0.11f);
+                float a = Mathf.Max(stroke, halo * 0.55f);
+                if (a < 0.02f)
+                    cols[y * px + x] = new Color32(0, 0, 0, 0);
+                else
+                {
+                    byte b = (byte)Mathf.Clamp(Mathf.RoundToInt(a * 255f), 0, 255);
+                    cols[y * px + x] = new Color32(b, b, b, b);
+                }
+            }
+        }
+        s_ringTex.SetPixels32(cols);
+        s_ringTex.Apply(false, false);
+        return s_ringTex;
     }
 
-    static float Cover(float sd)
+    static float Smooth01(float t)
     {
-        float w = 1.35f / IconSize;
-        return Mathf.Clamp01(0.5f - sd / (2f * w));
+        t = Mathf.Clamp01(t);
+        return t * t * (3f - 2f * t);
     }
 
-    static void Blend(ref Color dst, Color src, float a)
+    static Mesh GetQuadMesh()
     {
-        a = Mathf.Clamp01(a) * src.a;
-        if (a <= 0.001f) return;
-        dst.r = Mathf.Lerp(dst.r, src.r, a);
-        dst.g = Mathf.Lerp(dst.g, src.g, a);
-        dst.b = Mathf.Lerp(dst.b, src.b, a);
-        dst.a = Mathf.Max(dst.a, a);
-    }
-
-    static float BodySd(float u, float v)
-    {
-        return SdRoundRect(u, v, 0.50f, 0.385f, 0.148f, 0.152f, 0.042f);
-    }
-
-    static float RoofSd(float u, float v)
-    {
-        const float r = 0.048f;
-        float left = SdCapsule(u, v, 0.268f, 0.512f, 0.50f, 0.738f, r);
-        float right = SdCapsule(u, v, 0.732f, 0.512f, 0.50f, 0.738f, r);
-        return Mathf.Min(left, right);
-    }
-
-    static float WindowSd(float u, float v)
-    {
-        return SdRoundRect(u, v, 0.50f, 0.408f, 0.052f, 0.052f, 0.006f);
-    }
-
-    static float MullionSd(float u, float v)
-    {
-        if (WindowSd(u, v) > 0.012f)
-            return 1f;
-        float barV = Mathf.Abs(u - 0.50f) - 0.0075f;
-        float barH = Mathf.Abs(v - 0.408f) - 0.0075f;
-        return Mathf.Min(barV, barH);
-    }
-
-    static float SdRoundRect(float x, float y, float cx, float cy, float hx, float hy, float r)
-    {
-        float px = Mathf.Abs(x - cx) - (hx - r);
-        float py = Mathf.Abs(y - cy) - (hy - r);
-        float ox = Mathf.Max(px, 0f);
-        float oy = Mathf.Max(py, 0f);
-        return Mathf.Min(Mathf.Max(px, py), 0f) + Mathf.Sqrt(ox * ox + oy * oy) - r;
-    }
-
-    static float SdCapsule(float x, float y, float ax, float ay, float bx, float by, float r)
-    {
-        float px = x - ax;
-        float py = y - ay;
-        float qx = bx - ax;
-        float qy = by - ay;
-        float den = qx * qx + qy * qy;
-        float t = den > 1e-8f ? Mathf.Clamp01((px * qx + py * qy) / den) : 0f;
-        float dx = px - qx * t;
-        float dy = py - qy * t;
-        return Mathf.Sqrt(dx * dx + dy * dy) - r;
+        if (s_quad != null) return s_quad;
+        s_quad = new Mesh { name = "HouseSupplyQuad" };
+        s_quad.vertices = new[]
+        {
+            new Vector3(-0.5f, -0.5f, 0f),
+            new Vector3(0.5f, -0.5f, 0f),
+            new Vector3(-0.5f, 0.5f, 0f),
+            new Vector3(0.5f, 0.5f, 0f)
+        };
+        s_quad.uv = new[]
+        {
+            new Vector2(0f, 0f),
+            new Vector2(1f, 0f),
+            new Vector2(0f, 1f),
+            new Vector2(1f, 1f)
+        };
+        s_quad.triangles = new[] { 0, 2, 1, 2, 3, 1 };
+        s_quad.RecalculateNormals();
+        s_quad.RecalculateBounds();
+        return s_quad;
     }
 
     static void SpawnFloor()
@@ -484,17 +549,36 @@ public static class HouseSupplyPad
             }
         }
         Sprite sprite = GetHouseSprite();
+        Texture2D ring = GetRingTexture();
         if (sprite == null) return;
         for (int i = 0; i < pads.Count; i++)
         {
             Vector3 pos = new Vector3(pads[i].x + CellCenterOffset, FloorY, pads[i].z + CellCenterOffset);
+            if (ring != null)
+            {
+                var ringGo = new GameObject("HouseRing");
+                ringGo.layer = layer;
+                ringGo.transform.SetParent(s_floorRoot, false);
+                ringGo.transform.position = pos + Vector3.up * (IconLift - 0.004f);
+                ringGo.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
+                ringGo.transform.localScale = new Vector3(HouseRingSize, HouseRingSize, 1f);
+                var mf = ringGo.AddComponent<MeshFilter>();
+                mf.sharedMesh = GetQuadMesh();
+                var mr = ringGo.AddComponent<MeshRenderer>();
+                mr.sharedMaterial = CubeParticleBurstFx.MakeBloomStampMat(ring);
+                mr.shadowCastingMode = ShadowCastingMode.Off;
+                mr.receiveShadows = false;
+                mr.sortingOrder = 119;
+                ringGo.AddComponent<HouseSupplyFloorPulse>().Bind(mr);
+            }
+
             var icon = new GameObject("HouseIcon");
             icon.layer = layer;
             icon.transform.SetParent(s_floorRoot, false);
             icon.transform.position = pos + Vector3.up * IconLift;
             icon.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
             float w = sprite.rect.width / Mathf.Max(1f, sprite.pixelsPerUnit);
-            float s = FloorSize / Mathf.Max(0.01f, w);
+            float s = HouseIconSize / Mathf.Max(0.01f, w);
             icon.transform.localScale = new Vector3(s, s, s);
             var sr = icon.AddComponent<SpriteRenderer>();
             sr.sprite = sprite;
@@ -503,5 +587,125 @@ public static class HouseSupplyPad
             sr.shadowCastingMode = ShadowCastingMode.Off;
             sr.receiveShadows = false;
         }
+    }
+}
+
+public sealed class HouseSupplyFacePulse : MonoBehaviour
+{
+    static readonly Color RingGreen = new Color(0.18f, 1f, 0.32f, 1f);
+    const float PeakLum = 18f;
+    const float DimLum = 1.4f;
+
+    readonly List<MeshRenderer> rings = new List<MeshRenderer>(8);
+    readonly List<Transform> faces = new List<Transform>(8);
+    readonly List<Vector3> baseScale = new List<Vector3>(8);
+    Material glowMat;
+
+    public void Bind(Transform glowRoot, Texture ringTex)
+    {
+        rings.Clear();
+        faces.Clear();
+        baseScale.Clear();
+        if (glowMat != null)
+        {
+            Destroy(glowMat);
+            glowMat = null;
+        }
+        if (glowRoot == null || ringTex == null) return;
+
+        glowMat = CubeParticleBurstFx.MakeBloomStampMat(ringTex);
+        glowRoot.GetComponentsInChildren(true, rings);
+        for (int i = 0; i < rings.Count; i++)
+        {
+            MeshRenderer mr = rings[i];
+            if (mr == null) continue;
+            mr.sharedMaterial = glowMat;
+            mr.enabled = true;
+            mr.shadowCastingMode = ShadowCastingMode.Off;
+            mr.receiveShadows = false;
+        }
+        for (int i = 0; i < glowRoot.childCount; i++)
+        {
+            Transform face = glowRoot.GetChild(i);
+            if (face == null) continue;
+            faces.Add(face);
+            baseScale.Add(face.localScale);
+        }
+    }
+
+    void OnDestroy()
+    {
+        if (glowMat != null)
+        {
+            Destroy(glowMat);
+            glowMat = null;
+        }
+    }
+
+    void LateUpdate()
+    {
+        if (glowMat == null) return;
+
+        float breath = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 2.4f);
+        float flash = breath * breath;
+
+        Color c = RingGreen;
+        c.a = 1f;
+        float targetLum = Mathf.Lerp(DimLum, PeakLum, flash);
+        float lum = 0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b;
+        if (lum < 0.04f) lum = 0.04f;
+        float scale = targetLum / lum;
+        c.r *= scale;
+        c.g *= scale;
+        c.b *= scale;
+        glowMat.SetColor("_Color", c);
+        if (glowMat.HasProperty("_BaseColor")) glowMat.SetColor("_BaseColor", c);
+        glowMat.color = c;
+
+        float s = 0.94f + 0.10f * breath;
+        for (int i = 0; i < faces.Count; i++)
+        {
+            if (faces[i] == null) continue;
+            faces[i].localScale = baseScale[i] * s;
+        }
+    }
+}
+
+public sealed class HouseSupplyFloorPulse : MonoBehaviour
+{
+    static readonly Color RingGreen = new Color(0.18f, 1f, 0.32f, 1f);
+    const float PeakLum = 18f;
+    const float DimLum = 1.4f;
+
+    MeshRenderer ring;
+    Material glowMat;
+    Vector3 baseScale = Vector3.one;
+
+    public void Bind(MeshRenderer mr)
+    {
+        ring = mr;
+        if (ring == null) return;
+        glowMat = ring.sharedMaterial;
+        baseScale = transform.localScale;
+    }
+
+    void LateUpdate()
+    {
+        if (glowMat == null) return;
+        float breath = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 2.4f);
+        float flash = breath * breath;
+        Color c = RingGreen;
+        c.a = 1f;
+        float targetLum = Mathf.Lerp(DimLum, PeakLum, flash);
+        float lum = 0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b;
+        if (lum < 0.04f) lum = 0.04f;
+        float scale = targetLum / lum;
+        c.r *= scale;
+        c.g *= scale;
+        c.b *= scale;
+        glowMat.SetColor("_Color", c);
+        if (glowMat.HasProperty("_BaseColor")) glowMat.SetColor("_BaseColor", c);
+        glowMat.color = c;
+        transform.localScale = baseScale * (0.94f + 0.10f * breath);
     }
 }

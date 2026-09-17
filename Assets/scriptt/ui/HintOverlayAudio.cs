@@ -2,11 +2,14 @@
 using UnityEngine;
 
 /// <summary>
-/// 引导 / 提示蒙层期间暂停背景音乐（四分轨、主 BGM），关掉后从暂停处继续。
+/// 引导 / 提示蒙层期间：暂停 BGM，并冻结背后玩法（含飞分），关掉后从暂停处继续。
 /// </summary>
 public static class HintOverlayAudio
 {
     static int depth;
+    static float savedTimeScale = 1f;
+
+    public static bool IsHolding => depth > 0;
 
     public static void Pause()
     {
@@ -41,6 +44,15 @@ public static class HintOverlayAudio
 
     static void ApplyPause()
     {
+        savedTimeScale = Time.timeScale > 0.01f ? Time.timeScale : 1f;
+        Time.timeScale = 0f;
+        ScoreNumberBurstFx.PauseWorld();
+        GoldCoinBurstFx.PauseWorld();
+        GoldRecycleCollectFx.PauseWorld();
+        LevelScorePanel.PauseWorldFx();
+        Chapter3TimedClearMode.SetFrozenForGuide(true);
+        HousePanelClearPressure.SetFrozenForGuide(true);
+
         AudioListener.pause = true;
         try
         {
@@ -55,6 +67,14 @@ public static class HintOverlayAudio
 
     static void ApplyResume()
     {
+        Time.timeScale = savedTimeScale > 0.01f ? savedTimeScale : 1f;
+        ScoreNumberBurstFx.ResumeWorld();
+        GoldCoinBurstFx.ResumeWorld();
+        GoldRecycleCollectFx.ResumeWorld();
+        LevelScorePanel.ResumeWorldFx();
+        Chapter3TimedClearMode.SetFrozenForGuide(false);
+        HousePanelClearPressure.SetFrozenForGuide(false);
+
         AudioListener.pause = false;
         try
         {
@@ -65,6 +85,15 @@ public static class HintOverlayAudio
         UnpauseStems(FourStemMusicController.Instance != null ? FourStemMusicController.Instance.tracks : null);
         if (FourStemMusicController4.Instance != null)
             UnpauseStems(FourStemMusicController4.Instance.tracks);
+
+        ScoreNumberBurstFx.WaitUntilIdle(FlushHeldVictory);
+    }
+
+    static void FlushHeldVictory()
+    {
+        LevelClearPass.FlushPendingVictory();
+        Chapter3TimedClearMode.FlushPendingVictory();
+        Score2Manager.Instance?.FlushPendingVictory();
     }
 
     static void PauseStems(AudioSource[] tracks)

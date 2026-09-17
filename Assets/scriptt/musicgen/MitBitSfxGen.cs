@@ -107,7 +107,9 @@ public static class MitBitSfxGen
         /// <summary>回收入账后：约 3s 眼前一亮的成就短曲</summary>
         RecycleCollectShine = 52,
         /// <summary>飞分 hop 起飞：短促上滑，跟落地轻啪同族，不是回收上扫</summary>
-        ScoreHudHop = 53
+        ScoreHudHop = 53,
+        /// <summary>引导切弹窗：极短点击，避免被下一层蒙层截断</summary>
+        UiClickTap = 54
     }
 
     const int SampleRate = 44100;
@@ -169,6 +171,7 @@ public static class MitBitSfxGen
             case Kind.HouseSupplyFly: return BuildHouseSupplyFly();
             case Kind.HouseSupplySpark: return BuildHouseSupplySpark();
             case Kind.UiClick: return BuildUiClick();
+            case Kind.UiClickTap: return BuildUiClickTap();
             case Kind.SmartFillPulse: return BuildSmartFillPulse();
             case Kind.SmartFillArm: return BuildSmartFillArm();
             case Kind.SmartFillFly: return BuildSmartFillFly();
@@ -326,14 +329,13 @@ public static class MitBitSfxGen
         return buf;
     }
 
-    /// <summary>移动：短促 UI 滴答</summary>
+    /// <summary>移动：高频轻点，短、软、不抢戏。</summary>
     static float[] BuildMove()
     {
-        float[] buf = Alloc(0.045f);
-        WriteTone(buf, 0, buf.Length, 1480f, 0.38f, true, false, 80f, 0.2f);
-        WriteTone(buf, 0, (int)(SampleRate * 0.02f), 2200f, 0.12f, true, true);
-        SoftClip(buf, 1.1f);
-        NormalizePeak(buf, 0.72f);
+        float[] buf = Alloc(0.036f);
+        WriteSoftTone(buf, 0.03f, 880f, 720f, 0.1f);
+        WriteSoftTone(buf, 0.02f, 1240f, 1080f, 0.035f);
+        NormalizePeak(buf, 0.42f);
         return buf;
     }
 
@@ -424,6 +426,22 @@ public static class MitBitSfxGen
         WriteSoftTone(buf, 0.12f, 440f, 523f, 0.1f);
         WriteSoftTone(buf, 0.1f, 784f, 784f, 0.06f);
         NormalizePeak(buf, 0.76f);
+        return buf;
+    }
+
+    /// <summary>极短确认：约 45ms，尾巴干脆，给马上切弹窗的按钮用。</summary>
+    static float[] BuildUiClickTap()
+    {
+        float[] buf = Alloc(0.048f);
+        WriteSoftTone(buf, 0.016f, 1960f, 1480f, 0.18f);
+        WriteSoftTone(buf, 0.022f, 880f, 620f, 0.14f);
+        int n = buf.Length;
+        for (int i = 0; i < n; i++)
+        {
+            float t = i / (float)SampleRate;
+            buf[i] += Noise(i, 21) * 0.2f * Mathf.Exp(-t * 110f);
+        }
+        NormalizePeak(buf, 0.74f);
         return buf;
     }
 

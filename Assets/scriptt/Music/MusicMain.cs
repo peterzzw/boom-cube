@@ -415,6 +415,11 @@ public class MusicMain : MonoBehaviour,MusicInterface
     /// <summary>鼠标/键盘确认点击按钮（软确认点击）。</summary>
     public void ButtonClickMusic()
     {
+        if (AudioListener.pause)
+        {
+            ButtonClickMusicPaused();
+            return;
+        }
         EnsureUiMenuClips();
         if (uiClickClip != null)
             PlaySfx(uiClickClip, 0.9f);
@@ -439,6 +444,17 @@ public class MusicMain : MonoBehaviour,MusicInterface
         EnsureUiMenuClips();
         if (uiClickClip != null)
             PlayVictoryUiSfx(uiClickClip, 0.9f);
+    }
+
+    /// <summary>马上切弹窗时用的极短点击；走 ignoreListenerPause，避免被蒙层掐掉。</summary>
+    public void ButtonClickTapMusic()
+    {
+        MitBitSfxRuntime.EnsureLoaded();
+        AudioClip clip = MitBitSfxRuntime.UiClickTap != null
+            ? MitBitSfxRuntime.UiClickTap
+            : uiClickClip;
+        if (clip != null)
+            PlayVictoryUiSfx(clip, 0.92f);
     }
 
     AudioClip uiHoverClip;
@@ -633,7 +649,8 @@ public class MusicMain : MonoBehaviour,MusicInterface
         MitBitSfxRuntime.EnsureLoaded();
         if (MitBitSfxRuntime.Move != null)
         {
-            PlaySfx(MitBitSfxRuntime.Move, 0.85f);
+            float pitch = 0.97f + UnityEngine.Random.value * 0.06f;
+            PlaySfxPitched(MitBitSfxRuntime.Move, pitch, 0.34f);
             return;
         }
         if (audioSources != null && audioSources.Length > 3 && audioSources[3] != null)
@@ -654,6 +671,8 @@ public class MusicMain : MonoBehaviour,MusicInterface
         AudioSource[] allAudioSources = GetComponentsInChildren<AudioSource>(includeInactive: true);
         foreach (AudioSource audio in allAudioSources)
         {
+            if (audio == null || audio == victoryUiSource)
+                continue;
             if (audio.isPlaying)
                 audio.Pause();
         }
@@ -664,9 +683,10 @@ public class MusicMain : MonoBehaviour,MusicInterface
         AudioSource[] allAudioSources = GetComponentsInChildren<AudioSource>(includeInactive: true);
         foreach (AudioSource audio in allAudioSources)
         {
+            if (audio == null || audio == victoryUiSource)
+                continue;
             audio.UnPause();
         }
-        
     }
     void OnMusicStopped()
     {

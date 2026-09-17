@@ -74,13 +74,13 @@ public class Score2Manager : MonoBehaviour
         pendingVictory = false;
     }
 
-    /// <summary>UI 显示分（不超过过关分）。</summary>
+    /// <summary>UI 显示分（达线后可加到过关分+200）。</summary>
     public int getScore()
     {
         return displayScore;
     }
 
-    /// <summary>已结算累计分（钳制在过关分内）。</summary>
+    /// <summary>已结算累计分（达线后可超过过关分）。</summary>
     public int LogicalScore => targetScore;
 
     public bool HasPendingVictory => pendingVictory;
@@ -110,9 +110,17 @@ public class Score2Manager : MonoBehaviour
 
         if (allowDuringVictory)
         {
-            targetScore += value;
+            int next = CapScore(targetScore + value);
+            if (next == targetScore)
+            {
+                UpdateScoreUI();
+                return;
+            }
+            targetScore = next;
             if (animate)
-                AnimateDisplayTo(targetScore, unscaled: true, duration: 0.85f);
+                AnimateDisplayTo(targetScore, unscaled: true, duration: 0.18f);
+            else
+                UpdateScoreUI();
             return;
         }
 
@@ -137,29 +145,25 @@ public class Score2Manager : MonoBehaviour
         }
 
         int goal = LevelGoalUtil.GetTargetScore();
-        targetScore += value;
+        targetScore = CapScore(targetScore + value);
 
         bool reachedGoal = goal > 0 && targetScore >= goal;
         if (reachedGoal)
-            targetScore = goal;
+            pendingVictory = true;
 
         ClearFogScatterVideo.SyncFromScore(targetScore);
         Level1.NotifyScoreChanged(targetScore);
 
-        if (reachedGoal)
-        {
-            if (scoreTween != null && scoreTween.IsActive())
-                scoreTween.Kill();
-            displayScore = goal;
-            UpdateScoreUI();
-            PulseScoreText();
-            GameUtils.ApplyLandingBounceFromScore(PlayerController.Instance);
-            pendingVictory = true;
-            return;
-        }
-
         AnimateDisplayTo(targetScore);
         GameUtils.ApplyLandingBounceFromScore(PlayerController.Instance);
+    }
+
+    static int CapScore(int score)
+    {
+        int cap = LevelGoalUtil.GetScoreCap();
+        if (cap <= 0)
+            return score;
+        return score > cap ? cap : score;
     }
 
     /// <summary>飞分前把 HUD 钉到已结算总分，避免还在 tween 时读到半截。</summary>
@@ -212,6 +216,8 @@ public class Score2Manager : MonoBehaviour
     /// <summary>等本次消除方块回收后再通关，避免最后一行被 FLAG 挡掉。</summary>
     public void FlushPendingVictory()
     {
+        if (HintOverlayAudio.IsHolding)
+            return;
         if (Chapter2SectionComplete.IsOpen)
         {
             pendingVictory = false;
@@ -259,11 +265,6 @@ public class Score2Manager : MonoBehaviour
 
     void UpdateScoreUI()
     {
-        int goal = LevelGoalUtil.GetTargetScore();
-        int shown = displayScore;
-        if (!EndlessMode.Active && !LevelClearPass.BlocksScoreVictory && goal > 0 && shown > goal)
-            shown = goal;
-
         HideLegacyScoreText();
 
         LevelScorePanel.EnsureVisible();

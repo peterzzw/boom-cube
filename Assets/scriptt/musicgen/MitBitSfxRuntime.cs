@@ -17,6 +17,7 @@ public static class MitBitSfxRuntime
     public static AudioClip Wall { get; private set; }
     public static AudioClip Ui { get; private set; }
     public static AudioClip UiClick { get; private set; }
+    public static AudioClip UiClickTap { get; private set; }
     public static AudioClip CountdownTick { get; private set; }
     public static AudioClip CountdownGo { get; private set; }
     public static AudioClip VictoryWhoosh { get; private set; }
@@ -65,14 +66,15 @@ public static class MitBitSfxRuntime
             && ClipNamed(ScoreHudLandPurple, "purple_v1") && ClipNamed(ScoreHudHop, "zip_v1")
             && ClipNamed(CoinHudLand, "sparkle_v9")
             && ClipNamed(CoinBurstDing, "ding_v1")
-            && ClipNamed(Ui, "ui_soft") && ClipNamed(UiClick, "ui_soft"))
+            && ClipNamed(Ui, "ui_soft") && ClipNamed(UiClick, "ui_soft")
+            && ClipNamed(Move, "move_soft_tick"))
             return;
 
         if (!ready)
         {
             Land = Gen(MitBitSfxGen.Kind.Land, "land");
             Transform = Gen(MitBitSfxGen.Kind.Transform, "transform");
-            Move = Gen(MitBitSfxGen.Kind.Move, "move");
+            Move = Gen(MitBitSfxGen.Kind.Move, "move_soft_tick_v1");
             Clear = Gen(MitBitSfxGen.Kind.Clear, "clear");
             ClearChord = Gen(MitBitSfxGen.Kind.ClearChord, "clear_chord");
             ClearGain = Gen(MitBitSfxGen.Kind.ClearGain, "clear_gain");
@@ -84,6 +86,10 @@ public static class MitBitSfxRuntime
             Ui = Gen(MitBitSfxGen.Kind.Ui, "ui_soft_select_v1");
         if (UiClick == null || !ClipNamed(UiClick, "ui_soft"))
             UiClick = Gen(MitBitSfxGen.Kind.UiClick, "ui_soft_click_v1");
+        if (UiClickTap == null || !ClipNamed(UiClickTap, "tap"))
+            UiClickTap = Gen(MitBitSfxGen.Kind.UiClickTap, "ui_click_tap_v1");
+        if (Move == null || !ClipNamed(Move, "move_soft_tick"))
+            Move = Gen(MitBitSfxGen.Kind.Move, "move_soft_tick_v1");
 
         if (CountdownTick == null)
             CountdownTick = Gen(MitBitSfxGen.Kind.CountdownTick, "countdown_tick");

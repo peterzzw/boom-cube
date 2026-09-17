@@ -157,6 +157,11 @@ public class MusicManager : MonoBehaviour
         if (musicMain != null) musicMain.ButtonClickMusic();
     }
 
+    public void ButtonClickTapMusic()
+    {
+        if (musicMain != null) musicMain.ButtonClickTapMusic();
+    }
+
     public void ShakeMusic(){
         musicMain.ShakeMusic();
     }

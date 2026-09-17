@@ -16,6 +16,7 @@ public static class DemoGate
     public const int LevelsPerOpenChapter = 3;
     /// <summary>第一章试玩只开放前几关，其余显示完整版并引导收藏。</summary>
     public const int Chapter1DemoLevels = 7;
+    public const int EndlessUnlockLevelId = 7;
 
     public const string SteamStoreUrl =
         "https://store.steampowered.com/app/3716020/Boom_Cube/";
@@ -115,6 +116,12 @@ public static class DemoGate
         if (ChapterUtil.GetChapter(levelId) == 1) return true;
         if (IsLevelCleared(levelId)) return true;
         return IsLevelCleared(levelId - 1);
+    }
+
+    /// <summary>无限模式：通关第 7 关后才可进。</summary>
+    public static bool IsEndlessUnlocked()
+    {
+        return IsLevelCleared(EndlessUnlockLevelId);
     }
 
     public static void OpenSteamPage()

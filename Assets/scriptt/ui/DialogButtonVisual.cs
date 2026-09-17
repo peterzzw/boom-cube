@@ -31,14 +31,41 @@ public class DialogButtonVisual : MonoBehaviour,
 
     public static DialogButtonVisual BindPrimary(Button btn, Image bg, Text label, Color fill, Color ink)
     {
-        Color fillOn = Color.Lerp(fill, Color.white, 0.22f);
-        return Bind(btn, bg, label, null, fill, fillOn, ink, ink, null, default, default);
+        return BindPrimary(btn, bg, label, null, fill, ink);
     }
 
     public static DialogButtonVisual BindPrimary(Button btn, Image bg, TextMeshProUGUI tmp, Color fill, Color ink)
     {
+        return BindPrimary(btn, bg, null, tmp, fill, ink);
+    }
+
+    static DialogButtonVisual BindPrimary(Button btn, Image bg, Text label, TextMeshProUGUI tmp, Color fill, Color ink)
+    {
+        Outline ol = EnsureOutline(btn);
         Color fillOn = Color.Lerp(fill, Color.white, 0.22f);
-        return Bind(btn, bg, null, tmp, fill, fillOn, ink, ink, null, default, default);
+        Color lineOff = new Color(1f, 1f, 1f, 0f);
+        Color lineOn = Color.white;
+        DialogButtonVisual vis = Bind(btn, bg, label, tmp, fill, fillOn, ink, ink, ol, lineOff, lineOn);
+        if (vis != null)
+        {
+            vis.hoverScale = 1.02f;
+            vis.growOutline = true;
+            vis.outlineOnDist = 2.6f;
+            vis.Apply();
+        }
+        return vis;
+    }
+
+    static Outline EnsureOutline(Button btn)
+    {
+        if (btn == null) return null;
+        Outline ol = btn.GetComponent<Outline>();
+        if (ol == null)
+            ol = btn.gameObject.AddComponent<Outline>();
+        ol.effectColor = new Color(1f, 1f, 1f, 0f);
+        ol.effectDistance = new Vector2(1.4f, -1.4f);
+        ol.useGraphicAlpha = false;
+        return ol;
     }
 
     public static DialogButtonVisual BindGhost(Button btn, Image bg, Text label, Color fill, Color ink, Outline outline)

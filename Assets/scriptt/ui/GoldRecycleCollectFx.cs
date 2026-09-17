@@ -21,6 +21,7 @@ public class GoldRecycleCollectFx : MonoBehaviour
     static readonly Color GlowTint = new Color(0.45f, 0.92f, 1f, 1f);
 
     static GoldRecycleCollectFx instance;
+    static bool worldPaused;
 
     RectTransform layerRt;
     Canvas hudCanvas;
@@ -43,6 +44,34 @@ public class GoldRecycleCollectFx : MonoBehaviour
         var go = new GameObject(nameof(GoldRecycleCollectFx));
         Object.DontDestroyOnLoad(go);
         instance = go.AddComponent<GoldRecycleCollectFx>();
+    }
+
+    public static void PauseWorld()
+    {
+        worldPaused = true;
+        if (instance == null)
+            return;
+        if (instance.seq != null && instance.seq.IsActive())
+            instance.seq.Pause();
+        if (instance.spinTween != null && instance.spinTween.IsActive())
+            instance.spinTween.Pause();
+        if (instance.payload != null)
+            instance.payload.DOPause();
+        DOTween.Pause("GoldRecyclePickup");
+    }
+
+    public static void ResumeWorld()
+    {
+        worldPaused = false;
+        if (instance == null)
+            return;
+        if (instance.seq != null && instance.seq.IsActive())
+            instance.seq.Play();
+        if (instance.spinTween != null && instance.spinTween.IsActive())
+            instance.spinTween.Play();
+        if (instance.payload != null)
+            instance.payload.DOPlay();
+        DOTween.Play("GoldRecyclePickup");
     }
 
     void Awake()
@@ -151,12 +180,14 @@ public class GoldRecycleCollectFx : MonoBehaviour
             StartIdleSpin();
             SchedulePickup();
         });
+        if (worldPaused)
+            seq.Pause();
     }
 
     void SchedulePickup()
     {
         GoldCoinBurstFx.WaitUntilIdle(TryPickup);
-        DOVirtual.DelayedCall(2.4f, TryPickup).SetUpdate(true);
+        DOVirtual.DelayedCall(2.4f, TryPickup).SetUpdate(true).SetId("GoldRecyclePickup");
     }
 
     void TryPickup()
@@ -227,6 +258,8 @@ public class GoldRecycleCollectFx : MonoBehaviour
             GoldRecycleCollectSfx.PlayShine();
             FadeOutAndStop();
         });
+        if (worldPaused)
+            seq.Pause();
     }
 
     void FadeOutAndStop()
@@ -255,6 +288,8 @@ public class GoldRecycleCollectFx : MonoBehaviour
             GoldRecycleCollectSfx.StopFly();
             playing = false;
         });
+        if (worldPaused)
+            seq.Pause();
     }
 
     void CreditIfNeeded()
@@ -352,6 +387,8 @@ public class GoldRecycleCollectFx : MonoBehaviour
         spinTween = spinRt.DOLocalRotate(new Vector3(0f, 0f, zTurns), Mathf.Max(0.08f, duration), RotateMode.LocalAxisAdd)
             .SetEase(ease)
             .SetUpdate(true);
+        if (worldPaused)
+            spinTween.Pause();
     }
 
     void StartIdleSpin()
@@ -363,6 +400,8 @@ public class GoldRecycleCollectFx : MonoBehaviour
             .SetEase(Ease.Linear)
             .SetLoops(-1, LoopType.Incremental)
             .SetUpdate(true);
+        if (worldPaused)
+            spinTween.Pause();
     }
 
     void StopSpin()
