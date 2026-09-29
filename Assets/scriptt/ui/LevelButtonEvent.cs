@@ -26,10 +26,7 @@ public class LevelButtonEvent : MonoBehaviour, IPointerEnterHandler, IPointerCli
     {
         LevelConfig config = LevelConfigLoader.Instance.GetLevel(StatusContant.levelIndex);
         StatusContant.levelConfig = config;
-        if (StatusContant.levelIndex == 1)
-            StatusContant.cubeColor = GameUtils.Chapter1Level1BlockColor;
-        else
-            StatusContant.cubeColor = GameUtils.UnifiedBlockColor;
+        StatusContant.cubeColor = GameUtils.UnifiedBlockColor;
         if (UIManager.Instance != null)
             UIManager.Instance.CollapseSettingKeyPanel(animated: false);
         // 重活交给 FakeLoadingBar 协程

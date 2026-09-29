@@ -1,45 +1,48 @@
 // SPDX-License-Identifier: MIT
-using System.Collections.Generic;
 using DG.Tweening;
 using UnityEngine;
 using UnityEngine.UI;
 
 /// <summary>
-/// 第二章小节完成：未回收金币入库，返回即存档回地图，继续则打下一节。
+/// 第二章小节完成：分数折金币后弹出小节地图，播节点状态变化；继续则同局进入下一节。
 /// </summary>
 public class Chapter2SectionComplete : MonoBehaviour
 {
     public static Chapter2SectionComplete Instance { get; private set; }
 
     const int CanvasSort = 12000;
-    const int UiVersion = 5;
-    const float CardW = 520f;
-    const float BtnH = 46f;
+    const int UiVersion = 11;
+    const float MapW = 1120f;
+    const float MapH = 520f;
+    const float HeadH = 110f;
+    const float FootH = 132f;
+    const float BtnH = 50f;
     static readonly Color Ink = new Color(0.918f, 0.965f, 1f, 1f);
     static readonly Color Muted = new Color(0.745f, 0.843f, 0.922f, 0.62f);
     static readonly Color Boom = new Color(0f, 0.941f, 1f, 1f);
     static readonly Color Cube = new Color(0f, 0.867f, 0.094f, 1f);
-    static readonly Color Hot = new Color(1f, 0.922f, 0.016f, 1f);
-    static readonly Color CardFill = new Color(0.055f, 0.094f, 0.149f, 0.96f);
+    static readonly Color Hot = new Color(1f, 0.86f, 0.28f, 1f);
+    static readonly Color CardFill = new Color(0.028f, 0.055f, 0.09f, 0.97f);
+    static readonly Color WellFill = new Color(0.016f, 0.038f, 0.062f, 0.98f);
     static readonly Color ConfirmInk = new Color(0.102f, 0.078f, 0f, 1f);
-    static readonly Color DockFill = new Color(0.05f, 0.11f, 0.18f, 0.92f);
-    static readonly Color DockLine = new Color(0f, 0.941f, 1f, 0.28f);
-    static readonly Color GhostFill = new Color(0.05f, 0.09f, 0.16f, 0.88f);
-    static readonly Color GhostLine = new Color(1f, 1f, 1f, 0.22f);
+    static readonly Color GhostFill = new Color(0.05f, 0.09f, 0.16f, 0.92f);
+    static readonly Color GhostLine = new Color(1f, 1f, 1f, 0.18f);
 
     static Sprite s_round22;
     static Sprite s_round14;
     static Sprite s_round12;
-    static Sprite s_accent;
+    static Sprite s_white;
 
     Canvas canvas;
     CanvasGroup group;
     RectTransform cardRt;
+    RoguelikeMapView mapView;
+    Image glowBehind;
+    Image beamImg;
     Text eyebrowText;
     Text titleText;
-    Text achCaption;
-    Text achBody;
-    Text saveHintText;
+    Text sectionNoText;
+    Text hintText;
     Text continueLabel;
     Text backLabel;
     Button continueBtn;
@@ -54,7 +57,7 @@ public class Chapter2SectionComplete : MonoBehaviour
     bool debugPreview;
     float savedTimeScale = 1f;
     int pendingSectionScore;
-    readonly List<string> pendingAchNames = new List<string>();
+    int pendingNodeId;
     int builtVersion;
 
     public static bool IsOpen => Instance != null && Instance.open;
@@ -80,11 +83,11 @@ public class Chapter2SectionComplete : MonoBehaviour
     /// <summary>达线时由 PowerUI 调用。已处理返回 true（含重复达线）。</summary>
     public static bool TryHandleGoal()
     {
+        if (!RoguelikeMap.ShouldSectionComplete())
+            return false;
         var fx = Ensure();
         if (fx.latch || fx.open)
             return true;
-        if (!RoguelikeMap.ShouldSectionComplete())
-            return false;
         fx.Trigger();
         return true;
     }
@@ -123,7 +126,7 @@ public class Chapter2SectionComplete : MonoBehaviour
     {
         latch = true;
         pendingSectionScore = Score2Manager.Instance != null ? Score2Manager.Instance.LogicalScore : 0;
-        SnapshotAchievements();
+        pendingNodeId = RoguelikeMap.PendingId;
         Score2Manager.Instance?.ClearPendingVictory();
 
         SlowBorderPowerController.Instance?.ForceEndSlowTime();
@@ -133,23 +136,42 @@ public class Chapter2SectionComplete : MonoBehaviour
         InputStatus.SetAll(false);
         PlayerController.Instance?.StopGameplayForVictory();
 
-        PlaySectionSfx();
-        ShowUi();
-        Debug.Log($"[Chapter2SectionComplete] 小节完成 score={pendingSectionScore} ach={pendingAchNames.Count}");
+        PlayConvertThenShow();
+        AnalyticsManager.Instance?.NotifyLevelComplete();
+        AnalyticsManager.Instance?.NotifyRoguelikeNodeComplete(pendingNodeId);
+        Debug.Log($"[Chapter2SectionComplete] 小节完成 score={pendingSectionScore} node={pendingNodeId}");
     }
 
     void TriggerDebug()
     {
         debugPreview = true;
         pendingSectionScore = Score2Manager.Instance != null ? Score2Manager.Instance.LogicalScore : 0;
-        SnapshotAchievements();
+        pendingNodeId = RoguelikeMap.PendingId;
         savedTimeScale = Time.timeScale > 0.01f ? Time.timeScale : 1f;
         Time.timeScale = 0f;
         InputStatus.SetAll(false);
         UnityEngine.Cursor.visible = true;
-        PlaySectionSfx();
+        PlayConvertThenShow();
+        Debug.Log($"[Chapter2SectionComplete] 调试预览 score={pendingSectionScore} node={pendingNodeId}");
+    }
+
+    void PlayConvertThenShow()
+    {
+        int scoreGold = Mathf.Max(0, pendingSectionScore);
+        GoldCoinBurstFx.WaitUntilIdle(() =>
+            GoldRecycleCollectFx.WaitUntilIdle(() =>
+                Chapter2ScoreGoldFx.Play(scoreGold, commit: !debugPreview, OnConvertDone)));
+    }
+
+    /// <summary>金币折完后弹出小节地图并播节点状态动画。</summary>
+    public static void PlayClearSfx()
+    {
+        Ensure().PlaySectionSfx();
+    }
+
+    void OnConvertDone()
+    {
         ShowUi();
-        Debug.Log($"[Chapter2SectionComplete] 调试预览 score={pendingSectionScore} ach={pendingAchNames.Count}");
     }
 
     void CloseDebugPreview()
@@ -181,37 +203,61 @@ public class Chapter2SectionComplete : MonoBehaviour
         if (cardRt != null)
         {
             cardRt.DOKill();
-            cardRt.localScale = Vector3.one * 0.86f;
-            cardRt.DOScale(1f, 0.34f).SetEase(Ease.OutBack).SetUpdate(true);
+            cardRt.localScale = Vector3.one * 0.94f;
+            cardRt.DOScale(1f, 0.32f).SetEase(Ease.OutCubic).SetUpdate(true);
         }
         if (group != null)
         {
             DOTween.Kill(group);
             group.alpha = 0f;
-            group.DOFade(1f, 0.22f).SetUpdate(true).OnComplete(FinishSettle);
+            group.DOFade(1f, 0.2f).SetUpdate(true).OnComplete(PlayMapStatusAnim);
         }
         else
         {
-            FinishSettle();
+            PlayMapStatusAnim();
         }
+    }
+
+    void PlayMapStatusAnim()
+    {
+        if (!open) return;
+        Canvas.ForceUpdateCanvases();
+        DOVirtual.DelayedCall(0.03f, () =>
+        {
+            if (!open)
+                return;
+            if (mapView == null)
+            {
+                FinishSettle();
+                return;
+            }
+            mapView.NodeSize = 50f;
+            mapView.PadX = 56f;
+            mapView.PadTop = 44f;
+            mapView.PadBot = 40f;
+            mapView.Rebuild();
+            mapView.PlaySectionCleared(pendingNodeId, FinishSettle);
+        }).SetUpdate(true);
     }
 
     void EnsureCard()
     {
-        Transform card = canvas != null ? canvas.transform.Find("SectionCard") : null;
-        if (card != null && card.Find("AchDock") != null && builtVersion == UiVersion)
+        Transform card = canvas != null ? canvas.transform.Find("SectionMap") : null;
+        if (card != null && card.Find("MapWell") != null && builtVersion == UiVersion)
             return;
         if (canvas != null)
             Destroy(canvas.gameObject);
         canvas = null;
         cardRt = null;
+        mapView = null;
         Build();
     }
 
     void RefreshTexts()
     {
-        Font titleFont = LocalizationManager.GetCurrentOsFont(40);
+        Font titleFont = LocalizationManager.GetCurrentOsFont(32);
         Font bodyFont = LocalizationManager.GetCurrentOsFont(22);
+        Font smallFont = LocalizationManager.GetCurrentOsFont(14);
         if (eyebrowText != null)
         {
             UiNumberFont.Apply(eyebrowText);
@@ -222,33 +268,14 @@ public class Chapter2SectionComplete : MonoBehaviour
             if (titleFont != null) titleText.font = titleFont;
             titleText.text = Loc("Chapter2_SectionTitle", "阶段完成");
         }
-        if (achCaption != null)
+        if (sectionNoText != null)
         {
-            if (bodyFont != null) achCaption.font = bodyFont;
-            achCaption.text = Loc("Info_achievement_text", "本局获得成就");
-        }
-        if (achBody != null)
-        {
-            if (bodyFont != null) achBody.font = bodyFont;
-            if (pendingAchNames.Count <= 0)
-            {
-                achBody.color = Muted;
-                achBody.text = Loc("Info_achievement_text_no", "本局游戏未取得任何成就....");
-            }
-            else
-            {
-                achBody.color = Ink;
-                int n = Mathf.Min(pendingAchNames.Count, 4);
-                var sb = new System.Text.StringBuilder();
-                for (int i = 0; i < n; i++)
-                {
-                    if (i > 0) sb.Append('\n');
-                    sb.Append(pendingAchNames[i]);
-                }
-                if (pendingAchNames.Count > n)
-                    sb.Append("\n…");
-                achBody.text = sb.ToString();
-            }
+            UiNumberFont.Apply(sectionNoText);
+            int nextId = pendingNodeId;
+            RoguelikeNode n = RoguelikeMap.Get(pendingNodeId);
+            if (n != null && n.next != null && n.next.Count > 0)
+                nextId = n.next[0];
+            sectionNoText.text = RoguelikeMap.LevelIdForNode(Mathf.Max(0, nextId)).ToString();
         }
         if (continueLabel != null)
         {
@@ -260,11 +287,10 @@ public class Chapter2SectionComplete : MonoBehaviour
             if (bodyFont != null) backLabel.font = bodyFont;
             backLabel.text = Loc("Chapter2_SectionBack", "返回");
         }
-        if (saveHintText != null)
+        if (hintText != null)
         {
-            if (bodyFont != null) saveHintText.font = bodyFont;
-            saveHintText.fontSize = 14;
-            saveHintText.text = Loc("Chapter2_SectionSaveHint", "返回即存档，下次从地图继续");
+            if (smallFont != null) hintText.font = smallFont;
+            hintText.text = Loc("Button_ContinueEnterHint", "（按Enter键）");
         }
     }
 
@@ -272,29 +298,8 @@ public class Chapter2SectionComplete : MonoBehaviour
     {
         if (!open) return;
         if (!debugPreview)
-        {
-            GoldWallet.CommitAllRun();
             LevelScorePanel.Instance?.Refresh();
-        }
         SetContinueReady(true);
-    }
-
-    void SnapshotAchievements()
-    {
-        pendingAchNames.Clear();
-        if (AchievementManager.Instance == null) return;
-        List<Achievement> list = AchievementManager.Instance.GetAllcompletedThisGame();
-        if (list == null) return;
-        for (int i = 0; i < list.Count; i++)
-        {
-            Achievement a = list[i];
-            if (a == null) continue;
-            string t = LocalizationManager.GetText(a.name, a.num);
-            if (string.IsNullOrEmpty(t) || t == a.name)
-                t = a.id;
-            if (!string.IsNullOrEmpty(t))
-                pendingAchNames.Add(t);
-        }
     }
 
     void SetContinueReady(bool ready)
@@ -335,6 +340,14 @@ public class Chapter2SectionComplete : MonoBehaviour
         HideUi();
         RoguelikeMap.AddSectionScoreToRun(pendingSectionScore);
 
+        if (DemoGate.IsChapter2DemoLastSection(pendingNodeId))
+        {
+            RoguelikeMap.CompletePendingIfAny();
+            HtmlStyleLevelSelect.ShowChapter2Map();
+            DemoExperienceEndUi.Show();
+            return;
+        }
+
         if (!RoguelikeMap.TryAdvanceToNextEncounter())
         {
             Debug.LogWarning("[Chapter2SectionComplete] 没有下一小节，回退完整通关");
@@ -366,10 +379,9 @@ public class Chapter2SectionComplete : MonoBehaviour
         open = false;
         goldSettled = false;
         ButtonTabNavigator.Clear();
+        mapView?.KillClearAnim();
         if (cardRt != null)
             cardRt.DOKill();
-        if (achBody != null)
-            achBody.DOKill();
         if (group != null)
         {
             DOTween.Kill(group);
@@ -400,7 +412,9 @@ public class Chapter2SectionComplete : MonoBehaviour
         LevelScorePanel.Instance?.Refresh();
         RoguelikeMap.MarkSectionStart();
 
-        if (pc != null)
+        if (MainManager.ile is Level1 board)
+            board.RebuildBoardForNextSection();
+        else if (pc != null)
             pc.go();
     }
 
@@ -419,146 +433,161 @@ public class Chapter2SectionComplete : MonoBehaviour
         group = root.AddComponent<CanvasGroup>();
         Stretch(root.GetComponent<RectTransform>());
 
-        var dim = Img(root.transform, "Dim", new Color(0.008f, 0.024f, 0.055f, 0.52f));
+        var dim = Img(root.transform, "Dim", new Color(0.01f, 0.03f, 0.06f, 0.78f));
         Stretch(dim.rectTransform);
         dim.raycastTarget = true;
 
-        var cardGo = new GameObject("SectionCard", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(VerticalLayoutGroup), typeof(ContentSizeFitter), typeof(Shadow));
+        glowBehind = Img(root.transform, "CardGlow", new Color(Boom.r, Boom.g, Boom.b, 0.16f));
+        var glowRt = glowBehind.rectTransform;
+        glowRt.anchorMin = glowRt.anchorMax = glowRt.pivot = new Vector2(0.5f, 0.5f);
+        glowRt.sizeDelta = new Vector2(MapW + 70f, MapH + HeadH + FootH + 70f);
+        glowBehind.sprite = Round22();
+        glowBehind.type = Image.Type.Sliced;
+        glowBehind.raycastTarget = false;
+        glowBehind.DOFade(0.08f, 1.4f).SetLoops(-1, LoopType.Yoyo).SetEase(Ease.InOutSine).SetUpdate(true);
+
+        var cardGo = new GameObject("SectionMap", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Outline), typeof(Shadow));
         cardGo.transform.SetParent(root.transform, false);
         cardRt = cardGo.GetComponent<RectTransform>();
         cardRt.anchorMin = cardRt.anchorMax = cardRt.pivot = new Vector2(0.5f, 0.5f);
-        cardRt.sizeDelta = new Vector2(CardW, 420f);
+        cardRt.sizeDelta = new Vector2(MapW, MapH + HeadH + FootH);
         cardRt.anchoredPosition = Vector2.zero;
         PaintSliced(cardGo.GetComponent<Image>(), Round22(), CardFill);
+        var outline = cardGo.GetComponent<Outline>();
+        outline.effectColor = new Color(Boom.r, Boom.g, Boom.b, 0.55f);
+        outline.effectDistance = new Vector2(1.6f, -1.6f);
         var shadow = cardGo.GetComponent<Shadow>();
-        shadow.effectColor = new Color(0f, 0f, 0f, 0.5f);
-        shadow.effectDistance = new Vector2(0f, -10f);
+        shadow.effectColor = new Color(0f, 0f, 0f, 0.55f);
+        shadow.effectDistance = new Vector2(0f, -14f);
 
-        var vlg = cardGo.GetComponent<VerticalLayoutGroup>();
-        vlg.padding = new RectOffset(22, 22, 24, 18);
-        vlg.spacing = 12f;
-        vlg.childAlignment = TextAnchor.UpperCenter;
-        vlg.childControlWidth = true;
-        vlg.childControlHeight = true;
-        vlg.childForceExpandWidth = true;
-        vlg.childForceExpandHeight = false;
+        beamImg = Img(cardRt, "Beam", Color.white);
+        beamImg.sprite = WhitePx();
+        beamImg.color = new Color(Boom.r, Boom.g, Boom.b, 0.85f);
+        beamImg.raycastTarget = false;
+        var beamRt = beamImg.rectTransform;
+        beamRt.anchorMin = new Vector2(0.08f, 1f);
+        beamRt.anchorMax = new Vector2(0.92f, 1f);
+        beamRt.pivot = new Vector2(0.5f, 1f);
+        beamRt.sizeDelta = new Vector2(0f, 3f);
+        beamRt.anchoredPosition = Vector2.zero;
+        beamImg.DOFade(0.42f, 1.5f).SetLoops(-1, LoopType.Yoyo).SetEase(Ease.InOutSine).SetUpdate(true);
 
-        var fitter = cardGo.GetComponent<ContentSizeFitter>();
-        fitter.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
-        fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+        eyebrowText = UiText(cardRt, "Eyebrow", 13, Boom, TextAnchor.MiddleLeft);
+        var ebRt = eyebrowText.rectTransform;
+        ebRt.anchorMin = new Vector2(0f, 1f);
+        ebRt.anchorMax = new Vector2(0.6f, 1f);
+        ebRt.pivot = new Vector2(0f, 1f);
+        ebRt.anchoredPosition = new Vector2(28f, -12f);
+        ebRt.sizeDelta = new Vector2(0f, 20f);
+        eyebrowText.fontStyle = FontStyle.Bold;
 
-        var accent = Img(cardRt, "Accent", Color.white);
-        accent.sprite = AccentBar();
-        accent.type = Image.Type.Simple;
-        accent.raycastTarget = false;
-        var accLe = accent.gameObject.AddComponent<LayoutElement>();
-        accLe.ignoreLayout = true;
-        var accRt = accent.rectTransform;
-        accRt.anchorMin = new Vector2(0.18f, 1f);
-        accRt.anchorMax = new Vector2(0.82f, 1f);
-        accRt.pivot = new Vector2(0.5f, 1f);
-        accRt.sizeDelta = new Vector2(0f, 3f);
-        accRt.anchoredPosition = Vector2.zero;
-
-        var head = Pane(cardRt, "Head", null, 72f);
-        var headV = head.gameObject.AddComponent<VerticalLayoutGroup>();
-        headV.spacing = 2f;
-        headV.childAlignment = TextAnchor.MiddleCenter;
-        headV.childControlWidth = true;
-        headV.childControlHeight = true;
-        headV.childForceExpandWidth = true;
-        headV.childForceExpandHeight = false;
-        eyebrowText = UiText(head, "Eyebrow", 13, Boom, TextAnchor.MiddleCenter);
-        LayoutH(eyebrowText.gameObject, 18f);
-        titleText = UiText(head, "Title", 34, Color.white, TextAnchor.MiddleCenter);
+        titleText = UiText(cardRt, "Title", 30, Color.white, TextAnchor.MiddleLeft);
         titleText.fontStyle = FontStyle.Bold;
-        LayoutH(titleText.gameObject, 46f);
+        var ttRt = titleText.rectTransform;
+        ttRt.anchorMin = new Vector2(0f, 1f);
+        ttRt.anchorMax = new Vector2(0.62f, 1f);
+        ttRt.pivot = new Vector2(0f, 1f);
+        ttRt.anchoredPosition = new Vector2(28f, -32f);
+        ttRt.sizeDelta = new Vector2(0f, 36f);
 
-        var dock = Pane(cardRt, "AchDock", DockFill, 118f);
-        PaintSliced(dock.GetComponent<Image>(), Round14(), DockFill);
-        var dockOl = dock.gameObject.AddComponent<Outline>();
-        dockOl.effectColor = DockLine;
-        dockOl.effectDistance = new Vector2(1.2f, -1.2f);
-        var dockV = dock.gameObject.AddComponent<VerticalLayoutGroup>();
-        dockV.padding = new RectOffset(16, 16, 10, 10);
-        dockV.spacing = 4f;
-        dockV.childAlignment = TextAnchor.UpperLeft;
-        dockV.childControlWidth = true;
-        dockV.childControlHeight = true;
-        dockV.childForceExpandWidth = true;
-        dockV.childForceExpandHeight = false;
+        sectionNoText = UiText(cardRt, "SectionNo", 42, Hot, TextAnchor.MiddleRight);
+        sectionNoText.fontStyle = FontStyle.Bold;
+        var noRt = sectionNoText.rectTransform;
+        noRt.anchorMin = new Vector2(1f, 1f);
+        noRt.anchorMax = new Vector2(1f, 1f);
+        noRt.pivot = new Vector2(1f, 1f);
+        noRt.anchoredPosition = new Vector2(-28f, -14f);
+        noRt.sizeDelta = new Vector2(160f, 48f);
 
-        achCaption = UiText(dock, "AchCap", 15, Muted, TextAnchor.MiddleLeft);
-        LayoutH(achCaption.gameObject, 26f);
-        achBody = UiText(dock, "AchBody", 18, Ink, TextAnchor.UpperLeft);
-        achBody.horizontalOverflow = HorizontalWrapMode.Wrap;
-        achBody.verticalOverflow = VerticalWrapMode.Truncate;
-        LayoutH(achBody.gameObject, 68f);
+        var wellGo = new GameObject("MapWell", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Outline));
+        wellGo.transform.SetParent(cardRt, false);
+        var wellRt = wellGo.GetComponent<RectTransform>();
+        wellRt.anchorMin = new Vector2(0f, 0f);
+        wellRt.anchorMax = new Vector2(1f, 1f);
+        wellRt.offsetMin = new Vector2(18f, FootH);
+        wellRt.offsetMax = new Vector2(-18f, -HeadH);
+        var wellImg = wellGo.GetComponent<Image>();
+        PaintSliced(wellImg, Round14(), WellFill);
+        wellImg.raycastTarget = false;
+        var wellOl = wellGo.GetComponent<Outline>();
+        wellOl.effectColor = new Color(Boom.r, Boom.g, Boom.b, 0.28f);
+        wellOl.effectDistance = new Vector2(1.1f, -1.1f);
 
-        saveHintText = UiText(cardRt, "SaveHint", 14, Muted, TextAnchor.MiddleCenter);
-        saveHintText.horizontalOverflow = HorizontalWrapMode.Wrap;
-        LayoutH(saveHintText.gameObject, 28f);
+        var mapHost = new GameObject("MapHost", typeof(RectTransform)).GetComponent<RectTransform>();
+        mapHost.SetParent(wellRt, false);
+        Stretch(mapHost);
+        mapHost.offsetMin = new Vector2(6f, 6f);
+        mapHost.offsetMax = new Vector2(-6f, -6f);
 
-        var btns = Pane(cardRt, "Btns", null, BtnH);
-        var hlg = btns.gameObject.AddComponent<HorizontalLayoutGroup>();
-        hlg.spacing = 16f;
+        mapView = RoguelikeMapView.Ensure(mapHost, WhitePx());
+        mapView.OnNodeChosen = null;
+        mapView.OnMapChanged = null;
+        mapView.SetVisible(true);
+
+        var btns = new GameObject("Btns", typeof(RectTransform), typeof(HorizontalLayoutGroup)).GetComponent<RectTransform>();
+        btns.SetParent(cardRt, false);
+        btns.anchorMin = new Vector2(0.5f, 0f);
+        btns.anchorMax = new Vector2(0.5f, 0f);
+        btns.pivot = new Vector2(0.5f, 0f);
+        btns.anchoredPosition = new Vector2(0f, 36f);
+        btns.sizeDelta = new Vector2(520f, BtnH);
+        var hlg = btns.GetComponent<HorizontalLayoutGroup>();
+        hlg.spacing = 18f;
         hlg.childAlignment = TextAnchor.MiddleCenter;
         hlg.childControlWidth = true;
         hlg.childControlHeight = true;
-        hlg.childForceExpandWidth = true;
+        hlg.childForceExpandWidth = false;
         hlg.childForceExpandHeight = true;
 
-        backBtn = MakeButton(btns, "Back", GhostFill, Ink, out backLabel, out backImg, false);
+        backBtn = MakeButton(btns, "Back", GhostFill, Ink, 200f, false, out backLabel, out backImg);
         backBtn.onClick.AddListener(OnBack);
-        continueBtn = MakeButton(btns, "Continue", Hot, ConfirmInk, out continueLabel, out continueImg, true);
+        continueBtn = MakeButton(btns, "Continue", Hot, ConfirmInk, 260f, true, out continueLabel, out continueImg);
         continueBtn.onClick.AddListener(OnContinue);
+
+        hintText = UiText(cardRt, "EnterHint", 14, new Color(Hot.r, Hot.g, Hot.b, 0.7f), TextAnchor.MiddleCenter);
+        var hintRt = hintText.rectTransform;
+        hintRt.anchorMin = new Vector2(0f, 0f);
+        hintRt.anchorMax = new Vector2(1f, 0f);
+        hintRt.pivot = new Vector2(0.5f, 0f);
+        hintRt.anchoredPosition = new Vector2(0f, 12f);
+        hintRt.sizeDelta = new Vector2(0f, 20f);
 
         canvas.gameObject.SetActive(false);
         builtVersion = UiVersion;
     }
 
-    static Button MakeButton(Transform parent, string name, Color fill, Color ink, out Text label, out Image img, bool primary)
+    static Button MakeButton(Transform parent, string name, Color fill, Color ink, float width, bool primary, out Text label, out Image img)
     {
         var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button), typeof(LayoutElement));
         go.transform.SetParent(parent, false);
         var le = go.GetComponent<LayoutElement>();
         le.minHeight = BtnH;
         le.preferredHeight = BtnH;
-        le.flexibleWidth = 1f;
-        le.minWidth = 0f;
-        le.preferredWidth = 0f;
+        le.minWidth = width;
+        le.preferredWidth = width;
+        le.flexibleWidth = 0f;
         img = go.GetComponent<Image>();
         PaintSliced(img, Round12(), fill);
         var btn = go.GetComponent<Button>();
         btn.targetGraphic = img;
         btn.transition = Selectable.Transition.None;
-        Outline ol = go.AddComponent<Outline>();
-        Color lineOff;
-        Color lineOn;
-        Color fillOn;
-        Color inkOn;
-        if (primary)
-        {
-            lineOff = new Color(Hot.r, Hot.g, Hot.b, 0.28f);
-            lineOn = Boom;
-            fillOn = new Color(1f, 0.82f, 0.08f, 1f);
-            inkOn = ConfirmInk;
-        }
-        else
-        {
-            lineOff = GhostLine;
-            lineOn = Hot;
-            fillOn = new Color(0.12f, 0.2f, 0.32f, 0.96f);
-            inkOn = Color.white;
-        }
-        ol.effectColor = lineOff;
-        ol.effectDistance = new Vector2(1.2f, -1.2f);
         label = UiText(go.transform, "L", 18, ink, TextAnchor.MiddleCenter);
         Stretch(label.rectTransform);
         label.fontStyle = FontStyle.Bold;
         label.raycastTarget = false;
-        DialogButtonVisual.Bind(btn, img, label, fill, fillOn, ink, inkOn, ol, lineOff, lineOn)
-            ?.WithStrongFocus();
+        if (primary)
+        {
+            DialogButtonVisual.BindPrimary(btn, img, label, fill, ink)?.WithStrongFocus();
+        }
+        else
+        {
+            Outline ol = go.AddComponent<Outline>();
+            ol.effectColor = GhostLine;
+            ol.effectDistance = new Vector2(1.2f, -1.2f);
+            DialogButtonVisual.Bind(btn, img, label, fill,
+                new Color(0.12f, 0.2f, 0.32f, 0.96f), ink, Color.white,
+                ol, GhostLine, Hot)?.WithStrongFocus();
+        }
         return btn;
     }
 
@@ -652,30 +681,13 @@ public class Chapter2SectionComplete : MonoBehaviour
         return s_round12;
     }
 
-    static Sprite AccentBar()
+    static Sprite WhitePx()
     {
-        if (s_accent != null) return s_accent;
-        var tex = new Texture2D(64, 4, TextureFormat.RGBA32, false);
-        tex.wrapMode = TextureWrapMode.Clamp;
-        tex.filterMode = FilterMode.Bilinear;
-        for (int x = 0; x < 64; x++)
-        {
-            float t = x / 63f;
-            Color c;
-            if (t < 0.2f)
-                c = Color.Lerp(new Color(Hot.r, Hot.g, Hot.b, 0f), Hot, t / 0.2f);
-            else if (t < 0.5f)
-                c = Color.Lerp(Hot, Boom, (t - 0.2f) / 0.3f);
-            else if (t < 0.8f)
-                c = Color.Lerp(Boom, Cube, (t - 0.5f) / 0.3f);
-            else
-                c = Color.Lerp(Cube, new Color(Cube.r, Cube.g, Cube.b, 0f), (t - 0.8f) / 0.2f);
-            for (int y = 0; y < 4; y++)
-                tex.SetPixel(x, y, c);
-        }
-        tex.Apply(false, true);
-        s_accent = Sprite.Create(tex, new Rect(0, 0, 64, 4), new Vector2(0.5f, 0.5f), 100f);
-        return s_accent;
+        if (s_white != null) return s_white;
+        var tex = Texture2D.whiteTexture;
+        s_white = Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0.5f), 100f);
+        s_white.name = "SectionWhite";
+        return s_white;
     }
 
     static Sprite MakeRound(int size, int radius)

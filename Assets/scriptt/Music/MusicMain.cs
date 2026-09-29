@@ -155,9 +155,10 @@ public class MusicMain : MonoBehaviour,MusicInterface
 
      public void stopAllAudio()
     {
-        if (audioSources == null) return;
-        foreach (AudioSource audioSource in audioSources)
+        AudioSource[] all = GetComponentsInChildren<AudioSource>(includeInactive: true);
+        for (int i = 0; i < all.Length; i++)
         {
+            AudioSource audioSource = all[i];
             if (audioSource != null && audioSource != victoryUiSource)
                 audioSource.Stop();
         }
@@ -277,6 +278,49 @@ public class MusicMain : MonoBehaviour,MusicInterface
         if (whoosh == null)
             whoosh = MitBitSfxRuntime.Move;
         PlayVictoryUiSfx(whoosh, 0.9f, 1f);
+    }
+
+    /// <summary>引导弹窗弹出：两音高→低。</summary>
+    public void GuidePopupAppear()
+    {
+        MitBitSfxRuntime.EnsureLoaded();
+        AudioClip clip = MitBitSfxRuntime.GuideChime;
+        if (clip == null)
+            clip = MitBitSfxRuntime.Ui;
+        PlayVictoryUiSfx(clip, 0.9f, 1f);
+    }
+
+    /// <summary>弹窗确认后飞向键位条：两音低→高。</summary>
+    public void GuidePopupFly()
+    {
+        MitBitSfxRuntime.EnsureLoaded();
+        AudioClip clip = MitBitSfxRuntime.GuideChimeRise;
+        if (clip == null)
+            clip = MitBitSfxRuntime.GuideChime;
+        PlayVictoryUiSfx(clip, 0.92f, 1f);
+    }
+
+    /// <summary>第 2 关墙呼吸高亮：冷金属闪，跟亮峰对齐。</summary>
+    public void WallUnlockPulse(int index)
+    {
+        MitBitSfxRuntime.EnsureLoaded();
+        AudioClip clip = MitBitSfxRuntime.FrostFlash != null
+            ? MitBitSfxRuntime.FrostFlash
+            : MitBitSfxRuntime.Ui;
+        float pitch = 0.96f + 0.08f * Mathf.Max(0, index);
+        PlayVictoryUiSfx(clip, 0.9f, pitch);
+    }
+
+    /// <summary>第 2 关墙缩小消失：短 whoosh。</summary>
+    public void WallUnlockVanish()
+    {
+        MitBitSfxRuntime.EnsureLoaded();
+        AudioClip clip = MitBitSfxRuntime.VictoryWhoosh;
+        if (clip == null)
+            clip = MitBitSfxRuntime.SoftDropWhoosh;
+        if (clip == null)
+            clip = MitBitSfxRuntime.Move;
+        PlayVictoryUiSfx(clip, 0.92f, 1.08f);
     }
 
     /// <summary>窗口卡进画面：短促落位，不叠砸地/号角。</summary>

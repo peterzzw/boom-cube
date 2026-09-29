@@ -101,6 +101,26 @@ public class MusicManager : MonoBehaviour
         if (musicMain != null) musicMain.VictoryUiFall();
     }
 
+    public void GuidePopupAppear()
+    {
+        if (musicMain != null) musicMain.GuidePopupAppear();
+    }
+
+    public void GuidePopupFly()
+    {
+        if (musicMain != null) musicMain.GuidePopupFly();
+    }
+
+    public void WallUnlockPulse(int index)
+    {
+        if (musicMain != null) musicMain.WallUnlockPulse(index);
+    }
+
+    public void WallUnlockVanish()
+    {
+        if (musicMain != null) musicMain.WallUnlockVanish();
+    }
+
     public void VictoryUiLand()
     {
         if (musicMain != null) musicMain.VictoryUiLand();

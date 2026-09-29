@@ -13,9 +13,13 @@ public class RoguelikeMapView : MonoBehaviour
     static readonly Color Hot = new Color(1f, 0.922f, 0.016f, 1f);
     static readonly Color Ink = new Color(0.918f, 0.965f, 1f, 1f);
     static readonly Color Locked = new Color(0.290f, 0.333f, 0.392f, 1f);
+    static readonly Color Navy = new Color(0.06f, 0.16f, 0.42f, 1f);
 
-    const float NodeSize = 42f;
+    public float NodeSize = 42f;
     const float LineThick = 3.2f;
+    public float PadX = 52f;
+    public float PadTop = 10f;
+    public float PadBot = 100f;
 
     RectTransform root;
     RectTransform lineLayer;
@@ -23,11 +27,20 @@ public class RoguelikeMapView : MonoBehaviour
     Sprite white;
     Sprite circle;
     Sprite trophy;
-    readonly List<GameObject> lines = new List<GameObject>();
+    readonly List<LineUi> lines = new List<LineUi>();
     readonly List<NodeUi> nodeUis = new List<NodeUi>();
+    Sequence clearSeq;
 
     public System.Action<int> OnNodeChosen;
     public System.Action OnMapChanged;
+
+    struct LineUi
+    {
+        public int from;
+        public int to;
+        public GameObject go;
+        public Image img;
+    }
 
     struct NodeUi
     {
@@ -96,6 +109,9 @@ public class RoguelikeMapView : MonoBehaviour
 
     public void Rebuild()
     {
+        if (clearSeq != null && clearSeq.IsActive())
+            clearSeq.Kill(false);
+        clearSeq = null;
         RoguelikeMap.Ensure();
         ClearKids(lineLayer, lines);
         ClearKids(nodeLayer, nodeUis);
@@ -106,9 +122,9 @@ public class RoguelikeMapView : MonoBehaviour
         if (w < 20f) w = 700f;
         if (h < 20f) h = 360f;
         // 避开标题/图例，并把底排抬进板内中部（对齐选关页红框区域）
-        float padX = 52f;
-        float padTop = 10f;
-        float padBot = 100f;
+        float padX = PadX;
+        float padTop = PadTop;
+        float padBot = PadBot;
         float half = NodeSize * 0.55f;
         float x0 = padX + half;
         float x1 = w - padX - half;
@@ -136,7 +152,7 @@ public class RoguelikeMapView : MonoBehaviour
             {
                 int to = n.next[k];
                 bool lit = fromCleared || RoguelikeMap.IsReachable(to);
-                AddLine(pos[n.id], pos[to], lit);
+                AddLine(n.id, to, pos[n.id], pos[to], lit);
             }
         }
 
@@ -146,7 +162,7 @@ public class RoguelikeMapView : MonoBehaviour
         RefreshNodeVisuals();
     }
 
-    void AddLine(Vector2 a, Vector2 b, bool lit)
+    void AddLine(int from, int to, Vector2 a, Vector2 b, bool lit)
     {
         var go = new GameObject("Line", typeof(RectTransform), typeof(Image));
         go.transform.SetParent(lineLayer, false);
@@ -164,10 +180,15 @@ public class RoguelikeMapView : MonoBehaviour
         var img = go.GetComponent<Image>();
         img.sprite = white;
         img.raycastTarget = false;
-        img.color = lit
+        img.color = LineColor(lit);
+        lines.Add(new LineUi { from = from, to = to, go = go, img = img });
+    }
+
+    static Color LineColor(bool lit)
+    {
+        return lit
             ? new Color(Boom.r, Boom.g, Boom.b, 0.72f)
             : new Color(0.22f, 0.26f, 0.32f, 0.55f);
-        lines.Add(go);
     }
 
     void AddNode(RoguelikeNode n, Vector2 p)
@@ -253,6 +274,8 @@ public class RoguelikeMapView : MonoBehaviour
                     : new Color(0.12f, 0.09f, 0.04f, 0.95f);
             if (n.kind == RoguelikeNodeKind.Elite && open)
                 fill = new Color(0.22f, 0.12f, 0.02f, 0.98f);
+            if (selected)
+                fill = Hot;
 
             ui.disc.color = fill;
             ui.glow.gameObject.SetActive(open || selected || here || (n.kind == RoguelikeNodeKind.Boss && (open || done)));
@@ -276,12 +299,161 @@ public class RoguelikeMapView : MonoBehaviour
             {
                 ui.label.gameObject.SetActive(n.kind != RoguelikeNodeKind.Boss);
                 ui.label.text = NodeNumber(n);
-                ui.label.color = done || open || here ? Ink : Locked;
+                ui.label.color = selected ? Navy : done || open || here ? Ink : Locked;
             }
         }
     }
 
-    static string NodeNumber(RoguelikeNode n) => (n.id + 1).ToString();
+    public void PlaySectionCleared(int clearedId, System.Action onDone)
+    {
+        if (clearSeq != null && clearSeq.IsActive())
+            clearSeq.Kill(false);
+        clearSeq = null;
+
+        if (clearedId < 0 || !TryGetNode(clearedId, out NodeUi node) || node.rt == null)
+        {
+            onDone?.Invoke();
+            return;
+        }
+
+        int nextId = -1;
+        RoguelikeNode cleared = RoguelikeMap.Get(clearedId);
+        if (cleared != null && cleared.next != null && cleared.next.Count > 0)
+            nextId = cleared.next[0];
+        if (!DemoGate.IsRoguelikeNodeInDemo(nextId))
+            nextId = -1;
+
+        Chapter2SectionComplete.PlayClearSfx();
+        node.rt.DOKill();
+        if (node.glow != null) node.glow.DOKill();
+        if (node.disc != null) node.disc.DOKill();
+        if (node.ring != null)
+        {
+            node.ring.gameObject.SetActive(true);
+            node.ring.DOKill();
+        }
+
+        Color hotGlow = new Color(Hot.r, Hot.g, Hot.b, 0.72f);
+        Color doneFill = new Color(0.05f, 0.22f, 0.12f, 0.98f);
+        Color doneGlow = new Color(Cube.r, Cube.g, Cube.b, 0.42f);
+
+        clearSeq = DOTween.Sequence().SetUpdate(true).SetTarget(this);
+        clearSeq.Append(node.rt.DOScale(1.32f, 0.22f).SetEase(Ease.OutBack));
+        if (node.glow != null)
+        {
+            node.glow.gameObject.SetActive(true);
+            clearSeq.Join(node.glow.DOColor(hotGlow, 0.22f));
+        }
+        if (node.ring != null)
+            clearSeq.Join(node.ring.DOColor(new Color(Hot.r, Hot.g, Hot.b, 1f), 0.22f));
+        clearSeq.AppendCallback(() =>
+        {
+            if (node.disc != null)
+                node.disc.color = doneFill;
+            if (node.glow != null)
+            {
+                node.glow.gameObject.SetActive(true);
+                node.glow.color = doneGlow;
+            }
+            if (node.ring != null)
+                node.ring.gameObject.SetActive(false);
+            if (node.label != null)
+                node.label.color = Ink;
+            LightLinesFrom(clearedId);
+        });
+        clearSeq.Append(node.rt.DOScale(1f, 0.2f).SetEase(Ease.InOutQuad));
+        clearSeq.AppendCallback(() => PulseNextNode(nextId));
+        clearSeq.AppendInterval(0.55f);
+        clearSeq.OnComplete(() =>
+        {
+            clearSeq = null;
+            onDone?.Invoke();
+        });
+    }
+
+    public void KillClearAnim()
+    {
+        if (clearSeq != null && clearSeq.IsActive())
+            clearSeq.Kill(false);
+        clearSeq = null;
+    }
+
+    void PulseNextNode(int nextId)
+    {
+        if (!TryGetNode(nextId, out NodeUi next) || next.rt == null)
+            return;
+        next.rt.DOKill();
+        next.rt.localScale = Vector3.one * 0.52f;
+        if (next.disc != null)
+            next.disc.color = Hot;
+        if (next.ring != null)
+        {
+            next.ring.gameObject.SetActive(true);
+            next.ring.color = new Color(Hot.r, Hot.g, Hot.b, 0f);
+            next.ring.DOKill();
+            next.ring.DOColor(new Color(Hot.r, Hot.g, Hot.b, 0.95f), 0.28f).SetUpdate(true);
+        }
+        if (next.glow != null)
+        {
+            next.glow.gameObject.SetActive(true);
+            next.glow.DOKill();
+            next.glow.color = new Color(Hot.r, Hot.g, Hot.b, 0.08f);
+            next.glow.DOColor(new Color(Hot.r, Hot.g, Hot.b, 0.5f), 0.28f).SetUpdate(true);
+        }
+        if (next.label != null)
+            next.label.color = Navy;
+        next.rt.DOScale(1.2f, 0.3f).SetEase(Ease.OutBack).SetUpdate(true)
+            .OnComplete(() =>
+            {
+                if (next.rt != null)
+                    next.rt.DOScale(1f, 0.16f).SetEase(Ease.InOutQuad).SetUpdate(true);
+            });
+    }
+
+    void LightLinesFrom(int fromId)
+    {
+        for (int i = 0; i < lines.Count; i++)
+        {
+            var line = lines[i];
+            if (line.img == null || line.from != fromId) continue;
+            if (!DemoGate.IsRoguelikeNodeInDemo(line.to)) continue;
+            line.img.DOKill();
+            line.img.DOColor(LineColor(true), 0.28f).SetUpdate(true);
+        }
+    }
+
+    void RefreshLineVisuals(bool tween)
+    {
+        for (int i = 0; i < lines.Count; i++)
+        {
+            var line = lines[i];
+            if (line.img == null) continue;
+            bool fromCleared = RoguelikeMap.IsCleared(line.from) || line.from == RoguelikeMap.CurrentId;
+            bool lit = fromCleared || RoguelikeMap.IsReachable(line.to);
+            Color c = LineColor(lit);
+            line.img.DOKill();
+            if (tween && lit)
+                line.img.DOColor(c, 0.28f).SetUpdate(true);
+            else
+                line.img.color = c;
+        }
+    }
+
+    bool TryGetNode(int id, out NodeUi ui)
+    {
+        for (int i = 0; i < nodeUis.Count; i++)
+        {
+            if (nodeUis[i].id == id)
+            {
+                ui = nodeUis[i];
+                return true;
+            }
+        }
+        ui = default;
+        return false;
+    }
+
+    static string NodeNumber(RoguelikeNode n) => RoguelikeMap.LevelIdForNode(n.id).ToString();
 
     Image Img(Transform parent, string name, Sprite sp, Color c)
     {
@@ -419,14 +591,14 @@ public class RoguelikeMapView : MonoBehaviour
         return Mathf.Clamp01((rr - d) / (r * 0.35f));
     }
 
-    static void ClearKids(RectTransform layer, List<GameObject> list)
+    static void ClearKids(RectTransform layer, List<LineUi> list)
     {
         for (int i = 0; i < list.Count; i++)
         {
-            if (list[i] != null)
+            if (list[i].go != null)
             {
-                list[i].transform.DOKill();
-                Object.Destroy(list[i]);
+                list[i].go.transform.DOKill();
+                Object.Destroy(list[i].go);
             }
         }
         list.Clear();

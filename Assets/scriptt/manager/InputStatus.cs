@@ -10,6 +10,7 @@ public static class InputStatus
         { "moveleft", true },
         { "moveright", true },
         { "shapeswitch", true },
+        { "shapeswitchback", true },
         { "roteleft", true },
         { "roteright", true },
         { "lookdown", true },
@@ -45,5 +46,33 @@ public static class InputStatus
         var keys = new List<string>(keyMap.Keys);
         foreach (var k in keys)
             keyMap[k] = flag;
+        if (flag)
+        {
+            ApplyChapter1Level2Mask();
+            if (ChapterUtil.IsChapter1Level3 && !Level3RotateUnlock.Unlocked)
+            {
+                SetKey("roteleft", false);
+                SetKey("roteright", false);
+            }
+        }
+    }
+
+    /// <summary>第 2 关只保留左右移动、变形、下落。</summary>
+    public static void ApplyChapter1Level2Mask()
+    {
+        if (!ChapterUtil.IsChapter1Level2)
+            return;
+        if (!Level2StageReveal.ForwardBackUnlocked)
+        {
+            SetKey("moveforward", false);
+            SetKey("movebackward", false);
+        }
+        SetKey("roteleft", false);
+        SetKey("roteright", false);
+        if (!Level2StageReveal.LookUnlocked)
+        {
+            SetKey("lookdown", false);
+            SetKey("lookup", false);
+        }
     }
 }

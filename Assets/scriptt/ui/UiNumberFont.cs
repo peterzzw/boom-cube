@@ -33,6 +33,7 @@ public static class UiNumberFont
             }
         }
         EnsureFallbacks();
+        EnsureDigitGlyphs();
         return s_tmp;
     }
 
@@ -64,6 +65,21 @@ public static class UiNumberFont
     {
         if (tmp == null) return;
         LocalizationManager.ApplyFont(tmp, GetTmp());
+    }
+
+    static void EnsureDigitGlyphs()
+    {
+        if (s_tmp == null) return;
+        if (s_tmp.atlasPopulationMode != AtlasPopulationMode.Dynamic) return;
+        try
+        {
+            s_tmp.isMultiAtlasTexturesEnabled = true;
+            s_tmp.TryAddCharacters("+-0123456789 ");
+        }
+        catch (System.Exception e)
+        {
+            Debug.LogWarning("[UiNumberFont] TryAddCharacters: " + e.Message);
+        }
     }
 
     static void EnsureFallbacks()

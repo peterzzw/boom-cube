@@ -18,6 +18,9 @@ public static class MitBitSfxRuntime
     public static AudioClip Ui { get; private set; }
     public static AudioClip UiClick { get; private set; }
     public static AudioClip UiClickTap { get; private set; }
+    public static AudioClip GuideChime { get; private set; }
+    public static AudioClip GuideChimeRise { get; private set; }
+    public static AudioClip RowUnlock { get; private set; }
     public static AudioClip CountdownTick { get; private set; }
     public static AudioClip CountdownGo { get; private set; }
     public static AudioClip VictoryWhoosh { get; private set; }
@@ -67,7 +70,9 @@ public static class MitBitSfxRuntime
             && ClipNamed(CoinHudLand, "sparkle_v9")
             && ClipNamed(CoinBurstDing, "ding_v1")
             && ClipNamed(Ui, "ui_soft") && ClipNamed(UiClick, "ui_soft")
-            && ClipNamed(Move, "move_soft_tick"))
+            && ClipNamed(Move, "move_soft_tick")
+            && ClipNamed(GuideChime, "chime") && ClipNamed(GuideChimeRise, "chime")
+            && ClipNamed(RowUnlock, "unlock_v1"))
             return;
 
         if (!ready)
@@ -88,6 +93,12 @@ public static class MitBitSfxRuntime
             UiClick = Gen(MitBitSfxGen.Kind.UiClick, "ui_soft_click_v1");
         if (UiClickTap == null || !ClipNamed(UiClickTap, "tap"))
             UiClickTap = Gen(MitBitSfxGen.Kind.UiClickTap, "ui_click_tap_v1");
+        if (GuideChime == null || !ClipNamed(GuideChime, "chime"))
+            GuideChime = Gen(MitBitSfxGen.Kind.GuideChime, "guide_chime_v1");
+        if (GuideChimeRise == null || !ClipNamed(GuideChimeRise, "chime"))
+            GuideChimeRise = Gen(MitBitSfxGen.Kind.GuideChimeRise, "guide_chime_rise_v1");
+        if (RowUnlock == null || !ClipNamed(RowUnlock, "unlock_v1"))
+            RowUnlock = Gen(MitBitSfxGen.Kind.RowUnlock, "row_unlock_v1");
         if (Move == null || !ClipNamed(Move, "move_soft_tick"))
             Move = Gen(MitBitSfxGen.Kind.Move, "move_soft_tick_v1");
 
@@ -164,6 +175,9 @@ public static class MitBitSfxRuntime
         ScoreHudHop = null;
         CoinHudLand = null;
         CoinBurstDing = null;
+        GuideChime = null;
+        GuideChimeRise = null;
+        RowUnlock = null;
         EnsureLoaded();
     }
 
@@ -214,6 +228,16 @@ public static class MitBitSfxRuntime
         s_lastScoreHopAt = -10f;
         s_scoreHopBurstStart = -10f;
         s_scoreHopBurstCount = 0;
+    }
+
+    public static void StopAll()
+    {
+        if (s_hudFlySrc == null) return;
+        for (int i = 0; i < s_hudFlySrc.Length; i++)
+        {
+            if (s_hudFlySrc[i] != null)
+                s_hudFlySrc[i].Stop();
+        }
     }
 
     public static int NextHudFlyNote()
@@ -384,6 +408,29 @@ public static class MitBitSfxRuntime
             src.ignoreListenerPause = true;
             s_hudFlySrc[i] = src;
         }
+    }
+
+    static AudioSource s_rowUnlockSrc;
+
+    /// <summary>解锁一排：独立声道，不和飞分抢同一个 OneShot 池。</summary>
+    public static void PlayRowUnlock()
+    {
+        EnsureLoaded();
+        if (RowUnlock == null)
+            return;
+        if (s_rowUnlockSrc == null)
+        {
+            var go = new GameObject("RowUnlockSfx");
+            Object.DontDestroyOnLoad(go);
+            s_rowUnlockSrc = go.AddComponent<AudioSource>();
+            s_rowUnlockSrc.playOnAwake = false;
+            s_rowUnlockSrc.spatialBlend = 0f;
+            s_rowUnlockSrc.loop = false;
+            s_rowUnlockSrc.priority = 32;
+            s_rowUnlockSrc.ignoreListenerPause = true;
+        }
+        s_rowUnlockSrc.pitch = 1f;
+        s_rowUnlockSrc.PlayOneShot(RowUnlock, 1f);
     }
 
     static bool ClipNamed(AudioClip clip, string token)

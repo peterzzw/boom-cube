@@ -33,6 +33,12 @@
 Thumbs.db
 Desktop.ini
 
+# Analytics API secrets
+/server/.env
+/admin/.env
+/admin/node_modules/
+/admin/dist/
+
 # Crash / misc
 sysinfo.txt
 *.apk

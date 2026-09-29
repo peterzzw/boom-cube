@@ -7,7 +7,7 @@ using UnityEngine;
 /// 关卡气氛隔离。
 /// 第一章：第 1 关黑底 / 第 2、3 关雾林视频（同款场景）。
 /// 选关第三章（21–40）：四周墙壁 house，前面面板消除后切静图；四分轨跟气氛走。
-/// 选关第四章（41–60）：Quad3 曲线画布。
+/// 选关第四章（41–60）：Quad3 曲线画布。第二章肉鸽小节同曲线场景。
 /// </summary>
 public static class LevelAtmosphereGate
 {
@@ -26,6 +26,8 @@ public static class LevelAtmosphereGate
                 return false;
             if (UsesLevel5PhotoAtmosphere)
                 return false;
+            if (ChapterUtil.IsChapter1Level8)
+                return false;
             if (ChapterUtil.PlaysLikeChapter1Level2)
                 return true;
             if (!ChapterUtil.IsChapter1)
@@ -39,7 +41,7 @@ public static class LevelAtmosphereGate
         !EndlessMode.Active && ChapterUtil.UsesEnergyGroveAtmosphere;
 
     public static bool UsesClassicHouse4 =>
-        !EndlessMode.Active && StatusContant.levelIndex == 1;
+        !EndlessMode.Active && ChapterUtil.UsesBlackVoidBackdrop;
 
     public static bool UsesBlackVoidBackdrop =>
         !EndlessMode.Active && ChapterUtil.UsesBlackVoidBackdrop;
@@ -47,7 +49,7 @@ public static class LevelAtmosphereGate
     /// <summary>雨滴玻璃已停用：第 3 关场景与第 2 关一致走雾林。</summary>
     public static bool UsesRainGlassAtmosphere => false;
 
-    /// <summary>选关第三章（21–40）：四周墙壁 house + 前面面板静图，消除后切下一张。</summary>
+    /// <summary>选关第三章（21–40）：四周墙壁 house + 前面面板静图，消除后切下一张。肉鸽小节不用。</summary>
     public static bool UsesLevel5PhotoAtmosphere =>
         UsesLevel5PhotoAtmosphereForLevel(StatusContant.levelIndex);
 
@@ -55,7 +57,7 @@ public static class LevelAtmosphereGate
     {
         if (EndlessMode.Active)
             return false;
-        if (levelIndex == RoguelikeMap.EncounterLevelId)
+        if (RoguelikeMap.ActiveEncounter)
             return false;
         return ChapterUtil.GetChapter(levelIndex) == 2;
     }
@@ -94,7 +96,7 @@ public static class LevelAtmosphereGate
         bool black = UsesBlackVoidBackdrop;
         bool rainGlass = UsesRainGlassAtmosphere;
         bool photoCycle = UsesLevel5PhotoAtmosphere;
-        bool hideEnv = fog || grove || rainGlass || photoCycle
+        bool hideEnv = fog || grove || rainGlass || photoCycle || black
             || ChapterUtil.UsesChapter3Scene;
 
         Debug.Log($"[LevelAtmosphereGate] chapter={ChapterUtil.GetChapter()} level={StatusContant.levelIndex} dawnFog={fog} grove={grove} blackVoid={black} rainGlass={rainGlass} photoCycle={photoCycle} hideEnv={hideEnv}");
@@ -119,7 +121,7 @@ public static class LevelAtmosphereGate
         ApplyBackdropAndVideo(fog, black, rainGlass, photoCycle);
         yield return null;
 
-        ApplyHudFx(fog);
+        ApplyHudFx(fog, black);
         yield return null;
 
         ApplyGroveLightAndChapter3(grove, rainGlass, photoCycle);
@@ -145,7 +147,7 @@ public static class LevelAtmosphereGate
         bool black = UsesBlackVoidBackdrop;
         bool rainGlass = UsesRainGlassAtmosphere;
         bool photoCycle = UsesLevel5PhotoAtmosphere;
-        bool hideEnv = fog || grove || rainGlass || photoCycle
+        bool hideEnv = fog || grove || rainGlass || photoCycle || black
             || ChapterUtil.UsesChapter3Scene;
 
         Debug.Log($"[LevelAtmosphereGate] chapter={ChapterUtil.GetChapter()} level={StatusContant.levelIndex} dawnFog={fog} grove={grove} blackVoid={black} rainGlass={rainGlass} photoCycle={photoCycle} hideEnv={hideEnv}");
@@ -162,7 +164,7 @@ public static class LevelAtmosphereGate
         else if (!photoCycle)
             CyberGameplayRestyle.ForceClassicLook();
         ApplyBackdropAndVideo(fog, black, rainGlass, photoCycle);
-        ApplyHudFx(fog);
+        ApplyHudFx(fog, black);
         ApplyGroveLightAndChapter3(grove, rainGlass, photoCycle);
         appliedThisEntry = true;
     }
@@ -172,9 +174,10 @@ public static class LevelAtmosphereGate
         if (audioStartedThisEntry)
             return;
         audioStartedThisEntry = true;
-        if (EndlessMode.Active)
+        if (EndlessMode.Active || UsesBlackVoidBackdrop)
         {
             AtmosphereProxy.HardSilence();
+            MistyForestAmbientBgm.NotifyGameplayEnded();
             return;
         }
         if (StatusContant.levelConfig != null && !UsesLevel5PhotoAtmosphere)
@@ -207,7 +210,7 @@ public static class LevelAtmosphereGate
         GameUtils.ApplyPlayColorForCurrentLevel();
     }
 
-    static void ApplyHudFx(bool fog)
+    static void ApplyHudFx(bool fog, bool black = false)
     {
         VictoryScreenFx.Hide();
         AtmosphereOverlayFx.ResumeForGameplay();
@@ -216,6 +219,12 @@ public static class LevelAtmosphereGate
         ScreenRainGlassFx.SetEnabled(false);
 
         MistyForestAmbientBgm.MuteOriginalBgm = fog;
+        if (black)
+        {
+            MistyForestAmbientBgm.NotifyGameplayEnded();
+            AtmosphereProxy.HardSilence();
+            return;
+        }
         if (!fog)
         {
             MistyForestAmbientBgm.NotifyGameplayEnded();

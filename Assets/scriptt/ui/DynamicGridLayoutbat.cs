@@ -90,7 +90,7 @@ public class DynamicGridLayoutbat : MonoBehaviour
             LevelConfig config = LevelConfigLoader.Instance.GetLevel(levelIndex);
             firstChild.gameObject.SetActive(true);
             secondChild.gameObject.SetActive(false);
-            letextGUI.text = LocalizationManager.GetText("Info_LevelNo",data.levelIndex.ToString());
+            letextGUI.text = LocalizationManager.GetText("Info_LevelNo", ChapterUtil.DisplayNumberForLevel(data.levelIndex).ToString());
             btimetextGUI.text = LocalizationManager.GetText(config.name,data.levelIndex.ToString())+"--"+LocalizationManager.GetText(config.num,data.levelIndex.ToString());
             // for (int i = 0; i < 3; i++)
             // {

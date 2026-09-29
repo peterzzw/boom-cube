@@ -147,6 +147,8 @@ public class SkillManager: MonoBehaviour
             return;
         if (SkillUseOverlayUi.IsOpen)
             return;
+        if (InGameKeyBindPopupUi.IsOpen)
+            return;
         if (HouseSupplyUi.IsOpen)
             return;
         if (itemGroups == null || itemGroups.Length == 0)

@@ -128,11 +128,12 @@ public class NodeController2 : MonoBehaviour
             Transform yes2 = node.transform.Find("yes2");
             Transform no = node.transform.Find("no");
             TMP_Text tmp1 = yes.GetComponentInChildren<TMP_Text>();
-            tmp1.text = chapterIndex+"-"+(1 + i);
+            string shown = ChapterUtil.DisplayNumberOf(chapterIndex - 1, i).ToString();
+            tmp1.text = shown;
             TMP_Text tmp2 = yes.GetComponentInChildren<TMP_Text>();
-            tmp2.text =  chapterIndex+"-"+(1 + i);
+            tmp2.text = shown;
             TMP_Text tmp3 = yes2.GetComponentInChildren<TMP_Text>();
-            tmp3.text =  chapterIndex+"-"+(1 + i);
+            tmp3.text = shown;
            
            int nums = ChapterUtil.LevelIdOf(chapterIndex - 1, i) - 1;
             if (nums < index)
@@ -170,7 +171,7 @@ public class NodeController2 : MonoBehaviour
             if (unlockedLevel < chapterFirstProgress)
                 unlockedLevel = chapterFirstProgress;
         }
-        // 第三章（21–40）额外开放第 2 关
+        // 选关第三章（显示 41–60，玩法仍是 21–40）额外开放第 2 关
         if (uiChapter0 == ChapterUtil.UiChapter3Index)
         {
             int chapterSecondProgress = ChapterUtil.LevelIdOf(uiChapter0, 1) - 1;

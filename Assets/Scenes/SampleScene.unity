@@ -13783,6 +13783,19 @@ MonoBehaviour:
   ColorType: 0
   faceDigit: -1
   goldCoinStamped: 0
+  goldRecycleStamped: 0
+  houseStamped: 0
+  doubleDropStamped: 0
+  rangeBlastStamped: 0
+  passiveRangeBlastStamped: 0
+  passiveOmniClearStamped: 0
+  passiveBlockMergeStamped: 0
+  passiveRangeMergeStamped: 0
+  passiveSmartFillStamped: 0
+  blockMergeStamped: 0
+  rangeMergeStamped: 0
+  omniClearStamped: 0
+  globalCollapseStamped: 0
   prefabRestColor: {r: 1, g: 1, b: 1, a: 1}
   prefabRestEmission: {r: 0, g: 0, b: 0, a: 1}
   hasPrefabRestColor: 0
@@ -34822,6 +34835,19 @@ MonoBehaviour:
   ColorType: 0
   faceDigit: -1
   goldCoinStamped: 0
+  goldRecycleStamped: 0
+  houseStamped: 0
+  doubleDropStamped: 0
+  rangeBlastStamped: 0
+  passiveRangeBlastStamped: 0
+  passiveOmniClearStamped: 0
+  passiveBlockMergeStamped: 0
+  passiveRangeMergeStamped: 0
+  passiveSmartFillStamped: 0
+  blockMergeStamped: 0
+  rangeMergeStamped: 0
+  omniClearStamped: 0
+  globalCollapseStamped: 0
   prefabRestColor: {r: 1, g: 1, b: 1, a: 1}
   prefabRestEmission: {r: 0, g: 0, b: 0, a: 1}
   hasPrefabRestColor: 0
@@ -51652,6 +51678,19 @@ MonoBehaviour:
   ColorType: 0
   faceDigit: -1
   goldCoinStamped: 0
+  goldRecycleStamped: 0
+  houseStamped: 0
+  doubleDropStamped: 0
+  rangeBlastStamped: 0
+  passiveRangeBlastStamped: 0
+  passiveOmniClearStamped: 0
+  passiveBlockMergeStamped: 0
+  passiveRangeMergeStamped: 0
+  passiveSmartFillStamped: 0
+  blockMergeStamped: 0
+  rangeMergeStamped: 0
+  omniClearStamped: 0
+  globalCollapseStamped: 0
   prefabRestColor: {r: 1, g: 1, b: 1, a: 1}
   prefabRestEmission: {r: 0, g: 0, b: 0, a: 1}
   hasPrefabRestColor: 0
@@ -66785,7 +66824,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 919132149155446097, guid: 53e5189499797e240b1f960ac3ddcbe2, type: 3}
       propertyPath: m_IsActive
-      value: 0
+      value: 1
       objectReference: {fileID: 0}
     - target: {fileID: 919132149155446097, guid: 53e5189499797e240b1f960ac3ddcbe2, type: 3}
       propertyPath: m_StaticEditorFlags
@@ -78888,6 +78927,7 @@ MonoBehaviour:
   down1_speed: 0.006
   yCubeDownFlag: 1
   downCubeType: 1
+  clonesFront: []
   clones: []
   tsCubes: []
   blocks: []
@@ -145635,6 +145675,19 @@ MonoBehaviour:
   ColorType: 0
   faceDigit: -1
   goldCoinStamped: 0
+  goldRecycleStamped: 0
+  houseStamped: 0
+  doubleDropStamped: 0
+  rangeBlastStamped: 0
+  passiveRangeBlastStamped: 0
+  passiveOmniClearStamped: 0
+  passiveBlockMergeStamped: 0
+  passiveRangeMergeStamped: 0
+  passiveSmartFillStamped: 0
+  blockMergeStamped: 0
+  rangeMergeStamped: 0
+  omniClearStamped: 0
+  globalCollapseStamped: 0
   prefabRestColor: {r: 1, g: 1, b: 1, a: 1}
   prefabRestEmission: {r: 0, g: 0, b: 0, a: 1}
   hasPrefabRestColor: 0
@@ -147636,6 +147689,19 @@ MonoBehaviour:
   ColorType: 0
   faceDigit: -1
   goldCoinStamped: 0
+  goldRecycleStamped: 0
+  houseStamped: 0
+  doubleDropStamped: 0
+  rangeBlastStamped: 0
+  passiveRangeBlastStamped: 0
+  passiveOmniClearStamped: 0
+  passiveBlockMergeStamped: 0
+  passiveRangeMergeStamped: 0
+  passiveSmartFillStamped: 0
+  blockMergeStamped: 0
+  rangeMergeStamped: 0
+  omniClearStamped: 0
+  globalCollapseStamped: 0
   prefabRestColor: {r: 1, g: 1, b: 1, a: 1}
   prefabRestEmission: {r: 0, g: 0, b: 0, a: 1}
   hasPrefabRestColor: 0
@@ -170473,7 +170539,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 919132149155446097, guid: bd47e7840e1a6a041a5797cfaca44459, type: 3}
       propertyPath: m_IsActive
-      value: 0
+      value: 1
       objectReference: {fileID: 0}
     - target: {fileID: 1151388028547126963, guid: bd47e7840e1a6a041a5797cfaca44459, type: 3}
       propertyPath: m_LocalScale.x

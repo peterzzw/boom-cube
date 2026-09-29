@@ -98,8 +98,10 @@ public class LevelScorePanel : MonoBehaviour
     Text formulaLabel;
     Sequence formulaSeq;
     Tween balanceCountTween;
+    Tween runGoldCountTween;
     Tween goalOverflowPulse;
     bool countingBalance;
+    bool countingRunGold;
     bool goalOverflowPulseOn;
     bool goalSplitLayoutOn;
 
@@ -528,7 +530,10 @@ public class LevelScorePanel : MonoBehaviour
         EnsureResourceDock();
         if (IsStyledChip(skillRemainRoot) && resourceDock != null
             && skillRemainRoot.transform.parent == resourceDock.transform)
+        {
+            WireSkillRemainClick();
             return;
+        }
 
         Transform oldChild = transform.Find("SkillRemainBox");
         if (oldChild != null)
@@ -561,6 +566,46 @@ public class LevelScorePanel : MonoBehaviour
         skillRemainRoot.transform.SetAsLastSibling();
         if (skillRemainLabel != null)
             skillRemainLabel.text = "0";
+        WireSkillRemainClick();
+    }
+
+    void WireSkillRemainClick()
+    {
+        if (skillRemainRoot == null)
+            return;
+
+        Transform hitT = skillRemainRoot.transform.Find("Hit");
+        GameObject hitGo;
+        if (hitT == null)
+        {
+            hitGo = new GameObject("Hit", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
+            hitGo.transform.SetParent(skillRemainRoot.transform, false);
+            RectTransform rt = hitGo.GetComponent<RectTransform>();
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.offsetMin = Vector2.zero;
+            rt.offsetMax = Vector2.zero;
+            Image img = hitGo.GetComponent<Image>();
+            img.color = new Color(1f, 1f, 1f, 0f);
+            img.raycastTarget = true;
+        }
+        else
+        {
+            hitGo = hitT.gameObject;
+        }
+
+        Button btn = hitGo.GetComponent<Button>();
+        if (btn == null)
+            btn = hitGo.AddComponent<Button>();
+        btn.transition = Selectable.Transition.None;
+        btn.navigation = new Navigation { mode = Navigation.Mode.None };
+        btn.onClick.RemoveAllListeners();
+        btn.onClick.AddListener(OnSkillRemainClicked);
+    }
+
+    void OnSkillRemainClicked()
+    {
+        SkillUseOverlayUi.TryOpenFromHud();
     }
 
     void EnsureGoldHud()
@@ -871,7 +916,7 @@ public class LevelScorePanel : MonoBehaviour
         if (!show)
             return;
 
-        int level = Mathf.Max(1, StatusContant.levelIndex);
+        int level = ChapterUtil.DisplayNumberForLevel(Mathf.Max(1, StatusContant.levelIndex));
         string text = LocalizationManager.GetText("Info_LevelNo", level.ToString());
         if (string.IsNullOrEmpty(text) || text == "Info_LevelNo")
             text = "第" + level + "关";
@@ -1091,6 +1136,11 @@ public class LevelScorePanel : MonoBehaviour
     {
         if (goldHudRoot != null)
             goldHudRoot.SetActive(ShouldShowGoldHud());
+        if (countingRunGold)
+        {
+            RefreshResourceDockVisibility();
+            return;
+        }
         if (goldHudRoot != null && goldHudRoot.activeSelf && goldHudLabel != null)
         {
             if (goldHudLabel.font == null)
@@ -1128,6 +1178,16 @@ public class LevelScorePanel : MonoBehaviour
         Instance.countingBalance = true;
         Instance.EnsureGoldBalanceHud();
         Instance.PlayBalanceCountUpInternal(from, to, duration);
+    }
+
+    /// <summary>左下本局金币从 from 滚到 to。</summary>
+    public static void PlayRunGoldCountUp(int from, int to, float duration = 0.85f)
+    {
+        EnsureVisible();
+        if (Instance == null)
+            return;
+        Instance.EnsureGoldHud();
+        Instance.PlayRunGoldCountUpInternal(from, to, duration);
     }
 
     void PlayBalanceCountUpInternal(int from, int to, float duration)
@@ -1188,6 +1248,60 @@ public class LevelScorePanel : MonoBehaviour
                 countingBalance = false;
                 balanceCountTween = null;
                 FitGoldBalanceFont();
+            });
+    }
+
+    void PlayRunGoldCountUpInternal(int from, int to, float duration)
+    {
+        if (goldHudLabel == null)
+        {
+            countingRunGold = false;
+            return;
+        }
+        if (runGoldCountTween != null && runGoldCountTween.IsActive())
+            runGoldCountTween.Kill(false);
+        countingRunGold = true;
+        from = Mathf.Max(0, from);
+        to = Mathf.Max(from, to);
+        if (goldHudRoot != null)
+            goldHudRoot.SetActive(ShouldShowGoldHud());
+        goldHudLabel.DOKill(false);
+        goldHudLabel.text = from.ToString();
+        goldHudLabel.color = Color.white;
+        if (goldHudLabel.font == null)
+            ApplyOsFont(goldHudLabel);
+
+        if (goldHudRoot != null)
+        {
+            RectTransform boxRt = goldHudRoot.transform as RectTransform;
+            boxRt.DOKill(false);
+            boxRt.localScale = Vector3.one;
+            boxRt.DOPunchScale(new Vector3(0.12f, 0.16f, 0f), 0.36f, 8, 0.55f).SetUpdate(true);
+        }
+
+        float v = from;
+        float dur = Mathf.Max(0.4f, duration);
+        runGoldCountTween = DOTween.To(() => v, x =>
+            {
+                v = x;
+                if (goldHudLabel == null)
+                    return;
+                goldHudLabel.text = Mathf.RoundToInt(v).ToString();
+            }, to, dur)
+            .SetEase(Ease.OutCubic)
+            .SetUpdate(true)
+            .OnComplete(() =>
+            {
+                if (goldHudLabel != null)
+                {
+                    goldHudLabel.text = to.ToString();
+                    goldHudLabel.DOKill(false);
+                    goldHudLabel.color = GoldInk;
+                    goldHudLabel.DOColor(Color.white, 0.1f).SetLoops(2, LoopType.Yoyo).SetUpdate(true);
+                }
+                countingRunGold = false;
+                runGoldCountTween = null;
+                RefreshGoldHud();
             });
     }
 
@@ -1253,7 +1367,7 @@ public class LevelScorePanel : MonoBehaviour
 
     static bool ShouldShowGoldHud()
     {
-        return StatusContant.levelIndex != 2;
+        return !ChapterUtil.IsChapter1Level2Only;
     }
 
     public static void NotifyGoldCoinArrived()
@@ -1264,7 +1378,7 @@ public class LevelScorePanel : MonoBehaviour
     public static void NotifyGoldAdded(int count)
     {
         if (count <= 0) return;
-        GoldWallet.AddRun(count);
+        GoldWallet.AddRun(count, "block_clear");
         if (Instance != null)
             Instance.RefreshGoldHud();
     }
@@ -2135,6 +2249,8 @@ public class LevelScorePanel : MonoBehaviour
     {
         if (SkillUseOverlayUi.IsOpen)
             return;
+        if (InGameKeyBindPopupUi.IsOpen)
+            return;
         if (HouseSupplyUi.IsOpen)
             return;
         if (Instance == null || !Instance.gameObject.activeInHierarchy)
@@ -2147,6 +2263,8 @@ public class LevelScorePanel : MonoBehaviour
         if (!PressedTab())
             return;
         if (SkillUseOverlayUi.IsOpen)
+            return;
+        if (InGameKeyBindPopupUi.IsOpen)
             return;
         if (HouseSupplyUi.IsOpen)
             return;

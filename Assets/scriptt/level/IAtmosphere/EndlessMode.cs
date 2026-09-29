@@ -426,7 +426,7 @@ public static class EndlessMode
     {
         float s = FallSpeed;
         StatusContant.down1_speedTemp = s;
-        if (Mathf.Abs(StatusContant.down1_speed - PlayerController.FastDropFixedSpeed) < 0.001f)
+        if (PlayerController.Instance != null && PlayerController.Instance.IsFastDropAccelActive)
             return;
         StatusContant.down1_speed = s;
     }

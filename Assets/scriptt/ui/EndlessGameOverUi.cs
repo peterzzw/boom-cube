@@ -13,6 +13,8 @@ using UnityEngine.UI;
 public class EndlessGameOverUi : MonoBehaviour
 {
     public static EndlessGameOverUi Instance { get; private set; }
+    public static bool IsVisible =>
+        Instance != null && Instance.canvas != null && Instance.canvas.gameObject.activeInHierarchy;
 
     const int CanvasSort = 5600;
     static readonly Color ButtonYellow = new Color(1f, 0.922f, 0.016f, 1f);

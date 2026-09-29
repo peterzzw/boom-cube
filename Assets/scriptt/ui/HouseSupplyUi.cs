@@ -72,9 +72,12 @@ public class HouseSupplyUi : MonoBehaviour
     Sequence flySeq;
     RectTransform flyIconRt;
     Vector3 pendingFlyWorld;
+    Vector2 pendingFlyLocal;
+    bool pendingFlyMapped;
     bool queued;
     bool sessionOpen;
     bool overlayAudioHeld;
+    const string WaitTweenId = "HouseSupplyWait";
     static Sprite whiteSprite;
     static Sprite round22;
     static Sprite round12;
@@ -148,32 +151,63 @@ public class HouseSupplyUi : MonoBehaviour
         if (!hit) return;
         HouseSupplyPad.ConsumeStamped(blocks);
         queued = true;
-        CancelInvoke(nameof(WaitFliesThenShow));
-        CancelInvoke(nameof(ShowOffer));
-        Invoke(nameof(WaitFliesThenShow), 0.25f);
+        pendingFlyMapped = false;
+        EnsureUi();
+        Canvas.ForceUpdateCanvases();
+        pendingFlyMapped = TryWorldToHudLocal(pendingFlyWorld, out pendingFlyLocal);
+        CancelHouseWait();
+        DOVirtual.DelayedCall(0.06f, WaitFliesThenShow)
+            .SetUpdate(true)
+            .SetId(WaitTweenId);
     }
 
     void CancelQueuedInternal()
     {
         queued = false;
-        CancelInvoke(nameof(WaitFliesThenShow));
-        CancelInvoke(nameof(ShowOffer));
+        CancelHouseWait();
         KillFlyIcon();
         if (sessionOpen)
             CloseAll();
     }
 
+    void CancelHouseWait()
+    {
+        DOTween.Kill(WaitTweenId);
+        CancelInvoke(nameof(WaitFliesThenShow));
+        CancelInvoke(nameof(ShowOffer));
+    }
+
     void WaitFliesThenShow()
     {
-        bool goldDone = false;
-        bool scoreDone = false;
+        if (!HintOverlayAudio.IsHolding)
+        {
+            GoldCoinBurstFx.ResumeWorld();
+            ScoreNumberBurstFx.ResumeWorld();
+        }
+
+        if (!GoldCoinBurstFx.IsBusy && !ScoreNumberBurstFx.IsBusy)
+        {
+            PlayHouseArriveThenOffer();
+            return;
+        }
+
+        bool goldDone = !GoldCoinBurstFx.IsBusy;
+        bool scoreDone = !ScoreNumberBurstFx.IsBusy;
         void tryShow()
         {
+            if (!queued || sessionOpen) return;
             if (!goldDone || !scoreDone) return;
             PlayHouseArriveThenOffer();
         }
-        GoldCoinBurstFx.WaitUntilIdle(() => { goldDone = true; tryShow(); });
-        ScoreNumberBurstFx.WaitUntilIdle(() => { scoreDone = true; tryShow(); });
+        if (!goldDone)
+            GoldCoinBurstFx.WaitUntilIdle(() => { goldDone = true; tryShow(); });
+        if (!scoreDone)
+            ScoreNumberBurstFx.WaitUntilIdle(() => { scoreDone = true; tryShow(); });
+        DOVirtual.DelayedCall(0.85f, () =>
+        {
+            if (!queued || sessionOpen) return;
+            PlayHouseArriveThenOffer();
+        }).SetUpdate(true).SetId(WaitTweenId);
     }
 
     void Update()
@@ -196,6 +230,8 @@ public class HouseSupplyUi : MonoBehaviour
 
     void PlayHouseArriveThenOffer()
     {
+        if (sessionOpen)
+            return;
         if (Score2Manager.WouldReachGoal(0))
         {
             CancelQueuedInternal();
@@ -203,9 +239,9 @@ public class HouseSupplyUi : MonoBehaviour
         }
         queued = false;
         sessionOpen = true;
+        AnalyticsManager.Instance?.NotifySupplyStationOpen(RoguelikeMap.PendingId);
+        CancelHouseWait();
         HoldOverlayAudio();
-        CancelInvoke(nameof(WaitFliesThenShow));
-        CancelInvoke(nameof(ShowOffer));
         if (!EnsureUi())
         {
             ShowOffer();
@@ -222,15 +258,20 @@ public class HouseSupplyUi : MonoBehaviour
             flySeq.Kill();
         flyIconRt.gameObject.SetActive(true);
         flyIconRt.SetAsLastSibling();
-        flyIconRt.anchoredPosition = WorldToHudLocal(pendingFlyWorld);
+        Vector2 from = pendingFlyMapped ? pendingFlyLocal : WorldToHudLocal(pendingFlyWorld);
+        flyIconRt.anchoredPosition = from;
         flyIconRt.localRotation = Quaternion.identity;
         flyIconRt.localScale = new Vector3(2f, 2f, 1f);
 
         Vector2 center = HudCenterLocal();
         HouseSupplySfx.PlayFly();
         flySeq = DOTween.Sequence().SetUpdate(true).SetTarget(flyIconRt);
-        flySeq.Append(flyIconRt.DOAnchorPos(center, IconFlyDuration).SetEase(Ease.OutCubic));
-        flySeq.Join(flyIconRt.DOScale(1f, IconFlyDuration).SetEase(Ease.OutCubic));
+        Vector2 mid = Vector2.Lerp(from, center, 0.48f);
+        Vector2 lift = new Vector2(0f, Mathf.Clamp((center - from).magnitude * 0.18f, 36f, 90f));
+        flySeq.Append(flyIconRt.DOAnchorPos(mid + lift, IconFlyDuration * 0.45f).SetEase(Ease.OutCubic));
+        flySeq.Join(flyIconRt.DOScale(1.15f, IconFlyDuration * 0.45f).SetEase(Ease.OutQuad));
+        flySeq.Append(flyIconRt.DOAnchorPos(center, IconFlyDuration * 0.55f).SetEase(Ease.InCubic));
+        flySeq.Join(flyIconRt.DOScale(1f, IconFlyDuration * 0.55f).SetEase(Ease.InQuad));
         flySeq.InsertCallback(IconFlyDuration, () => HouseSupplySfx.PlaySpark());
         flySeq.Append(flyIconRt.DOPunchRotation(new Vector3(0f, 0f, 16f), IconShakeDuration, 10, 0.7f));
         flySeq.Join(flyIconRt.DOPunchScale(Vector3.one * 0.16f, IconShakeDuration, 8, 0.55f));
@@ -246,22 +287,29 @@ public class HouseSupplyUi : MonoBehaviour
 
     Vector2 WorldToHudLocal(Vector3 world)
     {
-        RectTransform parent = flyIconRt != null ? flyIconRt.parent as RectTransform : null;
+        TryWorldToHudLocal(world, out Vector2 local);
+        return local;
+    }
+
+    bool TryWorldToHudLocal(Vector3 world, out Vector2 local)
+    {
+        local = Vector2.zero;
+        RectTransform parent = FlyHudRect();
         if (parent == null)
-            return Vector2.zero;
+            return false;
         Camera worldCam = Camera.main;
         Vector3 screen = worldCam != null
             ? worldCam.WorldToScreenPoint(world)
             : new Vector3(Screen.width * 0.5f, Screen.height * 0.5f, 0.1f);
         if (screen.z < 0f)
             screen.z = 0.1f;
-        RectTransformUtility.ScreenPointToLocalPointInRectangle(parent, screen, HudUiCamera(parent), out Vector2 local);
-        return local;
+        return RectTransformUtility.ScreenPointToLocalPointInRectangle(
+            parent, screen, HudUiCamera(parent), out local);
     }
 
     Vector2 HudCenterLocal()
     {
-        RectTransform parent = flyIconRt != null ? flyIconRt.parent as RectTransform : null;
+        RectTransform parent = FlyHudRect();
         if (parent == null)
             return Vector2.zero;
         Vector2 screen = new Vector2(Screen.width * 0.5f, Screen.height * 0.5f);
@@ -269,9 +317,25 @@ public class HouseSupplyUi : MonoBehaviour
         return local;
     }
 
+    RectTransform FlyHudRect()
+    {
+        if (flyIconRt != null)
+        {
+            var rt = flyIconRt.parent as RectTransform;
+            if (rt != null) return rt;
+        }
+        Transform root = LevelScorePanel.HudCanvasRoot();
+        Canvas canvas = root != null ? root.GetComponentInParent<Canvas>() : null;
+        if (canvas != null && canvas.rootCanvas != null)
+            canvas = canvas.rootCanvas;
+        return canvas != null ? canvas.transform as RectTransform : null;
+    }
+
     static Camera HudUiCamera(RectTransform parent)
     {
         Canvas canvas = parent != null ? parent.GetComponentInParent<Canvas>() : null;
+        if (canvas != null && canvas.rootCanvas != null)
+            canvas = canvas.rootCanvas;
         if (canvas == null || canvas.renderMode == RenderMode.ScreenSpaceOverlay)
             return null;
         return canvas.worldCamera != null ? canvas.worldCamera : Camera.main;
@@ -284,11 +348,11 @@ public class HouseSupplyUi : MonoBehaviour
             CancelQueuedInternal();
             return;
         }
+        bool firstOpen = !sessionOpen;
         queued = false;
         sessionOpen = true;
         HoldOverlayAudio();
-        CancelInvoke(nameof(ShowOffer));
-        CancelInvoke(nameof(WaitFliesThenShow));
+        CancelHouseWait();
         if (!EnsureUi())
         {
             Debug.LogWarning("[HouseSupplyUi] 找不到游戏 Canvas，无法弹出技能补给");
@@ -304,6 +368,8 @@ public class HouseSupplyUi : MonoBehaviour
         PlayOfferPopIn();
         BindOfferNav();
         UnityEngine.Cursor.visible = true;
+        if (firstOpen)
+            AnalyticsManager.Instance?.NotifySupplyStationOpen(RoguelikeMap.PendingId);
     }
 
     void PlayOfferPopIn()
@@ -355,6 +421,7 @@ public class HouseSupplyUi : MonoBehaviour
         if (shopGo != null) shopGo.SetActive(true);
         root.SetActive(true);
         BindShopNav();
+        AnalyticsManager.Instance?.NotifySupplyStationOpen(RoguelikeMap.PendingId);
     }
 
     void OnYes()
@@ -385,17 +452,19 @@ public class HouseSupplyUi : MonoBehaviour
             return;
         }
         int cost = SkillCatalog.GetUseCost(skill);
-        if (!GoldWallet.TrySpend(cost))
+        if (!GoldWallet.TrySpend(cost, "skill_buy", AnalyticsManager.SkillId(skill)))
         {
             Ping(Loc("HouseSupply_NoGold", "金币不足"));
             return;
         }
         if (!SkillLoadout.TryAddRemaining(skill))
         {
-            GoldWallet.Add(cost);
+            GoldWallet.AddSilent(cost);
             ShowSlotsFull();
             return;
         }
+        AnalyticsManager.Instance?.NotifySkillBuy(skill, cost);
+        AnalyticsManager.Instance?.NotifySupplyBuy(AnalyticsManager.SkillId(skill), cost);
         SkillSupplySfx.PlayUpgrade();
         ShowBuySuccess();
         CloseAll();
@@ -406,6 +475,7 @@ public class HouseSupplyUi : MonoBehaviour
         if (overlayAudioHeld) return;
         overlayAudioHeld = true;
         HintOverlayAudio.Pause();
+        SuppressPlayerDrop();
     }
 
     void ReleaseOverlayAudio()
@@ -415,13 +485,19 @@ public class HouseSupplyUi : MonoBehaviour
         HintOverlayAudio.Resume();
     }
 
+    static void SuppressPlayerDrop()
+    {
+        if (PlayerController.Instance != null)
+            PlayerController.Instance.SuppressDropUntilKeyRelease();
+    }
+
     void CloseAll()
     {
         queued = false;
         sessionOpen = false;
         ReleaseOverlayAudio();
-        CancelInvoke(nameof(WaitFliesThenShow));
-        CancelInvoke(nameof(ShowOffer));
+        SuppressPlayerDrop();
+        CancelHouseWait();
         KillFlyIcon();
         ButtonTabNavigator.Clear();
         if (root != null)

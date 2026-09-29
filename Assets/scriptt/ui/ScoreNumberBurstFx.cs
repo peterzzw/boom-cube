@@ -349,13 +349,13 @@ public class ScoreNumberBurstFx : MonoBehaviour
         if (mat.HasProperty("_ScaleRatioB"))
             mat.SetFloat("_ScaleRatioB", 1f);
         if (mat.HasProperty(ShaderUtilities.ID_GlowPower))
-            mat.SetFloat(ShaderUtilities.ID_GlowPower, 0.32f);
+            mat.SetFloat(ShaderUtilities.ID_GlowPower, 0.28f);
         if (mat.HasProperty(ShaderUtilities.ID_GlowOuter))
-            mat.SetFloat(ShaderUtilities.ID_GlowOuter, 0.82f);
+            mat.SetFloat(ShaderUtilities.ID_GlowOuter, 0.48f);
         if (mat.HasProperty(ShaderUtilities.ID_GlowInner))
-            mat.SetFloat(ShaderUtilities.ID_GlowInner, 0.22f);
+            mat.SetFloat(ShaderUtilities.ID_GlowInner, 0.18f);
         if (mat.HasProperty(ShaderUtilities.ID_GlowOffset))
-            mat.SetFloat(ShaderUtilities.ID_GlowOffset, 0.22f);
+            mat.SetFloat(ShaderUtilities.ID_GlowOffset, 0.12f);
     }
 
     static string FlyTweenId(RectTransform rt)
@@ -681,22 +681,21 @@ public class ScoreNumberBurstFx : MonoBehaviour
 
         s_glowMat = new Material(tmp.fontSharedMaterial);
         s_glowMat.name = "ScoreFlyBloomGlow";
-        if (s_glowMat.shader != null && s_glowMat.shader.name.IndexOf("Mobile", System.StringComparison.OrdinalIgnoreCase) >= 0)
-        {
-            Shader sdf = Shader.Find("TextMeshPro/Distance Field");
-            if (sdf != null)
-                s_glowMat.shader = sdf;
-        }
+        Shader sdf = PlayerShaderUtil.GetTmpSdf();
+        if (sdf == null)
+            sdf = Shader.Find("TextMeshPro/Distance Field");
+        if (sdf != null)
+            s_glowMat.shader = sdf;
         ApplyGlowShape(s_glowMat);
 
         if (s_glowMat.HasProperty(ShaderUtilities.ID_FaceColor))
-            s_glowMat.SetColor(ShaderUtilities.ID_FaceColor, new Color(1.4f, 1.4f, 1.4f, 1f));
+            s_glowMat.SetColor(ShaderUtilities.ID_FaceColor, new Color(1.25f, 1.25f, 1.25f, 1f));
         if (s_glowMat.HasProperty(ShaderUtilities.ID_FaceDilate))
-            s_glowMat.SetFloat(ShaderUtilities.ID_FaceDilate, -0.34f);
+            s_glowMat.SetFloat(ShaderUtilities.ID_FaceDilate, -0.08f);
         if (s_glowMat.HasProperty("_WeightNormal"))
-            s_glowMat.SetFloat("_WeightNormal", -0.45f);
+            s_glowMat.SetFloat("_WeightNormal", 0.05f);
         if (s_glowMat.HasProperty("_WeightBold"))
-            s_glowMat.SetFloat("_WeightBold", -0.28f);
+            s_glowMat.SetFloat("_WeightBold", 0.2f);
 
         if (s_glowMat.HasProperty(ShaderUtilities.ID_OutlineColor))
             s_glowMat.SetColor(ShaderUtilities.ID_OutlineColor, new Color(1f, 1f, 1f, 0.18f));

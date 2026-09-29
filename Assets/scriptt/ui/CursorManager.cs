@@ -11,6 +11,18 @@ public class CursorManager : MonoBehaviour
             return;
         if (SkillUseOverlayUi.IsOpen)
             return;
+        if (InGameKeyBindPopupUi.IsOpen)
+            return;
+        if (Level5ExpertDemoUi.IsOpen)
+            return;
+        if (DemoExperienceEndUi.IsVisible)
+            return;
+        if (PauseMenuUi.IsOpen)
+        {
+            if (Input.GetKeyDown(KeyCode.Escape))
+                PauseMenuUi.HandleEscape();
+            return;
+        }
         // Tab键进入键盘导航模式
         if (Input.GetKeyDown(KeyCode.Tab))
         {
@@ -22,7 +34,8 @@ public class CursorManager : MonoBehaviour
         }
         if (Input.GetKeyDown(KeyCode.Escape))
         {
-            MainManager.PauseGame();
+            if (PauseMenuUi.CanOpen())
+                PauseMenuUi.Show();
         }
         // 鼠标移动时退出键盘导航模式
         if (Input.GetAxis("Mouse X") != 0 || Input.GetAxis("Mouse Y") != 0)

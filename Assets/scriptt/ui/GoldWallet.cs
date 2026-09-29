@@ -2,8 +2,8 @@ using System;
 using UnityEngine;
 
 /// <summary>
-/// 总金币存档在 PlayerPrefs。关内另记未入库金币：回收方块会提前划进总额；
-/// 小节/整章通关把剩下的未回收金币一并入库。失败或中途退出丢弃未入库部分。
+/// 总金币存档在 PlayerPrefs。关内另记未入库金币：回收方块会划进总额。
+/// 第二章小节过关不入库，未结算会累积；失败或中途退出丢弃未入库部分。
 /// </summary>
 public static class GoldWallet
 {
@@ -50,11 +50,17 @@ public static class GoldWallet
 
     public static void AddRun(int delta)
     {
+        AddRun(delta, "other");
+    }
+
+    public static void AddRun(int delta, string source)
+    {
         if (delta <= 0)
             return;
         s_runGold += delta;
+        AnalyticsManager.Instance?.NotifyCoinEarn(delta, source);
         if (s_runCommitted)
-            Add(delta);
+            AddInternal(delta, false);
     }
 
     /// <summary>拿走本局金币（不入总额）。飞行动画落地后再 Add。</summary>
@@ -79,7 +85,7 @@ public static class GoldWallet
         if (amount <= 0)
             return 0;
         s_runGold -= amount;
-        Add(amount);
+        AddInternal(amount, false);
         return amount;
     }
 
@@ -97,7 +103,10 @@ public static class GoldWallet
         s_runCommitted = true;
         int n = Mathf.Max(0, s_runGold) + Mathf.Max(0, bonus);
         if (n > 0)
-            Add(n);
+        {
+            AddInternal(n, false);
+            AnalyticsManager.Instance?.NotifyCoinSettle(n);
+        }
         return n;
     }
 
@@ -116,10 +125,29 @@ public static class GoldWallet
 
     public static void Add(int delta)
     {
+        AddInternal(delta, true);
+    }
+
+    static void AddInternal(int delta, bool trackEarn)
+    {
+        if (delta == 0)
+            return;
         Set(Get() + delta);
+        if (trackEarn && delta > 0)
+            AnalyticsManager.Instance?.NotifyCoinEarn(delta, "other");
+    }
+
+    public static void AddSilent(int delta)
+    {
+        AddInternal(delta, false);
     }
 
     public static bool TrySpend(int cost)
+    {
+        return TrySpend(cost, "other", null);
+    }
+
+    public static bool TrySpend(int cost, string source, string skillId)
     {
         if (cost <= 0)
             return true;
@@ -127,6 +155,7 @@ public static class GoldWallet
         if (n < cost)
             return false;
         Set(n - cost);
+        AnalyticsManager.Instance?.NotifyCoinSpend(cost, source, skillId);
         return true;
     }
 

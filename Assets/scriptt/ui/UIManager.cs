@@ -90,13 +90,39 @@ public class UIManager : MonoBehaviour
     void EnsureSettingPanelVisible()
     {
         if (settingPanel == null) return;
+        if (ChapterUtil.UsesOpeningKeyDock)
+        {
+            HideSettingKeyPanel();
+            return;
+        }
 
         Transform settingRoot = GetSettingPanelRoot();
         if (settingRoot != null)
             settingRoot.gameObject.SetActive(true);
 
         settingPanel.SetActive(true);
+        PanelMove pm = GetSettingPanelMove();
+        if (pm != null && pm.panel != null)
+            pm.panel.gameObject.SetActive(true);
         SettingKeyViewOnly.ApplyFromUiManager();
+    }
+
+    /// <summary>第 2 关用自定义键位条，关掉原来的按键说明面板。</summary>
+    public void HideSettingKeyPanel()
+    {
+        PanelMove pm = GetSettingPanelMove();
+        if (pm != null)
+        {
+            pm.CancelDelayedMoveRight();
+            if (pm.button1 != null)
+                pm.button1.SetActive(false);
+            if (pm.button2 != null)
+                pm.button2.SetActive(false);
+            if (pm.panel != null)
+                pm.panel.gameObject.SetActive(false);
+        }
+        if (settingPanel != null)
+            settingPanel.SetActive(false);
     }
 
     public void ShowSettingKeyPanelForGuide()
@@ -107,6 +133,11 @@ public class UIManager : MonoBehaviour
     /// <summary>引导结束 / 开局：右侧「修改按键」先收起。</summary>
     public void CollapseSettingKeyPanel(bool animated = true)
     {
+        if (ChapterUtil.UsesOpeningKeyDock)
+        {
+            HideSettingKeyPanel();
+            return;
+        }
         EnsureSettingPanelVisible();
         PanelMove pm = GetSettingPanelMove();
         if (pm != null)
@@ -116,6 +147,11 @@ public class UIManager : MonoBehaviour
     /// <summary>游戏开始后 2 秒调用 MoveRight（展开修改按键）。</summary>
     public void ScheduleSettingKeyExpandAfterStart(float delaySec = 2f)
     {
+        if (ChapterUtil.UsesOpeningKeyDock)
+        {
+            HideSettingKeyPanel();
+            return;
+        }
         EnsureSettingPanelVisible();
         PanelMove pm = GetSettingPanelMove();
         if (pm != null)
@@ -142,6 +178,11 @@ public class UIManager : MonoBehaviour
     /// <summary>第 2 / 第 3 关额外弹齿轮提示；面板开合仍走原来的 2 秒展开。</summary>
     public void PrepareSettingPanelForGameplay()
     {
+        if (ChapterUtil.UsesOpeningKeyDock)
+        {
+            HideSettingKeyPanel();
+            return;
+        }
         ScheduleSettingKeyExpandAfterStart(2f);
         SettingsGearExpandHint.StartIfNeeded(GetSettingPanelMove());
     }
@@ -242,6 +283,8 @@ public class UIManager : MonoBehaviour
         string n = canvas.gameObject.name;
         if (n.Contains("KeepAlive"))
             return true;
+        if (n.Contains("Level5ExpertDemo"))
+            return true;
         if (n.Contains("Chapter3TimerBar"))
             return true;
         if (n.Contains("HousePanelPressureCanvas"))
@@ -249,6 +292,10 @@ public class UIManager : MonoBehaviour
         if (n.Contains("EndlessGameOver"))
             return true;
         if (n.Contains("Chapter2Defeat"))
+            return true;
+        if (n.Contains("ViewPitchDebug"))
+            return true;
+        if (n.Contains("SoftDropDebug"))
             return true;
         return canvas.GetComponent("KeepAliveDuringGameplay") != null;
     }
@@ -520,10 +567,15 @@ public class UIManager : MonoBehaviour
             try { AtmosphereOverlayFx.StopAll(); } catch { /* ignore */ }
             try { MistyForestAmbientBgm.NotifyGameplayEnded(); } catch { /* ignore */ }
             try { Level2ClearHintUi.Hide(); } catch { /* ignore */ }
+            try { Level2KeysIntroUi.Hide(); } catch { /* ignore */ }
+            try { Chapter2GoldRecycleIntroUi.Hide(); } catch { /* ignore */ }
+            try { Chapter3IntroUi.Hide(); } catch { /* ignore */ }
         }
 
         if (key == "main" || key == "level")
+        {
             EndlessMode.End();
+        }
 
         if (key != "victory" && key != "defeat")
         {
@@ -733,7 +785,10 @@ public class UIManager : MonoBehaviour
     }
     public void OnResumeGameClicked()
     {
-        MainManager.ResumeGame();
+        if (PauseMenuUi.IsOpen)
+            PauseMenuUi.Resume();
+        else
+            MainManager.ResumeGame();
     }
     
     public void LevelIndexButtonClicked()
@@ -753,13 +808,8 @@ public class UIManager : MonoBehaviour
             BeginGameplayAfterCountdown();
             return;
         }
-        // 第一关以引导为主：loading 完直接进，不要 3-2-1
-        if (StatusContant.levelIndex == 1)
-        {
-            WarmAtmosphereWithoutCountdownUi();
-            BeginGameplayAfterCountdown();
+        if (Level5ExpertDemoUi.TryBeginForCurrentLevel())
             return;
-        }
         // 其它关：loading 完后 3 → 2 → 1，再进关
         LevelStartCountdown.PlayThen(BeginGameplayAfterCountdown);
     }
@@ -780,15 +830,23 @@ public class UIManager : MonoBehaviour
         LevelAtmosphereGate.ApplyForCurrentLevel();
 
         if (StatusContant.levelConfig != null
-            && !LevelAtmosphereGate.UsesLevel5PhotoAtmosphere)
+            && !LevelAtmosphereGate.UsesLevel5PhotoAtmosphere
+            && !ChapterUtil.UsesBlackVoidBackdrop)
             AtmosphereProxy.LoadLevelTracks(StatusContant.levelConfig.music);
 
-        if (LevelAtmosphereGate.UsesDawnFogAtmosphere)
+        if (ChapterUtil.UsesBlackVoidBackdrop)
+        {
+            AtmosphereProxy.HardSilence();
+            MistyForestAmbientBgm.NotifyGameplayEnded();
+        }
+        else if (LevelAtmosphereGate.UsesDawnFogAtmosphere)
             MistyForestAmbientBgm.NotifyGameplayStarted();
     }
 
     void BeginGameplayAfterCountdown()
     {
+        if (Level5ExpertDemoUi.TryBeginForCurrentLevel())
+            return;
         // 先收起；非第 1 关：开始后第 2 秒 MoveRight。第 1 关等引导结束再调度。
         CollapseSettingKeyPanel(animated: false);
         // 气氛 / 音轨已在 3-2-1 期间预热；这里只开玩法，避免 GO 后再卡一顿
@@ -799,11 +857,8 @@ public class UIManager : MonoBehaviour
         // 开局即启动气氛圆进度（消除后会重置回 30 秒）
         HousePanelClearPressure.NotifyGameplayStarted();
         PhotoCycleHouseSync.NotifyGameplayStarted();
-        if (StatusContant.levelIndex != 1)
-        {
-            UIManager.Instance.ShowOnly("no");
-            PrepareSettingPanelForGameplay();
-        }
+        UIManager.Instance.ShowOnly("no");
+        PrepareSettingPanelForGameplay();
             // return;
         // }        
         // int unlockedLevel = SaveManager.GetMaxUnlockedLevel();
@@ -859,6 +914,26 @@ public class UIManager : MonoBehaviour
     }
     public void OnMainMenuButtonClicked()
     {
+        if (PauseMenuUi.ShouldConfirmQuit())
+        {
+            PauseMenuUi.ShowQuitConfirm();
+            return;
+        }
+        LeaveToMainMenu("button");
+    }
+
+    public void LeaveToMainMenu()
+    {
+        LeaveToMainMenu("button");
+    }
+
+    public void LeaveToMainMenu(string source)
+    {
+        AnalyticsManager.Instance?.NotifyReturnHome(source);
+        HintOverlayAudio.ClearSilent();
+        MainManager.StopAll();
+        AudioListener.pause = false;
+        AnalyticsManager.Instance?.NotifyQuitIfPlaying();
         EndlessMode.End();
         if (RoguelikeMap.ActiveEncounter)
         {
@@ -867,7 +942,7 @@ public class UIManager : MonoBehaviour
             Chapter2SectionComplete.ClearLatch();
         }
         UIManager.Instance.ShowOnly("main");
-        MusicManager.Instance.musicMain.stopAllAudio();
+        MainManager.StopAll();
         MainManager.OverGame();
         Debug.Log("Back to Main Menu");
         // 返回主菜单逻辑

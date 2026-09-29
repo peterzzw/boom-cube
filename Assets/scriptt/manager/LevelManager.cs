@@ -26,6 +26,8 @@ public class LevelManager : MonoBehaviour
     
     public void LoadLevel(int levelNumber)
     {
+        if (!EndlessMode.Active && levelNumber == ChapterUtil.DemoVideoLevelId && Level5ExpertDemoUi.TryBeginForCurrentLevel())
+            return;
         // 进关保持收起；MoveRight 由开始后 2 秒调度
         if (UIManager.Instance != null)
             UIManager.Instance.CollapseSettingKeyPanel(animated: false);
@@ -139,6 +141,15 @@ public class LevelManager : MonoBehaviour
         
         // int score = TimerManager.Instance.timeLeft
         Chapter3TimedClearMode.End();
+        int pendingNode = RoguelikeMap.PendingId;
+        bool rogueBoss = RoguelikeMap.IsBossPending();
+        AnalyticsManager.Instance?.NotifyLevelComplete();
+        if (pendingNode >= 0)
+        {
+            AnalyticsManager.Instance?.NotifyRoguelikeNodeComplete(pendingNode);
+            if (rogueBoss)
+                AnalyticsManager.Instance?.NotifyRoguelikeRunComplete();
+        }
         float clearTime = LevelPlayTimer.CaptureIfNeeded();
         if (!EndlessMode.Active)
             SaveManager.UpdateLevelData(StatusContant.levelIndex, clearTime, 2, 20);
@@ -175,7 +186,9 @@ public class LevelManager : MonoBehaviour
     }
     public void Defeat(){
         Chapter3TimedClearMode.End();
+        AnalyticsManager.Instance?.NotifyLevelFail(null);
         LevelPlayTimer.Reset();
+        int lostRunGold = ChapterUtil.IsRoguelikeEncounter ? GoldWallet.GetRun() : 0;
         GoldWallet.BeginRun();
         if (PowerUI.Instance != null)
             PowerUI.Instance.reset();
@@ -203,7 +216,7 @@ public class LevelManager : MonoBehaviour
         if (ChapterUtil.IsRoguelikeEncounter)
         {
             UIManager.Instance?.HideAllRegisteredPanels();
-            Chapter2DefeatUi.Show();
+            Chapter2DefeatUi.Show(lostRunGold);
             Debug.Log("[LevelManager] 第二章征途失败 → 独立失败页");
             return;
         }

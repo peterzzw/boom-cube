@@ -102,7 +102,7 @@ public class SteamEndlessLeaderboard : MonoBehaviour
 
     void Update()
     {
-        if (SteamManager.Initialized)
+        if (SteamManager.CanRunCallbacks())
             SteamAPI.RunCallbacks();
     }
 
@@ -240,7 +240,7 @@ public class SteamEndlessLeaderboard : MonoBehaviour
     IEnumerator FindBoardRoutine()
     {
         float wait = 0f;
-        while (!m_statsReady && wait < 2.5f && SteamManager.Initialized)
+        while (!m_statsReady && wait < 2.5f && SteamManager.CanRunCallbacks())
         {
             SteamAPI.RunCallbacks();
             wait += Time.unscaledDeltaTime;
@@ -282,7 +282,7 @@ public class SteamEndlessLeaderboard : MonoBehaviour
         float t = 0f;
         while (m_finding && t < seconds)
         {
-            if (SteamManager.Initialized)
+            if (SteamManager.CanRunCallbacks())
                 SteamAPI.RunCallbacks();
             t += Time.unscaledDeltaTime;
             yield return null;

@@ -110,6 +110,24 @@ public static class BlockFaceDigit
         SetIconFacesActive(root, true);
     }
 
+    /// <summary>0° 平视：数字只留四个侧面，避免顶面小字；禁止符走面框贴图。</summary>
+    public static void ShowForFlatView(GameObject block)
+    {
+        if (block == null) return;
+        Cube cube = block.GetComponent<Cube>();
+        Transform root = GameUtils.FindDirectChild(block.transform, RootName);
+        if (cube == null || root == null || cube.faceDigit < 0)
+            return;
+        root.gameObject.SetActive(true);
+        SetIconFacesActive(root, false);
+        for (int i = 0; i < FaceNames.Length; i++)
+        {
+            Transform face = GameUtils.FindDirectChild(root, FaceNames[i]);
+            if (face == null) continue;
+            face.gameObject.SetActive(FaceNames[i] != "Y+");
+        }
+    }
+
     public static void Clear(GameObject block)
     {
         if (block == null) return;

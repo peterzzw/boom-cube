@@ -55,13 +55,23 @@ public static class GoldLaneRound
         Clear();
         if (EndlessMode.Active)
             return;
-        if (StatusContant.levelIndex == 2)
+        if (ChapterUtil.IsChapter1Level2 || ChapterUtil.IsChapter1Level3)
             return;
+        if (ChapterUtil.IsChapter1Level8)
+        {
+            Active = true;
+            PickLevel8GoldPads();
+            SpawnFloorDecals();
+            StampExistingBoard();
+            return;
+        }
 
         Active = true;
-        if (StatusContant.levelIndex == 7)
+        if (ChapterUtil.IsChapter2Section1)
+            PickLinkedChains(2, 5);
+        else if (StatusContant.levelIndex == 7)
             PickScatteredCells(20);
-        else if (StatusContant.levelIndex == 3)
+        else if (StatusContant.levelIndex == ChapterUtil.TeachRotateLevelId)
             PickLevel3GoldZone();
         else
         {
@@ -93,12 +103,21 @@ public static class GoldLaneRound
         }
     }
 
+    public static void ShiftWorld(Vector3 delta)
+    {
+        if (s_floorRoot != null)
+            s_floorRoot.position += delta;
+    }
+
     public static bool MatchesLane(Vector3 worldPos)
     {
         if (!Active)
             return false;
         int x = Mathf.RoundToInt(worldPos.x);
         int z = Mathf.RoundToInt(worldPos.z);
+        Level8PushWall.ToBoard(x, z, out x, out z);
+        if (HouseSupplyPad.OccupiesCell(x, z))
+            return false;
         if (CellMode)
             return selectedCells.Count > 0 && selectedCells.Contains((x, z));
         if (selected.Count == 0)
@@ -110,6 +129,8 @@ public static class GoldLaneRound
     public static bool OccupiesCell(int x, int z)
     {
         if (!Active)
+            return false;
+        if (HouseSupplyPad.OccupiesCell(x, z))
             return false;
         if (CellMode)
             return selectedCells.Contains((x, z));
@@ -128,8 +149,10 @@ public static class GoldLaneRound
         {
             GameObject clone = clones[i];
             if (clone == null) continue;
+            if (HouseSupplyPad.MatchesPad(clone.transform.position)) continue;
             if (!MatchesLane(clone.transform.position)) continue;
             Cube cube = clone.GetComponent<Cube>();
+            if (cube != null && cube.HasPassiveSkillStamp) continue;
             if (cube != null && cube.goldRecycleStamped) continue;
             if (cube != null && cube.goldCoinStamped)
             {
@@ -148,7 +171,10 @@ public static class GoldLaneRound
             {
                 GameObject b = hits[i];
                 if (b == null) continue;
+                if (HouseSupplyPad.MatchesPad(b.transform.position)) continue;
                 if (!MatchesLane(b.transform.position)) continue;
+                Cube stamped = b.GetComponent<Cube>();
+                if (stamped != null && stamped.HasPassiveSkillStamp) continue;
                 ApplyCoinFaces(b);
             }
         });
@@ -288,7 +314,16 @@ public static class GoldLaneRound
         selectedCells.Clear();
         var pool = new List<int>(MaxCoord - MinCoord + 1);
         for (int i = MinCoord; i <= MaxCoord; i++)
+        {
+            if (LaneHitsReservedPad(i))
+                continue;
             pool.Add(i);
+        }
+        if (pool.Count == 0)
+        {
+            for (int i = MinCoord; i <= MaxCoord; i++)
+                pool.Add(i);
+        }
         count = Mathf.Clamp(count, 1, pool.Count);
         for (int n = 0; n < count; n++)
         {
@@ -296,6 +331,18 @@ public static class GoldLaneRound
             selected.Add(pool[pick]);
             pool.RemoveAt(pick);
         }
+    }
+
+    static bool LaneHitsReservedPad(int lane)
+    {
+        for (int other = MinCoord; other <= MaxCoord; other++)
+        {
+            int x = IsColumnMode ? lane : other;
+            int z = IsColumnMode ? other : lane;
+            if (HouseSupplyPad.OccupiesCell(x, z) || GoldRecycleFace.OccupiesCell(x, z))
+                return true;
+        }
+        return false;
     }
 
     /// <summary>第 3 关：靠近镜头的两排（负 Z）作为金币区。</summary>
@@ -309,6 +356,172 @@ public static class GoldLaneRound
         selected.Add(MinCoord + 1);
     }
 
+    /// <summary>
+    /// 若干条直线落位，每条 length 格沿墙边相连。第二章第一节：两串各 5 格，分别贴在对面墙上。
+    /// </summary>
+    static void PickLinkedChains(int chains, int length)
+    {
+        CellMode = true;
+        IsColumnMode = false;
+        selected.Clear();
+        selectedCells.Clear();
+        chains = Mathf.Max(1, chains);
+        length = Mathf.Clamp(length, 1, MaxCoord - MinCoord + 1);
+
+        var pairs = new[]
+        {
+            new[] { 0, 1 },
+            new[] { 2, 3 }
+        };
+        ShuffleInPlace(pairs);
+        int placed = 0;
+        var usedWall = new HashSet<int>();
+        for (int p = 0; p < pairs.Length && placed < chains; p++)
+        {
+            var pair = pairs[p];
+            ShuffleInPlace(pair);
+            for (int i = 0; i < pair.Length && placed < chains; i++)
+            {
+                int wall = pair[i];
+                if (usedWall.Contains(wall))
+                    continue;
+                if (!TryPlaceWallRun(wall, length))
+                    continue;
+                usedWall.Add(wall);
+                placed++;
+            }
+        }
+        if (placed < chains)
+        {
+            var leftovers = new[] { 0, 1, 2, 3 };
+            ShuffleInPlace(leftovers);
+            for (int i = 0; i < leftovers.Length && placed < chains; i++)
+            {
+                if (usedWall.Contains(leftovers[i]))
+                    continue;
+                if (!TryPlaceWallRun(leftovers[i], length))
+                    continue;
+                usedWall.Add(leftovers[i]);
+                placed++;
+            }
+        }
+
+        if (placed < chains)
+            FillScattered(chains * length - selectedCells.Count);
+    }
+
+    /// <summary>0 左墙 x=Min，1 右墙 x=Max，2 近墙 z=Min，3 远墙 z=Max。</summary>
+    static bool TryPlaceWallRun(int wall, int length)
+    {
+        bool alongX = wall == 2 || wall == 3;
+        int fixedCoord = wall == 0 ? MinCoord
+            : wall == 1 ? MaxCoord
+            : wall == 2 ? MinCoord
+            : MaxCoord;
+        var starts = new List<int>(MaxCoord - MinCoord + 1);
+        for (int s = MinCoord; s <= MaxCoord - length + 1; s++)
+            starts.Add(s);
+        ShuffleInPlace(starts);
+
+        for (int n = 0; n < starts.Count; n++)
+        {
+            int start = starts[n];
+            bool ok = true;
+            for (int i = 0; i < length; i++)
+            {
+                int x = alongX ? start + i : fixedCoord;
+                int z = alongX ? fixedCoord : start + i;
+                if (CellReserved(x, z) || CellTouchesSelected(x, z))
+                {
+                    ok = false;
+                    break;
+                }
+            }
+            if (!ok)
+                continue;
+            for (int i = 0; i < length; i++)
+            {
+                int x = alongX ? start + i : fixedCoord;
+                int z = alongX ? fixedCoord : start + i;
+                selectedCells.Add((x, z));
+            }
+            return true;
+        }
+        return false;
+    }
+
+    static void ShuffleInPlace<T>(IList<T> list)
+    {
+        for (int i = list.Count - 1; i > 0; i--)
+        {
+            int j = Random.Range(0, i + 1);
+            T tmp = list[i];
+            list[i] = list[j];
+            list[j] = tmp;
+        }
+    }
+
+    static bool CellReserved(int x, int z)
+    {
+        if (selectedCells.Contains((x, z)))
+            return true;
+        return HouseSupplyPad.OccupiesCell(x, z) || GoldRecycleFace.OccupiesCell(x, z);
+    }
+
+    static bool CellTouchesSelected(int x, int z)
+    {
+        foreach (var c in selectedCells)
+        {
+            if (Mathf.Abs(c.x - x) + Mathf.Abs(c.z - z) == 1)
+                return true;
+        }
+        return false;
+    }
+
+    static void FillScattered(int need)
+    {
+        if (need <= 0)
+            return;
+        var pool = new List<(int x, int z)>(100);
+        for (int x = MinCoord; x <= MaxCoord; x++)
+        {
+            for (int z = MinCoord; z <= MaxCoord; z++)
+            {
+                if (CellReserved(x, z))
+                    continue;
+                pool.Add((x, z));
+            }
+        }
+        need = Mathf.Min(need, pool.Count);
+        for (int n = 0; n < need; n++)
+        {
+            int pick = Random.Range(0, pool.Count);
+            selectedCells.Add(pool[pick]);
+            pool.RemoveAt(pick);
+        }
+    }
+
+    static void PickLevel8GoldPads()
+    {
+        CellMode = true;
+        IsColumnMode = false;
+        selected.Clear();
+        selectedCells.Clear();
+        int min = Level8PushWall.PlatformMin;
+        int max = Level8PushWall.PlatformMax;
+        for (int x = min; x <= max; x++)
+        {
+            for (int z = min; z <= max; z++)
+            {
+                if (x != min && x != max && z != min && z != max)
+                    continue;
+                if (HouseSupplyPad.OccupiesCell(x, z) || GoldRecycleFace.OccupiesCell(x, z))
+                    continue;
+                selectedCells.Add((x, z));
+            }
+        }
+    }
+
     static void PickScatteredCells(int count)
     {
         CellMode = true;
@@ -319,7 +532,11 @@ public static class GoldLaneRound
         for (int x = MinCoord; x <= MaxCoord; x++)
         {
             for (int z = MinCoord; z <= MaxCoord; z++)
+            {
+                if (HouseSupplyPad.OccupiesCell(x, z) || GoldRecycleFace.OccupiesCell(x, z))
+                    continue;
                 pool.Add((x, z));
+            }
         }
         count = Mathf.Clamp(count, 1, pool.Count);
         for (int n = 0; n < count; n++)
@@ -351,6 +568,8 @@ public static class GoldLaneRound
         {
             foreach (var cell in selectedCells)
             {
+                if (HouseSupplyPad.OccupiesCell(cell.x, cell.z))
+                    continue;
                 float x = cell.x + CellCenterOffset;
                 float z = cell.z + CellCenterOffset;
                 CreateFloorCell(s_floorRoot, new Vector3(x, FloorY, z), layer);
@@ -362,8 +581,12 @@ public static class GoldLaneRound
         {
             for (int other = MinCoord; other <= MaxCoord; other++)
             {
-                float x = (IsColumnMode ? lane : other) + CellCenterOffset;
-                float z = (IsColumnMode ? other : lane) + CellCenterOffset;
+                int gx = IsColumnMode ? lane : other;
+                int gz = IsColumnMode ? other : lane;
+                if (HouseSupplyPad.OccupiesCell(gx, gz))
+                    continue;
+                float x = gx + CellCenterOffset;
+                float z = gz + CellCenterOffset;
                 CreateFloorCell(s_floorRoot, new Vector3(x, FloorY, z), layer);
             }
         }
@@ -465,7 +688,8 @@ public static class GoldLaneRound
         if (s_coreTex == null || s_glowTex == null) return;
         if (s_coreMat == null)
         {
-            Shader sh = Shader.Find("Custom/UnlitStampAlpha");
+            Shader sh = PlayerShaderUtil.GetStampAlpha();
+            if (sh == null) sh = Shader.Find("Custom/UnlitStampAlpha");
             if (sh == null) sh = Shader.Find("Sprites/Default");
             s_coreMat = new Material(sh) { name = "GoldStarCore" };
             s_coreMat.SetTexture("_MainTex", s_coreTex);
@@ -483,9 +707,14 @@ public static class GoldLaneRound
         }
     }
 
+    static int s_pulseFrame = -1;
+
     public static void PulseSharedGlow(float flash)
     {
         if (s_glowMat == null) return;
+        if (s_pulseFrame == Time.frameCount)
+            return;
+        s_pulseFrame = Time.frameCount;
         Color c = GlowGold;
         float targetLum = Mathf.Lerp(GlowDimLum, GlowPeakLum, flash);
         float lum = 0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b;

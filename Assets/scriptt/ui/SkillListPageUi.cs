@@ -34,6 +34,8 @@ public class SkillListPageUi : MonoBehaviour
         public Image bg;
         public Outline line;
         public Image badge;
+        public Image icon;
+        public Image frame;
         public Text name;
         public Text desc;
     }
@@ -128,7 +130,8 @@ public class SkillListPageUi : MonoBehaviour
 
     void RefreshCells()
     {
-        Font osFont = LocalizationManager.GetCurrentOsFont(22);
+        Font osFont = LocalizationManager.GetCurrentOsFont(16);
+        Font descFont = LocalizationManager.GetCurrentOsFont(12);
         for (int i = 0; i < SkillCatalog.Count; i++)
         {
             bool owned = SkillCatalog.IsOwned(i);
@@ -164,9 +167,10 @@ public class SkillListPageUi : MonoBehaviour
                 c.name.text = SkillCatalog.GetName(i);
                 c.name.color = owned ? SelectedYellow : Muted;
             }
+            SkillMarkArt.Bind(c.icon, c.frame, i, owned ? 1f : 0.42f);
             if (c.desc != null)
             {
-                if (osFont != null) c.desc.font = osFont;
+                if (descFont != null) c.desc.font = descFont;
                 c.desc.text = SkillCatalog.GetDesc(i);
                 c.desc.color = owned ? new Color(SelectedYellow.r, SelectedYellow.g, SelectedYellow.b, 0.85f) : Muted;
             }
@@ -241,15 +245,17 @@ public class SkillListPageUi : MonoBehaviour
         badge.preserveAspect = true;
         Place(badge.rectTransform, 1f, 1f, 1f, 1f, -6f, -6f, 28f, 28f);
 
-        var name = UiText(go.transform, "Name", 20, Ink, TextAnchor.MiddleCenter);
-        Place(name.rectTransform, 0.5f, 0.72f, 0.5f, 0.5f, -10f, 0f, 150f, 36f);
+        SkillMarkArt.AttachUi(go.transform, out Image icon, out Image frame, 0f, 0.5f, 0f, 0.5f, 8f, 4f, 64f, 0f);
+
+        var name = UiText(go.transform, "Name", 16, Ink, TextAnchor.MiddleLeft);
+        Place(name.rectTransform, 0f, 1f, 0f, 1f, 80f, -8f, 108f, 32f);
         name.horizontalOverflow = HorizontalWrapMode.Wrap;
         name.verticalOverflow = VerticalWrapMode.Overflow;
-        var desc = UiText(go.transform, "Desc", 14, Muted, TextAnchor.UpperCenter);
-        Place(desc.rectTransform, 0.5f, 0.28f, 0.5f, 0.5f, 0f, 0f, 180f, 56f);
+        var desc = UiText(go.transform, "Desc", 12, Muted, TextAnchor.UpperLeft);
+        Place(desc.rectTransform, 0f, 1f, 0f, 1f, 80f, -40f, 108f, 78f);
         desc.horizontalOverflow = HorizontalWrapMode.Wrap;
         desc.verticalOverflow = VerticalWrapMode.Overflow;
-        return new CellUi { bg = bg, line = line, badge = badge, name = name, desc = desc };
+        return new CellUi { bg = bg, line = line, badge = badge, icon = icon, frame = frame, name = name, desc = desc };
     }
 
     Text MakeBack(Transform parent, UnityEngine.Events.UnityAction onClick)

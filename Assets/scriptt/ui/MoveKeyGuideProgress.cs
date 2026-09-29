@@ -399,19 +399,7 @@ public class MoveKeyGuideProgress : MonoBehaviour
         if (!string.IsNullOrEmpty(savedKey))
             return savedKey;
 
-        KeyCode defaultKey = KeyCode.None;
-        switch (action)
-        {
-            case "moveleft": defaultKey = KeyCode.A; break;
-            case "moveright": defaultKey = KeyCode.D; break;
-            case "moveforward": defaultKey = KeyCode.W; break;
-            case "movebackward": defaultKey = KeyCode.S; break;
-            case "roteleft": defaultKey = KeyCode.LeftArrow; break;
-            case "roteright": defaultKey = KeyCode.RightArrow; break;
-            case "lookdown": defaultKey = KeyCode.E; break;
-            case "lookup": defaultKey = KeyCode.Q; break;
-        }
-
+        KeyCode defaultKey = GameUtils.GetDefaultKeyForAction(action);
         return defaultKey != KeyCode.None
             ? TextBlinkTMP.ToSymbol(defaultKey)
             : action;

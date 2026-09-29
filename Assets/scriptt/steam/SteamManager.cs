@@ -64,6 +64,7 @@ public class SteamManager : MonoBehaviour
     static void InitOnPlayMode()
     {
         s_instance = null;
+        s_nativeAlive = false;
         LastInitError = null;
     }
 #endif
@@ -203,6 +204,7 @@ public class SteamManager : MonoBehaviour
     bool TryAdoptExistingSteam()
     {
         if (!s_nativeAlive) return false;
+        if (!CallbackDispatcher.IsInitialized) return false;
         try
         {
             var pipe = SteamAPI.GetHSteamPipe();
@@ -271,9 +273,20 @@ public class SteamManager : MonoBehaviour
         s_nativeAlive = false;
     }
 
+    public static bool CanRunCallbacks()
+    {
+        return s_instance != null && s_instance.m_bInitialized && CallbackDispatcher.IsInitialized;
+    }
+
     void Update()
     {
         if (!m_bInitialized) return;
+        if (!CallbackDispatcher.IsInitialized)
+        {
+            m_bInitialized = false;
+            s_nativeAlive = false;
+            return;
+        }
         SteamAPI.RunCallbacks();
     }
 
@@ -281,5 +294,6 @@ public class SteamManager : MonoBehaviour
     public static bool Initialized => false;
     public static string LastInitError => "DISABLESTEAMWORKS";
     public static bool TryInit() => false;
+    public static bool CanRunCallbacks() => false;
 #endif
 }

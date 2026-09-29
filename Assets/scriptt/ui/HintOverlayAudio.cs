@@ -26,7 +26,7 @@ public static class HintOverlayAudio
         depth--;
         if (depth > 0)
             return;
-        if (SkillUseOverlayUi.IsOpen)
+        if (SkillUseOverlayUi.IsOpen || InGameKeyBindPopupUi.IsOpen)
             return;
         ApplyResume();
     }
@@ -37,9 +37,21 @@ public static class HintOverlayAudio
         if (depth <= 0)
             return;
         depth = 0;
-        if (SkillUseOverlayUi.IsOpen)
+        if (SkillUseOverlayUi.IsOpen || InGameKeyBindPopupUi.IsOpen)
             return;
         ApplyResume();
+    }
+
+    /// <summary>回首页：清掉蒙层计数，不要把游戏 BGM / 分轨再 UnPause 出来。</summary>
+    public static void ClearSilent()
+    {
+        depth = 0;
+        Chapter3TimedClearMode.SetFrozenForGuide(false);
+        HousePanelClearPressure.SetFrozenForGuide(false);
+        ScoreNumberBurstFx.ResumeWorld();
+        GoldCoinBurstFx.ResumeWorld();
+        GoldRecycleCollectFx.ResumeWorld();
+        LevelScorePanel.ResumeWorldFx();
     }
 
     static void ApplyPause()

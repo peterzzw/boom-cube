@@ -35,7 +35,8 @@ public class Score2Manager : MonoBehaviour
         pendingVictory = false;
         CubeParticleBurstFx.ResetVictoryBurst();
         LevelClearPass.Reset();
-        GoldWallet.BeginRun();
+        if (!(RoguelikeMap.ActiveEncounter && !RoguelikeMap.IsFirstEncounter))
+            GoldWallet.BeginRun();
         HideLegacyScoreText();
         SkillLoadout.CommitForPlay();
         UpdateScoreUI();
@@ -107,6 +108,15 @@ public class Score2Manager : MonoBehaviour
             return;
         if (!allowDuringVictory && (StatusContant.FLAG == 2 || StatusContant.UPDATEFLAG == 2))
             return;
+
+        if (Level2StageReveal.CapsScoreUntilSecondRow)
+        {
+            int room = Level2StageReveal.ActiveScoreCap - targetScore;
+            if (room <= 0)
+                return;
+            if (value > room)
+                value = room;
+        }
 
         if (allowDuringVictory)
         {

@@ -110,4 +110,18 @@ public class UiButtonClickSfx : MonoBehaviour
         try { MusicManager.Instance.ButtonClickTapMusic(); }
         catch { /* ignore */ }
     }
+
+    public static void PlayPopupAppear()
+    {
+        if (MusicManager.Instance == null) return;
+        try { MusicManager.Instance.GuidePopupAppear(); }
+        catch { /* ignore */ }
+    }
+
+    public static void PlayPopupFly()
+    {
+        if (MusicManager.Instance == null) return;
+        try { MusicManager.Instance.GuidePopupFly(); }
+        catch { /* ignore */ }
+    }
 }

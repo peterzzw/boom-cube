@@ -2,14 +2,15 @@
 // Copyright (c) 2026 boom-cube contributors
 using System.Collections;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 using UnityEngine.InputSystem;
 using System.Collections.Generic;
 
 /// <summary>
-/// 游戏中 Tab：暂停（含音乐音效），半透明蒙层，居中横排本关剩余技能。
+/// 游戏中 Tab 或点左下技能数量：暂停（含音乐音效），半透明蒙层，居中横排本关剩余技能。
 /// 无剩余技能时不蒙层，只在屏幕中间偏上弹出「无技能可用」并在 1 秒内渐隐。
-/// 左右选择、Enter 用掉一个；蒙层打开后再按 Tab 关闭且不消耗。剩余数量 HUD 由 LevelScorePanel 在左下角显示。
+/// 左右选择、Enter 或点击卡片用掉一个；蒙层打开后再按 Tab / 点空白关闭且不消耗。
 /// </summary>
 public class SkillUseOverlayUi : MonoBehaviour
 {
@@ -57,6 +58,8 @@ public class SkillUseOverlayUi : MonoBehaviour
         public GameObject go;
         public Image bg;
         public Outline line;
+        public Image icon;
+        public Image frame;
         public Text index;
         public Text name;
     }
@@ -112,6 +115,21 @@ public class SkillUseOverlayUi : MonoBehaviour
 
         if (!PressedTab())
             return;
+        TryOpen();
+    }
+
+    /// <summary>左下技能数量点击：与 Tab 同一套打开逻辑。</summary>
+    public static void TryOpenFromHud()
+    {
+        if (Instance == null)
+            return;
+        Instance.TryOpen();
+    }
+
+    void TryOpen()
+    {
+        if (open)
+            return;
         if (SkillLoadout.MaxPicks <= 0)
             return;
         if (SkillLoadout.RemainingCount <= 0)
@@ -147,7 +165,25 @@ public class SkillUseOverlayUi : MonoBehaviour
     {
         if (Level2ClearHintUi.IsVisible)
             return false;
+        if (Level2KeysIntroUi.IsBlocking)
+            return false;
+        if (Level2StageReveal.IsBlocking)
+            return false;
+        if (Level3RotateUnlock.IsBlocking)
+            return false;
+        if (InGameKeyBindPopupUi.IsOpen)
+            return false;
+        if (Level5ExpertDemoUi.IsOpen)
+            return false;
+        if (Chapter2GoldRecycleIntroUi.IsVisible)
+            return false;
+        if (Chapter3IntroUi.IsVisible)
+            return false;
+        if (DemoExperienceEndUi.IsVisible)
+            return false;
         if (HouseSupplyUi.IsOpen)
+            return false;
+        if (PauseMenuUi.IsOpen)
             return false;
         if (SkillPickPageUi.IsVisible)
             return false;
@@ -164,6 +200,14 @@ public class SkillUseOverlayUi : MonoBehaviour
         if (!IsGameplayContext())
             return false;
         return true;
+    }
+
+    static void EnsureEventSystem()
+    {
+        if (EventSystem.current != null)
+            return;
+        var es = new GameObject("EventSystem", typeof(EventSystem), typeof(StandaloneInputModule));
+        Object.DontDestroyOnLoad(es);
     }
 
     static bool IsGameplayContext()
@@ -186,6 +230,7 @@ public class SkillUseOverlayUi : MonoBehaviour
         int n = SkillLoadout.RemainingCount;
         if (n <= 0) return;
 
+        EnsureEventSystem();
         savedUpdateFlag = StatusContant.UPDATEFLAG;
         savedTimeScale = Time.timeScale;
         savedListenerPause = AudioListener.pause;
@@ -223,6 +268,7 @@ public class SkillUseOverlayUi : MonoBehaviour
         Close(keepSmartFillPreview: skill == SmartFillFace.SkillIndex);
         if (PlayerController.Instance != null)
             PlayerController.Instance.ApplySkillFromLoadout(skill);
+        AnalyticsManager.Instance?.NotifySkillUse(skill, selected + 1);
     }
 
     void Close(bool keepSmartFillPreview = false)
@@ -235,6 +281,8 @@ public class SkillUseOverlayUi : MonoBehaviour
             SmartFillFace.SetSelectPreview(false, null);
         ApplyResume();
         RefreshHud();
+        if (PlayerController.Instance != null)
+            PlayerController.Instance.SuppressDropUntilKeyRelease();
     }
 
     void ApplyResume()
@@ -277,13 +325,14 @@ public class SkillUseOverlayUi : MonoBehaviour
             int skill = SkillLoadout.Remaining[i];
             cards[i].index.text = (i + 1).ToString("00");
             cards[i].name.text = SkillCatalog.GetName(skill);
+            SkillMarkArt.Bind(cards[i].icon, cards[i].frame, skill, 1f);
         }
         RefreshCardVisuals();
     }
 
     void RefreshCardVisuals()
     {
-        Font nameFont = LocalizationManager.GetCurrentOsFont(22);
+        Font nameFont = LocalizationManager.GetCurrentOsFont(18);
         int n = SkillLoadout.RemainingCount;
         for (int i = 0; i < n; i++)
         {
@@ -595,12 +644,16 @@ public class SkillUseOverlayUi : MonoBehaviour
         scaler.matchWidthOrHeight = 0.5f;
         overlayRoot = go;
 
-        var dimGo = new GameObject("Dim", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        var dimGo = new GameObject("Dim", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
         dimGo.transform.SetParent(go.transform, false);
         Stretch(dimGo.GetComponent<RectTransform>());
         var dim = dimGo.GetComponent<Image>();
         dim.color = Dim;
         dim.raycastTarget = true;
+        var dimBtn = dimGo.GetComponent<Button>();
+        dimBtn.transition = Selectable.Transition.None;
+        dimBtn.navigation = new Navigation { mode = Navigation.Mode.None };
+        dimBtn.onClick.AddListener(() => Close());
 
         rowRt = new GameObject("Row", typeof(RectTransform)).GetComponent<RectTransform>();
         rowRt.SetParent(go.transform, false);
@@ -629,26 +682,44 @@ public class SkillUseOverlayUi : MonoBehaviour
 
     CardUi MakeCard(Transform parent, int i)
     {
-        var go = new GameObject("Card" + i, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        var go = new GameObject("Card" + i, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
         go.transform.SetParent(parent, false);
         var rt = go.GetComponent<RectTransform>();
         rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0.5f, 0.5f);
         rt.sizeDelta = new Vector2(CardW, CardH);
         var bg = go.GetComponent<Image>();
         bg.color = Fill;
-        bg.raycastTarget = false;
+        bg.raycastTarget = true;
+        var btn = go.GetComponent<Button>();
+        btn.transition = Selectable.Transition.None;
+        btn.navigation = new Navigation { mode = Navigation.Mode.None };
+        int captured = i;
+        btn.onClick.AddListener(() => OnCardClicked(captured));
         var line = go.AddComponent<Outline>();
         line.effectColor = Boom;
         line.effectDistance = new Vector2(1.6f, -1.6f);
 
         var idx = MakeText(go.transform, "No", 16, Boom, TextAnchor.UpperLeft);
         Place(idx.rectTransform, 0f, 1f, 0f, 1f, 12f, -10f, 80f, 24f);
-        var name = MakeText(go.transform, "Name", 22, Ink, TextAnchor.MiddleCenter);
-        Place(name.rectTransform, 0.5f, 0.5f, 0.5f, 0.5f, 0f, -8f, CardW - 20f, CardH - 40f);
+        SkillMarkArt.AttachUi(go.transform, out Image icon, out Image frame, 0.5f, 1f, 0.5f, 1f, 0f, -12f, 72f, 0f);
+        var name = MakeText(go.transform, "Name", 18, Ink, TextAnchor.MiddleCenter);
+        Place(name.rectTransform, 0.5f, 0f, 0.5f, 0f, 0f, 10f, CardW - 16f, 36f);
         name.fontStyle = FontStyle.Bold;
         name.horizontalOverflow = HorizontalWrapMode.Wrap;
         name.verticalOverflow = VerticalWrapMode.Overflow;
-        return new CardUi { go = go, bg = bg, line = line, index = idx, name = name };
+        return new CardUi { go = go, bg = bg, line = line, icon = icon, frame = frame, index = idx, name = name };
+    }
+
+    void OnCardClicked(int i)
+    {
+        if (!open)
+            return;
+        int n = SkillLoadout.RemainingCount;
+        if (n <= 0)
+            return;
+        selected = Mathf.Clamp(i, 0, n - 1);
+        RefreshCardVisuals();
+        ConfirmUse();
     }
 
     static Image MakeImage(Transform parent, string name, Color color)

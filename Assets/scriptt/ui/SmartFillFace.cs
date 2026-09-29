@@ -54,6 +54,7 @@ public static class SmartFillFace
         Waiting = false;
         flying = false;
         DOTween.Kill(FlyId);
+        DOTween.Kill("PassiveSmartFillFly");
         SmartFillSfx.Stop();
         ClearGhosts();
         HideLaunchHint();
@@ -205,6 +206,62 @@ public static class SmartFillFace
             SmartFillSfx.PlayLand();
             Disarm();
             pc.FinishSmartFillLanding();
+        });
+    }
+
+    /// <summary>场上已落地的被动智能填充块飞向凑满整行/整列的空位。</summary>
+    public static void FlyBoardBlocks(PlayerController pc, List<GameObject> movers, System.Action onDone)
+    {
+        if (pc == null || movers == null || movers.Count == 0)
+        {
+            onDone?.Invoke();
+            return;
+        }
+        var falling = new List<GameObject>(movers.Count);
+        for (int i = 0; i < movers.Count; i++)
+        {
+            if (movers[i] != null)
+                falling.Add(movers[i]);
+        }
+        if (falling.Count == 0)
+        {
+            onDone?.Invoke();
+            return;
+        }
+
+        List<Assign> assigns = Plan(pc, falling);
+        StatusContant.GAMESTATUS = 2;
+        Highlight(falling);
+        SmartFillSfx.PlayLaunch();
+
+        const string PassiveFlyId = "PassiveSmartFillFly";
+        DOTween.Kill(PassiveFlyId);
+        Sequence seq = DOTween.Sequence().SetUpdate(true).SetId(PassiveFlyId);
+        seq.AppendInterval(0.14f);
+        float t = 0f;
+        int flyIndex = 0;
+        for (int i = 0; i < assigns.Count; i++)
+        {
+            Assign a = assigns[i];
+            if (a.go == null) continue;
+            int idx = flyIndex++;
+            float start = 0.14f + t;
+            seq.Insert(start, a.go.transform.DOMove(a.pos, 0.42f).SetEase(Ease.InOutCubic).SetUpdate(true));
+            seq.InsertCallback(start, () => SmartFillSfx.PlayFly(idx));
+            t += 0.05f;
+        }
+        seq.OnComplete(() =>
+        {
+            for (int i = 0; i < assigns.Count; i++)
+            {
+                Assign a = assigns[i];
+                if (a.go != null)
+                    a.go.transform.position = a.pos;
+            }
+            GameUtils.KillClearHighlightBlink(PulseId, restore: true);
+            GameUtils.RestoreClearHighlight(falling);
+            SmartFillSfx.PlayLand();
+            onDone?.Invoke();
         });
     }
 
@@ -496,7 +553,7 @@ public static class SmartFillFace
             return saved;
         KeyCode key = GameUtils.GetKeyForAction("fastdrop");
         if (key == KeyCode.None)
-            key = KeyCode.DownArrow;
+            key = GameUtils.GetDefaultKeyForAction("fastdrop");
         return TextBlinkTMP.ToSymbol(key);
     }
 

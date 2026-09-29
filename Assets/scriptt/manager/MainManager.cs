@@ -53,11 +53,15 @@ public static class MainManager
                 int fallback = TetrisChecker.SumUniqueBlockHeightBases(list);
                 lineHeightBases = fallback > 0 ? new List<int> { fallback } : new List<int>();
             }
-            int gained = GameUtils.ApplyDigitScoreScale(list, CalcClearScore(lineHeightBases, combo));
-            GetClearScoreParts(lineHeightBases, combo, out int unit, out int mult, out _);
+            int current = Score2Manager.Instance != null ? Score2Manager.Instance.LogicalScore : 0;
+            int comboGained = GameUtils.ApplyDigitScoreScale(list, CalcClearScore(lineHeightBases, combo));
+            int comboForScore = Level2StageReveal.ResolvePreUnlockCombo(combo, current, comboGained);
+            int gained = GameUtils.ApplyDigitScoreScale(list, CalcClearScore(lineHeightBases, comboForScore));
+            gained = Level2StageReveal.ClampPreUnlockGain(current, gained);
+            GetClearScoreParts(lineHeightBases, comboForScore, out int unit, out int mult, out _);
             if (gained > 0)
             {
-                GameUtils.ShowBlockClearScore(gained, 1, combo, lineCount > 0 ? lineCount : lineHeightBases.Count);
+                GameUtils.ShowBlockClearScore(gained, 1, comboForScore, lineCount > 0 ? lineCount : lineHeightBases.Count);
                 LevelScorePanel.ShowClearFormula(lineHeightBases, unit, mult, gained);
                 List<int> perBlock = GameUtils.BuildPerBlockClearScores(list, gained);
                 if (!ScoreNumberBurstFx.PlayFromBlocks(list, perBlock) && Score2Manager.Instance != null)
@@ -183,9 +187,18 @@ public static class MainManager
         MusicManager.Instance.CountdownMusic();
     }
     public static void StopAll(){
-        MusicManager.Instance.StopAll();
-        MistyForestAmbientBgm.NotifyGameplayEnded();
+        try
+        {
+            if (MusicManager.Instance != null)
+                MusicManager.Instance.StopAll();
+        }
+        catch { /* ignore */ }
+        try { MistyForestAmbientBgm.NotifyGameplayEnded(); } catch { /* ignore */ }
         try { AtmosphereProxy.HardSilenceAll(); } catch { /* ignore */ }
+        try { EndlessClassicBgm.Stop(); } catch { /* ignore */ }
+        try { FastDropAccelSfx.Stop(); } catch { /* ignore */ }
+        try { GoldRecycleCollectSfx.Stop(); } catch { /* ignore */ }
+        try { MitBitSfxRuntime.StopAll(); } catch { /* ignore */ }
     }
     
     public static void FlyMusic(){
@@ -218,6 +231,13 @@ public static class MainManager
     }
     public static void PauseGame()
     {
+        if (PauseMenuUi.IsOpen)
+            return;
+        if (PauseMenuUi.CanOpen())
+        {
+            PauseMenuUi.Show();
+            return;
+        }
         if (TimerManager.Instance != null)
         {
             TimerManager.Instance.PauseGame();
@@ -239,6 +259,11 @@ public static class MainManager
         Debug.Log("已清空并销毁所有飞行图片");
     }
     public static void ResumeGame(){
+        if (PauseMenuUi.IsOpen)
+        {
+            PauseMenuUi.Resume();
+            return;
+        }
         if(TimerManager.Instance!=null){
            TimerManager.Instance.ResumeGame();
         }

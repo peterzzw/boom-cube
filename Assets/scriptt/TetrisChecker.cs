@@ -30,6 +30,9 @@ public class TetrisChecker
             int roundedY = Mathf.RoundToInt(currentPosition.y);
             int roundedZ = Mathf.RoundToInt(currentPosition.z);
 
+            if (Level8PushWall.Active && !Level8PushWall.IsInsideWall(roundedX, roundedZ))
+                continue;
+
             // ===== XY 平面（记录 z）=====
             var keyXY = (roundedX, roundedY);
             if (!positionDictionaryXy.ContainsKey(keyXY))
@@ -124,6 +127,9 @@ public class TetrisChecker
             int by = Mathf.RoundToInt(blockPosition.y);
             int bz = Mathf.RoundToInt(blockPosition.z);
 
+            if (Level8PushWall.Active && !Level8PushWall.IsInsideWall(bx, bz))
+                continue;
+
             bool onClearLine = false;
             foreach (var row in listXy)
             {
@@ -197,7 +203,12 @@ public class TetrisChecker
             GameObject b = blocks[i];
             if (!LocksClearLine(b)) continue;
             Vector3 p = b.transform.position;
-            if (Mathf.RoundToInt(p.x) == x && Mathf.RoundToInt(p.y) == y)
+            int px = Mathf.RoundToInt(p.x);
+            int py = Mathf.RoundToInt(p.y);
+            int pz = Mathf.RoundToInt(p.z);
+            if (Level8PushWall.Active && !Level8PushWall.IsInsideWall(px, pz))
+                continue;
+            if (px == x && py == y)
                 return true;
         }
         return false;
@@ -210,7 +221,12 @@ public class TetrisChecker
             GameObject b = blocks[i];
             if (!LocksClearLine(b)) continue;
             Vector3 p = b.transform.position;
-            if (Mathf.RoundToInt(p.z) == z && Mathf.RoundToInt(p.y) == y)
+            int px = Mathf.RoundToInt(p.x);
+            int py = Mathf.RoundToInt(p.y);
+            int pz = Mathf.RoundToInt(p.z);
+            if (Level8PushWall.Active && !Level8PushWall.IsInsideWall(px, pz))
+                continue;
+            if (pz == z && py == y)
                 return true;
         }
         return false;

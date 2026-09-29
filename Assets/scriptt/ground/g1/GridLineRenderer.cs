@@ -37,6 +37,48 @@ public class GridLineRenderer : MonoBehaviour
             ApplyBlackPlatformBase();
     }
 
+    /// <summary>运行时改格子数。</summary>
+    public void Rebuild(int size)
+    {
+        gridSize = Mathf.Max(1, size);
+        DestroyLines();
+        CreateGrid();
+        if (forceBlackWhiteStyle)
+        {
+            lineColor = Color.white;
+            ApplyBlackPlatformBase();
+        }
+    }
+
+    /// <summary>只平移现有格子，不重建。</summary>
+    public void SetOffset(Vector3 value)
+    {
+        offset = value;
+        if (lines == null || lines.Length != (gridSize + 1) * 2)
+            CreateGrid();
+        else
+            ApplyLinePositions();
+    }
+
+    void DestroyLines()
+    {
+        if (lines != null)
+        {
+            for (int i = 0; i < lines.Length; i++)
+            {
+                if (lines[i] != null)
+                    Object.DestroyImmediate(lines[i].gameObject);
+            }
+            lines = null;
+        }
+        for (int i = transform.childCount - 1; i >= 0; i--)
+        {
+            Transform child = transform.GetChild(i);
+            if (child != null && child.name.StartsWith("Line_"))
+                Object.DestroyImmediate(child.gameObject);
+        }
+    }
+
     void CreateGrid()
     {
         int lineCount = (gridSize + 1) * 2;
@@ -57,6 +99,14 @@ public class GridLineRenderer : MonoBehaviour
             lines[i] = lr;
         }
 
+        ApplyLinePositions();
+    }
+
+    void ApplyLinePositions()
+    {
+        if (lines == null)
+            return;
+
         float size = gridSize * cellSize;
         Vector3 centerOffset = centerGrid
             ? new Vector3(-size / 2f, 0, -size / 2f)
@@ -64,31 +114,25 @@ public class GridLineRenderer : MonoBehaviour
 
         int index = 0;
 
-        // 垂直线
         for (int x = 0; x <= gridSize; x++)
         {
+            if (index >= lines.Length || lines[index] == null)
+                return;
             float px = x * cellSize;
-            Vector3 p0 = new Vector3(px, yOffset, 0);
-            Vector3 p1 = new Vector3(px, yOffset, size);
-
-            p0 += centerOffset + offset;
-            p1 += centerOffset + offset;
-
+            Vector3 p0 = new Vector3(px, yOffset, 0) + centerOffset + offset;
+            Vector3 p1 = new Vector3(px, yOffset, size) + centerOffset + offset;
             lines[index].SetPosition(0, p0);
             lines[index].SetPosition(1, p1);
             index++;
         }
 
-        // 水平线
         for (int z = 0; z <= gridSize; z++)
         {
+            if (index >= lines.Length || lines[index] == null)
+                return;
             float pz = z * cellSize;
-            Vector3 p0 = new Vector3(0, yOffset, pz);
-            Vector3 p1 = new Vector3(size, yOffset, pz);
-
-            p0 += centerOffset + offset;
-            p1 += centerOffset + offset;
-
+            Vector3 p0 = new Vector3(0, yOffset, pz) + centerOffset + offset;
+            Vector3 p1 = new Vector3(size, yOffset, pz) + centerOffset + offset;
             lines[index].SetPosition(0, p0);
             lines[index].SetPosition(1, p1);
             index++;
@@ -98,6 +142,8 @@ public class GridLineRenderer : MonoBehaviour
     /// <summary>把 g1/tai 平台底改成不透明黑，衬托白线。</summary>
     void ApplyBlackPlatformBase()
     {
+        if (ChapterUtil.IsChapter1Level8)
+            return;
         Transform tai = transform.Find("tai");
         if (tai == null)
             return;

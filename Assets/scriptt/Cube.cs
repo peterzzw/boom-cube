@@ -33,10 +33,21 @@ public class Cube : MonoBehaviour
     /// <summary>技能面贴是否应显示。闪白结束按此恢复，避免对象池里的旧贴图被重新点亮。</summary>
     public bool doubleDropStamped;
     public bool rangeBlastStamped;
+    public bool passiveRangeBlastStamped;
+    public bool passiveOmniClearStamped;
+    public bool passiveBlockMergeStamped;
+    public bool passiveRangeMergeStamped;
+    public bool passiveSmartFillStamped;
+
+    public bool HasPassiveSkillStamp =>
+        passiveRangeBlastStamped || passiveOmniClearStamped
+        || passiveBlockMergeStamped || passiveRangeMergeStamped
+        || passiveSmartFillStamped;
     public bool blockMergeStamped;
     public bool rangeMergeStamped;
     public bool omniClearStamped;
     public bool globalCollapseStamped;
+    public bool chainClearStamped;
 
     /// <summary>预制体材质原始底色（堆叠层次压暗前缓存）。</summary>
     public Color prefabRestColor = Color.white;
@@ -56,9 +67,15 @@ public class Cube : MonoBehaviour
         houseStamped = false;
         doubleDropStamped = false;
         rangeBlastStamped = false;
+        passiveRangeBlastStamped = false;
+        passiveOmniClearStamped = false;
+        passiveBlockMergeStamped = false;
+        passiveRangeMergeStamped = false;
+        passiveSmartFillStamped = false;
         blockMergeStamped = false;
         rangeMergeStamped = false;
         omniClearStamped = false;
         globalCollapseStamped = false;
+        chainClearStamped = false;
     }
 }

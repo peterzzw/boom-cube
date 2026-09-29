@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using DG.Tweening;
 using UnityEngine;
@@ -22,6 +23,7 @@ public class GoldRecycleCollectFx : MonoBehaviour
 
     static GoldRecycleCollectFx instance;
     static bool worldPaused;
+    static Action s_onIdle;
 
     RectTransform layerRt;
     Canvas hudCanvas;
@@ -42,7 +44,7 @@ public class GoldRecycleCollectFx : MonoBehaviour
     {
         if (instance != null) return;
         var go = new GameObject(nameof(GoldRecycleCollectFx));
-        Object.DontDestroyOnLoad(go);
+        DontDestroyOnLoad(go);
         instance = go.AddComponent<GoldRecycleCollectFx>();
     }
 
@@ -72,6 +74,29 @@ public class GoldRecycleCollectFx : MonoBehaviour
         if (instance.payload != null)
             instance.payload.DOPlay();
         DOTween.Play("GoldRecyclePickup");
+    }
+
+    public static bool IsBusy => instance != null && instance.playing;
+
+    public static void WaitUntilIdle(Action done)
+    {
+        if (done == null) return;
+        if (!IsBusy)
+        {
+            done();
+            return;
+        }
+        s_onIdle += done;
+    }
+
+    void StopPlaying()
+    {
+        if (!playing)
+            return;
+        playing = false;
+        Action cb = s_onIdle;
+        s_onIdle = null;
+        cb?.Invoke();
     }
 
     void Awake()
@@ -109,6 +134,7 @@ public class GoldRecycleCollectFx : MonoBehaviour
         }
         if (n <= 0) return;
         if (instance == null) Bootstrap();
+        AnalyticsManager.Instance?.NotifyRecoveryTrigger(n);
         instance.Play(world / n);
     }
 
@@ -137,14 +163,14 @@ public class GoldRecycleCollectFx : MonoBehaviour
         LevelScorePanel.EnsureVisible();
         if (!EnsureLayer())
         {
-            playing = false;
+            StopPlaying();
             return;
         }
 
         Camera worldCam = Camera.main;
         if (worldCam == null || !TryWorldToHud(world, worldCam, out Vector2 from))
         {
-            playing = false;
+            StopPlaying();
             return;
         }
 
@@ -152,7 +178,7 @@ public class GoldRecycleCollectFx : MonoBehaviour
             ?? LevelScorePanel.TryGetGoldHudIconRect();
         if (hud == null || !TryHudLocal(hud, out Vector2 hudPos))
         {
-            playing = false;
+            StopPlaying();
             return;
         }
 
@@ -266,7 +292,7 @@ public class GoldRecycleCollectFx : MonoBehaviour
     {
         if (payload == null)
         {
-            playing = false;
+            StopPlaying();
             return;
         }
         KillSeq();
@@ -286,7 +312,7 @@ public class GoldRecycleCollectFx : MonoBehaviour
             ResetPayloadVisual();
             StopSpin();
             GoldRecycleCollectSfx.StopFly();
-            playing = false;
+            StopPlaying();
         });
         if (worldPaused)
             seq.Pause();
@@ -301,7 +327,7 @@ public class GoldRecycleCollectFx : MonoBehaviour
         pendingCredit = 0;
         int from = GoldWallet.Get();
         LevelScorePanel.PlayBalanceCountUp(from, from + n, 0.72f);
-        GoldWallet.Add(n);
+        GoldWallet.AddSilent(n);
     }
 
     void ResetPayloadVisual()

@@ -14,7 +14,7 @@ public class Level2ClearHintUi : MonoBehaviour
     static readonly Color ToastBorder = new Color(0.45f, 0.92f, 1f, 1f);
     static readonly Color ProgressTrack = new Color(0.45f, 0.92f, 1f, 0.22f);
     static readonly Color DimFill = new Color(0f, 0f, 0f, 0.72f);
-    const float ProgressDur = 2f;
+    const float DefaultProgressDur = 2f;
     const float ProgressHeight = 3f;
     const float ToastWidth = 980f;
     const float ToastHeightMin = 120f;
@@ -38,6 +38,7 @@ public class Level2ClearHintUi : MonoBehaviour
     string bodyFallback = "像经典俄罗斯方块一样，把相同的方块凑成一排就能消除，推进过关进度";
     string[] bodyKeyActions;
     bool dimBackdrop = true;
+    float progressDur = DefaultProgressDur;
     bool visible;
     bool busy;
     bool waitingForProgress;
@@ -60,6 +61,17 @@ public class Level2ClearHintUi : MonoBehaviour
 
     public static void Show(Action onContinue, string locKey, string fallback, bool dimBackdrop, params string[] keyActions)
     {
+        Show(onContinue, locKey, fallback, dimBackdrop, DefaultProgressDur, keyActions);
+    }
+
+    public static void Show(
+        Action onContinue,
+        string locKey,
+        string fallback,
+        bool dimBackdrop,
+        float progressSeconds,
+        params string[] keyActions)
+    {
         if (instance == null)
         {
             var go = new GameObject("Level2ClearHintUi");
@@ -70,6 +82,7 @@ public class Level2ClearHintUi : MonoBehaviour
         instance.bodyFallback = fallback;
         instance.bodyKeyActions = keyActions;
         instance.dimBackdrop = dimBackdrop;
+        instance.progressDur = Mathf.Max(0.05f, progressSeconds);
         instance.ShowInternal(onContinue);
     }
 
@@ -78,6 +91,19 @@ public class Level2ClearHintUi : MonoBehaviour
         if (instance == null)
             return;
         instance.HideInternal();
+    }
+
+    public static bool TryGetToastScreenPoint(out Vector2 screen)
+    {
+        screen = default;
+        if (instance == null || instance.toastRt == null || !instance.visible)
+            return false;
+        Canvas canvas = instance.toastRt.GetComponentInParent<Canvas>();
+        Camera cam = canvas != null && canvas.renderMode != RenderMode.ScreenSpaceOverlay
+            ? canvas.worldCamera
+            : null;
+        screen = RectTransformUtility.WorldToScreenPoint(cam, instance.toastRt.position);
+        return true;
     }
 
     void OnEnable()
@@ -94,10 +120,12 @@ public class Level2ClearHintUi : MonoBehaviour
     {
         if (!visible || busy || root == null || !root.activeInHierarchy)
             return;
+        if (PauseMenuUi.IsOpen)
+            return;
 
         if (waitingForProgress)
         {
-            progressT += Time.unscaledDeltaTime / ProgressDur;
+            progressT += Time.unscaledDeltaTime / progressDur;
             if (progressT >= 1f)
             {
                 progressT = 1f;
@@ -167,6 +195,7 @@ public class Level2ClearHintUi : MonoBehaviour
         if (!wasVisible)
             HintOverlayAudio.Pause();
         ApplyLocalizedTexts();
+        UiButtonClickSfx.PlayPopupAppear();
     }
 
     void HideInternal()
@@ -189,7 +218,7 @@ public class Level2ClearHintUi : MonoBehaviour
         DontDestroyOnLoad(root);
         var canvas = root.GetComponent<Canvas>();
         canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-        canvas.sortingOrder = 30050;
+        canvas.sortingOrder = 30100;
         var scaler = root.GetComponent<CanvasScaler>();
         scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
         scaler.referenceResolution = new Vector2(1920, 1080);
@@ -320,9 +349,15 @@ public class Level2ClearHintUi : MonoBehaviour
     {
         if (!visible || busy || waitingForProgress)
             return;
+        if (Time.unscaledTime < ignoreInputUntil)
+            return;
+        busy = true;
         Action cb = onContinue;
-        HideInternal();
+        onContinue = null;
+        UiButtonClickSfx.PlayClick();
+        UiButtonClickSfx.PlayPopupFly();
         cb?.Invoke();
+        HideInternal();
     }
 
     static string Loc(string key, string fallback)

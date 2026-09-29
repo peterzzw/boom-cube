@@ -66,6 +66,30 @@ public static class LevelGoalUtil
         return FallbackDefault;
     }
 
+    /// <summary>选关预览用：按关卡 JSON 读过关分，不依赖当前局。</summary>
+    public static int GetTargetScoreForLevel(int levelId)
+    {
+        if (levelId < 1)
+            return 0;
+        DifficultyParams p = null;
+        if (LevelConfigLoader.Instance != null && LevelConfigLoader.Instance.HasLevel(levelId))
+            p = LevelConfigLoader.Instance.GetLevel(levelId)?.difficultyObject?.paramsData;
+        if (p != null && p.targetScore > 0)
+            return p.targetScore;
+        int designed = GetChapter1DesignedTarget(levelId);
+        if (designed > 0)
+            return designed;
+        if (p?.segmentCounts != null && p.segmentCounts.Length > 0)
+        {
+            int sum = 0;
+            for (int i = 0; i < p.segmentCounts.Length; i++)
+                sum += Mathf.Max(0, p.segmentCounts[i]);
+            if (sum > 0)
+                return sum * 10;
+        }
+        return 0;
+    }
+
     /// <summary>得分显示/累计上限。无过关分时不封顶。</summary>
     public static int GetScoreCap()
     {

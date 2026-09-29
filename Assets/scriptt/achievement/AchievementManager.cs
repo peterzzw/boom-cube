@@ -325,7 +325,7 @@ public class AchievementManager : MonoBehaviour
     /// <summary>已通关第 3 关的存档补发成就与二次掉落技能，不弹本局完成列表。</summary>
     void SyncDoubleDropUnlockFromSave()
     {
-        if (!DemoGate.IsLevelCleared(3)) return;
+        if (!DemoGate.IsLevelCleared(ChapterUtil.TeachRotateLevelId)) return;
         SkillCatalog.UnlockDoubleDrop();
         if (achievements == null) return;
         for (int i = 0; i < achievements.Count; i++)

@@ -125,6 +125,9 @@ public class KeyBindButton : MonoBehaviour
                 return "\u2193"; // ↓
             case KeyCode.Space:
                 return "␣"; // 空格符号
+            case KeyCode.Return:
+            case KeyCode.KeypadEnter:
+                return "Enter";
             case KeyCode.LeftControl:
                 return "Ctrl";
             case KeyCode.RightControl:
@@ -145,49 +148,7 @@ public class KeyBindButton : MonoBehaviour
         else
         {
             // 这里设置默认按键，比如默认左移是 A
-            KeyCode defaultKey = KeyCode.None;
-
-            switch(actionName)
-            {
-                case "moveleft":
-                    defaultKey = KeyCode.A;
-                    break;
-                case "moveright":
-                    defaultKey = KeyCode.D;
-                    break;
-                case "moveforward":
-                    defaultKey = KeyCode.W;
-                    break;
-                case "movebackward":
-                    defaultKey = KeyCode.S;
-                    break;
-                case "roteleft":
-                    defaultKey = KeyCode.LeftArrow;
-                    break;   
-                case "roteright":
-                    defaultKey = KeyCode.RightArrow;
-                    break;  
-                case "lookdown":
-                    defaultKey = KeyCode.E;
-                    break;    
-                case "lookup":
-                    defaultKey = KeyCode.Q;
-                    break;          
-                case "fastdrop":
-                    defaultKey = KeyCode.DownArrow;
-                    break;   
-                case "shapeswitch":
-                    defaultKey = KeyCode.Space;
-                    break;
-                case "holdzoom":
-                    defaultKey = KeyCode.LeftControl;
-                    break;                
-                // 你可以继续加其他默认绑定
-                
-                default:
-                    defaultKey = KeyCode.None;
-                    break;
-            }
+            KeyCode defaultKey = GameUtils.GetDefaultKeyForAction(actionName);
 
             if (defaultKey != KeyCode.None)
             {

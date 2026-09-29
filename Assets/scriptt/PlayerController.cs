@@ -53,6 +53,10 @@ public class PlayerController : MonoBehaviour
     float eulerAnglesY = 0;
     Transform viewRootTransform;
     Transform viewPitchTransform;
+    public const float ViewPitchMin = 0f;
+    public const float ViewPitchMax = 80f;
+    public const float ViewPitchStep = 20f;
+    public const float ViewPitchDefault = 20f;
     Quaternion viewRootInitialRotation;
     Quaternion viewPitchInitialLocalRotation;
     int frameTime = 0;
@@ -63,7 +67,7 @@ public class PlayerController : MonoBehaviour
     public int downCubeType = 2;
     int animationCount = 0;
     int bgIndex = 1;
-    private List<GameObject> clonesFront = new List<GameObject>();
+    public List<GameObject> clonesFront = new List<GameObject>();
     private int clonesFrontType=0;
     private int clonesType=0;
     public List<GameObject> clones = new List<GameObject>();
@@ -85,6 +89,10 @@ public class PlayerController : MonoBehaviour
     private int boxIndex=0;
     /// <summary>本关已生成的方块组数（含预览），第五关前三组用来指定田字朝向。</summary>
     int levelSpawnSeq;
+    bool hasLastLandedXz;
+    float lastLandedX;
+    float lastLandedZ;
+    bool skipNextLandedXz;
     private int[] elvels = new int[] { 11, 12,21};
     int elvelIndex = -1;
     private bool eventFlag = true;  // 控制是否触发事件
@@ -97,6 +105,8 @@ public class PlayerController : MonoBehaviour
     public bool fastDropKeyHeld = false;
     float fastDropPressUnscaledTime = -1f;
     bool fastDropAccelActive = false;
+    /// <summary>空格等绑定键：松手也不停，直到落地。</summary>
+    bool fastDropSlamUntilLand;
     /// <summary>落地后若仍按住 ↓：忽略直到松手，避免下一块继续加速/误硬落。</summary>
     bool fastDropAwaitRelease;
     int stuckLandingFrames;
@@ -211,6 +221,9 @@ public class PlayerController : MonoBehaviour
         reosXz.Clear();
         GoldLaneRound.Clear();
         HouseSupplyPad.Clear();
+        GoldRecycleFace.Clear();
+        hasLastLandedXz = false;
+        skipNextLandedXz = false;
         boxIndex = 0;
         levelSpawnSeq = 0;
     }
@@ -235,8 +248,9 @@ public class PlayerController : MonoBehaviour
         if (clone.GetComponent<Cube>() == null)
             clone.AddComponent<Cube>();
         GameUtils.InitializeBlockVisual(clone, color, true);
-        GoldLaneRound.StampLanded(new[] { clone });
         HouseSupplyPad.StampLanded(new[] { clone });
+        GoldLaneRound.StampLanded(new[] { clone });
+        GoldRecycleFace.StampLanded(new[] { clone });
         return clone;
     }
 
@@ -444,17 +458,21 @@ public class PlayerController : MonoBehaviour
     public void go(){
         
         // setEvelCubes();
-        GoldLaneRound.BeginNewRound();
         HouseSupplyPad.Begin();
+        GoldLaneRound.BeginNewRound();
+        GoldRecycleFace.Begin();
+        Level8PushWall.SpawnOpeningBlocks();
+        int obstacles = ChapterUtil.BoardIndestructibleCount;
+        if (obstacles > 0)
+            GameUtils.MarkChapter2IndestructibleBlocks(blocks, obstacles);
         SmartFillFace.BeginRound();
-        GoldRecycleFace.TryStampOneInitial(blocks);
-        HouseSupplyPad.TryStampOneInitial(blocks);
         downCubeType = yCubeDownFlag;
         if (!Level1.IsClearTutorialRunning && !Level1.IsMoveKeyGuideRunning)
             clearTutorialPauseAutoFall = false;
         StatusContant.GAMESTATUS = 1;
         if (PowerUI.Instance != null)
             PowerUI.Instance.EnsureBarVisible();
+        AnalyticsManager.Instance?.NotifyLevelStart();
         changePanelHeight();
         if(StatusContant.isAutogenerate==1){
             Autogenerate();
@@ -484,11 +502,9 @@ public class PlayerController : MonoBehaviour
             foreach(GameObject c in clonesFront){
                 c.SetActive(true);
                 var cp = c.transform.position;
-                // if(StatusContant.levelIndex>50){
-                    c.transform.position = new Vector3(cp.x, cp.y - activateDrop, cp.z);
-                // }else{
-                //     c.transform.position = new Vector3(cp.x, cp.y-25, cp.z);
-                // }
+                cp.y -= activateDrop;
+                c.transform.position = cp;
+                ViewDepthOcclusion.ClearFromBlock(c.transform);
 
                 Vector3 pos = new Vector3(c.transform.position.x, c.transform.position.y, c.transform.position.z);
                 GameUtils.points.Add(pos);
@@ -499,6 +515,7 @@ public class PlayerController : MonoBehaviour
                 GameUtils.ShowBlockVisual(c.transform);
                 // 对齐场上色；勿强换 staticMaterial（二三章材质会不一致）
                 GameUtils.SyncBlockToActivePlayColor(c.transform, this);
+                Level8PushWall.OnBlockVisualReady(c);
                 GameUtils.SetBlockShadowCasting(c.transform, false);
                 
                 c.transform.SetParent(null); // 将其设为场景根节点
@@ -512,10 +529,8 @@ public class PlayerController : MonoBehaviour
             {
                 float previewLift = GetPreviewYLift();
                 GameUtils.BeginEndlessScheme2PieceColor();
-                foreach (Vector3 v in nowArray)
-                {   
-                    Vector3 vtemp = v;
-                    vtemp.y += previewLift;
+                foreach (Vector3 vtemp in PrepareSpawnPositions(nowArray, previewLift))
+                {
                     // vtemp.x+=-10;
                     // vtemp.z+=5;
                     GameObject clone = PlayBlockPool.GetCube(vtemp, Quaternion.identity);
@@ -537,10 +552,8 @@ public class PlayerController : MonoBehaviour
             {
                 float previewLift = GetPreviewYLift();
                 GameUtils.BeginEndlessScheme2PieceColor();
-                foreach (Vector3 v in nowArray)
-                {   
-                    Vector3 vtemp = v;
-                    vtemp.y += previewLift;
+                foreach (Vector3 vtemp in PrepareSpawnPositions(nowArray, previewLift))
+                {
                     GameObject clone = PlayBlockPool.GetCube(vtemp, Quaternion.identity);
                     clone.transform.localScale = new Vector3(1f, 1f, 1f);
                     // GameObject clone = Instantiate(original, vtemp, Quaternion.identity);
@@ -662,6 +675,8 @@ public class PlayerController : MonoBehaviour
     }
     private void CreateBox()
     {
+        if (Level3RotateUnlock.IsBlocking)
+            return;
         // 已通关 / 结算中：禁止再生成下落件，也禁止把 FLAG 改回 1
         if (StatusContant.FLAG == 2 || StatusContant.UPDATEFLAG == 2)
         {
@@ -686,10 +701,28 @@ public class PlayerController : MonoBehaviour
             clearTutorialPauseAutoFall = false;
         DOTween.Kill("LandingFallback");
         DOTween.Kill("RangeBlast");
+        rangeBlastOriginsOnBoard = false;
+        rangeBlastAfterLineClear = false;
+        passiveBlastRunning = false;
+        pendingPassiveOrigins = null;
+        pendingPassiveGone = null;
+        pendingPassiveOmniOrigins = null;
+        pendingPassiveOmniGone = null;
+        pendingPassiveAxisMergeOrigins = null;
+        pendingPassiveAxisMergeGone = null;
+        pendingPassiveRangeMergeOrigins = null;
+        pendingPassiveRangeMergeGone = null;
+        pendingPassiveSmartFillOrigins = null;
+        pendingPassiveSmartFillGone = null;
         DOTween.Kill("BlockMerge");
+        GameUtils.KillMergeVictimGlow();
         DOTween.Kill("BlockMergePulse");
         DOTween.Kill(OmniClearLineFx.TweenId);
         DOTween.Kill("OmniClearFx");
+        DOTween.Kill("ChainClear");
+        DOTween.Kill(ChainClearFace.PulseTweenId);
+        ChainClearFace.HideRouteHighlight(clones);
+        ChainClearFace.HideRouteHighlight(blocks);
         DOTween.Kill(GameUtils.SkillFaceDelayId);
         DOTween.Kill(GameUtils.GoldStampDelayId);
         BlockMergeMagnetSfx.Stop();
@@ -698,6 +731,16 @@ public class PlayerController : MonoBehaviour
         DoubleDropFace.Disarm();
         RangeBlastFace.ClearFromBlocks(clones);
         RangeBlastFace.Disarm();
+        PassiveRangeBlastFace.ClearFromBlocks(clones);
+        PassiveRangeBlastFace.Disarm();
+        PassiveOmniClearFace.ClearFromBlocks(clones);
+        PassiveOmniClearFace.Disarm();
+        PassiveBlockMergeFace.ClearFromBlocks(clones);
+        PassiveBlockMergeFace.Disarm();
+        PassiveRangeMergeFace.ClearFromBlocks(clones);
+        PassiveRangeMergeFace.Disarm();
+        PassiveSmartFillFace.ClearFromBlocks(clones);
+        PassiveSmartFillFace.Disarm();
         BlockMergeFace.ClearFromBlocks(clones);
         BlockMergeFace.Disarm();
         RangeMergeFace.ClearFromBlocks(clones);
@@ -706,6 +749,8 @@ public class PlayerController : MonoBehaviour
         OmniClearFace.Disarm();
         GlobalCollapseFace.ClearFromBlocks(clones);
         GlobalCollapseFace.Disarm();
+        ChainClearFace.ClearFromBlocks(clones);
+        ChainClearFace.Disarm();
         SmartFillFace.Disarm();
         OmniClearLineFx.Cancel();
         frameTime = 0;
@@ -726,6 +771,7 @@ public class PlayerController : MonoBehaviour
         if(checkOver()){
             if (!(Level1.IsTutorialFlowActive || Level1.IsClearTutorialRunning || Level1.IsMoveKeyGuideRunning))
             {
+                AnalyticsManager.Instance?.SetFailReason("height");
                 MainManager.ile.Defeat();
                 return;
             }
@@ -797,6 +843,7 @@ public class PlayerController : MonoBehaviour
             DOTween.Kill(block);
             block.transform.localScale = Vector3.one;
         }
+        RestoreBoardPassiveStamps();
     }
     void maxfill()
     {
@@ -813,6 +860,245 @@ public class PlayerController : MonoBehaviour
     /// <summary>预览生成用的 Y 抬高；无限模式跟滑杆，其它关固定 50。</summary>
     float GetPreviewYLift() =>
         EndlessMode.Active ? EndlessMode.PreviewYOffset : 50f;
+
+    void RememberLandedGroupXz()
+    {
+        if (skipNextLandedXz)
+        {
+            skipNextLandedXz = false;
+            return;
+        }
+        if (clones == null) return;
+        int n = 0;
+        float x = 0f;
+        float z = 0f;
+        for (int i = 0; i < clones.Count; i++)
+        {
+            GameObject c = clones[i];
+            if (c == null) continue;
+            Vector3 p = c.transform.position;
+            x += p.x;
+            z += p.z;
+            n++;
+        }
+        if (n == 0) return;
+        hasLastLandedXz = true;
+        lastLandedX = x / n;
+        lastLandedZ = z / n;
+    }
+
+    /// <summary>下一组出生：整组沿前后平移到上一组落地那一排，不压扁侧墙型厚度。</summary>
+    Vector3 AlignSpawnFrontBack(Vector3 spawn)
+    {
+        var pts = new List<Vector3> { spawn };
+        AlignSpawnGroupFrontBack(pts);
+        return pts[0];
+    }
+
+    List<Vector3> PrepareSpawnPositions(IList<Vector3> src, float yLift)
+    {
+        var pts = new List<Vector3>(src != null ? src.Count : 0);
+        if (src == null)
+            return pts;
+        for (int i = 0; i < src.Count; i++)
+        {
+            Vector3 p = src[i];
+            p.y += yLift;
+            pts.Add(p);
+        }
+        AlignSpawnGroupFrontBack(pts);
+        return pts;
+    }
+
+    static bool UsesBoardCenterSpawn =>
+        !EndlessMode.Active && StatusContant.levelIndex >= ChapterUtil.TeachRotateLevelId;
+
+    void AlignSpawnGroupFrontBack(List<Vector3> pts)
+    {
+        if (pts == null || pts.Count == 0)
+            return;
+        if (UsesBoardCenterSpawn)
+        {
+            CenterAndClampSpawnGroup(pts);
+            return;
+        }
+        if (!TryGetCameraPlanarAxes(out Vector3 front, out _))
+            return;
+
+        float targetFront;
+        if (ChapterUtil.IsChapter1Level2 && !hasLastLandedXz)
+            targetFront = GetBoardFrontmostCoord(front);
+        else if (hasLastLandedXz)
+            targetFront = Vector3.Dot(new Vector3(lastLandedX, 0f, lastLandedZ), front);
+        else
+            return;
+
+        float sum = 0f;
+        for (int i = 0; i < pts.Count; i++)
+            sum += Vector3.Dot(new Vector3(pts[i].x, 0f, pts[i].z), front);
+        float delta = targetFront - sum / pts.Count;
+        Vector3 shift = front * Mathf.RoundToInt(delta);
+        for (int i = 0; i < pts.Count; i++)
+        {
+            Vector3 p = pts[i] + shift;
+            p.x = Mathf.Round(p.x);
+            p.z = Mathf.Round(p.z);
+            pts[i] = p;
+        }
+    }
+
+    /// <summary>第三关起：整组落到平台中心，超出边界再整体往里推。只做整格平移，避免侧墙型被四舍五入叠在一起。</summary>
+    static void CenterAndClampSpawnGroup(List<Vector3> pts)
+    {
+        float sx = 0f;
+        float sz = 0f;
+        for (int i = 0; i < pts.Count; i++)
+        {
+            sx += pts[i].x;
+            sz += pts[i].z;
+        }
+        float inv = 1f / pts.Count;
+        int dx = Mathf.RoundToInt(0.5f - sx * inv);
+        int dz = Mathf.RoundToInt(0.5f - sz * inv);
+        for (int i = 0; i < pts.Count; i++)
+        {
+            Vector3 p = pts[i];
+            p.x = Mathf.Round(p.x) + dx;
+            p.z = Mathf.Round(p.z) + dz;
+            pts[i] = p;
+        }
+
+        Vector3 kick = Level8PushWall.Active
+            ? Level8PushWall.GetWindowKick(Vector3.zero, pts)
+            : GetBoundsKick(Vector3.zero, pts);
+        if (kick.sqrMagnitude < 0.01f)
+            return;
+        for (int i = 0; i < pts.Count; i++)
+            pts[i] += kick;
+    }
+
+    Vector3 AlignSpawnToFrontRow(Vector3 spawn)
+    {
+        if (!TryGetCameraPlanarAxes(out Vector3 front, out Vector3 right))
+            return spawn;
+        float frontCoord = GetBoardFrontmostCoord(front);
+        float rightCoord = Vector3.Dot(new Vector3(spawn.x, 0f, spawn.z), right);
+        Vector3 xz = front * frontCoord + right * rightCoord;
+        spawn.x = Mathf.Round(xz.x);
+        spawn.z = Mathf.Round(xz.z);
+        return spawn;
+    }
+
+    /// <summary>第 2 关解锁某一排：把当前下落件挪到那一排；本次落地不改下次出生默认排。</summary>
+    public void SnapFallingPieceToSecondRow()
+    {
+        SnapFallingPieceToRow(1, false);
+    }
+
+    public void SnapFallingPieceToRow(int rowFromFront, bool rememberAsDefault = false)
+    {
+        if (!ChapterUtil.IsChapter1Level2)
+            return;
+        if (rowFromFront < 0)
+            return;
+        if (clones == null || clones.Count == 0)
+        {
+            if (rememberAsDefault)
+                RememberSpawnRowFromFront(rowFromFront);
+            return;
+        }
+        if (!TryGetCameraPlanarAxes(out Vector3 front, out _))
+            return;
+
+        float target = GetBoardFrontmostCoord(front) + rowFromFront;
+        float minFront = float.PositiveInfinity;
+        for (int i = 0; i < clones.Count; i++)
+        {
+            GameObject c = clones[i];
+            if (c == null) continue;
+            Vector3 p = c.transform.position;
+            minFront = Mathf.Min(minFront, Vector3.Dot(new Vector3(p.x, 0f, p.z), front));
+        }
+        if (float.IsPositiveInfinity(minFront))
+            return;
+
+        Vector3 delta = front * (target - minFront);
+        delta.x = Mathf.Round(delta.x);
+        delta.y = 0f;
+        delta.z = Mathf.Round(delta.z);
+        if (delta.sqrMagnitude >= 0.01f && checkMove(delta))
+        {
+            for (int i = 0; i < clones.Count; i++)
+            {
+                GameObject c = clones[i];
+                if (c == null) continue;
+                c.transform.position += delta;
+            }
+            Level8PushWall.ContainFalling(clones);
+            updateTS();
+        }
+        skipNextLandedXz = !rememberAsDefault;
+        if (rememberAsDefault)
+        {
+            RememberLandedGroupXz();
+            RememberSpawnRowFromFront(rowFromFront);
+        }
+    }
+
+    void RememberSpawnRowFromFront(int rowFromFront)
+    {
+        if (!TryGetCameraPlanarAxes(out Vector3 front, out Vector3 right))
+            return;
+        float frontCoord = GetBoardFrontmostCoord(front) + Mathf.Max(0, rowFromFront);
+        Vector3 p = front * frontCoord;
+        hasLastLandedXz = true;
+        lastLandedX = Mathf.Round(p.x);
+        lastLandedZ = Mathf.Round(p.z);
+        skipNextLandedXz = false;
+    }
+
+    static float GetBoardFrontmostCoord(Vector3 front)
+    {
+        const int min = -4;
+        const int max = 5;
+        Camera cam = Camera.main;
+        Vector3 origin = cam != null ? cam.transform.position : Vector3.zero;
+        float bestDepth = float.PositiveInfinity;
+        float bestCoord = 0f;
+        for (int x = min; x <= max; x++)
+        {
+            for (int z = min; z <= max; z++)
+            {
+                Vector3 p = new Vector3(x, 0f, z);
+                Vector3 planar = new Vector3(p.x - origin.x, 0f, p.z - origin.z);
+                float depth = Vector3.Dot(planar, front);
+                if (depth >= bestDepth)
+                    continue;
+                bestDepth = depth;
+                bestCoord = Vector3.Dot(p, front);
+            }
+        }
+        return bestCoord;
+    }
+
+    static bool TryGetCameraPlanarAxes(out Vector3 front, out Vector3 right)
+    {
+        front = Vector3.forward;
+        right = Vector3.right;
+        Camera cam = Camera.main;
+        if (cam == null)
+            return false;
+        front = cam.transform.forward;
+        front.y = 0f;
+        if (front.sqrMagnitude < 0.0001f)
+            return false;
+        front.Normalize();
+        right = Vector3.Cross(Vector3.up, front);
+        if (right.sqrMagnitude < 0.0001f)
+            return false;
+        right.Normalize();
+        return true;
+    }
 
     /// <summary>从预览落到开落高度的下移量。</summary>
     float GetActivateYDrop()
@@ -845,10 +1131,8 @@ public class PlayerController : MonoBehaviour
 
         float previewLift = GetPreviewYLift();
         GameUtils.BeginEndlessScheme2PieceColor();
-        foreach (Vector3 v in nowArray)
+        foreach (Vector3 vtemp in PrepareSpawnPositions(nowArray, previewLift))
         {
-            Vector3 vtemp = v;
-            vtemp.y += previewLift;
             GameObject clone = PlayBlockPool.GetCube(vtemp, Quaternion.identity);
             clone.transform.localScale = Vector3.one;
             AllBlocks.Add(clone);
@@ -870,7 +1154,9 @@ public class PlayerController : MonoBehaviour
             foreach(GameObject c in clonesFront){
                 c.SetActive(true);
                 var cp = c.transform.position;
-                c.transform.position = new Vector3(cp.x, cp.y - activateDrop, cp.z);
+                cp.y -= activateDrop;
+                c.transform.position = cp;
+                ViewDepthOcclusion.ClearFromBlock(c.transform);
 
                 Vector3 pos = new Vector3(c.transform.position.x, c.transform.position.y, c.transform.position.z);
                 GameUtils.points.Add(pos);
@@ -881,6 +1167,7 @@ public class PlayerController : MonoBehaviour
                 GameUtils.ShowBlockVisual(c.transform);
                 // 预览生成时的色可能已落后于场上主题色，激活下落前强制对齐
                 GameUtils.SyncBlockToActivePlayColor(c.transform, this);
+                Level8PushWall.OnBlockVisualReady(c);
                 GameUtils.SetBlockShadowCasting(c.transform, false);
 
                 c.transform.SetParent(null); // 将其设为场景根节点
@@ -894,10 +1181,8 @@ public class PlayerController : MonoBehaviour
             {
                 float previewLift = GetPreviewYLift();
                 GameUtils.BeginEndlessScheme2PieceColor();
-                foreach (Vector3 v in nowArray)
-                {   
-                    Vector3 vtemp = v;
-                    vtemp.y += previewLift;
+                foreach (Vector3 vtemp in PrepareSpawnPositions(nowArray, previewLift))
+                {
                     // vtemp.x+=-10;
                     // vtemp.z+=5;
                     GameObject clone = PlayBlockPool.GetCube(vtemp, Quaternion.identity);
@@ -928,10 +1213,8 @@ public class PlayerController : MonoBehaviour
             {
                 float previewLift = GetPreviewYLift();
                 GameUtils.BeginEndlessScheme2PieceColor();
-                foreach (Vector3 v in nowArray)
-                {   
-                    Vector3 vtemp = v;
-                    vtemp.y += previewLift;
+                foreach (Vector3 vtemp in PrepareSpawnPositions(nowArray, previewLift))
+                {
                     GameObject clone = PlayBlockPool.GetCube(vtemp, Quaternion.identity);
                    
                     clone.transform.localScale = new Vector3(1f, 1f, 1f);
@@ -951,10 +1234,12 @@ public class PlayerController : MonoBehaviour
     {
         if (DoubleDropFace.Armed || RangeBlastFace.Armed || BlockMergeFace.Armed
             || RangeMergeFace.Armed || OmniClearFace.Armed || GlobalCollapseFace.Armed
-            || SmartFillFace.Armed)
+            || ChainClearFace.Armed || SmartFillFace.Armed || PassiveSkillUtil.AnyArmed)
             return true;
         return downCubeType == 3 || downCubeType == 4 || downCubeType == 6 || downCubeType == 7
-            || downCubeType == 8 || downCubeType == 9 || downCubeType == 10;
+            || downCubeType == 8 || downCubeType == 9 || downCubeType == 10 || downCubeType == 11
+            || downCubeType == 12 || downCubeType == 13 || downCubeType == 14
+            || downCubeType == 15 || downCubeType == 16;
     }
 
     public void ApplySkillFromLoadout(int skillIndex)
@@ -973,6 +1258,18 @@ public class PlayerController : MonoBehaviour
             changeDoingCubeType(9);
         else if (skillIndex == 6)
             changeDoingCubeType(10);
+        else if (skillIndex == 7)
+            changeDoingCubeType(11);
+        else if (skillIndex == 8)
+            changeDoingCubeType(12);
+        else if (skillIndex == 9)
+            changeDoingCubeType(13);
+        else if (skillIndex == 10)
+            changeDoingCubeType(14);
+        else if (skillIndex == 11)
+            changeDoingCubeType(15);
+        else if (skillIndex == 12)
+            changeDoingCubeType(16);
     }
 
     public void BeginSmartFill()
@@ -983,8 +1280,10 @@ public class PlayerController : MonoBehaviour
 
     public void FinishSmartFillLanding()
     {
-        GoldLaneRound.StampLanded(clones);
         HouseSupplyPad.StampLanded(clones);
+        GoldLaneRound.StampLanded(clones);
+        GoldRecycleFace.StampLanded(clones);
+        RememberLandedGroupXz();
         GameUtils.ApplyLandingBounceFromScore(this);
         EnableLandedBlockShadows();
         ScheduleLandingFallback();
@@ -1027,6 +1326,36 @@ public class PlayerController : MonoBehaviour
         {
             downCubeType = 10;
             SmartFillFace.Arm(this);
+            return;
+        }
+        if (type == 11)
+        {
+            PassiveRangeBlastFace.Arm(clones);
+            return;
+        }
+        if (type == 12)
+        {
+            PassiveOmniClearFace.Arm(clones);
+            return;
+        }
+        if (type == 13)
+        {
+            PassiveBlockMergeFace.Arm(clones);
+            return;
+        }
+        if (type == 14)
+        {
+            PassiveRangeMergeFace.Arm(clones);
+            return;
+        }
+        if (type == 15)
+        {
+            PassiveSmartFillFace.Arm(clones);
+            return;
+        }
+        if (type == 16)
+        {
+            ChainClearFace.Arm(clones);
             return;
         }
         if (clones == null || clones.Count == 0)
@@ -1121,15 +1450,25 @@ public class PlayerController : MonoBehaviour
         else
         {
             ints = StatusContant.levelConfig?.difficultyObject?.paramsData?.shapeProbability;
-            if (!EndlessMode.Active && StatusContant.levelIndex == 3)
-                ints = new float[] { 0f, 0.8f, 0.2f };
-            else if (!EndlessMode.Active && StatusContant.levelIndex == 4)
-                ints = new float[] { 0.1f, 0.2f, 0.7f };
-            else if (ints == null || ints.Length < 3)
+            if (ints == null || ints.Length < 3)
                 ints = ChapterUtil.IsChapter3 ? new float[] { 0f, 1f, 1f } : new float[] { 1f, 1f, 1f };
         }
         int indx;
-        if (Level1.TryGetLevel2Spawn(out int forcedAxis, out float[] level2Weights))
+        if (Level3RotateUnlock.TryGetSpawn(out int level3Axis, out float[] level3Weights))
+        {
+            ints = level3Weights;
+            indx = level3Axis > 0
+                ? level3Axis
+                : GameUtils.GetRandom123(level3Weights[0], level3Weights[1], level3Weights[2]);
+        }
+        else if (Level4Spawn.TryGetSpawn(out int level4Axis, out float[] level4Weights))
+        {
+            ints = level4Weights;
+            indx = level4Axis > 0
+                ? level4Axis
+                : GameUtils.GetRandom123(level4Weights[0], level4Weights[1], level4Weights[2]);
+        }
+        else if (Level1.TryGetLevel2Spawn(out int forcedAxis, out float[] level2Weights))
         {
             ints = level2Weights;
             indx = forcedAxis > 0
@@ -1141,12 +1480,6 @@ public class PlayerController : MonoBehaviour
             indx = GameUtils.GetRandom123(ints[0], ints[1], ints[2]);
         }
 
-        // 第五关前三块：田字 × 躺地 / 竖板 / 侧墙
-        if (!EndlessMode.Active && StatusContant.levelIndex == 5 && levelSpawnSeq < 3)
-        {
-            randomType = BlockType.TYPE_O;
-            indx = levelSpawnSeq + 1;
-        }
         levelSpawnSeq++;
 
         clonesFrontType = indx;
@@ -1169,7 +1502,17 @@ public class PlayerController : MonoBehaviour
             i = 0;
         return sets[i];
     }
-    void changeCube() {
+    void CycleFallingShape(int dir)
+    {
+        if (randomArray == null || randomArray.Count == 0)
+            return;
+        int n = randomArray.Count;
+        boxIndex = ((boxIndex + dir) % n + n) % n;
+        changeCube(dir);
+    }
+
+    void changeCube(int revertDir)
+    {
         if (randomArray == null || randomArray.Count == 0)
             return;
         if (clones == null || clones.Count == 0)
@@ -1187,9 +1530,8 @@ public class PlayerController : MonoBehaviour
 
         if (!TryResolveTransform(fp, offsets, out List<Vector3> dest))
         {
-            --boxIndex;
-            if (boxIndex < 0)
-                boxIndex = randomArray.Count - 1;
+            int n = randomArray.Count;
+            boxIndex = ((boxIndex - revertDir) % n + n) % n;
             FlashRed();
             return;
         }
@@ -1198,8 +1540,10 @@ public class PlayerController : MonoBehaviour
             Vector3 p = dest[i];
             clones[i].transform.position = new Vector3(Mathf.Round(p.x), p.y, Mathf.Round(p.z));
         }
+        Level8PushWall.ContainFalling(clones);
         if (!Level1.IsMoveKeyGuideRunning)
             MainManager.changeCubeMusic();
+        AnalyticsManager.Instance?.CountRotate();
     }
 
     /// <summary>
@@ -1277,10 +1621,11 @@ public class PlayerController : MonoBehaviour
             if (y < minY) minY = y;
         }
         int kx = 0, ky = 0, kz = 0;
-        if (minX < -4) kx = -4 - minX;
-        else if (maxX > 5) kx = 5 - maxX;
-        if (minZ < -4) kz = -4 - minZ;
-        else if (maxZ > 5) kz = 5 - maxZ;
+        Level8PushWall.GetMoveBounds(out int boundMinX, out int boundMaxX, out int boundMinZ, out int boundMaxZ);
+        if (minX < boundMinX) kx = boundMinX - minX;
+        else if (maxX > boundMaxX) kx = boundMaxX - maxX;
+        if (minZ < boundMinZ) kz = boundMinZ - minZ;
+        else if (maxZ > boundMaxZ) kz = boundMaxZ - maxZ;
         if (minY < 0) ky = -minY;
         return new Vector3(kx, ky, kz);
     }
@@ -1290,7 +1635,7 @@ public class PlayerController : MonoBehaviour
         int x = Mathf.RoundToInt(trs.x);
         int y = Mathf.RoundToInt(trs.y);
         int z = Mathf.RoundToInt(trs.z);
-        if (x < -4 || x > 5 || z < -4 || z > 5)
+        if (!Level8PushWall.IsInsideMoveBounds(x, z))
             return false;
         if (y < 0)
             return false;
@@ -1313,6 +1658,28 @@ public class PlayerController : MonoBehaviour
             eulerAnglesY = viewRootTransform.eulerAngles.y;
     }
 
+    /// <summary>与按右旋转键相同：平台绕竖直轴转 -90°。</summary>
+    public void RotateViewRight(System.Action onDone = null)
+    {
+        CacheViewNodes();
+        if (viewRootTransform == null)
+        {
+            onDone?.Invoke();
+            return;
+        }
+        eventFlag = false;
+        DOTween.Kill(viewRootTransform);
+        Quaternion originalRot = viewRootTransform.rotation;
+        Quaternion targetRotation = originalRot * Quaternion.Euler(0, -90, 0);
+        viewRootTransform.DORotateQuaternion(targetRotation, 0.2f)
+            .OnComplete(() =>
+            {
+                eventFlag = true;
+                setAngles();
+                onDone?.Invoke();
+            });
+    }
+
     void CacheViewNodes()
     {
         if (viewRootTransform != null)
@@ -1326,9 +1693,35 @@ public class PlayerController : MonoBehaviour
         viewRootInitialRotation = viewRootTransform.rotation;
         viewPitchTransform = viewRootTransform.Find("c1");
         if (viewPitchTransform != null)
+        {
+            ApplyDefaultViewPitch();
             viewPitchInitialLocalRotation = viewPitchTransform.localRotation;
+        }
 
+        UnwrapColumnCamDollyIfNeeded();
         CaptureCameraHomeIfNeeded();
+    }
+
+    const string ColumnCamDollyName = "ColumnCamDolly";
+
+    void UnwrapColumnCamDollyIfNeeded()
+    {
+        Camera cam = Camera.main;
+        if (cam == null)
+            return;
+        Transform camT = cam.transform;
+        Transform p = camT.parent;
+        if (p == null || p.name != ColumnCamDollyName)
+            return;
+        Transform grand = p.parent;
+        camT.SetParent(grand, true);
+        if (Application.isPlaying)
+            UnityEngine.Object.Destroy(p.gameObject);
+        if (cameraHomeCaptured)
+        {
+            camT.localPosition = normalPos;
+            camT.localRotation = normalRot;
+        }
     }
 
     /// <summary>记录场景里调好的默认机位，消除回退用它（避免写死旧坐标）。</summary>
@@ -1343,7 +1736,7 @@ public class PlayerController : MonoBehaviour
         cameraHomeCaptured = true;
     }
 
-    /// <summary>左右旋转（cMain）与 Q/E 俯视仰视（c1）恢复为场景初始朝向。</summary>
+    /// <summary>左右旋转（cMain）与俯仰（c1）恢复为当前关默认朝向。</summary>
     public void ResetViewRotation()
     {
         CacheViewNodes();
@@ -1353,15 +1746,94 @@ public class PlayerController : MonoBehaviour
         DOTween.Kill(viewRootTransform);
         viewRootTransform.rotation = viewRootInitialRotation;
 
-        if (viewPitchTransform != null)
-        {
-            DOTween.Kill(viewPitchTransform);
-            viewPitchTransform.localRotation = viewPitchInitialLocalRotation;
-        }
+        ApplyDefaultViewPitch();
 
         eventFlag = true;
         eulerAnglesY = viewRootTransform.eulerAngles.y;
+        Level2StageReveal.BeginForLevel();
+        Level3RotateUnlock.Reset();
+        Level4Spawn.Reset();
+        Level8PushWall.Begin();
     }
+
+    public static float DefaultViewPitchForLevel()
+    {
+        if (ChapterUtil.IsChapter1Level2Only && Level2StageReveal.LookUnlocked)
+            return Level2StageReveal.ThirdRowPitch;
+        return ChapterUtil.IsChapter1Level2 ? ViewPitchMin : ViewPitchDefault;
+    }
+
+    void ApplyDefaultViewPitch()
+    {
+        if (viewPitchTransform == null)
+            return;
+        DOTween.Kill(viewPitchTransform);
+        Vector3 e = viewPitchTransform.eulerAngles;
+        e.x = DefaultViewPitchForLevel();
+        viewPitchTransform.rotation = Quaternion.Euler(e);
+    }
+
+    /// <summary>仅 0° 平视：近处半透明、远处半透明；下落列不透明。</summary>
+    public bool IsFlatViewPitch()
+    {
+        float pitch = GetViewPitchDegrees();
+        return !float.IsNaN(pitch) && pitch <= ViewPitchMin + 0.5f;
+    }
+
+    /// <summary>c1 当前俯仰角（有符号度数，与按键逻辑同一节点）。</summary>
+    public float GetViewPitchDegrees()
+    {
+        CacheViewNodes();
+        if (viewPitchTransform == null)
+            return float.NaN;
+        float x = viewPitchTransform.eulerAngles.x;
+        if (x > 180f)
+            x -= 360f;
+        return x;
+    }
+
+    /// <summary>把 c1 俯仰平滑转到指定角度（有符号度数）。</summary>
+    public void AnimateViewPitchTo(float degrees, float duration, System.Action onDone)
+    {
+        CacheViewNodes();
+        if (viewPitchTransform == null)
+        {
+            onDone?.Invoke();
+            return;
+        }
+        degrees = Mathf.Clamp(degrees, ViewPitchMin, ViewPitchMax);
+        DOTween.Kill(viewPitchTransform);
+        eventFlag = false;
+        float from = GetViewPitchDegrees();
+        DOTween.To(() => from, x =>
+        {
+            from = x;
+            Vector3 e = viewPitchTransform.eulerAngles;
+            e.x = x;
+            viewPitchTransform.rotation = Quaternion.Euler(e);
+        }, degrees, Mathf.Max(0.05f, duration))
+            .SetEase(Ease.OutCubic)
+            .SetUpdate(true)
+            .OnComplete(() =>
+            {
+                eventFlag = true;
+                onDone?.Invoke();
+            });
+    }
+
+    /// <summary>调试：直接把 c1 俯仰设到 0–80。</summary>
+    public void DebugSetViewPitchDegrees(float degrees)
+    {
+        CacheViewNodes();
+        if (viewPitchTransform == null)
+            return;
+        DOTween.Kill(viewPitchTransform);
+        Vector3 e = viewPitchTransform.eulerAngles;
+        e.x = Mathf.Clamp(degrees, ViewPitchMin, ViewPitchMax);
+        viewPitchTransform.rotation = Quaternion.Euler(e);
+        eventFlag = true;
+    }
+
     void moveCube(int key, bool flag) {
         if (key == 1) {
             foreach (GameObject clone in clones)
@@ -1395,7 +1867,9 @@ public class PlayerController : MonoBehaviour
                 }
             }
         }
+        Level8PushWall.ContainFalling(clones);
         PlayChapter1MoveSfx();
+        AnalyticsManager.Instance?.CountMove();
     }
 
     static void PlayChapter1MoveSfx()
@@ -1536,12 +2010,13 @@ public class PlayerController : MonoBehaviour
     void autoDownType2(){
         frameTime++;
         if(StatusContant.moveType==1){
+            float step = StatusContant.down1_speed * Level8PushWall.FallSpeedMul(clones);
             foreach (GameObject clone in clones)
                 {
                     if (clone != null) 
                     {
                         Vector3 currentPosition = clone.transform.position;
-                        currentPosition.y -= StatusContant.down1_speed;
+                        currentPosition.y -= step;
                         clone.transform.position = currentPosition;
                     }
                 }
@@ -1608,12 +2083,13 @@ public class PlayerController : MonoBehaviour
     void autoDown(){
         frameTime++;
         if(StatusContant.moveType==1){
+            float step = StatusContant.down1_speed * Level8PushWall.FallSpeedMul(clones);
             foreach (GameObject clone in clones)
                 {
                     if (clone != null) 
                     {
                         Vector3 currentPosition = clone.transform.position;
-                        currentPosition.y -= StatusContant.down1_speed;
+                        currentPosition.y -= step;
                         clone.transform.position = currentPosition;
                     }
                 }
@@ -1673,8 +2149,10 @@ public class PlayerController : MonoBehaviour
             SettleDoubleDropThenLand(distance);
             return;
         }
-        GoldLaneRound.StampLanded(clones);
         HouseSupplyPad.StampLanded(clones);
+        GoldLaneRound.StampLanded(clones);
+        GoldRecycleFace.StampLanded(clones);
+        RememberLandedGroupXz();
         GameUtils.ApplyLandingBounceFromScore(this);
         EnableLandedBlockShadows();
         ScheduleLandingFallback();
@@ -1805,6 +2283,11 @@ public class PlayerController : MonoBehaviour
         }
     }
 
+    bool CanShiftFalling(Vector3 delta)
+    {
+        return checkMove(delta) && Level2StageReveal.AllowsDisplacement(clones, delta);
+    }
+
     bool checkMove(Vector3 trs)
     {
         RebuildLandedColumns();
@@ -1833,15 +2316,16 @@ public class PlayerController : MonoBehaviour
             currentPosition.x += trs.x;
             currentPosition.y += trs.y;
             currentPosition.z += trs.z;
-            if (currentPosition.x < -4 ||
-                currentPosition.x > 5 ||
-                currentPosition.z < -4 ||
-                currentPosition.z > 5
-            )
+            if (!Level8PushWall.IsInsideMoveBounds(currentPosition.x, currentPosition.z))
             {
                 FlashRed(trs);
                 return false;
             }
+        }
+        if (!Level8PushWall.AllowsMove(clones, trs))
+        {
+            FlashRed(trs);
+            return false;
         }
         return true;
     }
@@ -1879,10 +2363,11 @@ public class PlayerController : MonoBehaviour
 
             Vector3 p = clone.transform.position;
             Vector3 next = p + moveDelta;
-            bool hitLeft = next.x < -4f;
-            bool hitRight = next.x > 5f;
-            bool hitBack = next.z < -4f;
-            bool hitFront = next.z > 5f;
+            Level8PushWall.GetMoveBounds(out int hitMinX, out int hitMaxX, out int hitMinZ, out int hitMaxZ);
+            bool hitLeft = next.x < hitMinX;
+            bool hitRight = next.x > hitMaxX;
+            bool hitBack = next.z < hitMinZ;
+            bool hitFront = next.z > hitMaxZ;
             if (!hitLeft && !hitRight && !hitBack && !hitFront) continue;
 
             if (!TryGetBlockVisualBounds(clone.transform, out Bounds wb))
@@ -2438,6 +2923,8 @@ public class PlayerController : MonoBehaviour
             if (clone == null) continue;
             GameUtils.CaptureBlockRestColor(clone.transform);
             GameUtils.ShowBlockVisual(clone.transform);
+            if (Level8PushWall.IsOnColoredRing(clone.transform.position))
+                continue;
             if (!DoubleDropFace.Armed && GoldLaneRound.MatchesLane(clone.transform.position))
                 continue;
             GameUtils.PlayLandingHighlight(clone.transform);
@@ -2447,8 +2934,9 @@ public class PlayerController : MonoBehaviour
         ClampBlocksAboveGround();
         if (!DoubleDropFace.Armed)
         {
-            GoldLaneRound.StampLanded(clones);
             HouseSupplyPad.StampLanded(clones);
+            GoldLaneRound.StampLanded(clones);
+            GoldRecycleFace.StampLanded(clones);
         }
     }
 
@@ -2538,9 +3026,24 @@ public class PlayerController : MonoBehaviour
 
     const float RangeBlastRingDelay = 0.2f;
     const int RangeBlastMaxDist = 3;
+    bool rangeBlastOriginsOnBoard;
+    bool rangeBlastAfterLineClear;
+    bool passiveBlastRunning;
+    List<Vector3> pendingPassiveOrigins;
+    HashSet<(int x, int y, int z)> pendingPassiveGone;
+    List<Vector3> pendingPassiveOmniOrigins;
+    HashSet<(int x, int y, int z)> pendingPassiveOmniGone;
+    List<Vector3> pendingPassiveAxisMergeOrigins;
+    HashSet<(int x, int y, int z)> pendingPassiveAxisMergeGone;
+    List<Vector3> pendingPassiveRangeMergeOrigins;
+    HashSet<(int x, int y, int z)> pendingPassiveRangeMergeGone;
+    List<Vector3> pendingPassiveSmartFillOrigins;
+    HashSet<(int x, int y, int z)> pendingPassiveSmartFillGone;
 
     void StartRangeBlast()
     {
+        rangeBlastOriginsOnBoard = false;
+        rangeBlastAfterLineClear = false;
         RangeBlastFace.StopPulseAndReset(clones);
         StatusContant.GAMESTATUS = 2;
         SnapClonesToGrid();
@@ -2629,6 +3132,7 @@ public class PlayerController : MonoBehaviour
             MainManager.KillMusic(dist + 1);
             AwardRangeBlastScore(victims, dist);
             MainManager.PlayBoomFx(victims);
+            NotePassiveCleared(victims);
             for (int i = 0; i < victims.Count; i++)
             {
                 GameObject b = victims[i];
@@ -2658,7 +3162,7 @@ public class PlayerController : MonoBehaviour
     {
         var list = new List<GameObject>();
         var unique = new HashSet<GameObject>();
-        IList<GameObject> source = dist == 0 ? clones : blocks;
+        IList<GameObject> source = (dist == 0 && !rangeBlastOriginsOnBoard) ? clones : blocks;
         if (source == null || cellDist == null) return list;
 
         for (int i = 0; i < source.Count; i++)
@@ -2673,6 +3177,8 @@ public class PlayerController : MonoBehaviour
             if (blastedCells.Contains(cell))
                 continue;
             if (!cellDist.TryGetValue(cell, out int d) || d != dist)
+                continue;
+            if (passiveBlastRunning && IsPassiveStampBlock(b))
                 continue;
             list.Add(b);
         }
@@ -2715,13 +3221,381 @@ public class PlayerController : MonoBehaviour
     void FinishRangeBlast(List<Vector3> cleared)
     {
         RangeBlastFace.Disarm();
+        PassiveRangeBlastFace.Disarm();
         DOTween.Kill("RangeBlast");
+        bool afterLine = rangeBlastAfterLineClear;
+        rangeBlastOriginsOnBoard = false;
+        rangeBlastAfterLineClear = false;
+        passiveBlastRunning = false;
+        if (TryFlushPendingPassiveBlast(cleared))
+            return;
         if (cleared == null || cleared.Count == 0)
         {
-            FinishLanding();
+            if (afterLine)
+                FinishBoomChain();
+            else
+                FinishLanding();
             return;
         }
         QueueLocalColumnFallAfterClear(cleared);
+    }
+
+    /// <summary>满行或技能消除（不含合并吸走）清到被动机能时记下整组，随后依次发动。</summary>
+    void NotePassiveCleared(IList<GameObject> victims)
+    {
+        if (victims == null || victims.Count == 0)
+            return;
+        GatherPassiveKind(victims, PassiveBlockMergeFace.IsStamped, PassiveBlockMergeFace.ConsumeStamp,
+            ref pendingPassiveAxisMergeOrigins, ref pendingPassiveAxisMergeGone);
+        GatherPassiveKind(victims, PassiveRangeMergeFace.IsStamped, PassiveRangeMergeFace.ConsumeStamp,
+            ref pendingPassiveRangeMergeOrigins, ref pendingPassiveRangeMergeGone);
+        GatherPassiveKind(victims, PassiveSmartFillFace.IsStamped, PassiveSmartFillFace.ConsumeStamp,
+            ref pendingPassiveSmartFillOrigins, ref pendingPassiveSmartFillGone);
+        GatherPassiveKind(victims, PassiveOmniClearFace.IsStamped, PassiveOmniClearFace.ConsumeStamp,
+            ref pendingPassiveOmniOrigins, ref pendingPassiveOmniGone);
+        GatherPassiveKind(victims, PassiveRangeBlastFace.IsStamped, PassiveRangeBlastFace.ConsumeStamp,
+            ref pendingPassiveOrigins, ref pendingPassiveGone);
+    }
+
+    void GatherPassiveKind(
+        IList<GameObject> victims,
+        System.Func<GameObject, bool> isStamped,
+        System.Action<GameObject> consume,
+        ref List<Vector3> origins,
+        ref HashSet<(int x, int y, int z)> gone)
+    {
+        bool hit = false;
+        for (int i = 0; i < victims.Count; i++)
+        {
+            if (isStamped(victims[i]))
+            {
+                hit = true;
+                break;
+            }
+        }
+        if (!hit)
+            return;
+
+        if (origins == null)
+            origins = new List<Vector3>();
+        if (gone == null)
+            gone = new HashSet<(int x, int y, int z)>();
+
+        var unique = new HashSet<(int x, int y, int z)>();
+        for (int i = 0; i < origins.Count; i++)
+        {
+            Vector3 o = origins[i];
+            unique.Add((Mathf.RoundToInt(o.x), Mathf.RoundToInt(o.y), Mathf.RoundToInt(o.z)));
+        }
+
+        var victimSet = new HashSet<GameObject>();
+        for (int i = 0; i < victims.Count; i++)
+        {
+            if (victims[i] != null)
+                victimSet.Add(victims[i]);
+        }
+
+        if (blocks == null)
+            return;
+        for (int i = 0; i < blocks.Count; i++)
+        {
+            GameObject b = blocks[i];
+            if (!isStamped(b) || !victimSet.Contains(b))
+                continue;
+            Vector3 p = b.transform.position;
+            var cell = (Mathf.RoundToInt(p.x), Mathf.RoundToInt(p.y), Mathf.RoundToInt(p.z));
+            if (unique.Add(cell))
+                origins.Add(new Vector3(cell.Item1, cell.Item2, cell.Item3));
+            gone.Add(cell);
+            consume(b);
+        }
+    }
+
+    bool TryFlushPendingPassiveBlast(List<Vector3> extraCleared = null)
+    {
+        if (passiveBlastRunning)
+            return false;
+        if (pendingPassiveAxisMergeOrigins != null && pendingPassiveAxisMergeOrigins.Count > 0)
+        {
+            var origins = pendingPassiveAxisMergeOrigins;
+            var gone = pendingPassiveAxisMergeGone;
+            pendingPassiveAxisMergeOrigins = null;
+            pendingPassiveAxisMergeGone = null;
+            StartPassiveMerge(false, origins, gone, extraCleared);
+            return true;
+        }
+        if (pendingPassiveRangeMergeOrigins != null && pendingPassiveRangeMergeOrigins.Count > 0)
+        {
+            var origins = pendingPassiveRangeMergeOrigins;
+            var gone = pendingPassiveRangeMergeGone;
+            pendingPassiveRangeMergeOrigins = null;
+            pendingPassiveRangeMergeGone = null;
+            StartPassiveMerge(true, origins, gone, extraCleared);
+            return true;
+        }
+        if (pendingPassiveSmartFillOrigins != null && pendingPassiveSmartFillOrigins.Count > 0)
+        {
+            var origins = pendingPassiveSmartFillOrigins;
+            var gone = pendingPassiveSmartFillGone;
+            pendingPassiveSmartFillOrigins = null;
+            pendingPassiveSmartFillGone = null;
+            StartPassiveSmartFill(origins, gone, extraCleared);
+            return true;
+        }
+        if (pendingPassiveOmniOrigins != null && pendingPassiveOmniOrigins.Count > 0)
+        {
+            var origins = pendingPassiveOmniOrigins;
+            var gone = pendingPassiveOmniGone;
+            pendingPassiveOmniOrigins = null;
+            pendingPassiveOmniGone = null;
+            StartPassiveOmniClear(origins, gone, extraCleared);
+            return true;
+        }
+        if (pendingPassiveOrigins == null || pendingPassiveOrigins.Count == 0)
+            return false;
+        List<Vector3> blastOrigins = pendingPassiveOrigins;
+        HashSet<(int x, int y, int z)> blastGone = pendingPassiveGone;
+        pendingPassiveOrigins = null;
+        pendingPassiveGone = null;
+        StartPassiveRangeBlast(blastOrigins, blastGone, extraCleared);
+        return true;
+    }
+
+    void StartPassiveRangeBlast(
+        List<Vector3> origins,
+        HashSet<(int x, int y, int z)> alreadyGone,
+        List<Vector3> extraCleared = null)
+    {
+        if (origins == null || origins.Count == 0)
+            return;
+        passiveBlastRunning = true;
+        rangeBlastOriginsOnBoard = true;
+        rangeBlastAfterLineClear = true;
+        StatusContant.GAMESTATUS = 2;
+        ScheduleLandingFallback(4f);
+
+        var occupied = new HashSet<(int x, int y, int z)>();
+        if (blocks != null)
+        {
+            for (int i = 0; i < blocks.Count; i++)
+            {
+                GameObject b = blocks[i];
+                if (b == null) continue;
+                Vector3 p = b.transform.position;
+                occupied.Add((Mathf.RoundToInt(p.x), Mathf.RoundToInt(p.y), Mathf.RoundToInt(p.z)));
+            }
+        }
+
+        var blastedCells = alreadyGone != null
+            ? new HashSet<(int x, int y, int z)>(alreadyGone)
+            : new HashSet<(int x, int y, int z)>();
+        var cleared = new List<Vector3>();
+        for (int i = 0; i < origins.Count; i++)
+        {
+            Vector3 o = origins[i];
+            var cell = (Mathf.RoundToInt(o.x), Mathf.RoundToInt(o.y), Mathf.RoundToInt(o.z));
+            if (!occupied.Contains(cell))
+                blastedCells.Add(cell);
+        }
+        foreach (var c in blastedCells)
+            cleared.Add(new Vector3(c.x, c.y, c.z));
+        if (extraCleared != null)
+        {
+            for (int i = 0; i < extraCleared.Count; i++)
+            {
+                Vector3 p = extraCleared[i];
+                var cell = (Mathf.RoundToInt(p.x), Mathf.RoundToInt(p.y), Mathf.RoundToInt(p.z));
+                if (blastedCells.Add(cell))
+                    cleared.Add(new Vector3(cell.Item1, cell.Item2, cell.Item3));
+            }
+        }
+
+        Dictionary<(int, int, int), int> cellDist = BuildRangeBlastCellDist(origins);
+        RangeBlastRing(cellDist, 0, cleared, new HashSet<GameObject>(), blastedCells);
+    }
+
+    void StartPassiveOmniClear(
+        List<Vector3> origins,
+        HashSet<(int x, int y, int z)> alreadyGone,
+        List<Vector3> extraCleared = null)
+    {
+        if (origins == null || origins.Count == 0)
+            return;
+        passiveBlastRunning = true;
+        StatusContant.GAMESTATUS = 2;
+        ScheduleLandingFallback(4f);
+
+        var originCells = new HashSet<(int x, int y, int z)>();
+        var cores = new HashSet<GameObject>();
+        for (int i = 0; i < origins.Count; i++)
+        {
+            Vector3 o = origins[i];
+            var cell = (Mathf.RoundToInt(o.x), Mathf.RoundToInt(o.y), Mathf.RoundToInt(o.z));
+            originCells.Add(cell);
+            if (alreadyGone != null && alreadyGone.Contains(cell))
+                continue;
+            GameObject b = FindBlockAtCell(cell);
+            if (b != null)
+                cores.Add(b);
+        }
+
+        List<GameObject> victims = CollectOmniLineVictims(cores, originCells);
+        var cleared = new List<Vector3>();
+        var victimCells = new HashSet<(int x, int y, int z)>();
+        for (int i = 0; i < victims.Count; i++)
+        {
+            GameObject b = victims[i];
+            if (b == null) continue;
+            Vector3 p = b.transform.position;
+            var cell = (Mathf.RoundToInt(p.x), Mathf.RoundToInt(p.y), Mathf.RoundToInt(p.z));
+            if (victimCells.Add(cell))
+                cleared.Add(new Vector3(cell.Item1, cell.Item2, cell.Item3));
+        }
+        if (extraCleared != null)
+        {
+            for (int i = 0; i < extraCleared.Count; i++)
+            {
+                Vector3 p = extraCleared[i];
+                var cell = (Mathf.RoundToInt(p.x), Mathf.RoundToInt(p.y), Mathf.RoundToInt(p.z));
+                if (victimCells.Add(cell))
+                    cleared.Add(new Vector3(cell.Item1, cell.Item2, cell.Item3));
+            }
+        }
+
+        if (victims.Count == 0)
+        {
+            passiveBlastRunning = false;
+            if (TryFlushPendingPassiveBlast(cleared))
+                return;
+            if (cleared.Count == 0)
+                FinishLanding();
+            else
+                QueueLocalColumnFallAfterClear(cleared);
+            return;
+        }
+
+        OmniClearLineFx.Show(originCells, victimCells, () =>
+        {
+            ExecuteOmniClear(victims, cleared, false);
+        });
+    }
+
+    GameObject FindBlockAtCell((int x, int y, int z) cell)
+    {
+        if (blocks == null) return null;
+        for (int i = 0; i < blocks.Count; i++)
+        {
+            GameObject b = blocks[i];
+            if (b == null) continue;
+            Vector3 p = b.transform.position;
+            if (Mathf.RoundToInt(p.x) == cell.x
+                && Mathf.RoundToInt(p.y) == cell.y
+                && Mathf.RoundToInt(p.z) == cell.z)
+                return b;
+        }
+        return null;
+    }
+
+    void StartPassiveMerge(
+        bool range3,
+        List<Vector3> origins,
+        HashSet<(int x, int y, int z)> alreadyGone,
+        List<Vector3> extraCleared = null)
+    {
+        if (origins == null || origins.Count == 0)
+            return;
+        passiveBlastRunning = true;
+        var cores = new List<GameObject>();
+        var originCells = new HashSet<(int x, int y, int z)>();
+        for (int i = 0; i < origins.Count; i++)
+        {
+            Vector3 o = origins[i];
+            var cell = (Mathf.RoundToInt(o.x), Mathf.RoundToInt(o.y), Mathf.RoundToInt(o.z));
+            originCells.Add(cell);
+            if (alreadyGone != null && alreadyGone.Contains(cell))
+                continue;
+            GameObject b = FindBlockAtCell(cell);
+            if (b != null && !cores.Contains(b))
+                cores.Add(b);
+        }
+        if (cores.Count == 0)
+        {
+            passiveBlastRunning = false;
+            if (TryFlushPendingPassiveBlast(extraCleared))
+                return;
+            if (extraCleared == null || extraCleared.Count == 0)
+                FinishLanding();
+            else
+                QueueLocalColumnFallAfterClear(extraCleared);
+            return;
+        }
+        StartBlockMergeWithCores(cores, range3, extraCleared);
+    }
+
+    void StartPassiveSmartFill(
+        List<Vector3> origins,
+        HashSet<(int x, int y, int z)> alreadyGone,
+        List<Vector3> extraCleared = null)
+    {
+        if (origins == null || origins.Count == 0)
+            return;
+        passiveBlastRunning = true;
+        StatusContant.GAMESTATUS = 2;
+        ScheduleLandingFallback(4f);
+
+        var movers = new List<GameObject>();
+        var cleared = new List<Vector3>();
+        var clearedCells = new HashSet<(int x, int y, int z)>();
+        if (extraCleared != null)
+        {
+            for (int i = 0; i < extraCleared.Count; i++)
+            {
+                Vector3 p = extraCleared[i];
+                var cell = (Mathf.RoundToInt(p.x), Mathf.RoundToInt(p.y), Mathf.RoundToInt(p.z));
+                if (clearedCells.Add(cell))
+                    cleared.Add(new Vector3(cell.Item1, cell.Item2, cell.Item3));
+            }
+        }
+        for (int i = 0; i < origins.Count; i++)
+        {
+            Vector3 o = origins[i];
+            var cell = (x: Mathf.RoundToInt(o.x), y: Mathf.RoundToInt(o.y), z: Mathf.RoundToInt(o.z));
+            if (alreadyGone != null && alreadyGone.Contains(cell))
+            {
+                if (clearedCells.Add(cell))
+                    cleared.Add(new Vector3(cell.x, cell.y, cell.z));
+                continue;
+            }
+            GameObject b = FindBlockAtCell(cell);
+            if (b == null || movers.Contains(b))
+                continue;
+            movers.Add(b);
+            if (clearedCells.Add(cell))
+                cleared.Add(new Vector3(cell.x, cell.y, cell.z));
+        }
+
+        if (movers.Count == 0)
+        {
+            passiveBlastRunning = false;
+            if (TryFlushPendingPassiveBlast(cleared))
+                return;
+            if (cleared.Count == 0)
+                FinishLanding();
+            else
+                QueueLocalColumnFallAfterClear(cleared);
+            return;
+        }
+
+        SmartFillFace.FlyBoardBlocks(this, movers, () =>
+        {
+            passiveBlastRunning = false;
+            if (TryFlushPendingPassiveBlast(cleared))
+                return;
+            if (cleared.Count == 0)
+                FinishLanding();
+            else
+                QueueLocalColumnFallAfterClear(cleared);
+        });
     }
 
     void StartOmniClear()
@@ -2769,26 +3643,36 @@ public class PlayerController : MonoBehaviour
         });
     }
 
-    void ExecuteOmniClear(List<GameObject> victims, List<Vector3> cleared)
+    void ExecuteOmniClear(List<GameObject> victims, List<Vector3> cleared, bool clearFallingSkill = true)
     {
         if (victims == null || victims.Count == 0)
         {
-            OmniClearFace.ClearFromBlocks(clones);
-            OmniClearFace.Disarm();
+            if (clearFallingSkill)
+            {
+                OmniClearFace.ClearFromBlocks(clones);
+                OmniClearFace.Disarm();
+            }
+            passiveBlastRunning = false;
+            if (TryFlushPendingPassiveBlast(cleared))
+                return;
             FinishLanding();
             return;
         }
 
         OmniClearSfx.Play();
         PlayLineClearPresentation(victims, 1, 0, 0, asRowColClear: true);
-        OmniClearFace.ClearFromBlocks(clones);
-        OmniClearFace.Disarm();
+        if (clearFallingSkill)
+        {
+            OmniClearFace.ClearFromBlocks(clones);
+            OmniClearFace.Disarm();
+        }
 
         List<GameObject> captured = victims;
         List<Vector3> capturedCleared = cleared;
         DOVirtual.DelayedCall(0.08f, () =>
         {
             AwardOmniClearScore(captured);
+            NotePassiveCleared(captured);
             for (int i = 0; i < captured.Count; i++)
             {
                 GameObject b = captured[i];
@@ -2797,11 +3681,108 @@ public class PlayerController : MonoBehaviour
                 clones.Remove(b);
                 HouseSupplyPad.ReturnClearedBlock(b);
             }
+            passiveBlastRunning = false;
+            if (TryFlushPendingPassiveBlast(capturedCleared))
+                return;
             if (capturedCleared == null || capturedCleared.Count == 0)
                 FinishLanding();
             else
                 QueueLocalColumnFallAfterClear(capturedCleared);
         }).SetUpdate(true).SetId("OmniClearFx");
+    }
+
+    const float ChainClearHighlightHold = 0.28f;
+    const float ChainClearStepDelay = 0.08f;
+
+    void StartChainClear()
+    {
+        ChainClearFace.StopPulseAndReset(clones);
+        StatusContant.GAMESTATUS = 2;
+        SnapClonesToGrid();
+        ScheduleLandingFallback(8f);
+
+        List<GameObject> route = ChainClearFace.FindLockedRoute(clones, blocks);
+        if (route == null || route.Count <= 1)
+        {
+            ChainClearFace.ClearFromBlocks(clones);
+            ChainClearFace.Disarm();
+            FinishLanding();
+            return;
+        }
+
+        ChainClearFace.ShowRouteHighlight(route);
+        List<GameObject> locked = route;
+        DOVirtual.DelayedCall(ChainClearHighlightHold, () =>
+        {
+            ChainClearStep(locked, 0, new List<Vector3>());
+        }).SetUpdate(true).SetId("ChainClear");
+    }
+
+    void ChainClearStep(List<GameObject> route, int index, List<Vector3> cleared)
+    {
+        if (route == null)
+        {
+            FinishChainClear(cleared);
+            return;
+        }
+        while (index < route.Count && route[index] == null)
+            index++;
+        if (index >= route.Count)
+        {
+            FinishChainClear(cleared);
+            return;
+        }
+
+        GameObject b = route[index];
+        var one = new List<GameObject> { b };
+        HouseSupplyPad.PlayClearPopVisual(one);
+        Vector3 p = b.transform.position;
+        int cx = Mathf.RoundToInt(p.x);
+        int cy = Mathf.RoundToInt(p.y);
+        int cz = Mathf.RoundToInt(p.z);
+        cleared.Add(new Vector3(cx, cy, cz));
+        if (!HouseSupplyPad.IsHouseClearBlock(b) && !HouseSupplyPad.IsStamped(b))
+        {
+            BlockExplosion fx = EnsureExplosionController();
+            if (fx != null)
+                fx.ExplodeAtPosition(
+                    p,
+                    GameUtils.GetBlockVisualColor(b.transform),
+                    4f,
+                    -1f,
+                    0.5f,
+                    0.3f);
+        }
+        MainManager.KillMusic(index + 1);
+        AwardOmniClearScore(one);
+        MainManager.PlayBoomFx(one);
+        NotePassiveCleared(one);
+        ChainClearFace.HideGlow(b);
+        while (blocks.Remove(b)) { }
+        clones.Remove(b);
+        HouseSupplyPad.ReturnClearedBlock(b);
+
+        DOVirtual.DelayedCall(ChainClearStepDelay, () => ChainClearStep(route, index + 1, cleared))
+            .SetUpdate(true)
+            .SetId("ChainClear");
+    }
+
+    void FinishChainClear(List<Vector3> cleared)
+    {
+        GameUtils.KillMergeVictimGlow();
+        ChainClearFace.HideRouteHighlight(clones);
+        ChainClearFace.HideRouteHighlight(blocks);
+        ChainClearFace.StopPulseAndReset(clones);
+        ChainClearFace.ClearFromBlocks(clones);
+        ChainClearFace.Disarm();
+        DOTween.Kill("ChainClear");
+        DOTween.Kill(ChainClearFace.PulseTweenId);
+        if (TryFlushPendingPassiveBlast(cleared))
+            return;
+        if (cleared == null || cleared.Count == 0)
+            FinishLanding();
+        else
+            QueueLocalColumnFallAfterClear(cleared);
     }
 
     void StartGlobalCollapse()
@@ -2832,6 +3813,8 @@ public class PlayerController : MonoBehaviour
             if (b == null || (cores != null && cores.Contains(b)) || !uniqueGo.Add(b))
                 continue;
             if (GameUtils.IsIndestructible(b))
+                continue;
+            if (passiveBlastRunning && IsPassiveStampBlock(b))
                 continue;
             Vector3 p = b.transform.position;
             var cell = (Mathf.RoundToInt(p.x), Mathf.RoundToInt(p.y), Mathf.RoundToInt(p.z));
@@ -2893,15 +3876,11 @@ public class PlayerController : MonoBehaviour
     void StartBlockMerge()
     {
         bool range3 = RangeMergeFace.Armed;
-        blockMergeFinishing = false;
-        mergeColumnFallPending = false;
         BlockMergeFace.StopPulseAndReset(clones);
         RangeMergeFace.StopPulseAndReset(clones);
-        StatusContant.GAMESTATUS = 2;
         SnapClonesToGrid();
 
         var cores = new List<GameObject>();
-        var originCells = new HashSet<(int x, int y, int z)>();
         if (clones != null)
         {
             for (int i = 0; i < clones.Count; i++)
@@ -2909,6 +3888,24 @@ public class PlayerController : MonoBehaviour
                 GameObject b = clones[i];
                 if (b == null || cores.Contains(b)) continue;
                 cores.Add(b);
+            }
+        }
+        StartBlockMergeWithCores(cores, range3);
+    }
+
+    void StartBlockMergeWithCores(List<GameObject> cores, bool range3, List<Vector3> extraCleared = null)
+    {
+        blockMergeFinishing = false;
+        mergeColumnFallPending = false;
+        StatusContant.GAMESTATUS = 2;
+
+        var originCells = new HashSet<(int x, int y, int z)>();
+        if (cores != null)
+        {
+            for (int i = 0; i < cores.Count; i++)
+            {
+                GameObject b = cores[i];
+                if (b == null) continue;
                 Vector3 p = b.transform.position;
                 originCells.Add((Mathf.RoundToInt(p.x), Mathf.RoundToInt(p.y), Mathf.RoundToInt(p.z)));
             }
@@ -2926,9 +3923,23 @@ public class PlayerController : MonoBehaviour
             ownerOf[b] = owner;
             claimed.Add(b);
         }
+
+        var absorbByCore = new Dictionary<GameObject, int>();
+        var cleared = new List<Vector3>();
+        var clearedCells = new HashSet<(int, int, int)>();
+        if (extraCleared != null)
+        {
+            for (int i = 0; i < extraCleared.Count; i++)
+            {
+                Vector3 p = extraCleared[i];
+                var cell = (Mathf.RoundToInt(p.x), Mathf.RoundToInt(p.y), Mathf.RoundToInt(p.z));
+                if (clearedCells.Add(cell))
+                    cleared.Add(new Vector3(cell.Item1, cell.Item2, cell.Item3));
+            }
+        }
         if (claimed.Count == 0)
         {
-            FinishBlockMergeAfterAbsorb(cores, null, new List<Vector3>());
+            FinishBlockMergeAfterAbsorb(cores, null, cleared);
             return;
         }
 
@@ -2940,10 +3951,6 @@ public class PlayerController : MonoBehaviour
             float db = (b.transform.position - ob).sqrMagnitude;
             return da.CompareTo(db);
         });
-
-        var absorbByCore = new Dictionary<GameObject, int>();
-        var cleared = new List<Vector3>();
-        var clearedCells = new HashSet<(int, int, int)>();
         int n = claimed.Count;
         var movers = new GameObject[n];
         var owners = new GameObject[n];
@@ -2972,10 +3979,15 @@ public class PlayerController : MonoBehaviour
             return;
         }
 
+        const float glowRise = 0.22f;
+        const float glowHold = 0.18f;
+        const float glowDur = glowRise + glowHold;
         const float moveDur = 0.38f;
         float stagger = alive <= 1 ? 0f : Mathf.Min(0.55f, (alive - 1) * 0.012f);
         float total = stagger + moveDur;
-        ScheduleLandingFallback(total + 2.5f);
+        GameUtils.PlayMergeVictimGlow(claimed, glowRise);
+        BlockMergeMagnetSfx.Start();
+        ScheduleLandingFallback(glowDur + total + 2.5f);
 
         void AbsorbAt(int i)
         {
@@ -3011,7 +4023,11 @@ public class PlayerController : MonoBehaviour
             FinishBlockMergeAfterAbsorb(cores, absorbByCore, cleared);
         }
 
-        DOVirtual.Float(0f, total, total, elapsed =>
+        Sequence mergeSeq = DOTween.Sequence()
+            .SetUpdate(true)
+            .SetId("BlockMerge");
+        mergeSeq.AppendInterval(glowDur);
+        mergeSeq.Append(DOVirtual.Float(0f, total, total, elapsed =>
         {
             if (blockMergeFinishing)
                 return;
@@ -3034,11 +4050,8 @@ public class PlayerController : MonoBehaviour
                 if (u >= 1f - 0.0001f)
                     AbsorbAt(i);
             }
-        })
-            .SetEase(Ease.Linear)
-            .SetUpdate(true)
-            .SetId("BlockMerge")
-            .OnComplete(AbsorbRemainingAndFinish);
+        }).SetEase(Ease.Linear));
+        mergeSeq.OnComplete(AbsorbRemainingAndFinish);
     }
 
     static float EaseInExpo01(float u)
@@ -3157,6 +4170,8 @@ public class PlayerController : MonoBehaviour
                 continue;
             if (GameUtils.IsIndestructible(b))
                 continue;
+            if (IsPassiveStampBlock(b))
+                continue;
             Vector3 p = b.transform.position;
             var cell = (Mathf.RoundToInt(p.x), Mathf.RoundToInt(p.y), Mathf.RoundToInt(p.z));
             if (originCells.Contains(cell) || !cells.Add(cell))
@@ -3237,12 +4252,17 @@ public class PlayerController : MonoBehaviour
         if (blockMergeFinishing) return;
         blockMergeFinishing = true;
         DOTween.Kill("BlockMerge");
+        GameUtils.KillMergeVictimGlow();
         BlockMergeMagnetSfx.Stop();
         BlockMergeFace.ClearFromBlocks(cores);
         BlockMergeFace.Disarm();
         RangeMergeFace.ClearFromBlocks(cores);
         RangeMergeFace.Disarm();
         StampMergeNumbers(absorbByCore);
+
+        passiveBlastRunning = false;
+        if (TryFlushPendingPassiveBlast(cleared))
+            return;
 
         if (cleared == null || cleared.Count == 0)
         {
@@ -3269,6 +4289,14 @@ public class PlayerController : MonoBehaviour
             StartRangeBlast();
             return;
         }
+        if (PassiveSkillUtil.AnyArmed)
+        {
+            PassiveSkillUtil.StopPulseAndReset(clones);
+            PassiveSkillUtil.DisarmAll();
+            SkillMarkArt.EnsurePassiveGlow(clones);
+            cubeDownEnd(distance);
+            return;
+        }
         if (BlockMergeFace.Armed || RangeMergeFace.Armed)
         {
             StartBlockMerge();
@@ -3277,6 +4305,11 @@ public class PlayerController : MonoBehaviour
         if (OmniClearFace.Armed || downCubeType == 7)
         {
             StartOmniClear();
+            return;
+        }
+        if (ChainClearFace.Armed || downCubeType == 16)
+        {
+            StartChainClear();
             return;
         }
         if (GlobalCollapseFace.Armed || downCubeType == 9)
@@ -3597,6 +4630,7 @@ public class PlayerController : MonoBehaviour
         sequence.OnComplete(() =>
         {
             ClampBlocksAboveGround();
+            RestoreBoardPassiveStamps();
             if (anyFell && MusicManager.Instance != null)
                 MusicManager.Instance.PlayDownMusic1();
             OnClearFallAnimationComplete();
@@ -3607,12 +4641,36 @@ public class PlayerController : MonoBehaviour
     void OnClearFallAnimationComplete()
     {
         GameUtils.RefreshPrefabStackDepth(blocks);
+        RestoreBoardPassiveStamps();
         if (!isBoomCombe)
         {
             FinishLanding();
             return;
         }
         checkLineBoomActor();
+    }
+
+    static bool IsPassiveStampBlock(GameObject block)
+    {
+        if (block == null) return false;
+        Cube cube = block.GetComponent<Cube>();
+        return cube != null && cube.HasPassiveSkillStamp;
+    }
+
+    /// <summary>列塌落后只改位置：补回被动贴图和辉光，不重新走落位/发动。</summary>
+    void RestoreBoardPassiveStamps()
+    {
+        if (blocks == null) return;
+        var stamped = new List<GameObject>();
+        for (int i = 0; i < blocks.Count; i++)
+        {
+            GameObject b = blocks[i];
+            if (!IsPassiveStampBlock(b)) continue;
+            GameUtils.RevealFaceDecals(b.transform);
+            stamped.Add(b);
+        }
+        if (stamped.Count > 0)
+            SkillMarkArt.EnsurePassiveGlow(stamped);
     }
     void foo(){
 
@@ -3632,6 +4690,7 @@ public class PlayerController : MonoBehaviour
                 boomSkillDoing(list);
                 
                 MainManager.PlayBoom(lis1);
+                NotePassiveCleared(lis1);
                 foreach (GameObject a in lis1)
                 {
                     blocks.Remove(a);
@@ -3751,6 +4810,7 @@ public class PlayerController : MonoBehaviour
                 {
                     MainManager.KillMusic(index);
                     MainManager.PlayBoom(result);
+                    NotePassiveCleared(result);
                     foreach (GameObject a in result)
                     {
                         blocks.Remove(a);
@@ -3783,6 +4843,7 @@ public class PlayerController : MonoBehaviour
             SnapBlocksToGrid();
         GameUtils.RefreshPrefabStackDepth(blocks);
         MitBitSfxRuntime.ResetHudFlyNoteRound();
+        AnalyticsManager.Instance?.CountBlockPlaced();
         checkLineBoomActor();
         PlayLandingSoundIfNeeded();
     }
@@ -3804,6 +4865,7 @@ public class PlayerController : MonoBehaviour
         isDownboom = false;
         isCombed = false;
         killCount = 0;
+        ViewDepthOcclusion.EndClearing();
         shakeNum = 0;
         reosXz.Clear();
         ResetKillBars();
@@ -3818,10 +4880,15 @@ public class PlayerController : MonoBehaviour
         }
 
         StatusContant.GAMESTATUS = 1;
+        if (TryFlushPendingPassiveBlast())
+            return;
         if (InterceptBoomChainFinish != null && InterceptBoomChainFinish.Invoke())
             return;
         DOTween.Kill("LineClearFx");
+        if (Level3RotateUnlock.TryBeginAfterClear())
+            return;
         CreateBox();
+        Level2StageReveal.OnClearChainEnded();
     }
 
     void ResetKillBars()
@@ -3856,6 +4923,7 @@ public class PlayerController : MonoBehaviour
             isCombed = false;
             StatusContant.GAMESTATUS = 1;
             CreateBox();
+            Level2StageReveal.OnClearChainEnded();
         }).SetId("LandingFallback");
     }
 
@@ -4237,6 +5305,7 @@ public class PlayerController : MonoBehaviour
                 }
                 MainManager.KillMusic(ComboPraiseText.ResolveLevel(killCount, approxLines));
                 MainManager.PlayBoom(desList, killCount, approxLines);
+                NotePassiveCleared(desList);
                 foreach (GameObject b in desList)
                 {
                     if (b == null) continue;
@@ -4246,6 +5315,8 @@ public class PlayerController : MonoBehaviour
                 }  
                 DOVirtual.DelayedCall(0.1f, () =>
                 {
+                    if (TryFlushPendingPassiveBlast())
+                        return;
                     BoomSetup(result);
                 });
             });
@@ -4288,6 +5359,7 @@ public class PlayerController : MonoBehaviour
         CaptureCameraHomeIfNeeded();
         Camera cam = Camera.main;
         if (cam == null) return;
+        hitPos = normalPos + CamClearPunchDelta;
         int epoch = ++camClearEpoch;
         DOTween.Kill(CamClearHoldId);
         TweenCameraPose(hitPos, normalRot, CamClearMoveDuration);
@@ -4369,6 +5441,9 @@ public class PlayerController : MonoBehaviour
         ZoomCameraInThenHoldReturn();
         isBoomCombe = true;
         ScheduleBoomFallback();
+        ViewDepthOcclusion.NotifyClearing(desList);
+        Level2StageReveal.NotifyLineClear(desList);
+        Level3RotateUnlock.NotifyLineClear();
 
         if (asRowColClear)
         {
@@ -4533,6 +5608,8 @@ public class PlayerController : MonoBehaviour
             }
         }
         MainManager.KillMusic(ComboPraiseText.ResolveLevel(killCount, lineCount));
+        if (lineCount > 0)
+            AnalyticsManager.Instance?.CountLineClear(lineCount);
         MainManager.PlayBoom(desList, killCount, lineCount, lineBases);
         foreach (GameObject b in desList)
         {
@@ -4597,6 +5674,7 @@ public class PlayerController : MonoBehaviour
         {
             try
             {
+                NotePassiveCleared(desList);
                 ApplyLineClearRemoval(desList, clearLines, lineBases);
                 EndlessSpecialBlocks.ApplyDigitHits(digitHits);
                 // 仅数字扣血、没有炸掉任何块：行仍满，不能立刻再判消，否则会死循环
@@ -4605,6 +5683,8 @@ public class PlayerController : MonoBehaviour
                     FinishBoomChain();
                     return;
                 }
+                if (TryFlushPendingPassiveBlast(clearedCells))
+                    return;
                 if (ShouldGlobalCollapse(xyLines, zyLines, killCount))
                     skillShakeGround();
                 else
@@ -4870,12 +5950,15 @@ public class PlayerController : MonoBehaviour
         HideTsCube();
     }
 
+    public bool IsFastDropAccelActive => fastDropAccelActive;
+
     void ClearFastDropHoldState()
     {
         if (fastDropAccelActive)
             RestoreFastDropAccelSpeed();
         fastDropPressUnscaledTime = -1f;
         fastDropAccelActive = false;
+        fastDropSlamUntilLand = false;
         fastDropKeyHeld = false;
         FallingBlockAccelTrail.Clear();
         FastDropAccelSfx.Stop();
@@ -4888,37 +5971,99 @@ public class PlayerController : MonoBehaviour
         fastDropAwaitRelease = true;
     }
 
+    /// <summary>技能确认等 UI 用了 Enter/空格后，避免同一按键立刻当成软降/硬落。</summary>
+    public void SuppressDropUntilKeyRelease()
+    {
+        ClearFastDropHoldState();
+        fastDropAwaitRelease = true;
+    }
+
     void RestoreFastDropAccelSpeed()
     {
         if (StatusContant.down1_speedTemp > 0.0001f)
             StatusContant.down1_speed = StatusContant.down1_speedTemp;
     }
 
-    void BeginFastDropAccel()
+    void BeginFastDropAccel(bool slamUntilLand)
     {
+        if (slamUntilLand && !fastDropSlamUntilLand)
+            AnalyticsManager.Instance?.CountHardDrop();
+        if (slamUntilLand)
+            fastDropSlamUntilLand = true;
+
         if (fastDropAccelActive)
+        {
+            RefreshFastDropAccelSpeed();
+            if (slamUntilLand)
+            {
+                FallingBlockAccelTrail.Attach(clones);
+                if (!Level1.IsMoveKeyGuideRunning)
+                    FastDropAccelSfx.Start();
+            }
             return;
+        }
+
         fastDropAccelActive = true;
         RefreshFastDropAccelSpeed();
-        FallingBlockAccelTrail.Attach(clones);
-        if (!Level1.IsMoveKeyGuideRunning)
-            FastDropAccelSfx.Start();
+        if (slamUntilLand)
+        {
+            FallingBlockAccelTrail.Attach(clones);
+            if (!Level1.IsMoveKeyGuideRunning)
+                FastDropAccelSfx.Start();
+        }
     }
 
     /// <summary>兼容旧名（已不再参与计算）。</summary>
     public const float FastDropAccelMul = 120f;
 
     /// <summary>
-    /// 按 ↓ 固定每帧位移 2.4（全关统一，不乘自然下落速度）。
+    /// 空格瞬间下落：固定每帧位移 2.4（全关统一，不乘自然下落速度）。
     /// </summary>
     public const float FastDropFixedSpeed = 2.4f;
 
-    /// <summary>按 ↓ 中：写入固定下落速度（不读关卡 downSpeed1）。</summary>
+    public const float SoftDropMin = 0.04f;
+    public const float SoftDropMax = 0.60f;
+    public const float SoftDropDefault = 0.16f;
+    const string SoftDropPrefKey = "Debug_SoftDropSpeed";
+    static float softDropSpeed = SoftDropDefault;
+    static bool softDropLoaded;
+
+    /// <summary>Enter 按住加速速度（每帧位移），可在局内滑条调节。</summary>
+    public static float SoftDropSpeed
+    {
+        get
+        {
+            EnsureSoftDropLoaded();
+            return softDropSpeed;
+        }
+        set
+        {
+            EnsureSoftDropLoaded();
+            softDropSpeed = Mathf.Clamp(value, SoftDropMin, SoftDropMax);
+            PlayerPrefs.SetFloat(SoftDropPrefKey, softDropSpeed);
+            if (Instance != null && Instance.fastDropAccelActive && !Instance.fastDropSlamUntilLand)
+                Instance.RefreshFastDropAccelSpeed();
+        }
+    }
+
+    static void EnsureSoftDropLoaded()
+    {
+        if (softDropLoaded)
+            return;
+        softDropLoaded = true;
+        if (PlayerPrefs.HasKey(SoftDropPrefKey))
+            softDropSpeed = Mathf.Clamp(PlayerPrefs.GetFloat(SoftDropPrefKey), SoftDropMin, SoftDropMax);
+    }
+
+    float CurrentFastDropStep =>
+        fastDropSlamUntilLand ? FastDropFixedSpeed : SoftDropSpeed;
+
+    /// <summary>按 ↓ 中：写入当前下落速度（不读关卡 downSpeed1）。</summary>
     public void RefreshFastDropAccelSpeed()
     {
         if (!fastDropAccelActive)
             return;
-        StatusContant.down1_speed = FastDropFixedSpeed;
+        StatusContant.down1_speed = CurrentFastDropStep;
     }
 
     /// <summary>按 ↓：固定速度连续下落；大步长拆成小步进，避免穿模导致落地链卡死。</summary>
@@ -4933,7 +6078,7 @@ public class PlayerController : MonoBehaviour
             return;
         }
 
-        float remaining = FastDropFixedSpeed;
+        float remaining = CurrentFastDropStep;
         // checkBoom 只认约 1 格内接触；单帧掉太多会穿堆叠/漏落地
         const float MaxSubStep = 0.35f;
         RebuildLandedColumns();
@@ -4962,21 +6107,48 @@ public class PlayerController : MonoBehaviour
         }
     }
 
+    bool IsBoundFastDropHeld()
+    {
+        KeyCode fastDropKeyCode = GameUtils.GetKeyForAction("fastdrop");
+        if (fastDropKeyCode == KeyCode.None)
+            fastDropKeyCode = GameUtils.GetDefaultKeyForAction("fastdrop");
+
+        bool held = Input.GetKey(fastDropKeyCode);
+        var boundKey = KeyUtils.ToKey(fastDropKeyCode);
+        if (Keyboard.current != null && boundKey != UnityEngine.InputSystem.Key.None)
+            held = held || Keyboard.current[boundKey].isPressed;
+        return held;
+    }
+
+    bool IsEnterDropHeld()
+    {
+        KeyCode accelKey = GameUtils.GetKeyForAction("fastdrop_enter");
+        if (accelKey == KeyCode.None)
+            accelKey = GameUtils.GetDefaultKeyForAction("fastdrop_enter");
+
+        bool held = Input.GetKey(accelKey);
+        bool isEnter = accelKey == KeyCode.Return || accelKey == KeyCode.KeypadEnter;
+        if (isEnter)
+            held = held || Input.GetKey(KeyCode.Return) || Input.GetKey(KeyCode.KeypadEnter);
+
+        var boundKey = KeyUtils.ToKey(accelKey);
+        if (Keyboard.current != null && boundKey != UnityEngine.InputSystem.Key.None)
+            held = held || Keyboard.current[boundKey].isPressed;
+        if (isEnter && Keyboard.current != null)
+            held = held || Keyboard.current.enterKey.isPressed || Keyboard.current.numpadEnterKey.isPressed;
+        return held;
+    }
+
     /// <summary>
-    /// 按下 ↓：立刻以固定速度下落，松手也不停，一直落到落地。
+    /// 空格（绑定键）：按下瞬间砸地，松手不停直到落地。
+    /// Enter：按住加速，松开恢复普通下落。
     /// 落地后若仍按住，需先松手再认下一次按下。
     /// </summary>
     void UpdateFastDropTapHold()
     {
-        KeyCode fastDropKeyCode = GameUtils.GetKeyForAction("fastdrop");
-        if (fastDropKeyCode == KeyCode.None)
-            fastDropKeyCode = KeyCode.DownArrow;
-
-        var key2 = KeyUtils.ToKey(fastDropKeyCode);
-
-        bool physicallyHeld = Input.GetKey(fastDropKeyCode);
-        if (Keyboard.current != null && key2 != UnityEngine.InputSystem.Key.None)
-            physicallyHeld = physicallyHeld || Keyboard.current[key2].isPressed;
+        bool boundHeld = IsBoundFastDropHeld();
+        bool enterHeld = IsEnterDropHeld();
+        bool physicallyHeld = boundHeld || enterHeld;
 
         // 落地后仍按住：必须先松手，才认下一次按下
         if (fastDropAwaitRelease)
@@ -4990,23 +6162,35 @@ public class PlayerController : MonoBehaviour
             }
         }
 
-        bool canStartDrop = InputStatus.GetKey("fastdrop")
+        bool canOperate = InputStatus.GetKey("fastdrop")
             && StatusContant.GAMESTATUS == 1
-            && clones != null && clones.Count > 0
-            && !fastDropAccelActive;
+            && clones != null && clones.Count > 0;
 
-        // 按下沿：立刻以固定速度下落，直到落地（松手不取消）
-        if (canStartDrop && physicallyHeld && !fastDropKeyHeld)
+        if (canOperate && boundHeld && (!fastDropAccelActive || !fastDropSlamUntilLand))
         {
             fastDropKeyHeld = true;
             fastDropPressUnscaledTime = Time.unscaledTime;
-            BeginFastDropAccel();
+            BeginFastDropAccel(slamUntilLand: true);
+        }
+        else if (canOperate && enterHeld && !fastDropAccelActive && !fastDropKeyHeld)
+        {
+            fastDropKeyHeld = true;
+            fastDropPressUnscaledTime = Time.unscaledTime;
+            BeginFastDropAccel(slamUntilLand: false);
         }
 
         if (!physicallyHeld)
             fastDropKeyHeld = false;
 
-        // 落地过程中清状态
+        // Enter 软降：松开即停。空格砸地不受影响。
+        if (!fastDropSlamUntilLand
+            && !enterHeld
+            && fastDropAccelActive
+            && StatusContant.GAMESTATUS == 1)
+        {
+            ClearFastDropHoldState();
+        }
+
         if (fastDropAccelActive
             && StatusContant.GAMESTATUS != 1
             && !(Level1.IsClearTutorialRunning || Level1.IsMoveKeyGuideRunning))
@@ -5039,7 +6223,7 @@ public class PlayerController : MonoBehaviour
             return;
         if (Level1.IsClearTutorialRunning || Level1.IsMoveKeyGuideRunning || shapeGuideActive)
             return;
-        if (clearTutorialPauseAutoFall)
+        if (clearTutorialPauseAutoFall || Level3RotateUnlock.IsBlocking)
             return;
 
         // GAMESTATUS=1 却没有下落件
@@ -5067,6 +6251,7 @@ public class PlayerController : MonoBehaviour
                 DOTween.Kill("LandingFallback");
                 StatusContant.GAMESTATUS = 1;
                 CreateBox();
+                Level2StageReveal.OnClearChainEnded();
             }
         }
         else
@@ -5141,6 +6326,12 @@ public class PlayerController : MonoBehaviour
             && !SkillUseOverlayUi.IsOpen
             && !HouseSupplyUi.IsOpen
             && !Level2ClearHintUi.IsVisible
+            && !Level2KeysIntroUi.IsBlocking
+            && !Level2StageReveal.IsBlocking
+            && !Level3RotateUnlock.IsBlocking
+            && !InGameKeyBindPopupUi.IsOpen
+            && !Chapter2GoldRecycleIntroUi.IsVisible
+            && !Chapter3IntroUi.IsVisible
             && LevelScorePanel.Instance != null
             && LevelScorePanel.Instance.gameObject.activeInHierarchy)
             LevelScorePanel.PingNoSkill();
@@ -5167,6 +6358,9 @@ public class PlayerController : MonoBehaviour
         // CreateBox();
         
         if(StatusContant.GAMESTATUS==1 || Level1.IsClearTutorialRunning || Level1.IsMoveKeyGuideRunning){
+            if (Level2KeysIntroUi.IsBlocking || Level2StageReveal.IsBlocking || Level3RotateUnlock.IsBlocking
+                || InGameKeyBindPopupUi.IsOpen)
+                return;
             // fallTimer += Time.deltaTime;
 
             // float speed = musicAnalyzer.Speed;
@@ -5211,22 +6405,22 @@ public class PlayerController : MonoBehaviour
                     {
                         if (eulerAnglesY == 0)
                         {
-                            if (checkMove(new Vector3(0, 0, 1)))
+                            if (CanShiftFalling(new Vector3(0, 0, 1)))
                                 moveCube(2, false);
                         }
                         if (eulerAnglesY == 90)
                         {
-                            if (checkMove(new Vector3(1, 0, 0)))
+                            if (CanShiftFalling(new Vector3(1, 0, 0)))
                                 moveCube(1, true);
                         }
                         if (eulerAnglesY == 180)
                         {
-                            if (checkMove(new Vector3(0, 0, -1)))
+                            if (CanShiftFalling(new Vector3(0, 0, -1)))
                                 moveCube(2, true);
                         }
                         if (eulerAnglesY == 270)
                         {
-                            if (checkMove(new Vector3(-1, 0, 0)))
+                            if (CanShiftFalling(new Vector3(-1, 0, 0)))
                                 moveCube(1, false);
                         }
                     }
@@ -5246,22 +6440,22 @@ public class PlayerController : MonoBehaviour
                     {
                         if (eulerAnglesY == 0)
                         {
-                            if (checkMove(new Vector3(0, 0, -1)))
+                            if (CanShiftFalling(new Vector3(0, 0, -1)))
                                 moveCube(2, true);
                         }
                         if (eulerAnglesY == 90)
                         {
-                            if (checkMove(new Vector3(-1, 0, 0)))
+                            if (CanShiftFalling(new Vector3(-1, 0, 0)))
                                 moveCube(1, false);
                         }
                         if (eulerAnglesY == 270)
                         {
-                            if (checkMove(new Vector3(1, 0, 0)))
+                            if (CanShiftFalling(new Vector3(1, 0, 0)))
                                 moveCube(1, true);
                         }
                         if (eulerAnglesY == 180)
                         {
-                            if (checkMove(new Vector3(0, 0, 1)))
+                            if (CanShiftFalling(new Vector3(0, 0, 1)))
                                 moveCube(2, false);
                         }
                     }
@@ -5344,9 +6538,14 @@ public class PlayerController : MonoBehaviour
                 && InputStatus.GetKey("shapeswitch")
                 && !shapeGuideActive)
             {
-                boxIndex++;
-                boxIndex %= randomArray.Count;
-                changeCube();
+                CycleFallingShape(1);
+            }
+            else if (canControlFallingPiece
+                && Input.GetKeyDown(GameUtils.GetKeyForAction("shapeswitchback"))
+                && InputStatus.GetKey("shapeswitchback")
+                && !shapeGuideActive)
+            {
+                CycleFallingShape(-1);
             }
 
             // 智能填充等待时 yingzi 停在预定飞入格，不要被落地预览覆盖
@@ -5375,20 +6574,8 @@ public class PlayerController : MonoBehaviour
         }
         else if (Input.GetKey(GameUtils.GetKeyForAction("roteright")) && InputStatus.GetKey("roteright"))
         {
-            if(eventFlag){
-                CacheViewNodes();
-                if (viewRootTransform == null)
-                    return;
-                eventFlag = false;
-                Quaternion originalRot = viewRootTransform.rotation;
-                Quaternion targetRotation = originalRot * Quaternion.Euler(0, -90, 0);
-                viewRootTransform.DORotateQuaternion(targetRotation, 0.2f)
-                    .OnComplete(() => 
-                    {
-                        eventFlag = true;
-                        setAngles();
-                    });
-            }
+            if (eventFlag)
+                RotateViewRight();
         }
         if (Input.GetKey(GameUtils.GetKeyForAction("lookdown")) && InputStatus.GetKey("lookdown"))
         {
@@ -5398,11 +6585,9 @@ public class PlayerController : MonoBehaviour
                 if (cubeTransform == null)
                     return;
                 eventFlag = false;
-                const float pitchStep = 20f;
-                const float maxPitch = 80f;
                 float currentX = cubeTransform.eulerAngles.x;
-                if(currentX < maxPitch){
-                    float targetX = Mathf.Min(currentX + pitchStep, maxPitch);
+                if(currentX < ViewPitchMax){
+                    float targetX = Mathf.Min(currentX + ViewPitchStep, ViewPitchMax);
                     Vector3 targetEuler = cubeTransform.eulerAngles;
                     targetEuler.x = targetX;
                     Quaternion targetRotation = Quaternion.Euler(targetEuler);
@@ -5425,11 +6610,9 @@ public class PlayerController : MonoBehaviour
                 if (cubeTransform == null)
                     return;
                 eventFlag = false;
-                const float pitchStep = 20f;
-                const float minPitch = 0f;
                 float currentX = cubeTransform.eulerAngles.x;
-                if(currentX > minPitch){
-                    float targetX = Mathf.Max(currentX - pitchStep, minPitch);
+                if(currentX > ViewPitchMin){
+                    float targetX = Mathf.Max(currentX - ViewPitchStep, ViewPitchMin);
                     Vector3 targetEuler = cubeTransform.eulerAngles;
                     targetEuler.x = targetX;
                     Quaternion targetRotation = Quaternion.Euler(targetEuler);

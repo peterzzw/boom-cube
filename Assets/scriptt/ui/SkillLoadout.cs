@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 
 /// <summary>
-/// 本局进关前选择的技能槽。第 4 关起 5 槽；第 1–3 关不带技能。
+/// 本局进关前选择的技能槽。第 5 关起 5 槽；第 1–4 关不带技能。
 /// 可以不满；完全不选时会提示确认。进关后 Remaining 为尚未使用的技能；Tab 使用会从 Remaining 里扣掉。
 /// </summary>
 public static class SkillLoadout
@@ -17,7 +17,7 @@ public static class SkillLoadout
 
     public static int GetMaxPicksForLevel(int levelId)
     {
-        if (levelId <= 3 || levelId == RoguelikeMap.EncounterLevelId)
+        if (levelId <= 4)
             return 0;
         return MaxPicksCap;
     }
@@ -116,17 +116,22 @@ public static class SkillLoadout
         Clear();
     }
 
-    /// <summary>进关时把已选技能拷到本局剩余槽；无限模式不带技能。</summary>
-    public static void CommitForPlay()
-    {
-        remaining.Clear();
-        if (!EndlessMode.Active && MaxPicks > 0)
+        /// <summary>进关时把已选技能拷到本局剩余槽；无限模式不带技能。第二章后续小节沿用剩余技能。</summary>
+        public static void CommitForPlay()
         {
-            for (int i = 0; i < picks.Count; i++)
-                remaining.Add(picks[i]);
+            if (RoguelikeMap.ActiveEncounter && !RoguelikeMap.IsFirstEncounter)
+            {
+                OnRemainingChanged?.Invoke();
+                return;
+            }
+            remaining.Clear();
+            if (!EndlessMode.Active && MaxPicks > 0)
+            {
+                for (int i = 0; i < picks.Count; i++)
+                    remaining.Add(picks[i]);
+            }
+            OnRemainingChanged?.Invoke();
         }
-        OnRemainingChanged?.Invoke();
-    }
 
     public static bool TryAdd(int skillIndex)
     {
@@ -134,6 +139,7 @@ public static class SkillLoadout
         if (!SkillCatalog.IsOwned(skillIndex)) return false;
         if (IsFull) return false;
         picks.Add(skillIndex);
+        AnalyticsManager.Instance?.NotifySkillEquip(skillIndex, picks.Count);
         return true;
     }
 
@@ -141,7 +147,9 @@ public static class SkillLoadout
     {
         if (slot < 0 || slot >= picks.Count) return false;
         if (IsSupplySlotLocked(slot)) return false;
+        int skillIndex = picks[slot];
         picks.RemoveAt(slot);
+        AnalyticsManager.Instance?.NotifySkillRemove(skillIndex, slot + 1);
         return true;
     }
 
@@ -160,16 +168,19 @@ public static class SkillLoadout
         if (!SkillCatalog.IsOwned(skillIndex)) return false;
         if (remaining.Count >= MaxPicksCap) return false;
         remaining.Add(skillIndex);
+        AnalyticsManager.Instance?.NotifySkillEquip(skillIndex, remaining.Count);
         OnRemainingChanged?.Invoke();
         return true;
     }
 
-    public static bool ShouldPrompt()
-    {
-        if (skipNextPrompt) return false;
-        if (EndlessMode.Active) return false;
-        return MaxPicks > 0;
-    }
+        public static bool ShouldPrompt()
+        {
+            if (skipNextPrompt) return false;
+            if (EndlessMode.Active) return false;
+            if (RoguelikeMap.ActiveEncounter && !RoguelikeMap.IsFirstEncounter)
+                return false;
+            return MaxPicks > 0;
+        }
 
     public static void MarkPromptConsumed()
     {

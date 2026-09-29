@@ -222,7 +222,9 @@ public class CubeParticleBurstFx : MonoBehaviour
     /// <summary>面贴 HDR Additive 材质，写入超过 Bloom 阈值的颜色。</summary>
     public static Material MakeBloomStampMat(Texture tex)
     {
-        Shader sh = Shader.Find("BoomCube/HdrAdditiveUnlit");
+        Shader sh = PlayerShaderUtil.GetHdrAdditive();
+        if (sh == null)
+            sh = Shader.Find("BoomCube/HdrAdditiveUnlit");
         Material m;
         if (sh != null)
         {
@@ -554,6 +556,25 @@ public class CubeParticleBurstFx : MonoBehaviour
 
         bursts.Add(burst);
         if (!ps.isPlaying) ps.Play(true);
+    }
+
+    /// <summary>世界坐标点上的局内粒子爆（墙体炸开等）。</summary>
+    public static void BurstPoints(IList<Vector3> points, Color color)
+    {
+        if (instance == null) Bootstrap();
+        if (points == null || points.Count == 0) return;
+
+        instance.BeginBloom();
+        if (Camera.main != null)
+            Camera.main.transform.DOShakePosition(0.14f, 0.1f, 16, 90f, false, true)
+                .SetUpdate(true);
+        for (int i = 0; i < points.Count; i++)
+            BurstAt(points[i], color);
+        DOVirtual.DelayedCall(0.4f, () =>
+        {
+            if (instance != null)
+                instance.EndBloom();
+        }).SetUpdate(true).SetId("ClearBurstBloom");
     }
 
     /// <summary>

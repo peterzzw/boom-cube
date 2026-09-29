@@ -12,10 +12,12 @@ public static class DemoGate
     /// <summary>正式版改为 false。</summary>
     public const bool IsDemo = true;
 
-    public const int OpenChapterCount = 3;
+    public const int OpenChapterCount = 4;
     public const int LevelsPerOpenChapter = 3;
     /// <summary>第一章试玩只开放前几关，其余显示完整版并引导收藏。</summary>
-    public const int Chapter1DemoLevels = 7;
+    public const int Chapter1DemoLevels = 8;
+    /// <summary>第二章肉鸽试玩只开放前几节（21–23）。</summary>
+    public const int Chapter2DemoSections = 3;
     public const int EndlessUnlockLevelId = 7;
 
     public const string SteamStoreUrl =
@@ -28,26 +30,54 @@ public static class DemoGate
     }
 
     /// <summary>
-    /// 选关 UI 蒙层：第四章可进（41–60）；第五章未开放。
+    /// 选关 UI 蒙层：第五章未开放。第四章可进（玩法 41–60，显示 61–80）。
     /// 第二章为肉鸽节点图，不再蒙层。
     /// </summary>
     public static bool IsChapterComingSoon(int chapterIndex0)
     {
         if (!IsDemo) return false;
-        if (chapterIndex0 == ChapterUtil.UiChapter4Index) return false;
         return chapterIndex0 >= OpenChapterCount;
     }
 
     public static bool IsLevelInDemo(int levelId)
     {
         if (!IsDemo) return true;
-        if (levelId == RoguelikeMap.EncounterLevelId) return true;
+        if (RoguelikeMap.ActiveEncounter)
+            return IsRoguelikeNodeInDemo(RoguelikeMap.PendingId);
         if (levelId < 1) return false;
         int ch = (levelId - 1) / ChapterUtil.LevelsPerChapter;
         int slot = (levelId - 1) % ChapterUtil.LevelsPerChapter;
         if (ch == 0)
             return slot < Chapter1DemoLevels;
         return ch < OpenChapterCount && slot < LevelsPerOpenChapter;
+    }
+
+    /// <summary>肉鸽节点 0–2 为第 21–23 节。</summary>
+    public static bool IsRoguelikeNodeInDemo(int nodeId)
+    {
+        if (!IsDemo) return true;
+        return nodeId >= 0 && nodeId < Chapter2DemoSections;
+    }
+
+    /// <summary>刚打完试玩最后一节（23）。</summary>
+    public static bool IsChapter2DemoLastSection(int nodeId)
+    {
+        return IsDemo && nodeId == Chapter2DemoSections - 1;
+    }
+
+    public static bool IsChapter2DemoFinished()
+    {
+        if (!IsDemo) return false;
+        return RoguelikeMap.IsCleared(Chapter2DemoSections - 1);
+    }
+
+    /// <summary>试玩已打完 23，或下一节已是 24 及之后：点继续应出体验结束弹窗。</summary>
+    public static bool ShouldPromptChapter2DemoEnd()
+    {
+        if (!IsDemo) return false;
+        if (IsChapter2DemoFinished()) return true;
+        int next = RoguelikeMap.PeekNextNodeId();
+        return next >= 0 && !IsRoguelikeNodeInDemo(next);
     }
 
     /// <summary>开章节内、但不在试玩关卡列表（完整版内容，点选引导收藏）。</summary>
@@ -87,7 +117,7 @@ public static class DemoGate
     /// <summary>通关页「下一关」：试玩未开放的下一关则隐藏。</summary>
     public static bool ShouldShowVictoryNextButton(int currentLevelId)
     {
-        if (currentLevelId == RoguelikeMap.EncounterLevelId)
+        if (RoguelikeMap.ActiveEncounter)
             return false;
         int nextId = currentLevelId + 1;
         if (IsDemo && !IsLevelInDemo(nextId))
@@ -100,7 +130,8 @@ public static class DemoGate
     /// </summary>
     public static bool CanEnterLevel(int levelId)
     {
-        if (levelId == RoguelikeMap.EncounterLevelId) return true;
+        if (RoguelikeMap.ActiveEncounter)
+            return IsRoguelikeNodeInDemo(RoguelikeMap.PendingId);
         if (levelId < 1) return false;
         if (LevelConfigLoader.Instance != null && !LevelConfigLoader.Instance.HasLevel(levelId))
             return false;

@@ -51,16 +51,35 @@ public class ButtonTabNavigator : MonoBehaviour
         if (currentButtons.Count == 0) return;
         if (EventSystem.current == null) return;
 
-        // 关卡选择页自己处理键盘
-        if (HtmlStyleLevelSelect.Instance != null && HtmlStyleLevelSelect.Instance.IsOpen)
-            return;
-        if (SkillUseOverlayUi.IsOpen)
-            return;
-        // 选技能主界面自己走格子导航；确认/空槽等子弹窗交给这里
-        if (SkillPickPageUi.IsVisible && !SkillPickPageUi.HasDialog)
-            return;
-        if (Level2ClearHintUi.IsVisible)
-            return;
+        if (!PauseMenuUi.IsOpen)
+        {
+            // 关卡选择页自己处理键盘
+            if (HtmlStyleLevelSelect.Instance != null && HtmlStyleLevelSelect.Instance.IsOpen)
+                return;
+            if (SkillUseOverlayUi.IsOpen)
+                return;
+            // 选技能主界面自己走格子导航；确认/空槽等子弹窗交给这里
+            if (SkillPickPageUi.IsVisible && !SkillPickPageUi.HasDialog)
+                return;
+            if (Level2ClearHintUi.IsVisible)
+                return;
+            if (Level2KeysIntroUi.IsBlocking)
+                return;
+            if (Level2StageReveal.IsBlocking)
+                return;
+            if (Level3RotateUnlock.IsBlocking)
+                return;
+            if (InGameKeyBindPopupUi.IsOpen)
+                return;
+            if (Level5ExpertDemoUi.IsOpen)
+                return;
+            if (Chapter2GoldRecycleIntroUi.IsVisible)
+                return;
+            if (Chapter3IntroUi.IsVisible)
+                return;
+            if (DemoExperienceEndUi.IsVisible)
+                return;
+        }
 
         // 同步鼠标点选到索引
         GameObject selectedObj = EventSystem.current.currentSelectedGameObject;

@@ -1,0 +1,6 @@
+{
+  "api_url": "http://112.124.6.253/api/events",
+  "batch_size": 10,
+  "flush_interval": 10,
+  "debug": false
+}

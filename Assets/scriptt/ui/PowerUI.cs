@@ -381,6 +381,12 @@ public class PowerUI : MonoBehaviour
             return;
         // 引导收尾 / 弹窗等待 / 未开打：禁止能量空导致失败
         if (Level1.IsTutorialFlowActive || Level1ChallengeOffer.IsVisible || Level2ClearHintUi.IsVisible
+            || Level2KeysIntroUi.IsBlocking
+            || Level2StageReveal.IsBlocking
+            || Level3RotateUnlock.IsBlocking
+            || InGameKeyBindPopupUi.IsOpen
+            || Chapter2GoldRecycleIntroUi.IsVisible
+            || Chapter3IntroUi.IsVisible
             || Level1.IsLevel2GoldBalanceGuideRunning || HintOverlayAudio.IsHolding)
             return;
         if (StatusContant.GAMESTATUS != 1 || StatusContant.FLAG != 1)
@@ -397,6 +403,12 @@ public class PowerUI : MonoBehaviour
         if (Level1.IsTutorialFlowActive || Level1.IsClearTutorialRunning || Level1.IsMoveKeyGuideRunning)
             return;
         if (Level1ChallengeOffer.IsVisible || Level2ClearHintUi.IsVisible
+            || Level2KeysIntroUi.IsBlocking
+            || Level2StageReveal.IsBlocking
+            || Level3RotateUnlock.IsBlocking
+            || InGameKeyBindPopupUi.IsOpen
+            || Chapter2GoldRecycleIntroUi.IsVisible
+            || Chapter3IntroUi.IsVisible
             || Level1.IsLevel2GoldBalanceGuideRunning || HintOverlayAudio.IsHolding)
             return;
         if (StatusContant.GAMESTATUS != 1 || StatusContant.FLAG != 1)

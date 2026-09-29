@@ -4,15 +4,37 @@ using UnityEngine;
 using UnityEngine.UI;
 
 /// <summary>
-/// 消除压力：开局/消除 → 分数旁圆进度满→5 秒空（圈内显示 30）→ 圈内 30 秒倒计时渐黑；
-/// 末 5 秒全屏大数字 + 音效；音阶按 PowerUI 能量档同步下降。
+/// 消除压力：开局/消除 → 分数旁圆进度满→5 秒空 → 圈内倒计时渐黑；
+/// 选关第三章前五关 60 秒，其余 30 秒。末 5 秒全屏大数字 + 音效；音阶按倒计时掉档。
 /// </summary>
 public class HousePanelClearPressure : MonoBehaviour
 {
     public static HousePanelClearPressure Instance { get; private set; }
 
     public const float GraceSeconds = 5f;
-    public const float FadeSeconds = 30f;
+    public const float DefaultFadeSeconds = 30f;
+    public const float EarlyFadeSeconds = 60f;
+
+    float armedFadeSeconds;
+
+    /// <summary>选关第三章前五关（内部 21–25）1 分钟，其余 30 秒。开局锁定，避免关卡号晚到仍显示 30。</summary>
+    public static float FadeSeconds =>
+        Instance != null && Instance.armedFadeSeconds > 0.01f
+            ? Instance.armedFadeSeconds
+            : ResolveFadeSeconds();
+
+    static float ResolveFadeSeconds()
+    {
+        return GetFadeSecondsForLevel(StatusContant.levelIndex);
+    }
+
+    /// <summary>选关第三章前五关 60 秒，其余 30 秒。</summary>
+    public static float GetFadeSecondsForLevel(int levelId)
+    {
+        return ChapterUtil.IsEarlyAtmosphereCountdownLevel(levelId)
+            ? EarlyFadeSeconds
+            : DefaultFadeSeconds;
+    }
     const string TweenId = "HousePanelClearPressure";
     const string UrgentTweenId = "HousePanelPressureUrgent";
     const float RingSize = 72f;
@@ -81,20 +103,20 @@ public class HousePanelClearPressure : MonoBehaviour
     public static void NotifyClear()
     {
         if (Instance == null) Bootstrap();
-        if (ChapterUtil.IsChapter1 || ChapterUtil.IsChapter3)
+        if (ChapterUtil.IsChapter1)
         {
             Instance.StopInternal(restore: true);
             return;
         }
-        // 消除后重新拉满圆进度，圈内回到 30，再走 5 秒宽限 → 30 秒倒计时
+        // 消除后重新拉满圆进度，圈内回到本关秒数，再走 5 秒宽限 → 倒计时
         Instance.ArmCycle(resetPanelColor: true);
     }
 
-    /// <summary>开局：分数旁圆进度立刻开始（满→5 秒空，圈内显示 30）。</summary>
+    /// <summary>开局：分数旁圆进度立刻开始（满→5 秒空，圈内显示本关倒计时秒数）。</summary>
     public static void NotifyGameplayStarted()
     {
         if (Instance == null) Bootstrap();
-        if (ChapterUtil.IsChapter1 || ChapterUtil.IsChapter3)
+        if (ChapterUtil.IsChapter1)
         {
             Instance.StopInternal(restore: true);
             return;
@@ -169,6 +191,7 @@ public class HousePanelClearPressure : MonoBehaviour
         failing = false;
         KillTweens();
         lastSyncedMusicTier = -1;
+        armedFadeSeconds = ResolveFadeSeconds();
 
         if (resetPanelColor && panelMats.Count > 0 && !photo)
         {
@@ -198,6 +221,7 @@ public class HousePanelClearPressure : MonoBehaviour
         frozenForGuide = false;
         lastSyncedMusicTier = -1;
         fadeStartMusicLevel = 0;
+        armedFadeSeconds = 0f;
         KillTweens();
         if (restore && restCaptured && panelMats.Count > 0)
             ApplyBaseColorOnly(restBase);
@@ -229,6 +253,10 @@ public class HousePanelClearPressure : MonoBehaviour
         if (phase == Phase.Idle)
             return;
 
+        float resolved = ResolveFadeSeconds();
+        if (resolved > armedFadeSeconds)
+            armedFadeSeconds = resolved;
+
         if (!CanKeepPressure())
         {
             StopInternal(restore: true);
@@ -249,7 +277,7 @@ public class HousePanelClearPressure : MonoBehaviour
         {
             phaseElapsed += dt;
             float fill = 1f - Mathf.Clamp01(phaseElapsed / GraceSeconds);
-            // 宽限期：圆进度往 0 走，圈内一直显示即将开始的 30
+            // 宽限期：圆进度往 0 走，圈内一直显示即将开始的倒计时秒数
             ShowRingUi(fill, numberVisible: true, number: Mathf.CeilToInt(FadeSeconds));
             DockBesideScore();
 
@@ -370,12 +398,16 @@ public class HousePanelClearPressure : MonoBehaviour
 
     static bool CanArmPressure()
     {
-        // 第一/三章 / 无限模式：没有第二章压力倒计时 UI
+        // 第一章 / 无限模式：没有压力倒计时 UI
         if (!UsesPressureUi())
             return false;
         if (Level1.IsTutorialFlowActive || Level1.IsClearTutorialRunning)
             return false;
         if (Level1ChallengeOffer.IsVisible)
+            return false;
+        if (Chapter2GoldRecycleIntroUi.IsVisible)
+            return false;
+        if (Chapter3IntroUi.IsVisible)
             return false;
         if (StatusContant.FLAG == 2 || StatusContant.UPDATEFLAG == 2)
             return false;
@@ -482,7 +514,7 @@ public class HousePanelClearPressure : MonoBehaviour
         ringRoot.anchoredPosition = new Vector2(210f, -24f);
 
         ringTrack = MakeImage(ringGo.transform, "Track", ringSprite,
-            new Color(0.08f, 0.1f, 0.14f, 0.72f), stretch: true);
+            new Color(0.22f, 0.72f, 1f, 1f), stretch: true);
         ringFill = MakeImage(ringGo.transform, "Fill", softCircleSprite,
             new Color(0.2f, 0.95f, 1f, 0.95f), stretch: true);
         ringFill.type = Image.Type.Filled;
@@ -493,7 +525,7 @@ public class HousePanelClearPressure : MonoBehaviour
 
         // 用遮罩挖空成环：中心实心盖住
         var hole = MakeImage(ringGo.transform, "Hole", softCircleSprite,
-            new Color(0.04f, 0.05f, 0.07f, 0.82f), stretch: false);
+            Color.black, stretch: false);
         var holeRt = hole.rectTransform;
         holeRt.anchorMin = holeRt.anchorMax = new Vector2(0.5f, 0.5f);
         holeRt.pivot = new Vector2(0.5f, 0.5f);
@@ -503,19 +535,25 @@ public class HousePanelClearPressure : MonoBehaviour
         numGo.transform.SetParent(ringGo.transform, false);
         ringNumber = numGo.AddComponent<TextMeshProUGUI>();
         ringNumber.font = ResolveFont();
-        ringNumber.fontSize = 28f;
+        ringNumber.enableAutoSizing = true;
+        ringNumber.fontSizeMin = 10f;
+        ringNumber.fontSizeMax = 16f;
+        ringNumber.fontSize = 15f;
         ringNumber.alignment = TextAlignmentOptions.Center;
         ringNumber.fontStyle = FontStyles.Bold;
         ringNumber.raycastTarget = false;
         ringNumber.enableWordWrapping = false;
-        ringNumber.outlineWidth = 0.18f;
+        ringNumber.overflowMode = TextOverflowModes.Overflow;
+        ringNumber.outlineWidth = 0.1f;
         ringNumber.outlineColor = new Color(0f, 0f, 0f, 0.8f);
         ringNumber.color = new Color(1f, 0.95f, 0.35f, 1f);
+        ringNumber.margin = new Vector4(1f, 1f, 1f, 1f);
         var nRt = ringNumber.rectTransform;
-        nRt.anchorMin = Vector2.zero;
-        nRt.anchorMax = Vector2.one;
-        nRt.offsetMin = Vector2.zero;
-        nRt.offsetMax = Vector2.zero;
+        nRt.anchorMin = nRt.anchorMax = new Vector2(0.5f, 0.5f);
+        nRt.pivot = new Vector2(0.5f, 0.5f);
+        float numberBox = RingSize * 0.46f;
+        nRt.sizeDelta = new Vector2(numberBox, numberBox);
+        nRt.anchoredPosition = Vector2.zero;
 
         // 末 5 秒全屏大数字
         var urgentGo = new GameObject("UrgentNumber");

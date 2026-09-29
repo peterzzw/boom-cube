@@ -66,6 +66,13 @@ public class FakeLoadingBarManager : MonoBehaviour
     public static bool IsBlockingGameplay =>
         Instance != null && (Instance.isLoading || Instance.splashMode);
 
+    public static bool IsSplash => Instance != null && Instance.splashMode;
+
+    public static bool IsLevelEntry =>
+        Instance != null
+        && !Instance.splashMode
+        && (Instance.isLoading || (Instance.redme != null && Instance.redme.activeInHierarchy));
+
     System.Action splashComplete;
     bool fillWasEnabled = true;
 
@@ -176,11 +183,10 @@ public class FakeLoadingBarManager : MonoBehaviour
         }
     }
 
-    /// <summary>第 1 关 / 无限模式：进关前全屏说明页（场景 redme，非弹窗）。</summary>
+    /// <summary>无限模式：进关前全屏说明页（场景 redme，非弹窗）。</summary>
     static bool NeedsPreLoadingTipPage()
     {
-        if (EndlessMode.Active) return true;
-        return StatusContant.levelIndex == 1;
+        return EndlessMode.Active;
     }
 
     /// <summary>
@@ -309,9 +315,9 @@ public class FakeLoadingBarManager : MonoBehaviour
         GameObject tip = redme != null ? redme : (Instance != null ? Instance.redme : null);
         if (tip == null) return;
 
-        bool level3 = StatusContant.levelIndex == 3 && !EndlessMode.Active;
+        bool level3 = ChapterUtil.IsChapter1Level3;
         bool endless = EndlessMode.Active;
-        bool level1 = StatusContant.levelIndex == 1 && !endless;
+        bool level1 = ChapterUtil.IsChapter1Level1;
         var locals = tip.GetComponentsInChildren<LocalizedText>(true);
         for (int i = 0; i < locals.Length; i++)
         {
@@ -705,7 +711,7 @@ public class FakeLoadingBarManager : MonoBehaviour
             size.y = Mathf.Max(size.y, 80f);
             rt.sizeDelta = size;
         }
-        else if (StatusContant.levelIndex == 1 && !EndlessMode.Active && originalKey == "Info_Newbie_1")
+        else if (ChapterUtil.IsChapter1Level1 && originalKey == "Info_Newbie_1")
         {
             rt.anchoredPosition = tipPosSnapshot[rt];
             Vector2 titleSize = tipSizeSnapshot[rt];
@@ -991,6 +997,14 @@ public class FakeLoadingBarManager : MonoBehaviour
         SkillLoadout.ConsumeSkip();
 
         tipAdvanceStarted = false;
+        if (!EndlessMode.Active && StatusContant.levelIndex == ChapterUtil.DemoVideoLevelId)
+        {
+            if (redme != null)
+                redme.SetActive(false);
+            Level5ExpertDemoUi.TryBeginForCurrentLevel();
+            HideLoadingCubes();
+            return;
+        }
         // 贴图预读挪进 goonRoutine（方块动画出现之后），避免点按钮当帧卡
 
         // 第 1 关 / 无限：先全屏说明页，点按钮后再进关 / loading
@@ -1034,30 +1048,6 @@ public class FakeLoadingBarManager : MonoBehaviour
         }
 
         SkillLoadout.CommitForPlay();
-
-        // 第一关 tip「下一步」：立刻进关，不要再播假加载
-        if (StatusContant.levelIndex == 1 && !EndlessMode.Active)
-        {
-            if (tipAdvanceStarted) return;
-            tipAdvanceStarted = true;
-
-            StopAllCoroutines();
-            KillPulse();
-            isLoading = false;
-            splashMode = false;
-            if (redme != null)
-                redme.SetActive(false);
-            HideLoadingCubes();
-
-            PrepareLevelDataForStart();
-            LevelAtmosphereGate.ApplyForCurrentLevel();
-            if (StatusContant.levelConfig != null)
-                AtmosphereProxy.LoadLevelTracks(StatusContant.levelConfig.music);
-
-            if (UIManager.Instance != null)
-                UIManager.Instance.GoButtonClicked();
-            return;
-        }
 
         StopAllCoroutines();
         splashMode = false;
@@ -1113,7 +1103,7 @@ public class FakeLoadingBarManager : MonoBehaviour
         bool photoLevel = LevelAtmosphereGate.UsesLevel5PhotoAtmosphere;
 
         PrepareLevelDataForStart();
-        yield return new WaitForSecondsRealtime(0.2f);
+        yield return WaitUnscaledHeld(0.2f);
         Coroutine warm = StartCoroutine(LevelStartCountdown.CoWarmGameplay());
 
         if (photoLevel)
@@ -1121,11 +1111,58 @@ public class FakeLoadingBarManager : MonoBehaviour
 
         float remain = LoadingAnimSeconds - (Time.unscaledTime - animStart);
         if (remain > 0f)
-            yield return new WaitForSecondsRealtime(remain);
+            yield return WaitUnscaledHeld(remain);
 
         if (warm != null)
             yield return warm;
+
+        while (PauseMenuUi.IsHeld)
+            yield return null;
+        if (!isLoading || splashMode)
+            yield break;
         FinishLoadingNow();
+    }
+
+    public static void SetMenuPaused(bool paused)
+    {
+        if (Instance == null) return;
+        if (Instance.pulseSeq == null || !Instance.pulseSeq.IsActive())
+            return;
+        if (paused)
+            Instance.pulseSeq.Pause();
+        else if (Instance.isLoading)
+            Instance.pulseSeq.Play();
+    }
+
+    public static void AbortLevelEntry()
+    {
+        if (Instance == null) return;
+        Instance.AbortLevelEntryInternal();
+    }
+
+    void AbortLevelEntryInternal()
+    {
+        if (splashMode) return;
+        StopAllCoroutines();
+        KillPulse();
+        isLoading = false;
+        holdLoading = false;
+        tipAdvanceStarted = false;
+        HideLoadingCubes();
+        RestoreFillImage();
+        if (redme != null)
+            redme.SetActive(false);
+    }
+
+    IEnumerator WaitUnscaledHeld(float seconds)
+    {
+        float t = 0f;
+        while (t < seconds)
+        {
+            if (!PauseMenuUi.IsHeld)
+                t += Time.unscaledDeltaTime;
+            yield return null;
+        }
     }
 
     void FinishLoadingNow()
@@ -1144,6 +1181,7 @@ public class FakeLoadingBarManager : MonoBehaviour
     {
         // 开场 splash 由 SplashRoutine 计时；进关 loading 已由 goonRoutine 主动结束
         if (!isLoading || splashMode || holdLoading) return;
+        if (PauseMenuUi.IsHeld) return;
 
         elapsed += Time.unscaledDeltaTime;
         // 兜底：万一 goonRoutine 没走到 Finish，仍按原时长结束

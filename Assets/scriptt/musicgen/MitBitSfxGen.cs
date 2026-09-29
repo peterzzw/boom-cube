@@ -109,7 +109,13 @@ public static class MitBitSfxGen
         /// <summary>飞分 hop 起飞：短促上滑，跟落地轻啪同族，不是回收上扫</summary>
         ScoreHudHop = 53,
         /// <summary>引导切弹窗：极短点击，避免被下一层蒙层截断</summary>
-        UiClickTap = 54
+        UiClickTap = 54,
+        /// <summary>引导弹窗：两音提示，高→低，像经典通知叮咚</summary>
+        GuideChime = 55,
+        /// <summary>引导飞入键位：两音提示，低→高</summary>
+        GuideChimeRise = 56,
+        /// <summary>解锁一排：明亮上行三音，和飞分叮/whoosh 错开频段</summary>
+        RowUnlock = 57
     }
 
     const int SampleRate = 44100;
@@ -172,6 +178,9 @@ public static class MitBitSfxGen
             case Kind.HouseSupplySpark: return BuildHouseSupplySpark();
             case Kind.UiClick: return BuildUiClick();
             case Kind.UiClickTap: return BuildUiClickTap();
+            case Kind.GuideChime: return BuildGuideChime(false);
+            case Kind.GuideChimeRise: return BuildGuideChime(true);
+            case Kind.RowUnlock: return BuildRowUnlock();
             case Kind.SmartFillPulse: return BuildSmartFillPulse();
             case Kind.SmartFillArm: return BuildSmartFillArm();
             case Kind.SmartFillFly: return BuildSmartFillFly();
@@ -442,6 +451,62 @@ public static class MitBitSfxGen
             buf[i] += Noise(i, 21) * 0.2f * Mathf.Exp(-t * 110f);
         }
         NormalizePeak(buf, 0.74f);
+        return buf;
+    }
+
+    /// <summary>两音木琴/玻璃叮：rise=false 高→低，rise=true 低→高。</summary>
+    static float[] BuildGuideChime(bool rise)
+    {
+        const float hi = 1318.5f;
+        const float lo = 1046.5f;
+        float a = rise ? lo : hi;
+        float b = rise ? hi : lo;
+        float[] buf = Alloc(0.48f);
+        WriteGuideMallet(buf, 0f, a, 0.78f);
+        WriteGuideMallet(buf, 0.132f, b, 0.7f);
+        NormalizePeak(buf, 0.82f);
+        return buf;
+    }
+
+    static void WriteGuideMallet(float[] buf, float startSec, float freq, float amp)
+    {
+        int start = Mathf.RoundToInt(startSec * SampleRate);
+        int len = Mathf.RoundToInt(0.3f * SampleRate);
+        float attack = SampleRate * 0.0035f;
+        float p1 = 0f, p2 = 0f, p3 = 0f;
+        for (int i = 0; i < len; i++)
+        {
+            int idx = start + i;
+            if (idx < 0 || idx >= buf.Length) break;
+            float t = i / (float)SampleRate;
+            float env = i < attack
+                ? i / attack
+                : Mathf.Exp(-t * 13.5f);
+            p1 += freq / SampleRate;
+            p2 += freq * 2.003f / SampleRate;
+            p3 += freq * 4.02f / SampleRate;
+            float s = Sine(p1) * 0.7f + Sine(p2) * 0.22f + Sine(p3) * 0.08f;
+            if (t < 0.012f)
+                s += Noise(i, 17) * 0.08f * (1f - t / 0.012f);
+            buf[idx] += s * amp * env;
+        }
+    }
+
+    /// <summary>
+    /// 解锁一排：低音一记确认 + 三音上行木琴。音区比飞分叮低、比 whoosh 更乐音，叠在一起也能听出来。
+    /// </summary>
+    static float[] BuildRowUnlock()
+    {
+        float[] buf = Alloc(0.62f);
+        int s = SampleRate;
+        WriteTone(buf, 0, (int)(s * 0.09f), 98f, 0.42f, true, false, 18f, 0.28f);
+        WriteTone(buf, 0, (int)(s * 0.07f), 196f, 0.18f, true, false, 10f, 0.16f);
+        WriteGuideMallet(buf, 0.028f, 392f, 0.92f);
+        WriteGuideMallet(buf, 0.118f, 523.25f, 1f);
+        WriteGuideMallet(buf, 0.228f, 659.25f, 1.08f);
+        WriteTone(buf, (int)(s * 0.24f), (int)(s * 0.28f), 783.99f, 0.22f, true, false, 7f, 0.1f);
+        SoftClip(buf, 1.18f);
+        NormalizePeak(buf, 0.96f);
         return buf;
     }
 

@@ -73,12 +73,14 @@ public class CubeManager : MonoBehaviour
         // cube.transform.SetParent(this.transform, true);
         cube.transform.position = position;
         cube.transform.rotation = rotation;
+        cube.transform.localScale = Vector3.one;
         cube.SetActive(true);
         Cube stamp = cube.GetComponent<Cube>();
         if (stamp != null)
             stamp.ClearStampFlags();
         GameUtils.ClearIndestructibleState(cube);
         GameUtils.ShowBlockVisual(cube.transform);
+        ViewDepthOcclusion.ClearFromBlock(cube.transform);
         // 第一关不要在取池时刷 DepthLook/主题灰，交给 InitializeBlockVisual 统一银白
         // 第二章：清掉对象池残留 MPB，保留 Cube0 默认材质色
         if (!ChapterUtil.KeepsPrefabBlockMaterial && !GameUtils.IsLevel1)
@@ -110,6 +112,8 @@ public class CubeManager : MonoBehaviour
         if (!pooledCubes.Add(cube)) return;
 
         DOTween.Kill(cube.transform);
+        cube.transform.localScale = Vector3.one;
+        cube.transform.rotation = Quaternion.identity;
         GameUtils.KillBlockColorTweens(cube.transform);
         GameUtils.ClearIndestructibleState(cube);
         GameUtils.RestoreBlockVisualAppearance(cube.transform);
@@ -120,10 +124,13 @@ public class CubeManager : MonoBehaviour
         GoldLaneRound.ClearFromBlock(cube);
         DoubleDropFace.ClearFromBlock(cube);
         RangeBlastFace.ClearFromBlock(cube);
+        PassiveSkillUtil.ClearFromBlock(cube);
+        SkillMarkArt.ClearFromBlock(cube);
         BlockMergeFace.ClearFromBlock(cube);
         RangeMergeFace.ClearFromBlock(cube);
         OmniClearFace.ClearFromBlock(cube);
         GlobalCollapseFace.ClearFromBlock(cube);
+        ChainClearFace.ClearFromBlock(cube);
         HouseSupplyPad.ClearFromBlock(cube);
         GoldRecycleFace.ClearFromBlock(cube);
         cube.SetActive(false);

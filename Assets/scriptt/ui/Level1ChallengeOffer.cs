@@ -399,7 +399,7 @@ public class Level1ChallengeOffer : MonoBehaviour
         }
         catch (Exception e)
         {
-            Debug.LogWarning("[Level1ChallengeOffer] 碎屏失败，直接进第 2 关: " + e.Message);
+            Debug.LogWarning("[Level1ChallengeOffer] 碎屏失败，直接进第 3 关: " + e.Message);
             BeginLevel2Load();
         }
     }
@@ -414,7 +414,7 @@ public class Level1ChallengeOffer : MonoBehaviour
 
     void BeginLevel2Load()
     {
-        if (!busy && StatusContant.levelIndex == 2 && StatusContant.GAMESTATUS == 1)
+        if (!busy && StatusContant.levelIndex == ChapterUtil.TeachDepthLevelId && StatusContant.GAMESTATUS == 1)
             return; // 已开打，防重复
 
         busy = false;
@@ -427,12 +427,12 @@ public class Level1ChallengeOffer : MonoBehaviour
         try
         {
             Level1.MarkLevel1TutorialFlowDone();
-            SaveManager.UpdateLevelData(1, 10f, 3, 20f, recordClearTime: false);
+            SaveManager.UpdateLevelData(ChapterUtil.TeachMoveLevelId, 10f, 3, 20f, recordClearTime: false);
 
-            StatusContant.levelIndex = 2;
+            StatusContant.levelIndex = ChapterUtil.TeachDepthLevelId;
             StatusContant.FILDTYPE = 1;
             LevelConfig config = LevelConfigLoader.Instance != null
-                ? LevelConfigLoader.Instance.GetLevel(2)
+                ? LevelConfigLoader.Instance.GetLevel(ChapterUtil.TeachDepthLevelId)
                 : null;
             if (config != null)
             {
@@ -513,7 +513,7 @@ public class Level1ChallengeOffer : MonoBehaviour
                     if (LevelManager.Instance != null)
                         LevelManager.Instance.LoadLevel(StatusContant.levelIndex);
                     else
-                        Debug.LogError("[Level1ChallengeOffer] LevelManager.Instance 为空，无法 LoadLevel(2)");
+                        Debug.LogError("[Level1ChallengeOffer] LevelManager.Instance 为空，无法 LoadLevel(3)");
 
                     LevelScorePanel.EnsureVisible();
                     HousePanelClearPressure.NotifyGameplayStarted();
@@ -534,7 +534,7 @@ public class Level1ChallengeOffer : MonoBehaviour
             try
             {
                 if (LevelManager.Instance != null)
-                    LevelManager.Instance.LoadLevel(2);
+                    LevelManager.Instance.LoadLevel(ChapterUtil.TeachDepthLevelId);
             }
             catch { /* ignore */ }
         }

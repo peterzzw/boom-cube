@@ -167,6 +167,7 @@ public class CubewuManager : MonoBehaviour
             stamp.ClearStampFlags();
         GameUtils.ClearIndestructibleState(cube);
         GameUtils.ShowBlockVisual(cube.transform);
+        ViewDepthOcclusion.ClearFromBlock(cube.transform);
 
         // 无限模式：清掉 MPB，保留 Cubewu/c1|c2|c3 预制体默认材质
         foreach (Renderer renderer in GameUtils.GetBlockVisualRenderers(cube.transform))
@@ -198,10 +199,13 @@ public class CubewuManager : MonoBehaviour
         GoldLaneRound.ClearFromBlock(cube);
         DoubleDropFace.ClearFromBlock(cube);
         RangeBlastFace.ClearFromBlock(cube);
+        PassiveSkillUtil.ClearFromBlock(cube);
+        SkillMarkArt.ClearFromBlock(cube);
         BlockMergeFace.ClearFromBlock(cube);
         RangeMergeFace.ClearFromBlock(cube);
         OmniClearFace.ClearFromBlock(cube);
         GlobalCollapseFace.ClearFromBlock(cube);
+        ChainClearFace.ClearFromBlock(cube);
         HouseSupplyPad.ClearFromBlock(cube);
         GoldRecycleFace.ClearFromBlock(cube);
         cube.SetActive(false);

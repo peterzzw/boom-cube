@@ -250,6 +250,22 @@ public static class Chapter3TimedClearMode
         return p != null ? p.timeLimitSeconds : DefaultTimeLimitSeconds;
     }
 
+    /// <summary>选关预览：读该关 JSON 限时，缺省 200 秒。</summary>
+    public static float PeekTimeLimitForLevel(int levelId)
+    {
+        DifficultyParams p = PeekParams(levelId);
+        if (p != null && p.timeLimitSeconds > 0.01f)
+            return p.timeLimitSeconds;
+        return DefaultTimeLimitSeconds;
+    }
+
+    static DifficultyParams PeekParams(int levelId)
+    {
+        if (LevelConfigLoader.Instance == null || !LevelConfigLoader.Instance.HasLevel(levelId))
+            return null;
+        return LevelConfigLoader.Instance.GetLevel(levelId)?.difficultyObject?.paramsData;
+    }
+
     /// <summary>倒计时剩余 → 四分轨音阶档 4/3/2/1（满时最厚，时间越少层越少）。</summary>
     public static int MusicTierFromTime()
     {

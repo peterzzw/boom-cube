@@ -1,0 +1,14 @@
+[Unit]
+Description=Boom Cube analytics API
+After=network.target mysqld.service
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/boom-cube-analytics
+EnvironmentFile=/opt/boom-cube-analytics/.env
+ExecStart=/usr/bin/node src/server.js
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

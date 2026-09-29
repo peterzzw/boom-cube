@@ -1,15 +1,22 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 /// <summary>
-/// 回收方块外观：中间实心三角，外面空心辉光三角，外框会呼吸闪烁。
-/// 消除仍当普通块。第 21 关 / 肉鸽第一节开局随机盖一块。
+/// 回收三角：中间实心三角，外面空心辉光三角。
+/// 第二章第一节是落位，落到格子上才盖回收贴图。
 /// </summary>
 public static class GoldRecycleFace
 {
     public const string RootName = "GoldRecycleFace";
     public const string GlowRootName = "GoldRecycleFaceGlow";
     public const string SpinRootName = "GoldRecycleFaceSpin";
+    const string FloorRootName = "GoldRecycleFloor";
+    const float CellCenterOffset = -0.5f;
+    const float FloorY = 0.12f;
+    const float IconLift = 0.08f;
+    const float FloorIconSize = 0.38f;
+    const float FloorRingSize = 0.72f;
 
     const string TexVer = "v9";
     const int StampPx = 256;
@@ -36,6 +43,10 @@ public static class GoldRecycleFace
     static Sprite s_coreSprite;
     static Sprite s_glowSprite;
     static bool s_prefsLoaded;
+    static readonly List<(int x, int z)> pads = new List<(int x, int z)>();
+    static Transform s_floorRoot;
+    static Mesh s_quad;
+    public static bool Active { get; private set; }
 
     public static void LoadPrefs()
     {
@@ -70,25 +81,160 @@ public static class GoldRecycleFace
 
     public static bool TryStampOneInitial(IList<GameObject> blocks)
     {
-        if (!ChapterUtil.IsChapter2Section1)
-            return false;
-        GoldRecycleFace.LoadPrefs();
-        if (blocks == null || blocks.Count == 0) return false;
-        if (AnyStamped(blocks)) return false;
+        return false;
+    }
 
-        List<Cube> pool = new List<Cube>(blocks.Count);
-        for (int i = 0; i < blocks.Count; i++)
+    public static void Begin()
+    {
+        Clear();
+        if (EndlessMode.Active)
+            return;
+        int n = ChapterUtil.RecyclePadCount;
+        if (n <= 0)
+            return;
+        LoadPrefs();
+        if (ChapterUtil.IsEarlyChapter34SpecialLevel())
+            PickPadsFromExistingBoard(n);
+        else
+            PickScatteredPads(n);
+        if (pads.Count == 0)
+            return;
+        Active = true;
+        SpawnFloor();
+        StampExistingBoard();
+    }
+
+    public static void Clear()
+    {
+        Active = false;
+        pads.Clear();
+        if (s_floorRoot != null)
         {
-            if (blocks[i] == null) continue;
-            Cube c = blocks[i].GetComponent<Cube>();
-            if (c == null || c.goldCoinStamped) continue;
-            pool.Add(c);
+            Object.Destroy(s_floorRoot.gameObject);
+            s_floorRoot = null;
         }
-        if (pool.Count == 0) return false;
+    }
 
-        Cube pick = pool[Random.Range(0, pool.Count)];
-        ApplyToBlock(pick);
-        return pick != null && pick.goldRecycleStamped;
+    public static bool OccupiesCell(int x, int z)
+    {
+        if (!Active || pads.Count == 0) return false;
+        for (int i = 0; i < pads.Count; i++)
+        {
+            if (pads[i].x == x && pads[i].z == z)
+                return true;
+        }
+        return false;
+    }
+
+    public static bool MatchesPad(Vector3 worldPos)
+    {
+        return OccupiesCell(Mathf.RoundToInt(worldPos.x), Mathf.RoundToInt(worldPos.z));
+    }
+
+    static void PickScatteredPads(int count)
+    {
+        pads.Clear();
+        var pool = new List<(int x, int z)>(100);
+        for (int x = GoldLaneRound.MinCoord; x <= GoldLaneRound.MaxCoord; x++)
+        {
+            for (int z = GoldLaneRound.MinCoord; z <= GoldLaneRound.MaxCoord; z++)
+            {
+                if (GoldLaneRound.OccupiesCell(x, z))
+                    continue;
+                if (HouseSupplyPad.OccupiesCell(x, z))
+                    continue;
+                pool.Add((x, z));
+            }
+        }
+        count = Mathf.Clamp(count, 1, pool.Count);
+        for (int n = 0; n < count && pool.Count > 0; n++)
+        {
+            int pick = Random.Range(0, pool.Count);
+            pads.Add(pool[pick]);
+            pool.RemoveAt(pick);
+        }
+    }
+
+    static void PickPadsFromExistingBoard(int count)
+    {
+        pads.Clear();
+        PlayerController pc = PlayerController.Instance;
+        if (pc == null || pc.blocks == null || pc.blocks.Count == 0)
+        {
+            PickScatteredPads(count);
+            return;
+        }
+
+        var pool = new List<(int x, int z)>();
+        var seen = new HashSet<(int x, int z)>();
+        for (int i = 0; i < pc.blocks.Count; i++)
+        {
+            GameObject b = pc.blocks[i];
+            if (b == null) continue;
+            Vector3 p = b.transform.position;
+            if (Mathf.RoundToInt(p.y) != 0) continue;
+            int x = Mathf.RoundToInt(p.x);
+            int z = Mathf.RoundToInt(p.z);
+            if (!seen.Add((x, z))) continue;
+            if (GoldLaneRound.OccupiesCell(x, z)) continue;
+            if (HouseSupplyPad.OccupiesCell(x, z)) continue;
+            pool.Add((x, z));
+        }
+
+        if (pool.Count == 0)
+        {
+            PickScatteredPads(count);
+            return;
+        }
+
+        count = Mathf.Clamp(count, 1, pool.Count);
+        for (int n = 0; n < count; n++)
+        {
+            int pick = Random.Range(0, pool.Count);
+            pads.Add(pool[pick]);
+            pool.RemoveAt(pick);
+        }
+    }
+
+    public static void StampLanded(IList<GameObject> clones)
+    {
+        if (!Active || clones == null) return;
+        var hits = new List<GameObject>();
+        for (int i = 0; i < clones.Count; i++)
+        {
+            GameObject clone = clones[i];
+            if (clone == null) continue;
+            if (!MatchesPad(clone.transform.position)) continue;
+            Cube cube = clone.GetComponent<Cube>();
+            if (cube != null && cube.HasPassiveSkillStamp)
+                continue;
+            if (cube != null && (cube.goldCoinStamped || cube.houseStamped))
+                continue;
+            if (cube != null && cube.goldRecycleStamped)
+                continue;
+            hits.Add(clone);
+        }
+        if (hits.Count == 0) return;
+        GameUtils.StampWithFlash(hits, () =>
+        {
+            for (int i = 0; i < hits.Count; i++)
+            {
+                GameObject b = hits[i];
+                if (b == null) continue;
+                if (!MatchesPad(b.transform.position)) continue;
+                if (PassiveRangeBlastFace.IsStamped(b) || PassiveOmniClearFace.IsStamped(b)
+                    || PassiveBlockMergeFace.IsStamped(b) || PassiveRangeMergeFace.IsStamped(b)
+                    || PassiveSmartFillFace.IsStamped(b)) continue;
+                ApplyToBlock(b.GetComponent<Cube>());
+            }
+        });
+    }
+
+    public static void StampExistingBoard()
+    {
+        PlayerController pc = PlayerController.Instance;
+        if (pc == null || pc.blocks == null) return;
+        StampLanded(pc.blocks);
     }
 
     public static bool AnyStamped(IList<GameObject> blocks)
@@ -269,6 +415,87 @@ public static class GoldRecycleFace
         t = Mathf.Clamp01(t);
         return t * t * (3f - 2f * t);
     }
+
+    static Mesh GetQuadMesh()
+    {
+        if (s_quad != null) return s_quad;
+        s_quad = new Mesh { name = "GoldRecycleQuad" };
+        s_quad.vertices = new[]
+        {
+            new Vector3(-0.5f, -0.5f, 0f),
+            new Vector3(0.5f, -0.5f, 0f),
+            new Vector3(-0.5f, 0.5f, 0f),
+            new Vector3(0.5f, 0.5f, 0f)
+        };
+        s_quad.uv = new[]
+        {
+            new Vector2(0f, 0f),
+            new Vector2(1f, 0f),
+            new Vector2(0f, 1f),
+            new Vector2(1f, 1f)
+        };
+        s_quad.triangles = new[] { 0, 2, 1, 2, 3, 1 };
+        s_quad.RecalculateNormals();
+        s_quad.RecalculateBounds();
+        return s_quad;
+    }
+
+    static void SpawnFloor()
+    {
+        EnsureTextures();
+        var go = new GameObject(FloorRootName);
+        s_floorRoot = go.transform;
+        int layer = 0;
+        PlayerController pc = PlayerController.Instance;
+        if (pc != null && pc.blocks != null)
+        {
+            for (int i = 0; i < pc.blocks.Count; i++)
+            {
+                if (pc.blocks[i] == null) continue;
+                layer = pc.blocks[i].layer;
+                break;
+            }
+        }
+        Sprite core = GetCoreSprite();
+        Texture2D ring = s_glowTex;
+        if (core == null && ring == null) return;
+        for (int i = 0; i < pads.Count; i++)
+        {
+            Vector3 pos = new Vector3(pads[i].x + CellCenterOffset, FloorY, pads[i].z + CellCenterOffset);
+            if (ring != null)
+            {
+                var ringGo = new GameObject("RecycleRing");
+                ringGo.layer = layer;
+                ringGo.transform.SetParent(s_floorRoot, false);
+                ringGo.transform.position = pos + Vector3.up * (IconLift - 0.004f);
+                ringGo.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
+                ringGo.transform.localScale = new Vector3(FloorRingSize, FloorRingSize, 1f);
+                var mf = ringGo.AddComponent<MeshFilter>();
+                mf.sharedMesh = GetQuadMesh();
+                var mr = ringGo.AddComponent<MeshRenderer>();
+                mr.sharedMaterial = CubeParticleBurstFx.MakeBloomStampMat(ring);
+                mr.shadowCastingMode = ShadowCastingMode.Off;
+                mr.receiveShadows = false;
+                mr.sortingOrder = 119;
+                ringGo.AddComponent<GoldRecycleFloorPulse>().Bind(mr);
+            }
+            if (core == null) continue;
+            var icon = new GameObject("RecycleIcon");
+            icon.layer = layer;
+            icon.transform.SetParent(s_floorRoot, false);
+            icon.transform.position = pos + Vector3.up * IconLift;
+            icon.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
+            float w = core.rect.width / Mathf.Max(1f, core.pixelsPerUnit);
+            float s = FloorIconSize / Mathf.Max(0.01f, w);
+            icon.transform.localScale = new Vector3(s, s, s);
+            var sr = icon.AddComponent<SpriteRenderer>();
+            sr.sprite = core;
+            sr.color = Color.white;
+            sr.sortingOrder = 120;
+            sr.shadowCastingMode = ShadowCastingMode.Off;
+            sr.receiveShadows = false;
+        }
+    }
 }
 
 public sealed class GoldRecycleFacePulse : MonoBehaviour
@@ -398,5 +625,42 @@ public sealed class GoldRecycleFacePulse : MonoBehaviour
             if (faces[i] == null) continue;
             faces[i].localScale = baseScale[i] * s;
         }
+    }
+}
+
+public sealed class GoldRecycleFloorPulse : MonoBehaviour
+{
+    MeshRenderer ring;
+    Material glowMat;
+    Vector3 baseScale = Vector3.one;
+
+    public void Bind(MeshRenderer mr)
+    {
+        ring = mr;
+        if (ring == null) return;
+        glowMat = ring.sharedMaterial;
+        baseScale = transform.localScale;
+    }
+
+    void LateUpdate()
+    {
+        if (glowMat == null) return;
+        float breath = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 2.4f);
+        float flash = breath * breath;
+        Color c = GoldRecycleFace.OuterColor;
+        c.a = 1f;
+        float flashLum = Mathf.Max(0.1f, GoldRecycleFace.PeakLum);
+        float dimLum = Mathf.Max(0f, GoldRecycleFace.DimLum);
+        float targetLum = Mathf.Lerp(dimLum, flashLum, flash);
+        float lum = 0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b;
+        if (lum < 0.04f) lum = 0.04f;
+        float scale = targetLum / lum;
+        c.r *= scale;
+        c.g *= scale;
+        c.b *= scale;
+        glowMat.SetColor("_Color", c);
+        if (glowMat.HasProperty("_BaseColor")) glowMat.SetColor("_BaseColor", c);
+        glowMat.color = c;
+        transform.localScale = baseScale * (0.94f + 0.10f * breath);
     }
 }

@@ -15,7 +15,9 @@ public class KeyBindSettingsPageUi : MonoBehaviour
 
     const int CanvasSort = 5710;
     const string OrbitronResource = "Fonts/Orbitron SDF";
-    const float RowH = 50f;
+    const float RowH = 44f;
+    const float RowGap = 4f;
+    const float ListPad = 16f;
 
     static readonly Color Ink = new Color(0.910f, 0.969f, 1f, 1f);
     static readonly Color Muted = new Color(0.420f, 0.518f, 0.600f, 1f);
@@ -34,7 +36,9 @@ public class KeyBindSettingsPageUi : MonoBehaviour
         ("lookup", "Info_LookUp", "仰视"),
         ("lookdown", "Info_LookDown", "俯视"),
         ("fastdrop", "Info_FastDrop", "极速下落"),
+        ("fastdrop_enter", "Info_AccelDrop", "加速下落"),
         ("shapeswitch", "Info_ShapeSwitch", "形状切换"),
+        ("shapeswitchback", "Info_ShapeSwitchBack", "逆向切换"),
         ("holdzoom", "Info_HoldZoom", "放大镜头"),
     };
 
@@ -277,12 +281,18 @@ public class KeyBindSettingsPageUi : MonoBehaviour
         worldRaw.color = Color.white;
         worldRaw.texture = HtmlStyleHomeMenu.BuildHtmlWorldTexture(640, 360);
 
+        float listH = Actions.Length * RowH + Mathf.Max(0, Actions.Length - 1) * RowGap;
+        float boardH = ListPad * 2f + listH;
+        float boardTop = -128f;
+        float hintY = boardTop - boardH - 10f;
+        float backY = hintY - 40f;
+
         var page = new GameObject("Page", typeof(RectTransform));
         page.transform.SetParent(root.transform, false);
         var pageRt = page.GetComponent<RectTransform>();
         pageRt.anchorMin = pageRt.anchorMax = new Vector2(0.5f, 1f);
         pageRt.pivot = new Vector2(0.5f, 1f);
-        pageRt.sizeDelta = new Vector2(720f, 980f);
+        pageRt.sizeDelta = new Vector2(720f, -backY + 70f);
         pageRt.anchoredPosition = new Vector2(0f, -24f);
 
         var boomCyan = Tmp(page.transform, "BoomCyan", 64f, Cyan, true);
@@ -303,28 +313,28 @@ public class KeyBindSettingsPageUi : MonoBehaviour
 
         var board = new GameObject("Board", typeof(RectTransform));
         board.transform.SetParent(page.transform, false);
-        Place(board.GetComponent<RectTransform>(), 0.5f, 1f, 0.5f, 1f, 0f, -128f, 720f, 700f);
+        Place(board.GetComponent<RectTransform>(), 0.5f, 1f, 0.5f, 1f, 0f, boardTop, 720f, boardH);
         Stretch(Img(board.transform, "BoardBg", new Color(0.02f, 0.03f, 0.05f, 0.82f)).rectTransform);
         Edge(board.transform, true);
         Edge(board.transform, false);
         Rail(board.transform, true);
         Rail(board.transform, false);
 
-        float listTop = -20f;
+        float y = -ListPad;
         for (int i = 0; i < Actions.Length; i++)
         {
             var a = Actions[i];
-            float y = listTop - i * (RowH + 6f);
             rows.Add(CreateRow(board.transform, a.action, a.locKey, a.fallback, y, i));
+            y -= RowH + RowGap;
         }
 
-        hintTmp = Tmp(board.transform, "Hint", 18f, Muted, false);
+        hintTmp = Tmp(page.transform, "Hint", 18f, Muted, false);
         hintTmp.alignment = TextAlignmentOptions.Center;
-        Place(hintTmp.rectTransform, 0.5f, 0f, 0.5f, 0f, 0f, 16f, 640f, 28f);
+        Place(hintTmp.rectTransform, 0.5f, 1f, 0.5f, 1f, 0f, hintY, 700f, 28f);
 
         var back = new GameObject("Back", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
         back.transform.SetParent(page.transform, false);
-        Place(back.GetComponent<RectTransform>(), 0.5f, 1f, 0.5f, 1f, 0f, -860f, 200f, 46f);
+        Place(back.GetComponent<RectTransform>(), 0.5f, 1f, 0.5f, 1f, 0f, backY, 200f, 46f);
         var bImg = back.GetComponent<Image>();
         bImg.color = new Color(0f, 0.941f, 1f, 0.08f);
         var ol = back.AddComponent<Outline>();

@@ -29,6 +29,7 @@ public class GoldCoinBurstFx : MonoBehaviour
     static int s_flying;
     static int s_scheduled;
     static bool worldPaused;
+    static bool s_suppressCredit;
     static System.Action s_onIdle;
     static Sprite s_flySprite;
 
@@ -170,6 +171,14 @@ public class GoldCoinBurstFx : MonoBehaviour
         instance.Burst(worldPoints, coinsPerOrigin, force);
     }
 
+    /// <summary>从 HUD 矩形喷泉飞向本局金币栏。visualOnly 时落地不加金币。</summary>
+    public static void PlayFromHudRect(RectTransform from, int count, bool visualOnly = false)
+    {
+        if (from == null || count <= 0) return;
+        if (instance == null) Bootstrap();
+        instance.BurstFromHud(from, count, visualOnly);
+    }
+
     public static bool IsBusy => !IsIdle();
 
     public static void PauseWorld()
@@ -196,6 +205,7 @@ public class GoldCoinBurstFx : MonoBehaviour
 
     void Burst(IList<Vector3> worldPoints, IList<int> coinsPerOrigin, bool force)
     {
+        s_suppressCredit = false;
         if (!EnsureLayer())
         {
             Debug.LogWarning("[GoldCoinBurstFx] 找不到得分栏 Canvas，无法飞金币");
@@ -254,6 +264,27 @@ public class GoldCoinBurstFx : MonoBehaviour
         for (int i = 0; i < n; i++)
             Launch(sprite, jobs[i].start, jobs[i].note);
 
+        lastBurstAt = Time.unscaledTime;
+        dingNote = 0;
+    }
+
+    void BurstFromHud(RectTransform from, int count, bool visualOnly)
+    {
+        if (!EnsureLayer())
+            return;
+        s_suppressCredit = visualOnly;
+        Sprite sprite = LoadFlyCoinSprite();
+        if (sprite == null)
+            return;
+        CacheMagnet();
+        if (!TryHudLocal(from, out Vector2 start))
+            return;
+
+        count = Mathf.Clamp(count, 1, 36);
+        SpawnSparks(start);
+        s_scheduled += count;
+        for (int i = 0; i < count; i++)
+            Launch(sprite, start, i);
         lastBurstAt = Time.unscaledTime;
         dingNote = 0;
     }
@@ -503,7 +534,8 @@ public class GoldCoinBurstFx : MonoBehaviour
                 note = stored;
             landNotes.Remove(img);
             PlayLandSfx(note);
-            LevelScorePanel.NotifyGoldCoinArrived();
+            if (!s_suppressCredit)
+                LevelScorePanel.NotifyGoldCoinArrived();
         }
         else
             landNotes.Remove(img);
@@ -542,6 +574,7 @@ public class GoldCoinBurstFx : MonoBehaviour
     {
         if (!IsIdle())
             return;
+        s_suppressCredit = false;
         System.Action cb = s_onIdle;
         s_onIdle = null;
         cb?.Invoke();
@@ -715,7 +748,7 @@ public class GoldCoinBurstFx : MonoBehaviour
             s_flying = Mathf.Max(0, s_flying - n);
             queued += n;
         }
-        if (credit && queued > 0)
+        if (credit && queued > 0 && !s_suppressCredit)
             LevelScorePanel.NotifyGoldAdded(queued);
         NotifyIdleIfDone();
 

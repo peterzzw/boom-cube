@@ -24,6 +24,12 @@ public class HtmlStyleLevelSelect : MonoBehaviour
     static readonly Color Ink = new Color(0.918f, 0.965f, 1f, 1f);
     static readonly Color Muted = new Color(0.745f, 0.843f, 0.922f, 0.62f);
     static readonly Color Locked = new Color(0.290f, 0.333f, 0.392f, 1f);
+    static readonly Color ConfirmFill = new Color(1f, 0.902f, 0.290f, 1f);
+    static readonly Color ConfirmInk = new Color(0.086f, 0.071f, 0f, 1f);
+    static readonly Color GhostFill = new Color(0.05f, 0.09f, 0.16f, 0.94f);
+    static readonly Color GhostLine = new Color(1f, 1f, 1f, 0.22f);
+    static readonly Color BtnOffFill = new Color(0.22f, 0.25f, 0.29f, 0.95f);
+    static readonly Color BtnOffInk = new Color(0.54f, 0.57f, 0.61f, 1f);
     static readonly Color[] ChapterTint =
     {
         new Color(0f, 0.941f, 1f),
@@ -40,7 +46,7 @@ public class HtmlStyleLevelSelect : MonoBehaviour
     static Sprite chipSprite;
     static Sprite softGlow;
     static Sprite padDone, padOpen, padLocked;
-    static Sprite playGrad, playDisabled;
+    static Sprite round12Sprite;
     static Texture2D worldTex;
     static Texture2D arenaGridTex;
     static Sprite beamSprite;
@@ -56,13 +62,16 @@ public class HtmlStyleLevelSelect : MonoBehaviour
     RectTransform detailRt;
     Image boardBeam;
     Image playImg;
-    Image playShadow;
     Image statusBg;
     TextMeshProUGUI eyebrowTmp, titleTmp, subTmp, backLabelTmp;
     TextMeshProUGUI chapterTitleTmp, chapterDisTmp, legendTmp, detailLabelTmp;
     TextMeshProUGUI levelNoTmp, levelChapterTmp, levelStatusTmp, levelTipTmp, playLabelTmp;
     TextMeshProUGUI footHintTmp, footEscTmp;
     Button playBtn;
+    Image restartImg;
+    Button restartBtn;
+    TextMeshProUGUI restartLabelTmp;
+    Outline restartFocusOl;
 
     // 试玩：未开放章节蒙层
     GameObject demoMaskGo;
@@ -108,7 +117,7 @@ public class HtmlStyleLevelSelect : MonoBehaviour
     Outline backFocusOl;
     Outline playFocusOl;
 
-    enum FocusZone { Back, Chapter, Level, Play }
+    enum FocusZone { Back, Chapter, Level, Play, Restart }
     FocusZone focusZone = FocusZone.Level;
 
     int chapterIndex;
@@ -153,6 +162,12 @@ public class HtmlStyleLevelSelect : MonoBehaviour
 
     /// <summary>关卡选择页是否正在显示（供其它导航避开抢键）。</summary>
     public bool IsOpen => overlay != null && overlay.activeInHierarchy;
+
+    public void HideOverlay()
+    {
+        if (overlay != null)
+            overlay.SetActive(false);
+    }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Bootstrap()
@@ -249,6 +264,74 @@ public class HtmlStyleLevelSelect : MonoBehaviour
             : ChapterTipEn[i];
     }
 
+    static string LevelRuleTip(int chapterIndex, int levelId)
+    {
+        if (chapterIndex == ChapterUtil.UiChapter3Index)
+            return Chapter3RuleTip(levelId);
+        if (chapterIndex == ChapterUtil.UiChapter4Index)
+            return Chapter4RuleTip(levelId);
+        return ChapterTip(chapterIndex);
+    }
+
+    static string Chapter3RuleTip(int levelId)
+    {
+        string duration = FormatRuleDuration(HousePanelClearPressure.GetFadeSecondsForLevel(levelId));
+        int goal = LevelGoalUtil.GetTargetScoreForLevel(levelId);
+        if (goal > 0)
+        {
+            string t = L("Select_Chapter3LevelTip", duration, goal);
+            if (!IsMissingLoc(t, "Select_Chapter3LevelTip"))
+                return t;
+            return string.Format("{0}内必须完成一次新的消除，否则失败；累计消除分数达到 {1} 即可过关。", duration, goal);
+        }
+        string fallback = L("Select_Chapter3LevelTipNoScore", duration);
+        if (!IsMissingLoc(fallback, "Select_Chapter3LevelTipNoScore"))
+            return fallback;
+        return string.Format("{0}内必须完成一次新的消除，否则失败；累计消除分数达到过关分即可通关。", duration);
+    }
+
+    static string Chapter4RuleTip(int levelId)
+    {
+        string duration = FormatRuleDuration(Chapter3TimedClearMode.PeekTimeLimitForLevel(levelId));
+        int goal = LevelGoalUtil.GetTargetScoreForLevel(levelId);
+        if (goal > 0)
+        {
+            string t = L("Select_Chapter4LevelTip", duration, goal);
+            if (!IsMissingLoc(t, "Select_Chapter4LevelTip"))
+                return t;
+            return string.Format("在{0}内达到 {1} 分即可过关。", duration, goal);
+        }
+        string fallback = L("Select_Chapter4LevelTipNoScore", duration);
+        if (!IsMissingLoc(fallback, "Select_Chapter4LevelTipNoScore"))
+            return fallback;
+        return string.Format("在{0}内达到过关分数即可通关。", duration);
+    }
+
+    static string FormatRuleDuration(float seconds)
+    {
+        int t = Mathf.Max(1, Mathf.RoundToInt(seconds));
+        int m = t / 60;
+        int s = t % 60;
+        if (m <= 0)
+        {
+            string k = L("Select_DurationSeconds", t);
+            if (!IsMissingLoc(k, "Select_DurationSeconds"))
+                return k;
+            return t + " 秒";
+        }
+        if (s == 0)
+        {
+            string k = L("Select_DurationMinutes", m);
+            if (!IsMissingLoc(k, "Select_DurationMinutes"))
+                return k;
+            return m + " 分钟";
+        }
+        string mixed = L("Select_DurationMinutesSeconds", m, s);
+        if (!IsMissingLoc(mixed, "Select_DurationMinutesSeconds"))
+            return mixed;
+        return m + " 分 " + s + " 秒";
+    }
+
     static string SkillCarryLine(int levelId)
     {
         int n = SkillLoadout.GetMaxPicksForLevel(levelId);
@@ -280,9 +363,9 @@ public class HtmlStyleLevelSelect : MonoBehaviour
     static readonly string[] ChapterDisZh =
         { "冷启动阶段，熟悉基础操作。", "选择路线，沿节点连线推进。", "能量流动，开始连锁消除。", "节奏加快，考验反应。", "有限的方块数量去消除固定方块或者规定的分数。" };
     static readonly string[] ChapterTipZh =
-        { "熟悉移动、旋转与凑满消除。", "只能走向相连的下一站", "倒计时前请完成新的消除", "规定时间内完成分数", "有限的方块数量去消除固定方块或者规定的分数" };
+        { "熟悉移动、旋转与凑满消除。", "只能走向相连的下一站", "倒计时内必须新消除，累计分数过关", "固定时间内达到过关分数", "有限的方块数量去消除固定方块或者规定的分数" };
     static readonly string[] ChapterTipEn =
-        { "Learn move, rotate, and fill-to-clear.", "Only connected nodes can be entered.", "Complete a new clear before the countdown.", "Reach the target score within the time limit.", "Use limited blocks to clear fixed targets or reach the score." };
+        { "Learn move, rotate, and fill-to-clear.", "Only connected nodes can be entered.", "Clear a new line before the countdown ends, then reach the target score.", "Reach the target score within the time limit.", "Use limited blocks to clear fixed targets or reach the score." };
 
     static void CacheFonts()
     {
@@ -390,9 +473,7 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         overlay.SetActive(true);
         overlay.transform.SetAsLastSibling();
 
-        chapterIndex = StatusContant.levelIndex == RoguelikeMap.EncounterLevelId
-            ? ChapterUtil.UiChapter2Index
-            : 0;
+        chapterIndex = 0;
         levelIndex = 0;
         theme = ChapterTint[chapterIndex];
 
@@ -439,6 +520,7 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         index = Mathf.Clamp(index, 0, ChapterCount - 1);
         chapterIndex = index;
         theme = ChapterTint[index];
+        AnalyticsManager.Instance?.NotifyChapterEnter(index + 1);
         int first = 0;
         if (!DemoGate.IsChapterComingSoon(index) && index != ChapterUtil.UiChapter2Index)
         {
@@ -698,18 +780,29 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         var link = demoBodyTmp.gameObject.AddComponent<TMPLinkOpener>();
         link.text = demoBodyTmp;
 
-        Sprite btnSp = playGrad != null ? playGrad : whiteSprite;
-        demoSteamBtn = Btn(go.transform, "SteamBtn", btnSp, Color.white);
+        demoSteamBtn = Btn(go.transform, "SteamBtn", Round12(), ConfirmFill);
+        demoSteamBtn.transition = Selectable.Transition.None;
+        var steamImg = demoSteamBtn.GetComponent<Image>();
+        steamImg.type = Image.Type.Sliced;
         var sRt = demoSteamBtn.GetComponent<RectTransform>();
         sRt.anchorMin = sRt.anchorMax = new Vector2(0.5f, 0.22f);
         sRt.pivot = new Vector2(0.5f, 0.5f);
         sRt.sizeDelta = new Vector2(280f, 52f);
-        StyleSelectableButton(demoSteamBtn);
-        demoSteamBtn.onClick.AddListener(DemoGate.OpenSteamPage);
+        var steamOl = demoSteamBtn.gameObject.AddComponent<Outline>();
+        steamOl.effectColor = new Color(1f, 1f, 1f, 0f);
+        steamOl.effectDistance = new Vector2(1.4f, -1.4f);
+        steamOl.useGraphicAlpha = false;
+        demoSteamBtn.onClick.AddListener(() =>
+        {
+            UiButtonClickSfx.PlayClick();
+            DemoGate.OpenSteamPage();
+        });
 
-        demoSteamLabel = Tmp(demoSteamBtn.transform, "Label", "", 20f, new Color(0.04f, 0.05f, 0.06f), true, TextAlignmentOptions.Center);
+        demoSteamLabel = Tmp(demoSteamBtn.transform, "Label", "", 20f, ConfirmInk, true, TextAlignmentOptions.Center);
         StretchFull(demoSteamLabel.rectTransform);
         demoSteamLabel.raycastTarget = false;
+        demoSteamLabel.fontStyle = FontStyles.Bold;
+        DialogButtonVisual.BindPrimary(demoSteamBtn, demoSteamBtn.GetComponent<Image>(), demoSteamLabel, ConfirmFill, ConfirmInk);
 
         go.SetActive(false);
     }
@@ -874,37 +967,67 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         var tipLink = levelTipTmp.gameObject.AddComponent<TMPLinkOpener>();
         tipLink.text = levelTipTmp;
 
-        // 立体黄按钮：阴影层 + 渐变层
-        playShadow = Img(detailRt, "PlayShadow", chipSprite, new Color(0.56f, 0.47f, 0f, 1f), false);
-        var shRt = playShadow.rectTransform;
-        shRt.anchorMin = new Vector2(0f, 0f);
-        shRt.anchorMax = new Vector2(1f, 0f);
-        shRt.pivot = new Vector2(0.5f, 0f);
-        shRt.offsetMin = new Vector2(16f, 10f);
-        shRt.offsetMax = new Vector2(-16f, 66f);
+        const float actionH = 50f;
+        const float actionGap = 12f;
+        const float actionSide = 20f;
+        const float actionBottom = 20f;
 
-        playBtn = Btn(detailRt, "Play", playGrad, Color.white);
-        StyleSelectableButton(playBtn);
+        playBtn = Btn(detailRt, "Play", Round12(), ConfirmFill);
+        playBtn.transition = Selectable.Transition.None;
         playFocusOl = playBtn.gameObject.GetComponent<Outline>();
         if (playFocusOl == null) playFocusOl = playBtn.gameObject.AddComponent<Outline>();
-        playFocusOl.effectColor = new Color(0.56f, 0.47f, 0f, 1f);
-        playFocusOl.effectDistance = new Vector2(0f, -5f);
+        playFocusOl.effectColor = new Color(1f, 1f, 1f, 0f);
+        playFocusOl.effectDistance = new Vector2(1.4f, -1.4f);
+        playFocusOl.useGraphicAlpha = false;
         var pRt = playBtn.GetComponent<RectTransform>();
         pRt.anchorMin = new Vector2(0f, 0f);
         pRt.anchorMax = new Vector2(1f, 0f);
         pRt.pivot = new Vector2(0.5f, 0f);
-        pRt.offsetMin = new Vector2(16f, 18f);
-        pRt.offsetMax = new Vector2(-16f, 74f);
+        pRt.offsetMin = new Vector2(actionSide, actionBottom);
+        pRt.offsetMax = new Vector2(-actionSide, actionBottom + actionH);
         playImg = playBtn.GetComponent<Image>();
-        playLabelTmp = Tmp(playBtn.transform, "L", "开始挑战", 20f, new Color(0.04f, 0.05f, 0.06f), true, TextAlignmentOptions.Center);
+        playImg.type = Image.Type.Sliced;
+        playLabelTmp = Tmp(playBtn.transform, "L", "开始挑战", 18f, ConfirmInk, true, TextAlignmentOptions.Center);
         StretchFull(playLabelTmp.rectTransform);
-        playLabelTmp.characterSpacing = 10f;
+        playLabelTmp.characterSpacing = 1f;
+        playLabelTmp.fontStyle = FontStyles.Bold;
+        WatchActionFocus(playBtn, FocusZone.Play);
         playBtn.onClick.AddListener(() =>
         {
+            UiButtonClickSfx.PlayClick();
             focusZone = FocusZone.Play;
             ApplyFocusVisual();
             OnPlay();
         });
+
+        restartBtn = Btn(detailRt, "Restart", Round12(), GhostFill);
+        restartBtn.transition = Selectable.Transition.None;
+        restartFocusOl = restartBtn.gameObject.GetComponent<Outline>();
+        if (restartFocusOl == null) restartFocusOl = restartBtn.gameObject.AddComponent<Outline>();
+        restartFocusOl.effectColor = GhostLine;
+        restartFocusOl.effectDistance = new Vector2(1.4f, -1.4f);
+        restartFocusOl.useGraphicAlpha = false;
+        var rRt = restartBtn.GetComponent<RectTransform>();
+        rRt.anchorMin = new Vector2(0f, 0f);
+        rRt.anchorMax = new Vector2(1f, 0f);
+        rRt.pivot = new Vector2(0.5f, 0f);
+        rRt.offsetMin = new Vector2(actionSide, actionBottom + actionH + actionGap);
+        rRt.offsetMax = new Vector2(-actionSide, actionBottom + actionH * 2f + actionGap);
+        restartImg = restartBtn.GetComponent<Image>();
+        restartImg.type = Image.Type.Sliced;
+        restartLabelTmp = Tmp(restartBtn.transform, "L", "从头开始", 18f, Ink, true, TextAlignmentOptions.Center);
+        StretchFull(restartLabelTmp.rectTransform);
+        restartLabelTmp.characterSpacing = 1f;
+        restartLabelTmp.fontStyle = FontStyles.Bold;
+        WatchActionFocus(restartBtn, FocusZone.Restart);
+        restartBtn.onClick.AddListener(() =>
+        {
+            UiButtonClickSfx.PlayClick();
+            focusZone = FocusZone.Restart;
+            ApplyFocusVisual();
+            OnRestartFromFirst();
+        });
+        SetRestartVisible(false);
     }
 
     static void PlaceDetail(RectTransform rt, ref float dy, float height)
@@ -1268,11 +1391,6 @@ public class HtmlStyleLevelSelect : MonoBehaviour
                 RefreshLevelVisuals();
                 RefreshDetail();
                 ApplyFocusVisual();
-
-                // 试玩未开放关（完整版）：点选引导去 Steam 收藏
-                int id = LevelIdOf(li);
-                if (GetStatus(id) == "full")
-                    DemoGate.OpenWishlistPage();
             });
 
             levelCells.Add(cell);
@@ -1363,7 +1481,7 @@ public class HtmlStyleLevelSelect : MonoBehaviour
 
             if (cell.num != null)
             {
-                cell.num.text = id.ToString();
+                cell.num.text = ChapterUtil.DisplayNumberOf(chapterIndex, i).ToString();
                 cell.num.fontSize = Mathf.Min(cellW, cellH) * 0.38f;
                 cell.num.color = numCol;
             }
@@ -1392,6 +1510,7 @@ public class HtmlStyleLevelSelect : MonoBehaviour
             RefreshRogueDetail();
             return;
         }
+        SetRestartVisible(false);
         if (legendTmp != null)
         {
             legendTmp.text =
@@ -1406,12 +1525,12 @@ public class HtmlStyleLevelSelect : MonoBehaviour
             LocalizationManager.SafeSetText(chapterTitleTmp, ChapterTitle(chapterIndex), LocalizationManager.GetCurrentFont() ?? uiFont);
         if (chapterDisTmp != null)
             LocalizationManager.SafeSetText(chapterDisTmp, ChapterDis(chapterIndex), LocalizationManager.GetCurrentFont() ?? uiFont);
-        if (levelNoTmp != null) levelNoTmp.text = L("Info_LevelNo", id);
+        if (levelNoTmp != null) levelNoTmp.text = L("Info_LevelNo", ChapterUtil.DisplayNumberOf(chapterIndex, levelIndex));
         if (levelChapterTmp != null) levelChapterTmp.text = ChapterTitle(chapterIndex);
         if (levelTipTmp != null)
         {
             string carry = SkillCarryLine(id);
-            string tip = st == "full" ? L("Info_MengCeng_1") : ChapterTip(chapterIndex);
+            string tip = st == "full" ? L("Info_MengCeng_1") : LevelRuleTip(chapterIndex, id);
             string last = "";
             if (st == "done")
             {
@@ -1447,19 +1566,8 @@ public class HtmlStyleLevelSelect : MonoBehaviour
                 playLabelTmp.text = st == "locked" ? L("Info_Togame_1")
                     : st == "done" ? L("Select_Replay")
                     : L("Select_Play");
-            playLabelTmp.color = (canPlay || canSteam)
-                ? new Color(0.04f, 0.05f, 0.06f)
-                : new Color(0.54f, 0.57f, 0.61f);
         }
-        if (playImg != null)
-        {
-            playImg.sprite = (canPlay || canSteam) ? playGrad : playDisabled;
-            playImg.color = Color.white;
-        }
-        if (playShadow != null)
-            playShadow.color = (canPlay || canSteam)
-                ? new Color(0.56f, 0.47f, 0f, 1f)
-                : new Color(0.15f, 0.16f, 0.18f, 0.5f);
+        StyleActionButtons();
 
         RefreshDemoOverlay();
     }
@@ -1488,6 +1596,12 @@ public class HtmlStyleLevelSelect : MonoBehaviour
     {
         RoguelikeMap.Ensure();
         int nextId = RoguelikeMap.FirstReachableId();
+        if (nextId < 0)
+        {
+            int peek = RoguelikeMap.PeekNextNodeId();
+            if (peek >= 0 && !DemoGate.IsRoguelikeNodeInDemo(peek))
+                nextId = peek;
+        }
         var n = nextId >= 0 ? RoguelikeMap.Get(nextId) : RoguelikeMap.Get(RoguelikeMap.CurrentId);
         bool runClear = RoguelikeMap.IsRunCleared();
         if (runClear)
@@ -1516,7 +1630,7 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         {
             levelNoTmp.text = n.kind == RoguelikeNodeKind.Boss
                 ? L("Rogue_Kind_Champion")
-                : (n.id + 1) + " · " + RoguelikeMap.KindName(n.kind);
+                : RoguelikeMap.LevelIdForNode(n.id) + " · " + RoguelikeMap.KindName(n.kind);
             if (n.kind == RoguelikeNodeKind.Boss && IsMissingLoc(levelNoTmp.text, "Rogue_Kind_Champion"))
                 levelNoTmp.text = "夺冠";
         }
@@ -1539,17 +1653,18 @@ public class HtmlStyleLevelSelect : MonoBehaviour
                 ol.effectColor = done ? Cube : open ? Boom : Locked;
         }
 
-        bool canPlay = open || bossDone;
+        bool demoEnd = DemoGate.ShouldPromptChapter2DemoEnd();
+        bool canPlay = open || bossDone || demoEnd;
         if (playBtn != null) playBtn.interactable = canPlay;
         if (playLabelTmp != null)
         {
             string label;
-            if (bossDone)
+            if (bossDone && !demoEnd)
             {
                 label = L("Rogue_NewRun");
                 if (IsMissingLoc(label, "Rogue_NewRun")) label = "新的征途";
             }
-            else if (open)
+            else if (open || demoEnd)
             {
                 label = L("Chapter2_SectionContinue");
                 if (IsMissingLoc(label, "Chapter2_SectionContinue")) label = "继续";
@@ -1559,19 +1674,19 @@ public class HtmlStyleLevelSelect : MonoBehaviour
                 label = L("Info_Togame_1");
             }
             playLabelTmp.text = label;
-            playLabelTmp.color = canPlay
-                ? new Color(0.04f, 0.05f, 0.06f)
-                : new Color(0.54f, 0.57f, 0.61f);
         }
-        if (playImg != null)
+
+        bool coming = DemoGate.IsChapterComingSoon(chapterIndex);
+        int nodeId = n != null ? n.id : -1;
+        SetRestartVisible(!coming && (DemoGate.IsChapter2DemoLastSection(nodeId) || DemoGate.IsChapter2DemoFinished()));
+        if (restartLabelTmp != null)
         {
-            playImg.sprite = canPlay ? playGrad : playDisabled;
-            playImg.color = Color.white;
+            string restartLabel = L("Rogue_RestartFromFirst");
+            if (IsMissingLoc(restartLabel, "Rogue_RestartFromFirst"))
+                restartLabel = "从头开始";
+            restartLabelTmp.text = restartLabel;
         }
-        if (playShadow != null)
-            playShadow.color = canPlay
-                ? new Color(0.56f, 0.47f, 0f, 1f)
-                : new Color(0.15f, 0.16f, 0.18f, 0.5f);
+        StyleActionButtons();
 
         RefreshDemoOverlay();
     }
@@ -1580,10 +1695,18 @@ public class HtmlStyleLevelSelect : MonoBehaviour
     {
         RoguelikeMap.Ensure();
         if (RoguelikeMap.IsRunCleared())
+        {
+            AnalyticsManager.Instance?.ClearRoguelikeRun();
             RoguelikeMap.ResetRun();
+        }
         if (RoguelikeMap.TryBeginNextEncounter(out int levelId))
         {
-            StartLockedLevel(levelId);
+            StartLockedLevel(levelId, keepRoguelikeEncounter: true);
+            return;
+        }
+        if (DemoGate.ShouldPromptChapter2DemoEnd())
+        {
+            DemoExperienceEndUi.Show();
             return;
         }
         rogueMap?.Rebuild();
@@ -1591,8 +1714,11 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         RefreshRogueDetail();
     }
 
-    void StartLockedLevel(int id)
+    void StartLockedLevel(int id, bool keepRoguelikeEncounter = false)
     {
+        if (!keepRoguelikeEncounter)
+            RoguelikeMap.CancelPendingEncounter();
+        Chapter2SectionComplete.ClearLatch();
         LockLevelStart(id);
 
         if (EventSystem.current != null)
@@ -1602,6 +1728,14 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         }
 
         Debug.Log($"[HtmlStyleLevelSelect] Start level {id}");
+        if (!EndlessMode.Active && id == ChapterUtil.DemoVideoLevelId)
+        {
+            StatusContant.levelIndex = id;
+            if (overlay != null)
+                overlay.SetActive(false);
+            Level5ExpertDemoUi.TryBeginForCurrentLevel();
+            return;
+        }
         UIManager.Instance.ShowOnly("ready");
         StatusContant.levelIndex = id;
 
@@ -1648,6 +1782,45 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         StartLockedLevel(id);
     }
 
+    void OnRestartFromFirst()
+    {
+        if (!IsRogueChapter) return;
+        EndlessMode.End();
+        if (DemoGate.IsChapterComingSoon(chapterIndex))
+        {
+            DemoGate.OpenSteamPage();
+            return;
+        }
+
+        GoldWallet.BeginRun();
+        SkillLoadout.ResetPrompt();
+        Chapter2SectionComplete.ClearLatch();
+        if (!RoguelikeMap.TryRestartFromFirst(out int levelId))
+        {
+            rogueMap?.Rebuild();
+            RefreshChapterVisuals();
+            RefreshRogueDetail();
+            return;
+        }
+        StartLockedLevel(levelId, keepRoguelikeEncounter: true);
+    }
+
+    void SetRestartVisible(bool on)
+    {
+        if (restartBtn != null)
+        {
+            restartBtn.gameObject.SetActive(on);
+            restartBtn.interactable = on;
+        }
+        RebuildFocusList();
+        if (!on && focusZone == FocusZone.Restart)
+            SetFocusPlay();
+        else if (focusZone == FocusZone.Play)
+            focusIndex = IndexOfFocusButton(playBtn);
+        else if (focusZone == FocusZone.Restart)
+            focusIndex = IndexOfFocusButton(restartBtn);
+    }
+
     static void SetMainMenuButtonsInteractable(bool on)
     {
         var main = UIManager.Instance != null ? UIManager.Instance.GetPanel("main") : null;
@@ -1662,8 +1835,11 @@ public class HtmlStyleLevelSelect : MonoBehaviour
     void Update()
     {
         if (overlay == null || !overlay.activeInHierarchy) return;
+        if (DemoExperienceEndUi.IsVisible) return;
         if (Input.GetKeyDown(KeyCode.Escape))
         {
+            AnalyticsManager.Instance?.NotifyEscPress("level_select");
+            AnalyticsManager.Instance?.NotifyReturnHome("level_select");
             ClearLevelLock();
             SetMainMenuButtonsInteractable(true);
             if (EventSystem.current != null)
@@ -1724,7 +1900,13 @@ public class HtmlStyleLevelSelect : MonoBehaviour
             for (int i = 0; i < levelCells.Count; i++)
                 if (levelCells[i]?.btn != null) focusButtons.Add(levelCells[i].btn);
         }
+        if (IsRestartFocusable()) focusButtons.Add(restartBtn);
         if (playBtn != null) focusButtons.Add(playBtn);
+    }
+
+    bool IsRestartFocusable()
+    {
+        return restartBtn != null && restartBtn.gameObject.activeInHierarchy && restartBtn.interactable;
     }
 
     int IndexOfFocusButton(Button btn)
@@ -1748,6 +1930,123 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         var nav = btn.navigation;
         nav.mode = Navigation.Mode.None;
         btn.navigation = nav;
+    }
+
+    void WatchActionFocus(Button btn, FocusZone zone)
+    {
+        if (btn == null) return;
+        var et = btn.gameObject.GetComponent<EventTrigger>();
+        if (et == null) et = btn.gameObject.AddComponent<EventTrigger>();
+        var enter = new EventTrigger.Entry { eventID = EventTriggerType.PointerEnter };
+        enter.callback.AddListener(_ =>
+        {
+            if (zone == FocusZone.Play) SetFocusPlay();
+            else if (zone == FocusZone.Restart) SetFocusRestart();
+            ApplyFocusVisual();
+        });
+        et.triggers.Add(enter);
+    }
+
+    void StyleActionButtons()
+    {
+        bool playEnabled = playBtn != null && playBtn.interactable;
+        bool playFocus = focusZone == FocusZone.Play && playEnabled;
+        if (playImg != null)
+        {
+            playImg.type = Image.Type.Sliced;
+            playImg.sprite = Round12();
+            playImg.color = playEnabled
+                ? (playFocus ? Color.Lerp(ConfirmFill, Color.white, 0.18f) : ConfirmFill)
+                : BtnOffFill;
+        }
+        if (playLabelTmp != null)
+            playLabelTmp.color = playEnabled ? ConfirmInk : BtnOffInk;
+        if (playFocusOl != null)
+        {
+            playFocusOl.effectColor = playFocus ? Color.white : new Color(1f, 1f, 1f, 0f);
+            playFocusOl.effectDistance = playFocus ? new Vector2(2.4f, -2.4f) : new Vector2(1.4f, -1.4f);
+        }
+        if (playBtn != null)
+        {
+            playBtn.transition = Selectable.Transition.None;
+            playBtn.transform.localScale = playFocus ? new Vector3(1.02f, 1.02f, 1f) : Vector3.one;
+        }
+
+        bool restartFocus = focusZone == FocusZone.Restart && IsRestartFocusable();
+        if (restartImg != null)
+        {
+            restartImg.type = Image.Type.Sliced;
+            restartImg.sprite = Round12();
+            restartImg.color = restartFocus
+                ? new Color(0.09f, 0.16f, 0.26f, 0.96f)
+                : GhostFill;
+        }
+        if (restartLabelTmp != null)
+            restartLabelTmp.color = restartFocus ? Color.white : Ink;
+        if (restartFocusOl != null)
+        {
+            restartFocusOl.effectColor = restartFocus ? Hot : GhostLine;
+            restartFocusOl.effectDistance = restartFocus ? new Vector2(2.2f, -2.2f) : new Vector2(1.4f, -1.4f);
+        }
+        if (restartBtn != null)
+            restartBtn.transform.localScale = restartFocus ? new Vector3(1.02f, 1.02f, 1f) : Vector3.one;
+    }
+
+    static Sprite Round12()
+    {
+        if (round12Sprite == null)
+            round12Sprite = MakeRoundSprite(64, 12);
+        return round12Sprite;
+    }
+
+    static Sprite MakeRoundSprite(int size, int radius)
+    {
+        var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+        tex.wrapMode = TextureWrapMode.Clamp;
+        tex.filterMode = FilterMode.Bilinear;
+        var px = new Color32[size * size];
+        float r = radius;
+        float max = size - 1f;
+        for (int y = 0; y < size; y++)
+        {
+            for (int x = 0; x < size; x++)
+            {
+                float dx = 0f;
+                float dy = 0f;
+                if (x < r && y < r)
+                {
+                    dx = r - x;
+                    dy = r - y;
+                }
+                else if (x > max - r && y < r)
+                {
+                    dx = x - (max - r);
+                    dy = r - y;
+                }
+                else if (x < r && y > max - r)
+                {
+                    dx = r - x;
+                    dy = y - (max - r);
+                }
+                else if (x > max - r && y > max - r)
+                {
+                    dx = x - (max - r);
+                    dy = y - (max - r);
+                }
+                byte a = 255;
+                if (dx != 0f || dy != 0f)
+                {
+                    float d = Mathf.Sqrt(dx * dx + dy * dy);
+                    a = d <= r - 0.6f ? (byte)255 : d >= r + 0.6f ? (byte)0 : (byte)Mathf.Clamp(Mathf.RoundToInt((r + 0.6f - d) / 1.2f * 255f), 0, 255);
+                }
+                px[y * size + x] = new Color32(255, 255, 255, a);
+            }
+        }
+        tex.SetPixels32(px);
+        tex.Apply(false, true);
+        var sp = Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect, new Vector4(radius, radius, radius, radius));
+        sp.name = "HtmlRound" + radius;
+        return sp;
     }
 
     void CycleFocus(int delta)
@@ -1814,7 +2113,9 @@ public class HtmlStyleLevelSelect : MonoBehaviour
             case FocusZone.Play:
                 if (IsRogueChapter)
                 {
-                    if (dx < 0 || dy > 0)
+                    if (dy > 0 && IsRestartFocusable())
+                        SetFocusRestart();
+                    else if (dx < 0 || dy > 0)
                         SetFocusChapter(chapterIndex);
                     else if (dx > 0 || dy < 0)
                         SetFocusBack();
@@ -1824,6 +2125,15 @@ public class HtmlStyleLevelSelect : MonoBehaviour
                 else if (dy > 0)
                     SetFocusLevel(Mathf.Min((Slots - 5) + (levelIndex % 5), Slots - 1));
                 else if (dx > 0 || dy < 0)
+                    SetFocusBack();
+                break;
+
+            case FocusZone.Restart:
+                if (dy < 0)
+                    SetFocusPlay();
+                else if (dx < 0 || dy > 0)
+                    SetFocusChapter(chapterIndex);
+                else if (dx > 0)
                     SetFocusBack();
                 break;
         }
@@ -1876,6 +2186,18 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         ApplyFocusSelection();
     }
 
+    void SetFocusRestart()
+    {
+        if (!IsRestartFocusable())
+        {
+            SetFocusPlay();
+            return;
+        }
+        focusZone = FocusZone.Restart;
+        focusIndex = IndexOfFocusButton(restartBtn);
+        ApplyFocusSelection();
+    }
+
     void SyncZoneFromFocusIndex()
     {
         if (focusButtons.Count == 0) return;
@@ -1883,6 +2205,7 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         var btn = focusButtons[focusIndex];
         if (btn == backBtn) focusZone = FocusZone.Back;
         else if (btn == playBtn) focusZone = FocusZone.Play;
+        else if (btn == restartBtn) focusZone = FocusZone.Restart;
         else
         {
             for (int i = 0; i < chapterCells.Count; i++)
@@ -1905,7 +2228,6 @@ public class HtmlStyleLevelSelect : MonoBehaviour
     void ApplyFocusVisual()
     {
         bool backOn = focusZone == FocusZone.Back;
-        bool playOn = focusZone == FocusZone.Play;
 
         if (backFocusOl != null)
         {
@@ -1915,33 +2237,7 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         if (backLabelTmp != null)
             backLabelTmp.color = backOn ? Hot : Ink;
 
-        if (playFocusOl != null)
-        {
-            if (IsRogueChapter)
-            {
-                if (playBtn != null)
-                    playBtn.transition = Selectable.Transition.None;
-                if (playImg != null && playBtn != null && playBtn.interactable)
-                    playImg.color = Color.white;
-                playFocusOl.effectColor = playOn
-                    ? Boom
-                    : new Color(0.56f, 0.47f, 0f, 0.9f);
-                playFocusOl.effectDistance = playOn
-                    ? new Vector2(2.2f, -2.2f)
-                    : new Vector2(0f, -5f);
-            }
-            else
-            {
-                if (playBtn != null)
-                    playBtn.transition = Selectable.Transition.ColorTint;
-                playFocusOl.effectColor = playOn ? Hot : new Color(0.56f, 0.47f, 0f, 1f);
-                playFocusOl.effectDistance = playOn ? new Vector2(2f, -6f) : new Vector2(0f, -5f);
-            }
-        }
-        if (playLabelTmp != null && playBtn != null && playBtn.interactable)
-            playLabelTmp.color = playOn ? new Color(0.12f, 0.08f, 0.02f) : new Color(0.04f, 0.05f, 0.06f);
-        if (playBtn != null)
-            playBtn.transform.localScale = IsRogueChapter && playOn ? new Vector3(1.02f, 1.02f, 1f) : Vector3.one;
+        StyleActionButtons();
 
         // 章节：焦点描边加亮
         for (int i = 0; i < chapterCells.Count; i++)
@@ -1979,8 +2275,7 @@ public class HtmlStyleLevelSelect : MonoBehaviour
             {
                 int id = LevelIdOf(levelIndex);
                 string st = GetStatus(id);
-                // 完整版关 / 可开局关：确认即开玩或跳 Steam；进度锁关只移到开始键
-                if (st == "full" || st == "open" || st == "done")
+                if (st == "open" || st == "done")
                     OnPlay();
                 else
                 {
@@ -1992,6 +2287,9 @@ public class HtmlStyleLevelSelect : MonoBehaviour
             }
             case FocusZone.Play:
                 OnPlay();
+                break;
+            case FocusZone.Restart:
+                OnRestartFromFirst();
                 break;
         }
     }
@@ -2144,12 +2442,8 @@ public class HtmlStyleLevelSelect : MonoBehaviour
                 new Color(0.12f, 0.14f, 0.17f, 0.95f),
                 new Color(0.4f, 0.45f, 0.5f, 0.45f),
                 Color.clear);
-        if (playGrad == null)
-            playGrad = MakePolySprite("PlayGrad", 256, 64, ChipPoly(),
-                new Color(1f, 0.91f, 0.29f, 1f), new Color(0.83f, 0.71f, 0f, 1f), 0.55f, 0f);
-        if (playDisabled == null)
-            playDisabled = MakePolySprite("PlayOff", 256, 64, ChipPoly(),
-                new Color(0.23f, 0.26f, 0.3f, 1f), new Color(0.18f, 0.2f, 0.24f, 1f), 0.4f, 0f);
+        if (round12Sprite == null)
+            round12Sprite = MakeRoundSprite(64, 12);
         if (softGlow == null)
             softGlow = MakeGlowSprite(128);
     }

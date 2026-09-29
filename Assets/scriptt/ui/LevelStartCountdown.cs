@@ -21,9 +21,11 @@ public class LevelStartCountdown : MonoBehaviour
     TextMeshProUGUI numberText;
     Coroutine running;
     bool busy;
+    bool aborted;
     static bool gameplayWarmed;
 
     public static bool GameplayWarmed => gameplayWarmed;
+    public static bool IsBusy => Instance != null && Instance.busy;
 
     public static void ResetWarm()
     {
@@ -132,6 +134,7 @@ public class LevelStartCountdown : MonoBehaviour
             running = null;
         }
         busy = false;
+        aborted = false;
         running = StartCoroutine(CountdownRoutine(onDone));
     }
 
@@ -148,6 +151,10 @@ public class LevelStartCountdown : MonoBehaviour
         else
             yield return LevelAtmosphereGate.CoApplyForCurrentLevel();
 
+        while (PauseMenuUi.IsHeld && !aborted)
+            yield return null;
+        if (aborted) yield break;
+
         canvas.gameObject.SetActive(true);
         dim.color = new Color(0f, 0f, 0f, 0.55f);
         numberText.gameObject.SetActive(true);
@@ -157,17 +164,57 @@ public class LevelStartCountdown : MonoBehaviour
         {
             ShowStep(steps[i], BoomCyan());
             PlayTickSfx(tickPitches[i]);
-            yield return new WaitForSecondsRealtime(StepSeconds);
+            yield return WaitStep(StepSeconds);
+            if (aborted) yield break;
         }
 
         ShowStep("GO", CubeGreen());
         PlayGoSfx();
-        yield return new WaitForSecondsRealtime(GoSeconds);
+        yield return WaitStep(GoSeconds);
+        if (aborted) yield break;
+
+        while (PauseMenuUi.IsHeld && !aborted)
+            yield return null;
+        if (aborted) yield break;
 
         HideImmediate();
         busy = false;
         running = null;
         onDone?.Invoke();
+    }
+
+    IEnumerator WaitStep(float seconds)
+    {
+        float t = 0f;
+        while (t < seconds)
+        {
+            if (aborted) yield break;
+            if (!PauseMenuUi.IsHeld)
+                t += Time.unscaledDeltaTime;
+            yield return null;
+        }
+    }
+
+    public static void SetMenuPaused(bool paused)
+    {
+        if (Instance == null || Instance.numberText == null) return;
+        if (paused)
+            Instance.numberText.DOPause();
+        else
+            Instance.numberText.DOPlay();
+    }
+
+    public static void Abort()
+    {
+        if (Instance == null) return;
+        Instance.aborted = true;
+        if (Instance.running != null)
+        {
+            Instance.StopCoroutine(Instance.running);
+            Instance.running = null;
+        }
+        Instance.busy = false;
+        Instance.HideImmediate();
     }
 
     /// <summary>加载动画期间预热 Canvas / 字形，避免第一个「3」卡顿。</summary>

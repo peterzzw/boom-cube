@@ -8,6 +8,9 @@ public static class PlayerShaderUtil
 {
     static Shader urpLit;
     static bool litTried;
+    static Shader stampAlpha;
+    static Shader hdrAdditive;
+    static Shader tmpSdf;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterAssembliesLoaded)]
     static void Warmup()
@@ -15,6 +18,9 @@ public static class PlayerShaderUtil
         QualitySettings.masterTextureLimit = 0;
         CapMsaaForHighRes();
         GetUrpLit();
+        GetStampAlpha();
+        GetHdrAdditive();
+        GetTmpSdf();
     }
 
     /// <summary>4K + 8x MSAA 会 E_OUTOFMEMORY；高分辨率把抗锯齿压到 2x。</summary>
@@ -48,6 +54,56 @@ public static class PlayerShaderUtil
         else
             Debug.Log("[PlayerShaderUtil] URP shader = " + urpLit.name);
         return urpLit;
+    }
+
+    /// <summary>技能/金币面贴透明通道。打包后 Shader.Find 会丢，必须从 Resources 材质带进包。</summary>
+    public static Shader GetStampAlpha()
+    {
+        if (stampAlpha != null) return stampAlpha;
+
+        var src = Resources.Load<Material>("Shaders/UnlitStampAlpha");
+        if (src != null && src.shader != null)
+            stampAlpha = src.shader;
+        if (stampAlpha == null)
+            stampAlpha = Shader.Find("Custom/UnlitStampAlpha");
+        if (stampAlpha == null)
+            stampAlpha = Shader.Find("Sprites/Default");
+
+        if (stampAlpha == null)
+            Debug.LogError("[PlayerShaderUtil] 找不到 UnlitStampAlpha，技能/金币面贴会丢透明辉光");
+        return stampAlpha;
+    }
+
+    /// <summary>金币/房子/技能外圈 HDR 辉光。打包后同样不能靠 Shader.Find。</summary>
+    public static Shader GetHdrAdditive()
+    {
+        if (hdrAdditive != null) return hdrAdditive;
+
+        var src = Resources.Load<Material>("Shaders/HdrAdditiveUnlit");
+        if (src != null && src.shader != null)
+            hdrAdditive = src.shader;
+        if (hdrAdditive == null)
+            hdrAdditive = Shader.Find("BoomCube/HdrAdditiveUnlit");
+
+        if (hdrAdditive == null)
+            Debug.LogError("[PlayerShaderUtil] 找不到 HdrAdditiveUnlit，辉光圆圈在包体里会消失");
+        return hdrAdditive;
+    }
+
+    /// <summary>TMP Distance Field（含 GLOW_ON 变体）。飞分数字打包后缺这个会糊成方块。</summary>
+    public static Shader GetTmpSdf()
+    {
+        if (tmpSdf != null) return tmpSdf;
+
+        var src = Resources.Load<Material>("Shaders/TmpSdfGlow");
+        if (src != null && src.shader != null)
+            tmpSdf = src.shader;
+        if (tmpSdf == null)
+            tmpSdf = Shader.Find("TextMeshPro/Distance Field");
+
+        if (tmpSdf == null)
+            Debug.LogError("[PlayerShaderUtil] 找不到 TMP Distance Field，飞分数字会显示不对");
+        return tmpSdf;
     }
 
     public static Material NewColorMat(Color color, string name)

@@ -1,32 +1,54 @@
 using UnityEngine;
 
 /// <summary>
-/// 首页技能列表：20 个技能格。0–6 会随关卡开放，其余未解锁。
-/// 第 4 关前三个；第 5 关第 4–5 个；第 6 关第 6 个；第 7 关第 7 个。
+/// 首页技能列表：20 个技能格。0–11 会随关卡开放，其余未解锁。
+/// 第 5 关前三个+被动方位合并；第 6 关第 4–5 个+被动方位消除/范围合并；第 7 关崩塌；第 8 关智能填充、被动范围消除/智能填充、传递消除。
 /// </summary>
 public static class SkillCatalog
 {
     public const int Count = 20;
-    public const int UnlockedCount = 7;
+    public const int UnlockedCount = 13;
     const int CampaignMaxLevelId = 60;
     const string PrefKey = "BoomCube.SkillOwned.";
 
     static readonly string[] DefaultNames =
     {
         "二次掉落", "范围消除", "方位合并", "方位消除",
-        "范围合并", "全局崩塌", "智能填充", "未解锁",
-        "未解锁", "未解锁", "未解锁", "未解锁",
-        "未解锁", "未解锁", "未解锁", "未解锁",
+        "范围合并", "全局崩塌", "智能填充", "被动范围消除",
+        "被动方位消除", "被动方位合并", "被动范围合并", "被动智能填充",
+        "传递消除", "未解锁", "未解锁", "未解锁",
         "未解锁", "未解锁", "未解锁", "未解锁"
+    };
+
+    static readonly string[] IconResources =
+    {
+        "UI/skill_double_drop",
+        "UI/skill_range_blast",
+        "UI/skill_block_merge",
+        "UI/skill_omni_clear",
+        "UI/skill_block_merge",
+        "UI/skill_global_collapse",
+        "",
+        "UI/skill_range_blast",
+        "UI/skill_omni_clear",
+        "UI/skill_block_merge",
+        "UI/skill_block_merge",
+        "",
+        ""
     };
 
     static readonly string[] DefaultDescs =
     {
         "加速砸下，瞬间落地", "落地由内向外炸开三圈", "同排同列同纵吸过来重合", "落下后消除同排、同列、同纵的方块",
         "3格内方块吸过来重合消除", "落地后整场震塌，与消除三排相同",
-        "选中时下落块闪烁，确认后飞向能凑满整行整列的空位", "",
-        "", "", "", "",
-        "", "", "", "",
+        "选中时下落块闪烁，确认后飞向能凑满整行整列的空位",
+        "落地不炸，被消除后整组一起由内向外炸三圈",
+        "落地不消，被消除后整组一起清同排同列同纵",
+        "落地不合，被消除后整组一起同排同列同纵吸过来",
+        "落地不合，被消除后整组一起将3格内吸过来",
+        "落地不飞，被消除后整组一起飞向能凑满整行整列的空位",
+        "落地后沿六面搜出最长相邻路线，整路高亮后再按顺序逐个消除",
+        "", "", "",
         "", "", "", ""
     };
 
@@ -60,44 +82,45 @@ public static class SkillCatalog
     public static bool IsCatalogUnlocked(int index) =>
         IsOwned(index);
 
-    /// <summary>进关携带费用：仅已开放技能。0–6 为 50 / 100 / 150 / 100 / 200 / 250 / 200。</summary>
+    /// <summary>进关携带费用：仅已开放技能。0–12 为 50 / 100 / 150 / 100 / 200 / 250 / 200 / 100 / 100 / 150 / 200 / 200 / 150。</summary>
     public static int GetUseCost(int index)
     {
         if (index < 0 || index >= UnlockedCount) return 0;
         if (index == 0) return 50;
-        if (index == 1) return 100;
-        if (index == 2) return 150;
-        if (index == 3) return 100;
-        if (index == 4) return 200;
+        if (index == 1 || index == 3 || index == 7 || index == 8) return 100;
+        if (index == 2 || index == 9 || index == 12) return 150;
+        if (index == 4 || index == 6 || index == 10 || index == 11) return 200;
         if (index == 5) return 250;
-        if (index == 6) return 200;
         return 0;
     }
 
-    /// <summary>技能随关卡开放：0–2 第 4 关，3–4 第 5 关，5 第 6 关，6 第 7 关。</summary>
+    /// <summary>技能随关卡开放：0–2、9 第 5 关；3–4、8、10 第 6 关；5 第 7 关；6–7、11–12 第 8 关。</summary>
     public static int GetUnlockLevel(int index)
     {
         if (index < 0 || index >= UnlockedCount) return int.MaxValue;
-        if (index <= 2) return 4;
-        if (index <= 4) return 5;
-        if (index == 5) return 6;
-        return 7;
+        if (index <= 2 || index == 9) return 5;
+        if (index <= 4 || index == 8 || index == 10) return 6;
+        if (index == 5) return 7;
+        return 8;
     }
 
-    /// <summary>进关选技能只看本关；未在进关流程时看通关进度。</summary>
-    static int GetViewLevel()
-    {
-        int playing = StatusContant.levelIndex;
-        if (playing >= 1 && playing <= CampaignMaxLevelId
-            && SkillLoadout.GetMaxPicksForLevel(playing) > 0)
-            return playing;
+        /// <summary>进关选技能只看本关；未在进关流程时看通关进度。第二章按第一章前八关技能全开。</summary>
+        static int GetViewLevel()
+        {
+            int playing = StatusContant.levelIndex;
+            if (playing == RoguelikeMap.EncounterLevelId || ChapterUtil.GetChapter(playing) == 2)
+                return 8;
 
-        if (DemoGate.IsLevelCleared(6)) return 7;
-        if (DemoGate.IsLevelCleared(5)) return 6;
-        if (DemoGate.IsLevelCleared(4)) return 5;
-        if (DemoGate.IsLevelCleared(3)) return 4;
-        return 0;
-    }
+            if (playing >= 1 && playing <= CampaignMaxLevelId
+                && SkillLoadout.GetMaxPicksForLevel(playing) > 0)
+                return playing;
+
+            if (DemoGate.IsLevelCleared(7)) return 8;
+            if (DemoGate.IsLevelCleared(6)) return 7;
+            if (DemoGate.IsLevelCleared(5)) return 6;
+            if (DemoGate.IsLevelCleared(4)) return 5;
+            return 0;
+        }
 
     public static bool IsOwned(int index)
     {
@@ -188,6 +211,14 @@ public static class SkillCatalog
         if (index < 0 || index >= UnlockedCount) return;
         PlayerPrefs.SetInt(PrefKey + index, owned ? 1 : 0);
         PlayerPrefs.Save();
+    }
+
+    public static bool IsPassive(int index) => index >= 7 && index <= 11;
+
+    public static string GetIconResource(int index)
+    {
+        if (index < 0 || index >= IconResources.Length) return "";
+        return IconResources[index];
     }
 
     public static void UnlockDoubleDrop()

@@ -1025,7 +1025,7 @@ public class ClearFogScatterVideo : MonoBehaviour
     }
 
     static bool UsesLevel3Video =>
-        !EndlessMode.Active && ChapterUtil.IsChapter1 && StatusContant.levelIndex == 3;
+        !EndlessMode.Active && ChapterUtil.IsChapter1 && StatusContant.levelIndex == ChapterUtil.TeachRotateLevelId;
 
     static string CurrentFileName => UsesLevel3Video ? FileNameLevel3 : FileName;
 

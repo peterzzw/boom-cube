@@ -13,7 +13,7 @@ public class Chapter2DefeatUi : MonoBehaviour
     public static Chapter2DefeatUi Instance { get; private set; }
 
     const int CanvasSort = 12100;
-    const int UiVersion = 5;
+    const int UiVersion = 6;
     const float CardW = 520f;
     const float BtnH = 46f;
     static readonly Color Ink = new Color(0.918f, 0.965f, 1f, 1f);
@@ -35,11 +35,13 @@ public class Chapter2DefeatUi : MonoBehaviour
     Text eyebrowText;
     Text titleText;
     Text hintText;
+    Text goldText;
     Text retryLabel;
     Text mapLabel;
     Button retryBtn;
     Button mapBtn;
     bool open;
+    int lostUnsettledGold;
 
     public static bool IsOpen => Instance != null && Instance.open;
 
@@ -55,9 +57,9 @@ public class Chapter2DefeatUi : MonoBehaviour
         return Instance;
     }
 
-    public static void Show()
+    public static void Show(int unsettledGold = 0)
     {
-        Ensure().ShowInternal();
+        Ensure().ShowInternal(unsettledGold);
     }
 
     public static void Hide()
@@ -76,8 +78,9 @@ public class Chapter2DefeatUi : MonoBehaviour
         Instance = this;
     }
 
-    void ShowInternal()
+    void ShowInternal(int unsettledGold)
     {
+        lostUnsettledGold = Mathf.Max(0, unsettledGold);
         if (canvas == null || builtVersion != UiVersion)
         {
             if (canvas != null)
@@ -134,10 +137,19 @@ public class Chapter2DefeatUi : MonoBehaviour
             if (titleFont != null) titleText.font = titleFont;
             titleText.text = Loc("Chapter2_DefeatTitle", "征途失败");
         }
+        if (goldText != null)
+        {
+            if (bodyFont != null) goldText.font = bodyFont;
+            goldText.fontSize = 22;
+            goldText.color = Hot;
+            goldText.text = string.Format(
+                Loc("Chapter2_DefeatUnsettled", "可惜，{0} 金币未结算"),
+                lostUnsettledGold);
+        }
         if (hintText != null)
         {
             if (bodyFont != null) hintText.font = bodyFont;
-            hintText.text = Loc("Chapter2_DefeatHint", "失败后需从第一节重新开始");
+            hintText.text = Loc("Chapter2_DefeatHint", "需从第一节重开");
         }
         if (retryLabel != null)
         {
@@ -275,16 +287,28 @@ public class Chapter2DefeatUi : MonoBehaviour
         titleText.fontStyle = FontStyle.Bold;
         LayoutH(titleText.gameObject, 50f);
 
-        var hintPane = Pane(cardRt, "HintPane", 72f);
+        var goldPane = Pane(cardRt, "GoldPane", 64f);
+        PaintSliced(goldPane.GetComponent<Image>(), Round12(), new Color(0.18f, 0.08f, 0.04f, 0.88f));
+        var goldV = goldPane.gameObject.AddComponent<VerticalLayoutGroup>();
+        goldV.padding = new RectOffset(16, 16, 12, 12);
+        goldV.childAlignment = TextAnchor.MiddleCenter;
+        goldV.childControlWidth = true;
+        goldV.childControlHeight = true;
+        goldText = UiText(goldPane, "Gold", 22, Hot, TextAnchor.MiddleCenter);
+        goldText.fontStyle = FontStyle.Bold;
+        goldText.horizontalOverflow = HorizontalWrapMode.Wrap;
+        LayoutH(goldText.gameObject, 40f);
+
+        var hintPane = Pane(cardRt, "HintPane", 56f);
         PaintSliced(hintPane.GetComponent<Image>(), Round12(), new Color(1f, 1f, 1f, 0.045f));
         var hintV = hintPane.gameObject.AddComponent<VerticalLayoutGroup>();
         hintV.padding = new RectOffset(16, 16, 14, 14);
         hintV.childAlignment = TextAnchor.MiddleCenter;
         hintV.childControlWidth = true;
         hintV.childControlHeight = true;
-        hintText = UiText(hintPane, "Hint", 18, Muted, TextAnchor.MiddleCenter);
+        hintText = UiText(hintPane, "Hint", 16, Muted, TextAnchor.MiddleCenter);
         hintText.horizontalOverflow = HorizontalWrapMode.Wrap;
-        LayoutH(hintText.gameObject, 44f);
+        LayoutH(hintText.gameObject, 28f);
 
         var btns = Pane(cardRt, "Btns", BtnH);
         var hlg = btns.gameObject.AddComponent<HorizontalLayoutGroup>();

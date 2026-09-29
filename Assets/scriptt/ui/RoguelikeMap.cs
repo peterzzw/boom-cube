@@ -30,9 +30,17 @@ public class RoguelikeNode
 public static class RoguelikeMap
 {
     public const int FloorCount = 5;
-    public const int NodeCount = 30;
-    public const int Cols = 6;
-    public const int EncounterLevelId = 2001;
+    public const int NodeCount = 20;
+    public const int Cols = 4;
+
+    /// <summary>当前小节关卡号（21–40）。未开打时视为第 21 关。</summary>
+    public static int EncounterLevelId => LevelIdForNode(Mathf.Max(0, pendingId));
+
+    public static int LevelIdForNode(int nodeId)
+    {
+        int idx = Mathf.Clamp(nodeId, 0, NodeCount - 1);
+        return ChapterUtil.Chapter2FirstLevelId + idx;
+    }
 
     const string PrefSeed = "BoomCube.Rogue2.Seed";
     const string PrefCurrent = "BoomCube.Rogue2.Current";
@@ -58,6 +66,13 @@ public static class RoguelikeMap
         }
     }
 
+    /// <summary>肉鸽当前小节下标（0=第一节）。仅征途进行中为真。</summary>
+    public static bool IsEncounterSection(int sectionIndex)
+    {
+        Ensure();
+        return pendingId >= 0 && pendingId == sectionIndex;
+    }
+
     public static IReadOnlyList<RoguelikeNode> Nodes
     {
         get
@@ -73,6 +88,16 @@ public static class RoguelikeMap
         {
             Ensure();
             return currentId;
+        }
+    }
+
+    /// <summary>正在打的节点。未开打为 -1。</summary>
+    public static int PendingId
+    {
+        get
+        {
+            Ensure();
+            return pendingId;
         }
     }
 
@@ -99,6 +124,8 @@ public static class RoguelikeMap
 
     public static void Ensure()
     {
+        if (nodes != null && nodes.Length != NodeCount)
+            nodes = null;
         if (nodes != null && nodes.Length > 0) return;
         seed = PlayerPrefs.GetInt(PrefSeed, 0);
         if (seed == 0)
@@ -128,6 +155,21 @@ public static class RoguelikeMap
         if (currentId == 0 && cleared.Count == 0)
             currentId = -1;
         RunScore = Mathf.Max(0, PlayerPrefs.GetInt(PrefRunScore, 0));
+        if (currentId >= NodeCount)
+            currentId = -1;
+        if (pendingId >= NodeCount)
+            pendingId = -1;
+        if (cleared.Count > 0)
+        {
+            var drop = new List<int>();
+            foreach (int id in cleared)
+            {
+                if (id < 0 || id >= NodeCount)
+                    drop.Add(id);
+            }
+            for (int i = 0; i < drop.Count; i++)
+                cleared.Remove(drop[i]);
+        }
         if (SelectedId < 0)
             SelectedId = FirstReachableId();
     }
@@ -147,6 +189,7 @@ public static class RoguelikeMap
         cleared.Clear();
         RunScore = 0;
         SectionStartGold = 0;
+        AnalyticsManager.Instance?.ClearRoguelikeRun();
         Ensure();
     }
 
@@ -183,6 +226,7 @@ public static class RoguelikeMap
     {
         Ensure();
         if (id < 0 || IsCleared(id)) return false;
+        if (!DemoGate.IsRoguelikeNodeInDemo(id)) return false;
         if (currentId < 0)
             return nodes != null && nodes.Length > 0 && id == nodes[0].id;
         RoguelikeNode cur = FindNode(currentId);
@@ -196,6 +240,22 @@ public static class RoguelikeMap
     }
 
     public static int FirstReachableId()
+    {
+        Ensure();
+        if (nodes == null || nodes.Length == 0) return -1;
+        if (currentId < 0)
+            return nodes[0].id;
+        RoguelikeNode cur = FindNode(currentId);
+        if (cur != null && cur.next != null && cur.next.Count > 0)
+        {
+            int next = cur.next[0];
+            return DemoGate.IsRoguelikeNodeInDemo(next) ? next : -1;
+        }
+        return -1;
+    }
+
+    /// <summary>当前进度的下一节点，含试玩未开放的 24 及之后。</summary>
+    public static int PeekNextNodeId()
     {
         Ensure();
         if (nodes == null || nodes.Length == 0) return -1;
@@ -257,9 +317,26 @@ public static class RoguelikeMap
         pendingId = id;
         PlayerPrefs.SetInt(PrefPending, pendingId);
         PlayerPrefs.Save();
-        levelId = EncounterLevelId;
-        InstallEncounterConfig(node.kind);
+        levelId = LevelIdForNode(id);
+        InstallEncounterConfig(node.kind, levelId);
+        var analytics = AnalyticsManager.Instance;
+        if (analytics != null)
+        {
+            if (cleared.Count == 0)
+                analytics.NotifyRoguelikeRunStart();
+            analytics.NotifyRoguelikeNodeEnter(id);
+        }
         return true;
+    }
+
+    /// <summary>离开肉鸽去打其它章时，丢掉未完成的遇遇，不记通关。</summary>
+    public static void CancelPendingEncounter()
+    {
+        if (pendingId < 0)
+            return;
+        pendingId = -1;
+        PlayerPrefs.SetInt(PrefPending, -1);
+        PlayerPrefs.Save();
     }
 
     public static bool IsBossPending()
@@ -317,6 +394,7 @@ public static class RoguelikeMap
 
     static void ApplyInstalledConfigToStatus()
     {
+        StatusContant.levelIndex = EncounterLevelId;
         if (LevelConfigLoader.Instance == null) return;
         LevelConfig cfg = LevelConfigLoader.Instance.GetLevel(EncounterLevelId);
         StatusContant.levelConfig = cfg;
@@ -327,7 +405,13 @@ public static class RoguelikeMap
     public static void CompletePendingIfAny()
     {
         if (pendingId < 0) return;
+        int id = pendingId;
+        bool boss = IsBossPending();
         CompleteNode(pendingId);
+        var analytics = AnalyticsManager.Instance;
+        analytics?.NotifyRoguelikeNodeComplete(id);
+        if (boss || IsRunCleared())
+            analytics?.NotifyRoguelikeRunComplete();
     }
 
     static void CompleteNode(int id)
@@ -343,21 +427,28 @@ public static class RoguelikeMap
         PlayerPrefs.Save();
     }
 
-    static void InstallEncounterConfig(RoguelikeNodeKind kind)
+    static readonly int[] SectionTargetScores =
+    {
+        120, 140, 160, 180, 200,
+        220, 240, 260, 280, 300,
+        330, 360, 390, 420, 450,
+        480, 520, 560, 600, 650
+    };
+
+    public static int TargetScoreForSection(int nodeId)
+    {
+        int i = Mathf.Clamp(nodeId, 0, SectionTargetScores.Length - 1);
+        return SectionTargetScores[i];
+    }
+
+    static void InstallEncounterConfig(RoguelikeNodeKind kind, int levelId)
     {
         if (LevelConfigLoader.Instance == null) return;
         int srcId = 4;
-        int score = 40;
         if (kind == RoguelikeNodeKind.Elite)
-        {
             srcId = 6;
-            score = 90;
-        }
         else if (kind == RoguelikeNodeKind.Boss)
-        {
             srcId = 10;
-            score = 250;
-        }
 
         LevelConfig src = null;
         if (LevelConfigLoader.Instance.HasLevel(srcId))
@@ -367,14 +458,17 @@ public static class RoguelikeMap
         if (src == null) return;
 
         LevelConfig copy = JsonUtility.FromJson<LevelConfig>(JsonUtility.ToJson(src));
-        copy.levelId = EncounterLevelId;
-        copy.num = "R";
+        copy.levelId = levelId;
+        copy.num = ((levelId - 1) % ChapterUtil.LevelsPerChapter + 1).ToString();
         if (copy.difficultyObject?.paramsData != null)
         {
-            copy.difficultyObject.paramsData.targetScore = score;
+            int nodeId = levelId - ChapterUtil.Chapter2FirstLevelId;
+            copy.difficultyObject.paramsData.targetScore = TargetScoreForSection(nodeId);
             copy.difficultyObject.paramsData.timeLimitSeconds = 0f;
+            if (nodeId == 0)
+                copy.difficultyObject.paramsData.shapeProbability = new float[] { 0.30f, 0.35f, 0.35f };
         }
-        LevelConfigLoader.Instance.PutLevel(copy);
+        LevelConfigLoader.Instance.PutEncounterOverride(copy);
     }
 
     public static RoguelikeNode[] Build(int mapSeed)
@@ -412,17 +506,11 @@ public static class RoguelikeMap
 
     static RoguelikeNodeKind PickKind(System.Random rng, int index)
     {
+        _ = rng;
         if (index == 0) return RoguelikeNodeKind.Fight;
         if (index == NodeCount - 1) return RoguelikeNodeKind.Boss;
-        int r = rng.Next(100);
-        if (index == 7 || index == 15 || index == 23)
+        if (index == 4 || index == 9 || index == 14)
             return RoguelikeNodeKind.Elite;
-        if (index == 5 || index == 12 || index == 20)
-            return r < 50 ? RoguelikeNodeKind.Rest : RoguelikeNodeKind.Shop;
-        if (index == 9 || index == 18)
-            return RoguelikeNodeKind.Event;
-        if (r < 8) return RoguelikeNodeKind.Event;
-        if (r < 14) return RoguelikeNodeKind.Rest;
         return RoguelikeNodeKind.Fight;
     }
 
