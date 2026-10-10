@@ -23,14 +23,14 @@ public static class Chapter3TimedClearMode
 
     static bool frozenForGuide;
 
-    public static bool Active => running && ChapterUtil.IsChapter3 && !EndlessMode.Active;
+    public static bool Active => running && ChapterUtil.UsesChapter3TimedClear;
 
     /// <summary>本关是否显示倒计时条并在超时失败。</summary>
     public static bool UsesTimer
     {
         get
         {
-            if (!ChapterUtil.IsChapter3 || EndlessMode.Active)
+            if (!ChapterUtil.UsesChapter3TimedClear)
                 return false;
             return GetConfiguredTimeLimit() > 0.01f;
         }
@@ -41,7 +41,7 @@ public static class Chapter3TimedClearMode
     {
         get
         {
-            if (!ChapterUtil.IsChapter3 || EndlessMode.Active)
+            if (!ChapterUtil.UsesChapter3TimedClear)
                 return false;
             var p = StatusContant.levelConfig?.difficultyObject?.paramsData;
             if (p != null && p.targetScore > 0)
@@ -245,7 +245,7 @@ public static class Chapter3TimedClearMode
         var p = StatusContant.levelConfig?.difficultyObject?.paramsData;
         if (p != null && p.timeLimitSeconds > 0.01f)
             return p.timeLimitSeconds;
-        if (ChapterUtil.IsChapter3)
+        if (ChapterUtil.UsesChapter3TimedClear)
             return DefaultTimeLimitSeconds;
         return p != null ? p.timeLimitSeconds : DefaultTimeLimitSeconds;
     }

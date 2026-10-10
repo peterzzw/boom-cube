@@ -100,16 +100,18 @@ public static class SkillCatalog
     public static bool IsCatalogUnlocked(int index) =>
         IsOwned(index);
 
-    /// <summary>进关携带费用：仅已开放技能。0–12 为 50 / 100 / 150 / 100 / 200 / 250 / 200 / 100 / 100 / 150 / 200 / 200 / 150。</summary>
+    /// <summary>进关携带费用。范围爆炸 500、方位爆炸 200；崩塌 500；其余仍为 50 / 150 / 200。</summary>
     public static int GetUseCost(int index)
     {
         if (index < 0 || index >= UnlockedCount || IsRetired(index)) return 0;
         if (ChapterUtil.IsChapter1Level8) return 0;
+        if (index == 1 || index == 5 || index == 7)
+            return 500;
+        if (index == 3 || index == 8)
+            return 200;
         if (index == 0) return 50;
-        if (index == 1 || index == 3 || index == 7 || index == 8) return 100;
-        if (index == 2 || index == 9 || index == 12) return 150;
-        if (index == 4 || index == 6 || index == 10 || index == 11) return 200;
-        if (index == 5) return 250;
+        if (index == 2 || index == 12) return 150;
+        if (index == 4 || index == 6) return 200;
         return 0;
     }
 

@@ -12,12 +12,12 @@ public static class DemoGate
     /// <summary>正式版改为 false。</summary>
     public const bool IsDemo = true;
 
-    public const int OpenChapterCount = 4;
+    public const int OpenChapterCount = 2;
     public const int LevelsPerOpenChapter = 3;
     /// <summary>第一章试玩开放前几关，其余显示完整版并引导收藏。</summary>
     public const int Chapter1DemoLevels = 8;
-    /// <summary>第二章肉鸽试玩只开放前几节（21–23）。</summary>
-    public const int Chapter2DemoSections = 3;
+    /// <summary>第二章肉鸽试玩开放前几节（21–30）。</summary>
+    public const int Chapter2DemoSections = 10;
     public const int EndlessUnlockLevelId = 7;
 
     public const string SteamStoreUrl =
@@ -30,8 +30,8 @@ public static class DemoGate
     }
 
     /// <summary>
-    /// 选关 UI 蒙层：第五章未开放。第四章可进（玩法 41–60，显示 61–80）。
-    /// 第二章为肉鸽节点图，不再蒙层。
+    /// 选关 UI 蒙层：第三章起未开放，点选引导 Steam。
+    /// 第一章前 8 关、第二章肉鸽前 10 节可玩。
     /// </summary>
     public static bool IsChapterComingSoon(int chapterIndex0)
     {
@@ -49,17 +49,19 @@ public static class DemoGate
         int slot = (levelId - 1) % ChapterUtil.LevelsPerChapter;
         if (ch == 0)
             return slot < Chapter1DemoLevels;
+        if (ch == 1)
+            return slot < Chapter2DemoSections;
         return ch < OpenChapterCount && slot < LevelsPerOpenChapter;
     }
 
-    /// <summary>肉鸽节点 0–2 为第 21–23 节。</summary>
+    /// <summary>肉鸽节点 0–9 为第 21–30 节。</summary>
     public static bool IsRoguelikeNodeInDemo(int nodeId)
     {
         if (!IsDemo) return true;
         return nodeId >= 0 && nodeId < Chapter2DemoSections;
     }
 
-    /// <summary>刚打完试玩最后一节（23）。</summary>
+    /// <summary>刚打完试玩最后一节（30）。</summary>
     public static bool IsChapter2DemoLastSection(int nodeId)
     {
         return IsDemo && nodeId == Chapter2DemoSections - 1;
@@ -71,7 +73,7 @@ public static class DemoGate
         return RoguelikeMap.IsCleared(Chapter2DemoSections - 1);
     }
 
-    /// <summary>试玩已打完 23，或下一节已是 24 及之后：点继续应出体验结束弹窗。</summary>
+    /// <summary>试玩已打完 30，或下一节已是 31 及之后：点继续应出体验结束弹窗。</summary>
     public static bool ShouldPromptChapter2DemoEnd()
     {
         if (!IsDemo) return false;
@@ -88,6 +90,8 @@ public static class DemoGate
         int slot = (levelId - 1) % ChapterUtil.LevelsPerChapter;
         if (ch == 0)
             return slot >= Chapter1DemoLevels;
+        if (ch == 1)
+            return slot >= Chapter2DemoSections;
         return ch < OpenChapterCount && slot >= LevelsPerOpenChapter;
     }
 

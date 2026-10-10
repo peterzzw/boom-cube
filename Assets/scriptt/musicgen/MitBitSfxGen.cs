@@ -123,7 +123,13 @@ public static class MitBitSfxGen
         /// <summary>第二章小节升级：demo NO.3 爬升琶音，约 0.42s</summary>
         Chapter2Upgrade = 60,
         /// <summary>仓库不足警示：demo NO.8 轻提示，约 0.70s 循环</summary>
-        Chapter2WarehouseLow = 61
+        Chapter2WarehouseLow = 61,
+        /// <summary>第二章达过关分：popup-sfx demo NO.2 过关展开，约 0.46s</summary>
+        Chapter2GoalClear = 62,
+        /// <summary>升级弹窗出现：popup-sfx demo NO.3 赛博开窗，约 0.36s</summary>
+        Chapter2UpgradePopup = 63,
+        /// <summary>第二章征途失败：defeat-sfx demo NO.5 心跳停住，约 5s</summary>
+        Chapter2Defeat = 64
     }
 
     const int SampleRate = 44100;
@@ -203,6 +209,9 @@ public static class MitBitSfxGen
             case Kind.ScoreDeduct: return BuildScoreDeduct();
             case Kind.Chapter2Upgrade: return BuildChapter2Upgrade();
             case Kind.Chapter2WarehouseLow: return BuildChapter2WarehouseLow();
+            case Kind.Chapter2GoalClear: return BuildChapter2GoalClear();
+            case Kind.Chapter2UpgradePopup: return BuildChapter2UpgradePopup();
+            case Kind.Chapter2Defeat: return BuildChapter2Defeat();
             default: return BuildClearPulse();
         }
     }
@@ -284,6 +293,89 @@ public static class MitBitSfxGen
             float freq = Mathf.Lerp(f0, f1, u * u);
             phase += freq / SampleRate;
             buf[idx] += Sine(phase) * amp * env;
+        }
+    }
+
+    static void WriteToneExp(float[] buf, int start, int len, float freq, float amp, float decay, bool triangle = false)
+    {
+        float attack = Mathf.Max(1f, SampleRate * 0.005f);
+        for (int i = 0; i < len; i++)
+        {
+            int idx = start + i;
+            if (idx < 0 || idx >= buf.Length) break;
+            float t = i / (float)SampleRate;
+            float env = Mathf.Min(1f, i / attack) * Mathf.Exp(-t * decay);
+            float s = triangle ? Tri(freq * t) : Sine(freq * t);
+            buf[idx] += s * amp * env;
+        }
+    }
+
+    static void WriteChirpLin(float[] buf, int start, int len, float f0, float f1, float amp, float decay)
+    {
+        float phase = 0f;
+        float attack = Mathf.Max(1f, SampleRate * 0.003f);
+        for (int i = 0; i < len; i++)
+        {
+            int idx = start + i;
+            if (idx < 0 || idx >= buf.Length) break;
+            float u = i / (float)Mathf.Max(1, len - 1);
+            float t = i / (float)SampleRate;
+            float env = Mathf.Min(1f, i / attack) * Mathf.Exp(-t * decay);
+            phase += Mathf.Lerp(f0, f1, u) / SampleRate;
+            buf[idx] += Sine(phase) * amp * env;
+        }
+    }
+
+    static void WriteAdsr(float[] buf, int start, int len, float freq, float amp, float attackSec, float releaseSec, bool triangle = false)
+    {
+        float a = Mathf.Max(1f, SampleRate * attackSec);
+        float r = Mathf.Max(1f, SampleRate * releaseSec);
+        for (int i = 0; i < len; i++)
+        {
+            int idx = start + i;
+            if (idx < 0 || idx >= buf.Length) break;
+            float g = 1f;
+            if (i < a) g = i / a;
+            int remain = len - i;
+            if (remain < r) g *= remain / r;
+            float s = triangle ? Tri(freq * i / (float)SampleRate) : Sine(freq * i / (float)SampleRate);
+            buf[idx] += s * amp * g;
+        }
+    }
+
+    static void WriteSweepAdsr(float[] buf, int start, int len, float f0, float f1, float amp, float attackSec, float releaseSec, bool triangle = false)
+    {
+        float phase = 0f;
+        float a = Mathf.Max(1f, SampleRate * attackSec);
+        float r = Mathf.Max(1f, SampleRate * releaseSec);
+        int n = Mathf.Max(1, len);
+        for (int i = 0; i < n; i++)
+        {
+            int idx = start + i;
+            if (idx < 0 || idx >= buf.Length) break;
+            float g = 1f;
+            if (i < a) g = i / a;
+            int remain = n - i;
+            if (remain < r) g *= remain / r;
+            phase += Mathf.Lerp(f0, f1, i / (float)Mathf.Max(1, n - 1)) / SampleRate;
+            float s = triangle ? Tri(phase) : Sine(phase);
+            buf[idx] += s * amp * g;
+        }
+    }
+
+    static void WriteNoiseBurst(float[] buf, int start, int len, float amp, float attackSec, float releaseSec, int seed)
+    {
+        float a = Mathf.Max(1f, SampleRate * attackSec);
+        float r = Mathf.Max(1f, SampleRate * releaseSec);
+        for (int i = 0; i < len; i++)
+        {
+            int idx = start + i;
+            if (idx < 0 || idx >= buf.Length) break;
+            float g = 1f;
+            if (i < a) g = i / a;
+            int remain = len - i;
+            if (remain < r) g *= remain / r;
+            buf[idx] += Noise(i, seed) * amp * g;
         }
     }
 
@@ -1082,6 +1174,68 @@ public static class MitBitSfxGen
         SoftClip(buf, 1.02f);
         NormalizePeak(buf, 0.8f);
         return buf;
+    }
+
+    /// <summary>达过关分：popup-sfx demo NO.2 过关展开。三个音往上走。</summary>
+    static float[] BuildChapter2GoalClear()
+    {
+        float[] buf = Alloc(0.46f);
+        int s = SampleRate;
+        WriteToneExp(buf, 0, (int)(s * 0.16f), 392f, 0.26f, 9f);
+        WriteToneExp(buf, (int)(s * 0.08f), (int)(s * 0.18f), 523.25f, 0.3f, 9f);
+        WriteToneExp(buf, (int)(s * 0.18f), (int)(s * 0.22f), 659.25f, 0.32f, 8f);
+        WriteToneExp(buf, (int)(s * 0.28f), (int)(s * 0.16f), 1046.5f, 0.18f, 12f);
+        WriteChirpLin(buf, 0, (int)(s * 0.14f), 140f, 480f, 0.16f, 10f);
+        SoftClip(buf, 1.06f);
+        NormalizePeak(buf, 0.87f);
+        return buf;
+    }
+
+    /// <summary>升级弹窗出现：popup-sfx demo NO.3 赛博开窗。数字扫开 + 卡位。</summary>
+    static float[] BuildChapter2UpgradePopup()
+    {
+        float[] buf = Alloc(0.36f);
+        int s = SampleRate;
+        WriteChirpLin(buf, 0, (int)(s * 0.14f), 420f, 2400f, 0.36f, 11f);
+        WriteChirpLin(buf, (int)(s * 0.02f), (int)(s * 0.1f), 900f, 3200f, 0.12f, 16f);
+        WriteToneExp(buf, (int)(s * 0.1f), (int)(s * 0.08f), 1760f, 0.22f, 22f, true);
+        WriteToneExp(buf, (int)(s * 0.16f), (int)(s * 0.14f), 1318f, 0.2f, 14f);
+        for (int i = 0; i < buf.Length; i++)
+        {
+            float t = i / (float)s;
+            buf[i] += Noise(i, 17) * 0.045f * Mathf.Exp(-t * 14f) * Sine(80f * t);
+        }
+        SoftClip(buf, 1.1f);
+        NormalizePeak(buf, 0.86f);
+        return buf;
+    }
+
+    /// <summary>征途失败：defeat-sfx demo NO.5 心跳停住。四拍越来越慢，再轻轻一叮。</summary>
+    static float[] BuildChapter2Defeat()
+    {
+        float[] buf = Alloc(5f);
+        int s = SampleRate;
+        WriteHeartBeat(buf, 0.00f, 82f, 0.52f, 7);
+        WriteHeartBeat(buf, 0.78f, 76f, 0.46f, 8);
+        WriteHeartBeat(buf, 1.72f, 68f, 0.40f, 9);
+        WriteHeartBeat(buf, 2.90f, 58f, 0.28f, 10);
+        WriteSweepAdsr(buf, 0, buf.Length, 55f, 40f, 0.12f, 0.2f, 1.8f);
+        WriteAdsr(buf, (int)(s * 3.55f), (int)(s * 1.3f), 523.25f, 0.12f, 0.01f, 1.1f);
+        WriteAdsr(buf, (int)(s * 3.72f), (int)(s * 1.1f), 392f, 0.07f, 0.02f, 0.9f, true);
+        int fade = Mathf.Max(1, (int)(s * 0.08f));
+        for (int i = 0; i < fade && i < buf.Length; i++)
+            buf[buf.Length - 1 - i] *= i / (float)fade;
+        SoftClip(buf, 1.08f);
+        NormalizePeak(buf, 0.86f);
+        return buf;
+    }
+
+    static void WriteHeartBeat(float[] buf, float startSec, float freq, float amp, int seed)
+    {
+        int s = SampleRate;
+        int start = (int)(s * startSec);
+        WriteAdsr(buf, start, (int)(s * 0.22f), freq, amp, 0.004f, 0.16f);
+        WriteNoiseBurst(buf, start, (int)(s * 0.08f), 0.14f - (seed - 7) * 0.02f, 0.002f, 0.06f, seed);
     }
 
     /// <summary>扣分：demo NO.5 回声否。一声不行，空房间里再弱弱回一下。</summary>

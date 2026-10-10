@@ -831,10 +831,11 @@ public class UIManager : MonoBehaviour
 
         if (StatusContant.levelConfig != null
             && !LevelAtmosphereGate.UsesLevel5PhotoAtmosphere
-            && !ChapterUtil.UsesBlackVoidBackdrop)
+            && !ChapterUtil.UsesBlackVoidBackdrop
+            && !ChapterUtil.SilencesAtmosphereBgm)
             AtmosphereProxy.LoadLevelTracks(StatusContant.levelConfig.music);
 
-        if (ChapterUtil.UsesBlackVoidBackdrop)
+        if (ChapterUtil.UsesBlackVoidBackdrop || ChapterUtil.SilencesAtmosphereBgm)
         {
             AtmosphereProxy.HardSilence();
             MistyForestAmbientBgm.NotifyGameplayEnded();

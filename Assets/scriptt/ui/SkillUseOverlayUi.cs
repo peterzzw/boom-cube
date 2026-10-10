@@ -263,6 +263,7 @@ public class SkillUseOverlayUi : MonoBehaviour
                 MusicManager.Instance.musicMain.PauseGame();
         }
         catch { /* ignore */ }
+        try { AtmosphereProxy.PauseAllStems(); } catch { /* ignore */ }
 
         selected = 0;
         windowStart = 0;
@@ -328,6 +329,7 @@ public class SkillUseOverlayUi : MonoBehaviour
                 MusicManager.Instance.musicMain.ResumeGame();
         }
         catch { /* ignore */ }
+        try { AtmosphereProxy.UnpauseAllStems(); } catch { /* ignore */ }
         AudioListener.pause = false;
     }
 

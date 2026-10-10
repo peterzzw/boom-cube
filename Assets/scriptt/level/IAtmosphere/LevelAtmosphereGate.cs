@@ -49,7 +49,7 @@ public static class LevelAtmosphereGate
     /// <summary>雨滴玻璃已停用：第 3 关场景与第 2 关一致走雾林。</summary>
     public static bool UsesRainGlassAtmosphere => false;
 
-    /// <summary>选关第三章（21–40）：四周墙壁 house + 前面面板静图，消除后切下一张。肉鸽小节不用。</summary>
+    /// <summary>选关第三章：四周墙壁 house + 前面面板静图，消除后切下一张。第二章肉鸽不用。</summary>
     public static bool UsesLevel5PhotoAtmosphere =>
         UsesLevel5PhotoAtmosphereForLevel(StatusContant.levelIndex);
 
@@ -58,7 +58,7 @@ public static class LevelAtmosphereGate
         if (EndlessMode.Active)
             return false;
         if (RoguelikeMap.ActiveEncounter)
-            return false;
+            return RoguelikeMap.IsPhotoCampaign;
         return ChapterUtil.GetChapter(levelIndex) == 2;
     }
 
@@ -174,7 +174,7 @@ public static class LevelAtmosphereGate
         if (audioStartedThisEntry)
             return;
         audioStartedThisEntry = true;
-        if (EndlessMode.Active || UsesBlackVoidBackdrop)
+        if (EndlessMode.Active || UsesBlackVoidBackdrop || ChapterUtil.SilencesAtmosphereBgm)
         {
             AtmosphereProxy.HardSilence();
             MistyForestAmbientBgm.NotifyGameplayEnded();
@@ -219,7 +219,7 @@ public static class LevelAtmosphereGate
         ScreenRainGlassFx.SetEnabled(false);
 
         MistyForestAmbientBgm.MuteOriginalBgm = fog;
-        if (black)
+        if (black || ChapterUtil.SilencesAtmosphereBgm)
         {
             MistyForestAmbientBgm.NotifyGameplayEnded();
             AtmosphereProxy.HardSilence();

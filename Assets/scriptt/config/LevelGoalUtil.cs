@@ -71,6 +71,9 @@ public static class LevelGoalUtil
     {
         if (levelId < 1)
             return 0;
+        int rogueNode = RoguelikeMap.NodeIdForLevel(levelId);
+        if (rogueNode >= 0)
+            return RoguelikeMap.TargetScoreForSection(rogueNode);
         DifficultyParams p = null;
         if (LevelConfigLoader.Instance != null && LevelConfigLoader.Instance.HasLevel(levelId))
             p = LevelConfigLoader.Instance.GetLevel(levelId)?.difficultyObject?.paramsData;

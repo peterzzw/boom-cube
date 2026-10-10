@@ -56,6 +56,7 @@ public class HtmlStyleLevelSelect : MonoBehaviour
     static Sprite trialGradSprite;
     static Sprite unlockLockSprite;
     static Sprite trialMarkSprite;
+    static Sprite markHaloSprite;
     static Texture2D scanTex;
 
     GameObject overlay;
@@ -77,6 +78,7 @@ public class HtmlStyleLevelSelect : MonoBehaviour
     TextMeshProUGUI unlockTitleTmp;
     Image unlockBoxBg;
     Image unlockHeadIco;
+    Image unlockHeadGlow;
     Outline unlockBoxOl;
     readonly List<UnlockSkillRow> unlockRows = new List<UnlockSkillRow>();
 
@@ -124,6 +126,8 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         public Outline ringOl;
         public TextMeshProUGUI num;
         public TextMeshProUGUI badge;
+        public RectTransform unlockHold;
+        public Image unlockGlow;
         public Image unlockIco;
         public CanvasGroup cg;
         public Button btn;
@@ -145,7 +149,7 @@ public class HtmlStyleLevelSelect : MonoBehaviour
     int chapterIndex;
     int levelIndex;
     Color theme = Boom;
-    bool IsRogueChapter => chapterIndex == ChapterUtil.UiChapter2Index;
+    bool IsRogueChapter => ChapterUtil.IsRogueUiChapter(chapterIndex);
     bool UsesLevelChain =>
         chapterIndex >= ChapterUtil.UiChapter2Index && chapterIndex <= ChapterUtil.UiChapter4Index;
     bool built;
@@ -309,7 +313,11 @@ public class HtmlStyleLevelSelect : MonoBehaviour
             tipRt.offsetMin = new Vector2(18f, actions + 16f + (show ? boxH + 8f : 0f));
         }
         if (!show)
+        {
+            if (unlockHeadGlow != null)
+                unlockHeadGlow.DOKill();
             return;
+        }
 
         ApplyInfoBoxTheme(trial);
         string title = trial ? TrialLabel() : L("Select_SkillUnlockTitle");
@@ -346,11 +354,12 @@ public class HtmlStyleLevelSelect : MonoBehaviour
             unlockBoxOl.effectColor = trial
                 ? new Color(Boom.r, Boom.g, Boom.b, 0.5f)
                 : new Color(Hot.r, Hot.g, Hot.b, 0.42f);
-        if (unlockHeadIco != null)
-        {
-            unlockHeadIco.sprite = trial ? TrialMarkSprite() : UnlockLockSprite();
-            unlockHeadIco.color = Color.white;
-        }
+        Sprite headMark = trial ? TrialMarkSprite() : UnlockLockSprite();
+        Color halo = trial ? Boom : Hot;
+        RectTransform headHold = unlockHeadIco != null
+            ? unlockHeadIco.rectTransform.parent as RectTransform
+            : null;
+        PulseMarkHalo(unlockHeadGlow, unlockHeadIco, headHold, headMark, halo, false, 36f);
     }
 
     static List<(string name, string desc)> TrialPoints()
@@ -575,11 +584,11 @@ public class HtmlStyleLevelSelect : MonoBehaviour
     static readonly string[] ChapterShortEn =
         { "Cold Start", "Branching", "Acceleration", "Energy Flow", "Withering Resources" };
     static readonly string[] ChapterDisZh =
-        { "冷启动阶段，熟悉基础操作。", "选择路线，沿节点连线推进。", "能量流动，开始连锁消除。", "节奏加快，考验反应。", "有限的方块数量去消除固定方块或者规定的分数。" };
+        { "冷启动阶段，熟悉基础操作。", "选择路线，沿节点连线推进。", "能量流动，开始连锁消除。", "节奏加快，考验反应。", "以消除目标方块为过关目标。" };
     static readonly string[] ChapterTipZh =
-        { "熟悉移动、旋转与凑满消除。", "只能走向相连的下一站", "倒计时内必须新消除，累计分数过关", "固定时间内达到过关分数", "有限的方块数量去消除固定方块或者规定的分数" };
+        { "熟悉移动、旋转与凑满消除。", "只能走向相连的下一站", "倒计时内必须新消除，累计分数过关", "只能走向相连的下一站", "以消除目标方块为过关目标" };
     static readonly string[] ChapterTipEn =
-        { "Learn move, rotate, and fill-to-clear.", "Only connected nodes can be entered.", "Clear a new line before the countdown ends, then reach the target score.", "Reach the target score within the time limit.", "Use limited blocks to clear fixed targets or reach the score." };
+        { "Learn move, rotate, and fill-to-clear.", "Only connected nodes can be entered.", "Clear a new line before the countdown ends, then reach the target score.", "Only connected nodes can be entered.", "Clear the target blocks to complete the level." };
 
     static void CacheFonts()
     {
@@ -715,7 +724,7 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         ignoreConfirmUntilFrame = Time.frameCount + 1;
     }
 
-    /// <summary>小节返回存档、失败回地图：打开第二章节点图，不重置征途。</summary>
+    /// <summary>小节返回存档、失败回地图：打开当前肉鸽章节链，不重置征途。</summary>
     public static void ShowChapter2Map()
     {
         Time.timeScale = 1f;
@@ -725,7 +734,22 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         MainManager.OverGame();
         if (UIManager.Instance != null)
             UIManager.Instance.ShowOnly("level");
-        Instance?.SelectChapter(ChapterUtil.UiChapter2Index);
+        int ui = RoguelikeMap.Campaign == RoguelikeMap.CampaignChapter4
+            ? ChapterUtil.UiChapter4Index
+            : RoguelikeMap.IsPhotoCampaign
+                ? ChapterUtil.UiChapter3Index
+                : ChapterUtil.UiChapter2Index;
+        Instance?.SelectChapter(ui);
+    }
+
+    void SyncRogueCampaign()
+    {
+        if (chapterIndex == ChapterUtil.UiChapter4Index)
+            RoguelikeMap.SetCampaign(RoguelikeMap.CampaignChapter4);
+        else if (chapterIndex == ChapterUtil.UiChapter3Index)
+            RoguelikeMap.SetCampaign(RoguelikeMap.CampaignChapter3);
+        else if (chapterIndex == ChapterUtil.UiChapter2Index)
+            RoguelikeMap.SetCampaign(RoguelikeMap.CampaignChapter2);
     }
 
     public void SelectChapter(int index)
@@ -733,10 +757,11 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         if (!built || overlay == null || !overlay.activeInHierarchy) return;
         index = Mathf.Clamp(index, 0, ChapterCount - 1);
         chapterIndex = index;
+        SyncRogueCampaign();
         theme = ChapterTint[index];
         AnalyticsManager.Instance?.NotifyChapterEnter(index + 1);
         int first = 0;
-        if (!DemoGate.IsChapterComingSoon(index) && index != ChapterUtil.UiChapter2Index)
+        if (!DemoGate.IsChapterComingSoon(index) && !IsRogueChapter)
         {
             bool found = false;
             for (int n = 0; n < Slots; n++)
@@ -884,6 +909,7 @@ public class HtmlStyleLevelSelect : MonoBehaviour
             detailRt.offsetMax = new Vector2(0f, 0f);
         }
 
+        SyncRogueCampaign();
         RefreshChapterVisuals();
         RefreshLevelVisuals();
         if (IsRogueChapter)
@@ -1222,14 +1248,25 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         headLay.childForceExpandWidth = false;
         headLay.childForceExpandHeight = false;
 
-        unlockHeadIco = Img(head, "Lock", UnlockLockSprite(), Color.white, false);
+        var headIcoHold = new GameObject("HeadIcoHold", typeof(RectTransform), typeof(LayoutElement)).GetComponent<RectTransform>();
+        headIcoHold.SetParent(head, false);
+        headIcoHold.sizeDelta = new Vector2(18f, 18f);
+        var headIcoLe = headIcoHold.GetComponent<LayoutElement>();
+        headIcoLe.preferredWidth = 18f;
+        headIcoLe.preferredHeight = 18f;
+        headIcoLe.minWidth = 18f;
+        headIcoLe.minHeight = 18f;
+
+        unlockHeadGlow = Img(headIcoHold, "Glow", MarkHaloSprite(), new Color(Hot.r, Hot.g, Hot.b, 0.8f), false);
+        var headGlowRt = unlockHeadGlow.rectTransform;
+        headGlowRt.anchorMin = headGlowRt.anchorMax = new Vector2(0.5f, 0.5f);
+        headGlowRt.pivot = new Vector2(0.5f, 0.5f);
+        headGlowRt.sizeDelta = new Vector2(36f, 36f);
+        headGlowRt.anchoredPosition = Vector2.zero;
+
+        unlockHeadIco = Img(headIcoHold, "Lock", UnlockLockSprite(), Color.white, false);
         unlockHeadIco.preserveAspect = true;
-        var lockLe = unlockHeadIco.gameObject.AddComponent<LayoutElement>();
-        lockLe.preferredWidth = 18f;
-        lockLe.preferredHeight = 18f;
-        lockLe.minWidth = 18f;
-        lockLe.minHeight = 18f;
-        unlockHeadIco.rectTransform.sizeDelta = new Vector2(18f, 18f);
+        StretchFull(unlockHeadIco.rectTransform);
 
         unlockTitleTmp = Tmp(head, "Title", "", 11f, Hot, false, TextAlignmentOptions.MidlineLeft);
         unlockTitleTmp.fontStyle = FontStyles.Bold;
@@ -1538,7 +1575,15 @@ public class HtmlStyleLevelSelect : MonoBehaviour
             float progress;
             if (i == ChapterUtil.UiChapter2Index)
             {
-                progress = RoguelikeMap.Progress01;
+                progress = RoguelikeMap.Progress01Of(RoguelikeMap.CampaignChapter2);
+            }
+            else if (i == ChapterUtil.UiChapter3Index)
+            {
+                progress = RoguelikeMap.Progress01Of(RoguelikeMap.CampaignChapter3);
+            }
+            else if (i == ChapterUtil.UiChapter4Index)
+            {
+                progress = RoguelikeMap.Progress01Of(RoguelikeMap.CampaignChapter4);
             }
             else
             {
@@ -1675,13 +1720,24 @@ public class HtmlStyleLevelSelect : MonoBehaviour
             cell.badge.fontSizeMax = 16f;
             cell.badge.overflowMode = TextOverflowModes.Ellipsis;
 
-            cell.unlockIco = Img(go.transform, "UnlockIco", SkillUnlockSprite(), Color.white, false);
-            var uIco = cell.unlockIco.rectTransform;
-            uIco.anchorMin = uIco.anchorMax = new Vector2(1f, 1f);
-            uIco.pivot = new Vector2(0.72f, 0.72f);
-            uIco.sizeDelta = new Vector2(38f, 38f);
-            uIco.anchoredPosition = new Vector2(-4f, -6f);
-            cell.unlockIco.gameObject.SetActive(false);
+            var holdGo = new GameObject("UnlockMark", typeof(RectTransform));
+            holdGo.transform.SetParent(go.transform, false);
+            cell.unlockHold = holdGo.GetComponent<RectTransform>();
+            cell.unlockHold.anchorMin = cell.unlockHold.anchorMax = new Vector2(1f, 1f);
+            cell.unlockHold.pivot = new Vector2(0.72f, 0.72f);
+            cell.unlockHold.sizeDelta = new Vector2(38f, 38f);
+            cell.unlockHold.anchoredPosition = new Vector2(-4f, -6f);
+
+            cell.unlockGlow = Img(cell.unlockHold, "Glow", MarkHaloSprite(), new Color(Hot.r, Hot.g, Hot.b, 0.8f), false);
+            var glowRt = cell.unlockGlow.rectTransform;
+            glowRt.anchorMin = glowRt.anchorMax = new Vector2(0.5f, 0.5f);
+            glowRt.pivot = new Vector2(0.5f, 0.5f);
+            glowRt.sizeDelta = new Vector2(64f, 64f);
+            glowRt.anchoredPosition = Vector2.zero;
+
+            cell.unlockIco = Img(cell.unlockHold, "Ico", SkillUnlockSprite(), Color.white, false);
+            StretchFull(cell.unlockIco.rectTransform);
+            cell.unlockHold.gameObject.SetActive(false);
 
             var btn = go.GetComponent<Button>();
             cell.btn = btn;
@@ -1802,22 +1858,28 @@ public class HtmlStyleLevelSelect : MonoBehaviour
             }
             if (cell.cg != null)
                 cell.cg.alpha = st == "locked" ? 0.72f : 1f;
-            if (cell.unlockIco != null)
+            if (cell.unlockHold != null)
             {
                 bool trial = IsSelectTrial(id);
                 bool unlock = HasSkillUnlock(id) && st != "done";
                 bool mark = trial || unlock;
-                cell.unlockIco.gameObject.SetActive(mark);
-                cell.unlockIco.rectTransform.DOKill();
-                if (mark)
+                if (!mark)
                 {
-                    cell.unlockIco.sprite = trial ? TrialMarkSprite() : SkillUnlockSprite();
-                    cell.unlockIco.color = Color.white;
+                    cell.unlockHold.DOKill();
+                    if (cell.unlockGlow != null)
+                    {
+                        cell.unlockGlow.DOKill();
+                        cell.unlockGlow.rectTransform.DOKill();
+                    }
+                    cell.unlockHold.gameObject.SetActive(false);
                 }
-                cell.unlockIco.rectTransform.localScale = selected ? Vector3.one * 1.08f : Vector3.one;
-                if (mark)
-                    cell.unlockIco.rectTransform.DOScale(selected ? 1.18f : 1.12f, 0.575f)
-                        .SetLoops(-1, LoopType.Yoyo).SetEase(Ease.InOutSine);
+                else
+                {
+                    cell.unlockHold.gameObject.SetActive(true);
+                    Sprite markSp = trial ? TrialMarkSprite() : SkillUnlockSprite();
+                    Color halo = trial ? Boom : Hot;
+                    PulseMarkHalo(cell.unlockGlow, cell.unlockIco, cell.unlockHold, markSp, halo, selected, 64f);
+                }
             }
         }
     }
@@ -2055,14 +2117,18 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         {
             levelNoTmp.text = n.kind == RoguelikeNodeKind.Boss
                 ? L("Rogue_Kind_Champion")
-                : RoguelikeMap.LevelIdForNode(n.id) + " · " + RoguelikeMap.KindName(n.kind);
+                : ChapterUtil.DisplayNumberOf(chapterIndex, n.id) + " · " + RoguelikeMap.KindName(n.kind);
             if (n.kind == RoguelikeNodeKind.Boss && IsMissingLoc(levelNoTmp.text, "Rogue_Kind_Champion"))
                 levelNoTmp.text = "夺冠";
         }
         if (levelChapterTmp != null) levelChapterTmp.text = ChapterTitle(chapterIndex);
         if (levelTipTmp != null && n != null)
         {
-            string tip = ChapterTip(chapterIndex);
+            string tip = chapterIndex == ChapterUtil.UiChapter3Index
+                ? Chapter3RuleTip(RoguelikeMap.LevelIdForNode(n.id))
+                : chapterIndex == ChapterUtil.UiChapter4Index
+                    ? Chapter4RuleTip(RoguelikeMap.LevelIdForNode(n.id))
+                    : ChapterTip(chapterIndex);
             levelTipTmp.text = RoguelikeMap.KindTip(n.kind) + "\n" +
                 $"<color=#{ColorUtility.ToHtmlStringRGB(Hot)}>{tip}</color>";
         }
@@ -2765,6 +2831,43 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         rt.localScale = Vector3.one;
     }
 
+    static Sprite MarkHaloSprite()
+    {
+        if (markHaloSprite == null || markHaloSprite.texture == null || markHaloSprite.texture.width < MarkTexSize)
+            markHaloSprite = MakeMarkHaloSprite(MarkTexSize);
+        return markHaloSprite;
+    }
+
+    static void PulseMarkHalo(Image glow, Image ico, RectTransform hold, Sprite mark, Color halo, bool selected, float glowSize)
+    {
+        if (ico != null)
+        {
+            ico.sprite = mark;
+            ico.color = Color.white;
+            ico.preserveAspect = true;
+            var ol = ico.GetComponent<Outline>();
+            if (ol != null)
+                ol.enabled = false;
+        }
+        if (glow != null)
+        {
+            glow.DOKill();
+            glow.rectTransform.DOKill();
+            glow.sprite = MarkHaloSprite();
+            glow.color = new Color(halo.r, halo.g, halo.b, 0.78f);
+            glow.rectTransform.sizeDelta = new Vector2(glowSize, glowSize);
+            glow.rectTransform.localScale = Vector3.one;
+            glow.DOFade(1f, 0.48f).SetLoops(-1, LoopType.Yoyo).SetEase(Ease.InOutSine);
+            glow.rectTransform.DOScale(1.28f, 0.48f).SetLoops(-1, LoopType.Yoyo).SetEase(Ease.InOutSine);
+        }
+        if (hold != null)
+        {
+            hold.DOKill();
+            hold.localScale = selected ? Vector3.one * 1.08f : Vector3.one;
+            hold.DOScale(selected ? 1.18f : 1.12f, 0.55f).SetLoops(-1, LoopType.Yoyo).SetEase(Ease.InOutSine);
+        }
+    }
+
     static Image Img(Transform parent, string name, Sprite sp, Color c, bool raycast)
     {
         var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
@@ -2857,6 +2960,14 @@ public class HtmlStyleLevelSelect : MonoBehaviour
             round12Sprite = MakeRoundSprite(64, 12);
         if (softGlow == null)
             softGlow = MakeGlowSprite(128);
+        if (markHaloSprite == null || markHaloSprite.texture == null || markHaloSprite.texture.width < MarkTexSize)
+            markHaloSprite = MakeMarkHaloSprite(MarkTexSize);
+        if (skillUnlockSprite != null && skillUnlockSprite.texture != null && skillUnlockSprite.texture.width < MarkTexSize)
+            skillUnlockSprite = null;
+        if (trialMarkSprite != null && trialMarkSprite.texture != null && trialMarkSprite.texture.width < MarkTexSize)
+            trialMarkSprite = null;
+        if (unlockLockSprite != null && unlockLockSprite.texture != null && unlockLockSprite.texture.width < 192)
+            unlockLockSprite = null;
     }
 
     static Vector2[] ChipPoly() => new[]
@@ -2976,22 +3087,67 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         return Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f);
     }
 
-    static Sprite SkillUnlockSprite()
+    const int MarkTexSize = 256;
+
+    static Vector2[] MarkHexPoly(int n, float inset01)
     {
-        if (skillUnlockSprite != null) return skillUnlockSprite;
-        const int n = 64;
-        var tex = new Texture2D(n, n, TextureFormat.RGBA32, false)
-        {
-            filterMode = FilterMode.Bilinear,
-            wrapMode = TextureWrapMode.Clamp
-        };
         var hex = new[]
         {
             new Vector2(17f, 32.6f), new Vector2(32f, 24f), new Vector2(32f, 9.8f),
             new Vector2(17f, 1.4f), new Vector2(2f, 9.8f), new Vector2(2f, 24f)
         };
+        float inset = n * inset01;
+        float s = (n - inset * 2f) / 34f;
         for (int i = 0; i < hex.Length; i++)
-            hex[i] = new Vector2(hex[i].x * (n / 34f), hex[i].y * (n / 34f));
+            hex[i] = new Vector2(hex[i].x * s + inset, hex[i].y * s + inset);
+        return hex;
+    }
+
+    static Sprite MakeMarkHaloSprite(int n)
+    {
+        var tex = new Texture2D(n, n, TextureFormat.RGBA32, false)
+        {
+            filterMode = FilterMode.Trilinear,
+            wrapMode = TextureWrapMode.Clamp
+        };
+        var hex = MarkHexPoly(n, 0.20f);
+        float k = 96f / n;
+        for (int y = 0; y < n; y++)
+        for (int x = 0; x < n; x++)
+        {
+            var p = new Vector2(x + 0.5f, y + 0.5f);
+            float d = EdgeDist(p, hex);
+            float a;
+            if (PointInPoly(p, hex))
+                a = 0.50f + 0.50f * Mathf.Clamp01(1.6f - d / (5f / k));
+            else
+            {
+                a = Mathf.Exp(-d * 0.14f * k) * 0.98f;
+                if (a < 0.03f) a = 0f;
+            }
+            tex.SetPixel(x, y, new Color(1f, 1f, 1f, a));
+        }
+        tex.Apply(true, false);
+        var sp = Sprite.Create(tex, new Rect(0f, 0f, n, n), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect);
+        sp.name = "MarkHaloHex";
+        return sp;
+    }
+
+    static Sprite SkillUnlockSprite()
+    {
+        if (skillUnlockSprite != null) return skillUnlockSprite;
+        const int n = MarkTexSize;
+        var tex = new Texture2D(n, n, TextureFormat.RGBA32, false)
+        {
+            filterMode = FilterMode.Trilinear,
+            wrapMode = TextureWrapMode.Clamp
+        };
+        const float inset01 = 0.05f;
+        var hex = MarkHexPoly(n, inset01);
+        float inset = n * inset01;
+        float s = (n - inset * 2f) / 34f;
+        float k = n / 64f;
+        float aa = n / 40f;
         Color gold = new Color(1f, 0.922f, 0.016f, 1f);
         Color rim = new Color(1f, 0.965f, 0.69f, 1f);
         Color ink = new Color(0.102f, 0.071f, 0f, 1f);
@@ -2999,15 +3155,19 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         for (int x = 0; x < n; x++)
         {
             var p = new Vector2(x + 0.5f, y + 0.5f);
-            if (!PointInPoly(p, hex))
+            float edge = EdgeDist(p, hex);
+            bool inside = PointInPoly(p, hex);
+            float sd = inside ? -edge : edge;
+            float cover = Mathf.SmoothStep(0f, 1f, (aa - sd) / (aa * 2f));
+            if (cover <= 0.01f)
             {
                 tex.SetPixel(x, y, Color.clear);
                 continue;
             }
-            float edge = EdgeDist(p, hex);
-            Color c = Color.Lerp(gold, rim, Mathf.Clamp01(1.2f - edge / 4f) * 0.35f);
-            if (edge < 2.2f) c = Color.Lerp(rim, c, Mathf.Clamp01(edge / 2.2f));
-            c.a = Mathf.Clamp01(edge / 1.2f);
+            float inner = inside ? edge : 0f;
+            Color c = Color.Lerp(gold, rim, Mathf.Clamp01(1.2f - inner / (4f * k)) * 0.35f);
+            if (inner < 2.2f * k) c = Color.Lerp(rim, c, Mathf.Clamp01(inner / (2.2f * k)));
+            c.a *= cover;
             tex.SetPixel(x, y, c);
         }
         void StampPoly(Vector2[] svg)
@@ -3017,16 +3177,20 @@ public class HtmlStyleLevelSelect : MonoBehaviour
             {
                 float hx = svg[i].x * 0.916f + 6f;
                 float hy = svg[i].y * 0.916f + 6f;
-                poly[i] = new Vector2(hx * (n / 34f), (34f - hy) * (n / 34f));
+                poly[i] = new Vector2(hx * s + inset, (34f - hy) * s + inset);
             }
+            float paa = n / 50f;
             for (int y = 0; y < n; y++)
             for (int x = 0; x < n; x++)
             {
                 var p = new Vector2(x + 0.5f, y + 0.5f);
-                if (!PointInPoly(p, poly)) continue;
+                float pe = EdgeDist(p, poly);
+                bool pin = PointInPoly(p, poly);
+                float pcover = Mathf.SmoothStep(0f, 1f, (paa - (pin ? -pe : pe)) / (paa * 2f));
+                if (pcover <= 0.02f) continue;
                 Color c = tex.GetPixel(x, y);
                 if (c.a < 0.04f) continue;
-                tex.SetPixel(x, y, Color.Lerp(c, ink, 0.92f));
+                tex.SetPixel(x, y, Color.Lerp(c, ink, 0.92f * pcover));
             }
         }
         StampPoly(new[]
@@ -3042,8 +3206,8 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         StampPoly(new[] { new Vector2(6.6f, 4.8f), new Vector2(8.1f, 4.8f), new Vector2(8.1f, 6.3f), new Vector2(6.6f, 6.3f) });
         StampPoly(new[] { new Vector2(3.4f, 8.4f), new Vector2(4.9f, 8.4f), new Vector2(4.9f, 9.9f), new Vector2(3.4f, 9.9f) });
         StampPoly(new[] { new Vector2(16.1f, 16.6f), new Vector2(17.6f, 16.6f), new Vector2(17.6f, 18.1f), new Vector2(16.1f, 18.1f) });
-        tex.Apply(false, false);
-        skillUnlockSprite = Sprite.Create(tex, new Rect(0, 0, n, n), new Vector2(0.5f, 0.5f), 100f);
+        tex.Apply(true, false);
+        skillUnlockSprite = Sprite.Create(tex, new Rect(0, 0, n, n), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect);
         skillUnlockSprite.name = "SkillUnlockHex";
         return skillUnlockSprite;
     }
@@ -3108,19 +3272,18 @@ public class HtmlStyleLevelSelect : MonoBehaviour
     static Sprite TrialMarkSprite()
     {
         if (trialMarkSprite != null) return trialMarkSprite;
-        const int n = 64;
+        const int n = MarkTexSize;
         var tex = new Texture2D(n, n, TextureFormat.RGBA32, false)
         {
-            filterMode = FilterMode.Bilinear,
+            filterMode = FilterMode.Trilinear,
             wrapMode = TextureWrapMode.Clamp
         };
-        var hex = new[]
-        {
-            new Vector2(17f, 32.6f), new Vector2(32f, 24f), new Vector2(32f, 9.8f),
-            new Vector2(17f, 1.4f), new Vector2(2f, 9.8f), new Vector2(2f, 24f)
-        };
-        for (int i = 0; i < hex.Length; i++)
-            hex[i] = new Vector2(hex[i].x * (n / 34f), hex[i].y * (n / 34f));
+        const float inset01 = 0.05f;
+        var hex = MarkHexPoly(n, inset01);
+        float inset = n * inset01;
+        float s = (n - inset * 2f) / 34f;
+        float k = n / 64f;
+        float aa = n / 40f;
         Color fill = Boom;
         Color rim = new Color(0.72f, 1f, 1f, 1f);
         Color ink = new Color(0.02f, 0.07f, 0.1f, 1f);
@@ -3128,15 +3291,19 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         for (int x = 0; x < n; x++)
         {
             var p = new Vector2(x + 0.5f, y + 0.5f);
-            if (!PointInPoly(p, hex))
+            float edge = EdgeDist(p, hex);
+            bool inside = PointInPoly(p, hex);
+            float sd = inside ? -edge : edge;
+            float cover = Mathf.SmoothStep(0f, 1f, (aa - sd) / (aa * 2f));
+            if (cover <= 0.01f)
             {
                 tex.SetPixel(x, y, Color.clear);
                 continue;
             }
-            float edge = EdgeDist(p, hex);
-            Color c = Color.Lerp(fill, rim, Mathf.Clamp01(1.2f - edge / 4f) * 0.35f);
-            if (edge < 2.2f) c = Color.Lerp(rim, c, Mathf.Clamp01(edge / 2.2f));
-            c.a = Mathf.Clamp01(edge / 1.2f);
+            float inner = inside ? edge : 0f;
+            Color c = Color.Lerp(fill, rim, Mathf.Clamp01(1.2f - inner / (4f * k)) * 0.35f);
+            if (inner < 2.2f * k) c = Color.Lerp(rim, c, Mathf.Clamp01(inner / (2.2f * k)));
+            c.a *= cover;
             tex.SetPixel(x, y, c);
         }
         var play = new[]
@@ -3148,19 +3315,23 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         {
             float hx = play[i].x * 0.916f + 6f;
             float hy = play[i].y * 0.916f + 6f;
-            poly[i] = new Vector2(hx * (n / 34f), (34f - hy) * (n / 34f));
+            poly[i] = new Vector2(hx * s + inset, (34f - hy) * s + inset);
         }
+        float paa = n / 50f;
         for (int y = 0; y < n; y++)
         for (int x = 0; x < n; x++)
         {
             var p = new Vector2(x + 0.5f, y + 0.5f);
-            if (!PointInPoly(p, poly)) continue;
+            float pe = EdgeDist(p, poly);
+            bool pin = PointInPoly(p, poly);
+            float pcover = Mathf.SmoothStep(0f, 1f, (paa - (pin ? -pe : pe)) / (paa * 2f));
+            if (pcover <= 0.02f) continue;
             Color c = tex.GetPixel(x, y);
             if (c.a < 0.04f) continue;
-            tex.SetPixel(x, y, Color.Lerp(c, ink, 0.92f));
+            tex.SetPixel(x, y, Color.Lerp(c, ink, 0.92f * pcover));
         }
-        tex.Apply(false, false);
-        trialMarkSprite = Sprite.Create(tex, new Rect(0f, 0f, n, n), new Vector2(0.5f, 0.5f), 100f);
+        tex.Apply(true, false);
+        trialMarkSprite = Sprite.Create(tex, new Rect(0f, 0f, n, n), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect);
         trialMarkSprite.name = "TrialMarkHex";
         return trialMarkSprite;
     }
@@ -3168,10 +3339,10 @@ public class HtmlStyleLevelSelect : MonoBehaviour
     static Sprite UnlockLockSprite()
     {
         if (unlockLockSprite != null) return unlockLockSprite;
-        const int n = 48;
+        const int n = 192;
         var tex = new Texture2D(n, n, TextureFormat.RGBA32, false)
         {
-            filterMode = FilterMode.Bilinear,
+            filterMode = FilterMode.Trilinear,
             wrapMode = TextureWrapMode.Clamp
         };
         var px = new Color[n * n];
@@ -3201,7 +3372,7 @@ public class HtmlStyleLevelSelect : MonoBehaviour
             for (int x = x0; x <= x1; x++)
             {
                 float d = Vector2.Distance(new Vector2(x + 0.5f, y + 0.5f), new Vector2(cx, cy));
-                float a = Mathf.Clamp01(r + 0.6f - d);
+                float a = Mathf.Clamp01(r + n / 48f - d);
                 if (a > 0f) Plot(x, y, c, a);
             }
         }
@@ -3229,7 +3400,7 @@ public class HtmlStyleLevelSelect : MonoBehaviour
             float ix = Mathf.Clamp(pxX, bx0 + rad, bx1 - rad);
             float iy = Mathf.Clamp(pxY, by0 + rad, by1 - rad);
             float d = Vector2.Distance(new Vector2(pxX, pxY), new Vector2(ix, iy));
-            float aa = Mathf.Clamp01(rad + 0.55f - d);
+            float aa = Mathf.Clamp01(rad + n / 48f - d);
             if (aa > 0.02f) Plot(x, y, gold, aa);
         }
         // shackle
@@ -3244,9 +3415,10 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         float r = 4.8f * (n / 24f);
         float rise = Mathf.Sqrt(Mathf.Max(0f, r * r - (chord * 0.5f) * (chord * 0.5f)));
         Vector2 c = mid + perp * rise;
-        for (int s = 0; s <= 22; s++)
+        int arc = Mathf.Max(22, Mathf.RoundToInt(22f * n / 48f));
+        for (int s = 0; s <= arc; s++)
         {
-            float t = s / 22f;
+            float t = s / (float)arc;
             Vector2 p0 = a0 - c;
             Vector2 p1 = a1 - c;
             float ang0 = Mathf.Atan2(p0.y, p0.x);
@@ -3258,8 +3430,8 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         Disk(Sx(12f), Sy(16.2f), 1.5f * (n / 24f), ink);
         Stroke(Sx(12f), Sy(17.6f), Sx(12f), Sy(19.4f), 0.8f * (n / 24f), ink);
         tex.SetPixels(px);
-        tex.Apply(false, false);
-        unlockLockSprite = Sprite.Create(tex, new Rect(0f, 0f, n, n), new Vector2(0.5f, 0.5f), 100f);
+        tex.Apply(true, false);
+        unlockLockSprite = Sprite.Create(tex, new Rect(0f, 0f, n, n), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect);
         unlockLockSprite.name = "UnlockLock";
         return unlockLockSprite;
     }

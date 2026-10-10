@@ -26,28 +26,54 @@ public class RoguelikeNode
     public List<int> next = new List<int>();
 }
 
-/// <summary>第二章肉鸽：分层节点图 + 本局路线进度。</summary>
+/// <summary>选关第二 / 三章肉鸽：分层节点图 + 本局路线进度。进度分征途存。</summary>
 public static class RoguelikeMap
 {
     public const int FloorCount = 5;
     public const int NodeCount = 20;
     public const int Cols = 4;
+    public const int CampaignChapter2 = 2;
+    public const int CampaignChapter3 = 3;
+    public const int CampaignChapter4 = 4;
+    const string PrefActiveCampaign = "BoomCube.Rogue.ActiveCampaign";
 
-    /// <summary>当前小节关卡号（21–40）。未开打时视为第 21 关。</summary>
+    /// <summary>2/4=曲线征途，3=静图压力征途。2/3 玩法 21–40，4 玩法 41–60。</summary>
+    public static int Campaign { get; private set; } = CampaignChapter2;
+
+    public static bool IsCurveCampaign =>
+        Campaign == CampaignChapter2 || Campaign == CampaignChapter4;
+    public static bool IsPhotoCampaign => Campaign == CampaignChapter3;
+
+    /// <summary>当前小节关卡号。未开打时视为征途第 1 关。</summary>
     public static int EncounterLevelId => LevelIdForNode(Mathf.Max(0, pendingId));
 
     public static int LevelIdForNode(int nodeId)
     {
         int idx = Mathf.Clamp(nodeId, 0, NodeCount - 1);
-        return ChapterUtil.Chapter2FirstLevelId + idx;
+        int first = Campaign == CampaignChapter4
+            ? ChapterUtil.Chapter3FirstLevelId
+            : ChapterUtil.Chapter2FirstLevelId;
+        return first + idx;
     }
 
-    const string PrefSeed = "BoomCube.Rogue2.Seed";
-    const string PrefCurrent = "BoomCube.Rogue2.Current";
-    const string PrefCleared = "BoomCube.Rogue2.Cleared";
-    const string PrefPending = "BoomCube.Rogue2.Pending";
-    const string PrefRunScore = "BoomCube.Rogue2.RunScore";
+    static string PrefKey(string name) => PrefKey(Campaign, name);
 
+    static string PrefKey(int campaign, string name)
+    {
+        string prefix = campaign == CampaignChapter4 ? "BoomCube.Rogue4."
+            : campaign == CampaignChapter3 ? "BoomCube.Rogue3."
+            : "BoomCube.Rogue2.";
+        return prefix + name;
+    }
+
+    public static int NormalizeCampaign(int campaign)
+    {
+        if (campaign == CampaignChapter3) return CampaignChapter3;
+        if (campaign == CampaignChapter4) return CampaignChapter4;
+        return CampaignChapter2;
+    }
+
+    static bool campaignReady;
     static RoguelikeNode[] nodes;
     static int seed;
     static int currentId = -1;
@@ -122,26 +148,68 @@ public static class RoguelikeMap
         }
     }
 
+    public static float Progress01Of(int campaign)
+    {
+        int c = NormalizeCampaign(campaign);
+        if (c == Campaign)
+            return Progress01;
+        string raw = PlayerPrefs.GetString(PrefKey(c, "Cleared"), "");
+        if (string.IsNullOrEmpty(raw))
+            return 0f;
+        int n = 0;
+        string[] parts = raw.Split(',');
+        for (int i = 0; i < parts.Length; i++)
+        {
+            if (int.TryParse(parts[i], out int id) && id >= 0 && id < NodeCount)
+                n++;
+        }
+        return Mathf.Clamp01(n / (float)NodeCount);
+    }
+
+    public static void SetCampaign(int campaign)
+    {
+        int c = NormalizeCampaign(campaign);
+        if (campaignReady && Campaign == c && nodes != null && nodes.Length == NodeCount)
+            return;
+        BindCampaign(c);
+        nodes = null;
+        Chapter2RunUpgrades.Invalidate();
+        Ensure();
+    }
+
+    static void BindCampaign(int campaign)
+    {
+        Campaign = NormalizeCampaign(campaign);
+        campaignReady = true;
+        PlayerPrefs.SetInt(PrefActiveCampaign, Campaign);
+        PlayerPrefs.Save();
+    }
+
     public static void Ensure()
     {
+        if (!campaignReady)
+        {
+            Campaign = NormalizeCampaign(PlayerPrefs.GetInt(PrefActiveCampaign, CampaignChapter2));
+            campaignReady = true;
+        }
         if (nodes != null && nodes.Length != NodeCount)
             nodes = null;
         if (nodes != null && nodes.Length > 0) return;
-        seed = PlayerPrefs.GetInt(PrefSeed, 0);
+        seed = PlayerPrefs.GetInt(PrefKey("Seed"), 0);
         if (seed == 0)
         {
             seed = UnityEngine.Random.Range(1, int.MaxValue);
-            PlayerPrefs.SetInt(PrefSeed, seed);
+            PlayerPrefs.SetInt(PrefKey("Seed"), seed);
             PlayerPrefs.Save();
         }
         nodes = Build(seed);
-        if (!PlayerPrefs.HasKey(PrefCurrent))
+        if (!PlayerPrefs.HasKey(PrefKey("Current")))
             currentId = -1;
         else
-            currentId = PlayerPrefs.GetInt(PrefCurrent, -1);
-        pendingId = PlayerPrefs.GetInt(PrefPending, -1);
+            currentId = PlayerPrefs.GetInt(PrefKey("Current"), -1);
+        pendingId = PlayerPrefs.GetInt(PrefKey("Pending"), -1);
         cleared.Clear();
-        string raw = PlayerPrefs.GetString(PrefCleared, "");
+        string raw = PlayerPrefs.GetString(PrefKey("Cleared"), "");
         if (!string.IsNullOrEmpty(raw))
         {
             string[] parts = raw.Split(',');
@@ -154,7 +222,7 @@ public static class RoguelikeMap
         // 旧存档把未开打的当前位置写成起点 0，继续会跳进第二节
         if (currentId == 0 && cleared.Count == 0)
             currentId = -1;
-        RunScore = Mathf.Max(0, PlayerPrefs.GetInt(PrefRunScore, 0));
+        RunScore = Mathf.Max(0, PlayerPrefs.GetInt(PrefKey("RunScore"), 0));
         Chapter2RunUpgrades.Load();
         if (currentId >= NodeCount)
             currentId = -1;
@@ -178,11 +246,11 @@ public static class RoguelikeMap
     public static void ResetRun()
     {
         Chapter2RunUpgrades.Reset();
-        PlayerPrefs.DeleteKey(PrefSeed);
-        PlayerPrefs.DeleteKey(PrefCurrent);
-        PlayerPrefs.DeleteKey(PrefCleared);
-        PlayerPrefs.DeleteKey(PrefPending);
-        PlayerPrefs.DeleteKey(PrefRunScore);
+        PlayerPrefs.DeleteKey(PrefKey("Seed"));
+        PlayerPrefs.DeleteKey(PrefKey("Current"));
+        PlayerPrefs.DeleteKey(PrefKey("Cleared"));
+        PlayerPrefs.DeleteKey(PrefKey("Pending"));
+        PlayerPrefs.DeleteKey(PrefKey("RunScore"));
         PlayerPrefs.Save();
         nodes = null;
         currentId = -1;
@@ -194,6 +262,24 @@ public static class RoguelikeMap
         SkillLoadout.Clear();
         AnalyticsManager.Instance?.ClearRoguelikeRun();
         Ensure();
+    }
+
+    /// <summary>清空第二 / 三 / 四章肉鸽进度，回到未开打。</summary>
+    public static void ResetAllRuns()
+    {
+        int[] all = { CampaignChapter2, CampaignChapter3, CampaignChapter4 };
+        for (int i = 0; i < all.Length; i++)
+        {
+            BindCampaign(all[i]);
+            nodes = null;
+            Chapter2RunUpgrades.Invalidate();
+            ResetRun();
+        }
+        BindCampaign(CampaignChapter2);
+        PlayerPrefs.DeleteKey(PrefActiveCampaign);
+        PlayerPrefs.Save();
+        campaignReady = false;
+        nodes = null;
     }
 
     /// <summary>失败后整次征途作废，从第一节战斗重新开始。</summary>
@@ -257,7 +343,7 @@ public static class RoguelikeMap
         return -1;
     }
 
-    /// <summary>当前进度的下一节点，含试玩未开放的 24 及之后。</summary>
+    /// <summary>当前进度的下一节点，含试玩未开放的 31 及之后。</summary>
     public static int PeekNextNodeId()
     {
         Ensure();
@@ -318,7 +404,7 @@ public static class RoguelikeMap
         }
 
         pendingId = id;
-        PlayerPrefs.SetInt(PrefPending, pendingId);
+        PlayerPrefs.SetInt(PrefKey("Pending"), pendingId);
         PlayerPrefs.Save();
         levelId = LevelIdForNode(id);
         InstallEncounterConfig(node.kind, levelId);
@@ -338,7 +424,7 @@ public static class RoguelikeMap
         if (pendingId < 0)
             return;
         pendingId = -1;
-        PlayerPrefs.SetInt(PrefPending, -1);
+        PlayerPrefs.SetInt(PrefKey("Pending"), -1);
         PlayerPrefs.Save();
     }
 
@@ -381,7 +467,7 @@ public static class RoguelikeMap
     public static void AddSectionScoreToRun(int sectionScore)
     {
         RunScore += Mathf.Max(0, sectionScore);
-        PlayerPrefs.SetInt(PrefRunScore, RunScore);
+        PlayerPrefs.SetInt(PrefKey("RunScore"), RunScore);
         PlayerPrefs.Save();
     }
 
@@ -424,24 +510,39 @@ public static class RoguelikeMap
         currentId = id;
         pendingId = -1;
         SelectedId = FirstReachableId();
-        PlayerPrefs.SetInt(PrefCurrent, currentId);
-        PlayerPrefs.SetInt(PrefPending, -1);
-        PlayerPrefs.SetString(PrefCleared, string.Join(",", cleared));
+        PlayerPrefs.SetInt(PrefKey("Current"), currentId);
+        PlayerPrefs.SetInt(PrefKey("Pending"), -1);
+        PlayerPrefs.SetString(PrefKey("Cleared"), string.Join(",", cleared));
         PlayerPrefs.Save();
     }
 
+    /// <summary>
+    /// 个数倍率封顶 4、范围炸约 30 分/20 块之后，比「一次炸一两百」低一截。
+    /// 前十节约 1–2 分钟，后面跟着拉开。
+    /// </summary>
     static readonly int[] SectionTargetScores =
     {
-        120, 140, 160, 180, 200,
-        220, 240, 260, 280, 300,
-        330, 360, 390, 420, 450,
-        480, 520, 560, 600, 650
+        120, 140, 180, 210, 250,
+        290, 340, 400, 450, 520,
+        600, 680, 760, 850, 950,
+        1050, 1160, 1280, 1400, 1550
     };
 
     public static int TargetScoreForSection(int nodeId)
     {
         int i = Mathf.Clamp(nodeId, 0, SectionTargetScores.Length - 1);
         return SectionTargetScores[i];
+    }
+
+    public static int NodeIdForLevel(int levelId)
+    {
+        if (levelId >= ChapterUtil.Chapter3FirstLevelId
+            && levelId < ChapterUtil.Chapter3FirstLevelId + NodeCount)
+            return levelId - ChapterUtil.Chapter3FirstLevelId;
+        if (levelId >= ChapterUtil.Chapter2FirstLevelId
+            && levelId <= ChapterUtil.Chapter2LastLevelId)
+            return levelId - ChapterUtil.Chapter2FirstLevelId;
+        return -1;
     }
 
     static void InstallEncounterConfig(RoguelikeNodeKind kind, int levelId)
@@ -465,9 +566,14 @@ public static class RoguelikeMap
         copy.num = ((levelId - 1) % ChapterUtil.LevelsPerChapter + 1).ToString();
         if (copy.difficultyObject?.paramsData != null)
         {
-            int nodeId = levelId - ChapterUtil.Chapter2FirstLevelId;
+            int first = Campaign == CampaignChapter4
+                ? ChapterUtil.Chapter3FirstLevelId
+                : ChapterUtil.Chapter2FirstLevelId;
+            int nodeId = levelId - first;
             copy.difficultyObject.paramsData.targetScore = TargetScoreForSection(nodeId);
-            copy.difficultyObject.paramsData.timeLimitSeconds = 0f;
+            copy.difficultyObject.paramsData.timeLimitSeconds = Campaign == CampaignChapter4
+                ? Chapter3TimedClearMode.PeekTimeLimitForLevel(levelId)
+                : 0f;
             if (nodeId == 0)
                 copy.difficultyObject.paramsData.shapeProbability = new float[] { 0.30f, 0.35f, 0.35f };
         }

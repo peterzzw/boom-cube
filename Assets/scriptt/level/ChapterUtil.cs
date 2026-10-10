@@ -2,9 +2,9 @@
 // Copyright (c) 2026 boom-cube contributors
 
 /// <summary>
-/// 章节约定：每章 20 关。1–20 第一章，21–40 选关第三章玩法（静图圆圈），41–60 选关第四章玩法。
-/// 选关页编号顺着排：第三章显示 41–60，第四章显示 61–80。内部 levelId 不变。
-/// 选关第二章是肉鸽 20 小节，编号仍显示 21–40。
+/// 章节约定：每章 20 关。1–20 第一章；21–40 给第二/三章肉鸽共用玩法关卡。
+/// 选关第二章：曲线肉鸽。选关第三章：静图 + 30 秒新消除压力肉鸽，显示 41–60。
+/// 选关第四章：曲线肉鸽，玩法 41–60，显示 61–80。内部 levelId 不变。
 /// </summary>
 public static class ChapterUtil
 {
@@ -13,10 +13,15 @@ public static class ChapterUtil
     /// <summary>选关页「第二章」下标（0 起）。</summary>
     public const int UiChapter2Index = 1;
 
-    /// <summary>选关页「第三章」下标（0 起）：玩法仍是 21–40 静图圆圈。</summary>
+    /// <summary>选关页「第三章」下标（0 起）：静图压力肉鸽，玩法关卡仍是 21–40。</summary>
     public const int UiChapter3Index = 2;
 
-    /// <summary>选关页「第四章」下标（0 起）：玩法仍是 41–60。</summary>
+    public static bool IsRogueUiChapter(int uiChapterIndex0) =>
+        uiChapterIndex0 == UiChapter2Index
+        || uiChapterIndex0 == UiChapter3Index
+        || uiChapterIndex0 == UiChapter4Index;
+
+    /// <summary>选关页「第四章」下标（0 起）：曲线肉鸽，玩法 41–60。</summary>
     public const int UiChapter4Index = 3;
 
     /// <summary>实际玩法第 3 章（0 起）：关卡 41–60。</summary>
@@ -47,13 +52,17 @@ public static class ChapterUtil
         return uiChapterIndex0 * LevelsPerChapter + slot + 1;
     }
 
-    /// <summary>局内 HUD 显示编号。肉鸽仍用 21–40；第三/四章格子关 +20。</summary>
+    /// <summary>局内 HUD 显示编号。第二章 21–40；第三章 41–60；第四章 61–80。</summary>
     public static int DisplayNumberForLevel(int levelId)
     {
         if (levelId < 1)
             return 1;
         if (IsRoguelikeEncounter)
+        {
+            if (RoguelikeMap.IsPhotoCampaign || RoguelikeMap.Campaign == RoguelikeMap.CampaignChapter4)
+                return levelId + LevelsPerChapter;
             return levelId;
+        }
         int ch = GetChapter(levelId);
         if (ch >= 2)
             return levelId + LevelsPerChapter;
@@ -81,11 +90,13 @@ public static class ChapterUtil
     /// <summary>第三章第 3 关（levelId=43）。</summary>
     public const int Chapter3ThirdLevelId = 43;
 
-    /// <summary>选关第三章前五关（内部 21–25）：气氛圆圈 1 分钟。</summary>
+    /// <summary>选关第三章前五关（内部 21–25 / 征途前 5 节）：气氛圆圈 1 分钟。</summary>
     public static bool IsEarlyAtmosphereCountdownLevel(int levelIndex)
     {
-        if (IsRoguelikeEncounter)
-            return false;
+        if (RoguelikeMap.ActiveEncounter)
+            return RoguelikeMap.IsPhotoCampaign
+                && RoguelikeMap.PendingId >= 0
+                && RoguelikeMap.PendingId < 5;
         if (levelIndex < 1)
             return false;
         for (int s = 0; s < 5; s++)
@@ -101,15 +112,17 @@ public static class ChapterUtil
 
     /// <summary>
     /// 选关第三章 / 第四章各自前三关（内部 21–23、41–43）：
-    /// 预设盘带回收、技能房子、不可消除。肉鸽征途不走这套。
+    /// 预设盘带回收、技能房子、不可消除。第三章肉鸽前 3 节仍走这套。
     /// </summary>
     public static bool IsEarlyChapter34SpecialLevel() =>
         IsEarlyChapter34SpecialLevel(StatusContant.levelIndex);
 
     public static bool IsEarlyChapter34SpecialLevel(int levelIndex)
     {
-        if (IsRoguelikeEncounter)
-            return false;
+        if (RoguelikeMap.ActiveEncounter)
+            return RoguelikeMap.IsPhotoCampaign
+                && RoguelikeMap.PendingId >= 0
+                && RoguelikeMap.PendingId < 3;
         if (levelIndex < 1)
             return false;
         for (int s = 0; s < 3; s++)
@@ -132,7 +145,8 @@ public static class ChapterUtil
 
     public static bool IsChapter(int chapter) => GetChapter() == chapter;
 
-    public static bool IsChapter1 => IsChapter(1) || IsRoguelikeEncounter;
+    public static bool IsChapter1 =>
+        IsChapter(1) || (IsRoguelikeEncounter && RoguelikeMap.IsCurveCampaign);
 
     public static bool IsRoguelikeEncounter => RoguelikeMap.ActiveEncounter;
 
@@ -140,28 +154,36 @@ public static class ChapterUtil
 
     public static bool IsChapter3 => IsChapter(3) && !IsRoguelikeEncounter;
 
+    /// <summary>选关第四章限时条：格子关，以及第四章肉鸽小节。</summary>
+    public static bool UsesChapter3TimedClear =>
+        !EndlessMode.Active && (
+            IsChapter3
+            || (IsRoguelikeEncounter && RoguelikeMap.Campaign == RoguelikeMap.CampaignChapter4));
+
     /// <summary>
     /// 场景跟 Quad3 曲线套：画布、藏 house4。
-    /// 选关第四章（41–60）与第二章肉鸽小节。选关第三章（21–40）走 house 静图。
+    /// 选关第四章（41–60）与第二章肉鸽小节。选关第三章肉鸽走 house 静图。
     /// </summary>
     public static bool UsesChapter3Scene => UsesChapter3SceneForLevel(StatusContant.levelIndex);
 
     public static bool UsesChapter3SceneForLevel(int levelIndex)
     {
         if (RoguelikeMap.ActiveEncounter)
-            return true;
+            return RoguelikeMap.IsCurveCampaign;
         return GetChapter(levelIndex) == 3;
     }
 
     /// <summary>
-    /// 选关第三章前三关（21–23）：玩法跟第 21 关一套。肉鸽征途不走这套。
+    /// 选关第三章前三关（21–23 / 征途前 3 节）：玩法跟第 21 关一套。
     /// </summary>
     public static bool PlaysLikeChapter2First => PlaysLikeChapter2FirstLevel(StatusContant.levelIndex);
 
     public static bool PlaysLikeChapter2FirstLevel(int levelIndex)
     {
         if (RoguelikeMap.ActiveEncounter)
-            return false;
+            return RoguelikeMap.IsPhotoCampaign
+                && RoguelikeMap.PendingId >= 0
+                && RoguelikeMap.PendingId < 3;
         return levelIndex == Chapter2FirstLevelId
             || levelIndex == Chapter2SecondLevelId
             || levelIndex == Chapter2ThirdLevelId;
@@ -207,7 +229,7 @@ public static class ChapterUtil
     public static bool IsChapter1Level9 =>
         !EndlessMode.Active && StatusContant.levelIndex == SidePileLevelId;
 
-    /// <summary>第 8 / 9 关与第二章：隐藏墙、右堆回收、超高飞回、连消不变色。</summary>
+    /// <summary>第 8 / 9 关与肉鸽征途：右堆回收、超高飞回、连消不变色。静图关不藏四周 house 墙。</summary>
     public static bool UsesSidePilePlay =>
         IsChapter1Level8 || IsChapter1Level9 || IsRoguelikeEncounter;
 
@@ -223,7 +245,7 @@ public static class ChapterUtil
     public static bool UsesLevel8BoardExtras =>
         IsChapter1Level8 || IsChapter1Level9;
 
-    /// <summary>第二章平台升过级：10×10 以外按第 8 关外圈（白圈、推平台、外圈加速）。</summary>
+    /// <summary>肉鸽平台升过级：10×10 以外按第 8 关外圈（白圈、推平台）。</summary>
     public static bool UsesExpandedPlatform =>
         IsRoguelikeEncounter && Chapter2RunUpgrades.PlatformSize > 10;
 
@@ -248,18 +270,18 @@ public static class ChapterUtil
         || PlaysLikeChapter2First
         || IsChapter3;
 
-    /// <summary>选关第三章第 1 关，或肉鸽征途第一节战斗。</summary>
+    /// <summary>选关第三章第 1 关，或第二章肉鸽第一节战斗。</summary>
     public static bool IsChapter2Section1 =>
         (!IsRoguelikeEncounter && StatusContant.levelIndex == Chapter2FirstLevelId)
-        || (IsRoguelikeEncounter && RoguelikeMap.IsFirstEncounter);
+        || (IsRoguelikeEncounter && RoguelikeMap.IsCurveCampaign && RoguelikeMap.IsFirstEncounter);
 
-    /// <summary>肉鸽征途第二节。不套选关第三章 22。</summary>
+    /// <summary>第二章肉鸽第二节。不套选关第三章 22。</summary>
     public static bool IsChapter2Section2 =>
-        IsRoguelikeEncounter && RoguelikeMap.IsEncounterSection(1);
+        IsRoguelikeEncounter && RoguelikeMap.IsCurveCampaign && RoguelikeMap.IsEncounterSection(1);
 
-    /// <summary>肉鸽征途第三节。不套选关第三章 23。</summary>
+    /// <summary>第二章肉鸽第三节。不套选关第三章 23。</summary>
     public static bool IsChapter2Section3 =>
-        IsRoguelikeEncounter && RoguelikeMap.IsEncounterSection(2);
+        IsRoguelikeEncounter && RoguelikeMap.IsCurveCampaign && RoguelikeMap.IsEncounterSection(2);
 
     /// <summary>第二章不再用地板落位，改开局盖房子/回收预设块。</summary>
     public static bool UsesChapter2EncounterPads => false;
@@ -296,12 +318,12 @@ public static class ChapterUtil
     }
 
     public static int HousePadCount =>
-        IsRoguelikeEncounter ? 0
-        : (IsEarlyChapter34SpecialLevel() ? 1 : Chapter2HousePadCount);
+        IsEarlyChapter34SpecialLevel() ? 1
+        : (IsRoguelikeEncounter ? 0 : Chapter2HousePadCount);
 
     public static int RecyclePadCount =>
-        IsRoguelikeEncounter ? 0
-        : (IsEarlyChapter34SpecialLevel() ? 1 : Chapter2RecyclePadCount);
+        IsEarlyChapter34SpecialLevel() ? 1
+        : (IsRoguelikeEncounter ? 0 : Chapter2RecyclePadCount);
 
     public static int BoardIndestructibleCount =>
         IsEarlyChapter34SpecialLevel() ? 1 : Chapter2IndestructibleCount;
@@ -312,6 +334,10 @@ public static class ChapterUtil
     /// <summary>纯黑相机背景：第一章第 8、9 关。</summary>
     public static bool UsesBlackVoidBackdrop =>
         IsChapter1Level8 || IsChapter1Level9;
+
+    /// <summary>第二章肉鸽：曲线场景但不要气氛 BGM。</summary>
+    public static bool SilencesAtmosphereBgm =>
+        IsRoguelikeEncounter && RoguelikeMap.Campaign == RoguelikeMap.CampaignChapter2;
 
     /// <summary>
     /// 第二章已改跟第三章：Cube1 +「普通」。不再保留 Cube0 预制体材质。

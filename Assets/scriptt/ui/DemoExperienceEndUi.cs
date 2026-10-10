@@ -1,18 +1,24 @@
 // SPDX-License-Identifier: MIT
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 /// <summary>
-/// 第二章试玩打完 23 或在选关点继续进 24：先保持「继续」，再弹体验结束 + 心愿单。
+/// 试玩结束弹窗：第二章打完前 10 节 → 心愿单；第一章第 8 关通关 → 是否体验第二章 + 心愿单。
 /// </summary>
 public class DemoExperienceEndUi : MonoBehaviour
 {
     static DemoExperienceEndUi instance;
 
     const int CanvasSort = 30240;
-    const float CardW = 560f;
-    const float CardH = 280f;
+    const float CardW = 620f;
+    const float CardH = 300f;
+    enum Mode
+    {
+        Chapter2Done,
+        Chapter1Done
+    }
     static readonly Color DimColor = new Color(0.008f, 0.016f, 0.039f, 0.78f);
     static readonly Color CardFill = new Color(0.016f, 0.039f, 0.071f, 0.98f);
     static readonly Color Boom = new Color(0f, 0.941f, 1f, 1f);
@@ -29,8 +35,11 @@ public class DemoExperienceEndUi : MonoBehaviour
     Text bodyLabel;
     Text backLabel;
     Text wishLabel;
+    Text continueLabel;
     Button backBtn;
     Button wishBtn;
+    Button continueBtn;
+    Mode mode = Mode.Chapter2Done;
     bool visible;
     float ignoreInputUntil;
 
@@ -51,7 +60,14 @@ public class DemoExperienceEndUi : MonoBehaviour
 
     public static void Show()
     {
-        Ensure().ShowInternal();
+        Ensure().ShowInternal(Mode.Chapter2Done);
+    }
+
+    public static void ShowChapter1Offer()
+    {
+        if (!DemoGate.IsDemo)
+            return;
+        Ensure().ShowInternal(Mode.Chapter1Done);
     }
 
     public static void Hide()
@@ -94,13 +110,20 @@ public class DemoExperienceEndUi : MonoBehaviour
         if (Input.GetKeyDown(KeyCode.Return)
             || Input.GetKeyDown(KeyCode.KeypadEnter)
             || Input.GetKeyDown(KeyCode.Space))
-            OnWishlist();
+        {
+            if (mode == Mode.Chapter1Done)
+                OnContinueChapter2();
+            else
+                OnWishlist();
+        }
     }
 
-    void ShowInternal()
+    void ShowInternal(Mode next)
     {
+        mode = next;
         EnsureEventSystem();
         BuildIfNeeded();
+        ApplyLayout();
         ApplyTexts();
         visible = true;
         ignoreInputUntil = Time.unscaledTime + 0.2f;
@@ -108,11 +131,7 @@ public class DemoExperienceEndUi : MonoBehaviour
         UnityEngine.Cursor.visible = true;
         if (group != null)
             group.alpha = 1f;
-        if (EventSystem.current != null && wishBtn != null)
-        {
-            EventSystem.current.SetSelectedGameObject(null);
-            EventSystem.current.SetSelectedGameObject(wishBtn.gameObject);
-        }
+        BindNav();
     }
 
     void HideInternal()
@@ -135,20 +154,99 @@ public class DemoExperienceEndUi : MonoBehaviour
         if (!visible) return;
         UiButtonClickSfx.PlayClick();
         DemoGate.OpenWishlistPage();
+        if (mode != Mode.Chapter1Done)
+            HideInternal();
+    }
+
+    void OnContinueChapter2()
+    {
+        if (!visible || mode != Mode.Chapter1Done)
+            return;
+        UiButtonClickSfx.PlayClick();
         HideInternal();
+        RoguelikeMap.SetCampaign(RoguelikeMap.CampaignChapter2);
+        HtmlStyleLevelSelect.ShowChapter2Map();
+    }
+
+    void BindNav()
+    {
+        var list = new List<Button>();
+        if (mode == Mode.Chapter1Done && continueBtn != null)
+            list.Add(continueBtn);
+        if (wishBtn != null)
+            list.Add(wishBtn);
+        if (backBtn != null)
+            list.Add(backBtn);
+        ButtonTabNavigator.Bind(list);
+        Button prefer = mode == Mode.Chapter1Done ? continueBtn : wishBtn;
+        if (EventSystem.current != null && prefer != null)
+        {
+            EventSystem.current.SetSelectedGameObject(null);
+            EventSystem.current.SetSelectedGameObject(prefer.gameObject);
+        }
+    }
+
+    void ApplyLayout()
+    {
+        bool ch1 = mode == Mode.Chapter1Done;
+        if (continueBtn != null)
+            continueBtn.gameObject.SetActive(ch1);
+        if (backBtn != null)
+        {
+            var rt = backBtn.GetComponent<RectTransform>();
+            rt.anchoredPosition = new Vector2(ch1 ? -200f : -110f, 28f);
+            rt.sizeDelta = new Vector2(ch1 ? 168f : 188f, 48f);
+        }
+        if (wishBtn != null)
+        {
+            var rt = wishBtn.GetComponent<RectTransform>();
+            rt.anchoredPosition = new Vector2(ch1 ? 0f : 110f, 28f);
+            rt.sizeDelta = new Vector2(ch1 ? 168f : 188f, 48f);
+        }
+        if (continueBtn != null)
+        {
+            var rt = continueBtn.GetComponent<RectTransform>();
+            rt.anchoredPosition = new Vector2(200f, 28f);
+            rt.sizeDelta = new Vector2(168f, 48f);
+        }
+        RestyleWish(!ch1);
+    }
+
+    void RestyleWish(bool asPrimary)
+    {
+        if (wishBtn == null || wishLabel == null)
+            return;
+        var img = wishBtn.GetComponent<Image>();
+        var ol = wishBtn.GetComponent<Outline>();
+        if (asPrimary)
+        {
+            DialogButtonVisual.BindPrimary(wishBtn, img, wishLabel, ConfirmFill, ConfirmInk)?.WithStrongFocus();
+            return;
+        }
+        if (ol == null)
+            ol = wishBtn.gameObject.AddComponent<Outline>();
+        ol.enabled = true;
+        ol.effectColor = GhostLine;
+        ol.effectDistance = new Vector2(1.2f, -1.2f);
+        DialogButtonVisual.BindGhost(wishBtn, img, wishLabel, GhostFill, Ink, ol)?.WithStrongFocus();
     }
 
     void ApplyTexts()
     {
+        bool ch1 = mode == Mode.Chapter1Done;
         if (titleLabel != null)
         {
             titleLabel.font = LocalizationManager.GetCurrentOsFont(28);
-            titleLabel.text = Loc("Demo_ExperienceEndTitle", "体验结束");
+            titleLabel.text = ch1
+                ? Loc("Demo_Chapter1EndTitle", "第一章体验结束")
+                : Loc("Demo_ExperienceEndTitle", "体验结束");
         }
         if (bodyLabel != null)
         {
             bodyLabel.font = LocalizationManager.GetCurrentOsFont(20);
-            bodyLabel.text = Loc("Demo_ExperienceEndBody", "试玩体验已结束，加入心愿单即可关注完整版。");
+            bodyLabel.text = ch1
+                ? Loc("Demo_Chapter1EndBody", "是否继续体验第二章？也可以先加入心愿单，关注完整版。")
+                : Loc("Demo_ExperienceEndBody", "试玩体验已结束，加入心愿单即可关注完整版。");
         }
         if (backLabel != null)
         {
@@ -160,8 +258,14 @@ public class DemoExperienceEndUi : MonoBehaviour
             wishLabel.font = LocalizationManager.GetCurrentOsFont(18);
             wishLabel.text = Loc("Achievement_DemoAddWishlist", "加入心愿单");
         }
+        if (continueLabel != null)
+        {
+            continueLabel.font = LocalizationManager.GetCurrentOsFont(18);
+            continueLabel.text = Loc("Demo_Chapter1EndContinue", "体验第二章");
+        }
         backBtn?.GetComponent<DialogButtonVisual>()?.Refresh();
         wishBtn?.GetComponent<DialogButtonVisual>()?.Refresh();
+        continueBtn?.GetComponent<DialogButtonVisual>()?.Refresh();
     }
 
     void BuildIfNeeded()
@@ -196,15 +300,17 @@ public class DemoExperienceEndUi : MonoBehaviour
 
         titleLabel = MakeText(card.transform, "Title", 28, Ink, TextAnchor.MiddleCenter);
         titleLabel.fontStyle = FontStyle.Bold;
-        Place(titleLabel.rectTransform, 0.5f, 1f, 0.5f, 1f, 0f, -28f, 500f, 40f);
+        Place(titleLabel.rectTransform, 0.5f, 1f, 0.5f, 1f, 0f, -28f, 560f, 40f);
 
         bodyLabel = MakeText(card.transform, "Body", 20, Muted, TextAnchor.MiddleCenter);
         bodyLabel.horizontalOverflow = HorizontalWrapMode.Wrap;
         bodyLabel.verticalOverflow = VerticalWrapMode.Overflow;
-        Place(bodyLabel.rectTransform, 0.5f, 0.5f, 0.5f, 0.5f, 0f, 16f, 480f, 88f);
+        Place(bodyLabel.rectTransform, 0.5f, 0.5f, 0.5f, 0.5f, 0f, 16f, 540f, 88f);
 
         backLabel = MakeGhost(card.transform, "Back", -110f, 28f, 188f, 48f, OnBack, out backBtn);
         wishLabel = MakeHot(card.transform, "Wish", 110f, 28f, 188f, 48f, OnWishlist, out wishBtn);
+        continueLabel = MakeHot(card.transform, "Continue", 200f, 28f, 168f, 48f, OnContinueChapter2, out continueBtn);
+        continueBtn.gameObject.SetActive(false);
 
         root.SetActive(false);
     }

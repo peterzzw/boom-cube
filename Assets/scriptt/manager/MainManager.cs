@@ -55,8 +55,8 @@ public static class MainManager
             }
             int current = Score2Manager.Instance != null ? Score2Manager.Instance.LogicalScore : 0;
             int n = GameUtils.CountScoringBlocks(list);
-            int mult = GameUtils.ClearCountMultiplier(n);
-            int gained = GameUtils.SumClearCountScore(list);
+            int mult = GameUtils.ClearCountMultiplier(n) * Chapter2RunUpgrades.ScoreMultiplier;
+            int gained = Chapter2RunUpgrades.ApplyScore(GameUtils.SumClearCountScore(list));
             gained = Level2StageReveal.ClampPreUnlockGain(current, gained);
             if (gained > 0)
             {

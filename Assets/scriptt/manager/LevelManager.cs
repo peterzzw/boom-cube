@@ -198,7 +198,8 @@ public class LevelManager : MonoBehaviour
         MainManager.StopAll();
         try { ScreenWaterRippleFx.StopAll(); } catch { /* ignore */ }
         try { MistyForestAmbientBgm.NotifyGameplayEnded(); } catch { /* ignore */ }
-        MainManager.DefeatMusic();
+        if (!EndlessMode.Active && !ChapterUtil.IsRoguelikeEncounter)
+            MainManager.DefeatMusic();
         gameComplate();
 
         // 无限模式：独立 Game Over 页，不碰章节 defeat 面板

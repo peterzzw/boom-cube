@@ -33,7 +33,7 @@ public static class AtmosphereProxy
     public static void LoadLevelTracks(int index)
     {
         // 无限模式全程无 BGM，避免加载后被消除升档拉响
-        if (EndlessMode.Active || ChapterUtil.UsesBlackVoidBackdrop)
+        if (EndlessMode.Active || ChapterUtil.UsesBlackVoidBackdrop || ChapterUtil.SilencesAtmosphereBgm)
         {
             HardSilence();
             return;
@@ -45,7 +45,7 @@ public static class AtmosphereProxy
     }
     public static void SetMusicLevel(int level)
     {
-        if (EndlessMode.Active || ChapterUtil.UsesBlackVoidBackdrop)
+        if (EndlessMode.Active || ChapterUtil.UsesBlackVoidBackdrop || ChapterUtil.SilencesAtmosphereBgm)
             return;
         if (current != null)
             current.SetMusicLevel(level);
@@ -94,6 +94,60 @@ public static class AtmosphereProxy
             current.RestoreMasterVolume(duration);
     }
 
+    public static void PauseAllStems()
+    {
+        PauseSources(FourStemMusicController.Instance != null ? FourStemMusicController.Instance.tracks : null);
+        if (FourStemMusicController4.Instance != null)
+            PauseSources(FourStemMusicController4.Instance.tracks);
+        try
+        {
+            var stems = UnityEngine.Object.FindObjectsOfType<FourStemMusicController>(true);
+            for (int i = 0; i < stems.Length; i++)
+                PauseSources(stems[i] != null ? stems[i].tracks : null);
+            var stems4 = UnityEngine.Object.FindObjectsOfType<FourStemMusicController4>(true);
+            for (int i = 0; i < stems4.Length; i++)
+                PauseSources(stems4[i] != null ? stems4[i].tracks : null);
+        }
+        catch { /* ignore */ }
+    }
+
+    public static void UnpauseAllStems()
+    {
+        UnpauseSources(FourStemMusicController.Instance != null ? FourStemMusicController.Instance.tracks : null);
+        if (FourStemMusicController4.Instance != null)
+            UnpauseSources(FourStemMusicController4.Instance.tracks);
+        try
+        {
+            var stems = UnityEngine.Object.FindObjectsOfType<FourStemMusicController>(true);
+            for (int i = 0; i < stems.Length; i++)
+                UnpauseSources(stems[i] != null ? stems[i].tracks : null);
+            var stems4 = UnityEngine.Object.FindObjectsOfType<FourStemMusicController4>(true);
+            for (int i = 0; i < stems4.Length; i++)
+                UnpauseSources(stems4[i] != null ? stems4[i].tracks : null);
+        }
+        catch { /* ignore */ }
+    }
+
+    static void PauseSources(AudioSource[] tracks)
+    {
+        if (tracks == null) return;
+        for (int i = 0; i < tracks.Length; i++)
+        {
+            if (tracks[i] != null && tracks[i].isPlaying)
+                tracks[i].Pause();
+        }
+    }
+
+    static void UnpauseSources(AudioSource[] tracks)
+    {
+        if (tracks == null) return;
+        for (int i = 0; i < tracks.Length; i++)
+        {
+            if (tracks[i] != null)
+                tracks[i].UnPause();
+        }
+    }
+
     /// <summary>结算等场景：打断消除脉冲并硬静音当前气氛 BGM。</summary>
     public static void HardSilence()
     {
@@ -127,7 +181,8 @@ public static class AtmosphereProxy
     public static void OnClearReact(int lineCount, int comboStep, int blockCount = -1)
     {
         // 无限模式不要第一章/分轨消除升档 BGM，只保留视觉特效
-        if (!EndlessMode.Active && current != null && !ChapterUtil.UsesBlackVoidBackdrop)
+        if (!EndlessMode.Active && current != null
+            && !ChapterUtil.UsesBlackVoidBackdrop && !ChapterUtil.SilencesAtmosphereBgm)
             current.OnClearReact(lineCount, comboStep);
         ClearBackgroundFx.React(lineCount, comboStep);
 
@@ -140,7 +195,7 @@ public static class AtmosphereProxy
             rows = 0;
 
         // 第三章限时 / 第一二章：累计消除排数（无限模式不开）
-        if (ChapterUtil.IsChapter3 && !EndlessMode.Active)
+        if (ChapterUtil.UsesChapter3TimedClear)
             Chapter3TimedClearMode.OnClearEvent(rows);
         else
             LevelClearPass.OnClearEvent(rows);

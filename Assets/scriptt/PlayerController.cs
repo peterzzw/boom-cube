@@ -3369,7 +3369,7 @@ public class PlayerController : MonoBehaviour
         int gained = 0;
         for (int i = 0; i < victims.Count; i++)
         {
-            int s = ConsumeSkillBlockScore(victims[i]);
+            int s = Chapter2RunUpgrades.ApplyScore(ConsumeSkillBlockScore(victims[i]));
             scores.Add(s);
             if (s > 0)
             {
@@ -3380,7 +3380,7 @@ public class PlayerController : MonoBehaviour
         if (gained <= 0) return;
         MitBitSfxRuntime.ResetHudFlyNoteRound();
         GameUtils.ShowBlockClearScore(gained, 1, 1, 1);
-        LevelScorePanel.ShowClearFormula(n, 1, skillClearMult, gained);
+        LevelScorePanel.ShowClearFormula(n, 1, skillClearMult * Chapter2RunUpgrades.ScoreMultiplier, gained);
         if (!ScoreNumberBurstFx.PlayFromBlocks(victims, scores) && Score2Manager.Instance != null)
         {
             MitBitSfxRuntime.PlayScoreHudLand();
@@ -6713,7 +6713,9 @@ public class PlayerController : MonoBehaviour
         
         if(StatusContant.GAMESTATUS==1 || Level1.IsClearTutorialRunning || Level1.IsMoveKeyGuideRunning){
             if (Level2KeysIntroUi.IsBlocking || Level2StageReveal.IsBlocking || Level3RotateUnlock.IsBlocking
-                || InGameKeyBindPopupUi.IsOpen)
+                || InGameKeyBindPopupUi.IsOpen
+                || Chapter2GoldRecycleIntroUi.IsVisible
+                || Chapter3IntroUi.IsVisible)
                 return;
             // fallTimer += Time.deltaTime;
 

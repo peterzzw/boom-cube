@@ -2,14 +2,14 @@
 using UnityEngine;
 
 /// <summary>
-/// 第二章征途内升级：仓库 / 回收 / 平台 / 金币区 / 金币倍率。
+/// 第二章征途内升级：仓库 / 回收 / 平台 / 金币区 / 金币倍率 / 分数倍率。
 /// 仓库 L0–L4，其余 L0–L3。每小节只能升一项。
 /// </summary>
 public static class Chapter2RunUpgrades
 {
     public const int MaxLevel = 3;
     public const int WarehouseMaxLevel = 4;
-    public const int KindCount = 5;
+    public const int KindCount = 6;
     static readonly int[] WarehouseAmounts = { 50, 150, 250, 400, 500 };
 
     public enum Kind
@@ -18,13 +18,18 @@ public static class Chapter2RunUpgrades
         Recycle = 1,
         Platform = 2,
         GoldZone = 3,
-        GoldRate = 4
+        GoldRate = 4,
+        ScoreRate = 5
     }
-
-    const string PrefKey = "BoomCube.Rogue2.Upgrades";
 
     static readonly int[] levels = new int[KindCount];
     static bool loaded;
+    static int loadedCampaign = -1;
+
+    static string PrefKey =>
+        RoguelikeMap.Campaign == RoguelikeMap.CampaignChapter4 ? "BoomCube.Rogue4.Upgrades"
+        : RoguelikeMap.Campaign == RoguelikeMap.CampaignChapter3 ? "BoomCube.Rogue3.Upgrades"
+        : "BoomCube.Rogue2.Upgrades";
 
     public static int Get(Kind kind)
     {
@@ -62,20 +67,29 @@ public static class Chapter2RunUpgrades
         Save();
     }
 
+    public static void Invalidate()
+    {
+        loaded = false;
+        loadedCampaign = -1;
+    }
+
     public static void Reset()
     {
         for (int i = 0; i < KindCount; i++)
             levels[i] = 0;
         loaded = true;
+        loadedCampaign = RoguelikeMap.Campaign;
         PlayerPrefs.DeleteKey(PrefKey);
         PlayerPrefs.Save();
     }
 
     public static void Load()
     {
-        if (loaded)
+        int campaign = RoguelikeMap.Campaign;
+        if (loaded && loadedCampaign == campaign)
             return;
         loaded = true;
+        loadedCampaign = campaign;
         for (int i = 0; i < KindCount; i++)
             levels[i] = 0;
         string raw = PlayerPrefs.GetString(PrefKey, "");
@@ -92,6 +106,7 @@ public static class Chapter2RunUpgrades
     static void Save()
     {
         loaded = true;
+        loadedCampaign = RoguelikeMap.Campaign;
         PlayerPrefs.SetString(PrefKey, string.Join(",", levels));
         PlayerPrefs.Save();
     }
@@ -170,6 +185,20 @@ public static class Chapter2RunUpgrades
         return Mathf.Max(1, Mathf.FloorToInt(amount * m + 0.5f));
     }
 
+    /// <summary>L0–L3：×1 / ×2 / ×3 / ×4。仅肉鸽小节乘到消行和技能分上。</summary>
+    public static int ScoreMultiplier =>
+        ChapterUtil.IsRoguelikeEncounter ? 1 + Get(Kind.ScoreRate) : 1;
+
+    public static int ApplyScore(int amount)
+    {
+        if (amount <= 0)
+            return 0;
+        int m = ScoreMultiplier;
+        if (m <= 1)
+            return amount;
+        return amount * m;
+    }
+
     public static string Name(Kind kind)
     {
         switch (kind)
@@ -182,8 +211,10 @@ public static class Chapter2RunUpgrades
                 return Loc("Chapter2_UpgradePlatform", "平台");
             case Kind.GoldZone:
                 return Loc("Chapter2_UpgradeGold", "金币区");
-            default:
+            case Kind.GoldRate:
                 return Loc("Chapter2_UpgradeGoldRate", "金币倍率");
+            default:
+                return Loc("Chapter2_UpgradeScoreRate", "分数倍率");
         }
     }
 
@@ -195,7 +226,8 @@ public static class Chapter2RunUpgrades
             case Kind.Recycle: return "收";
             case Kind.Platform: return "平";
             case Kind.GoldZone: return "区";
-            default: return "倍";
+            case Kind.GoldRate: return "金";
+            default: return "分";
         }
     }
 
@@ -211,8 +243,10 @@ public static class Chapter2RunUpgrades
                 return Loc("Chapter2_UpgradePlatformBlurb", "落块场地边长。越大越好走位、越好规划。");
             case Kind.GoldZone:
                 return Loc("Chapter2_UpgradeGoldBlurb", "场上贴墙金币区的串数和长度。升一级，更好攒金币。");
-            default:
+            case Kind.GoldRate:
                 return Loc("Chapter2_UpgradeGoldRateBlurb", "本局入账金币倍率。升一级，赚得更多。");
+            default:
+                return Loc("Chapter2_UpgradeScoreRateBlurb", "消除得分再乘这一档。和块数档位分开，升一级消行和技能分都更快。");
         }
     }
 
@@ -252,12 +286,19 @@ public static class Chapter2RunUpgrades
                     : level == 2 ? "4 串、每串 7 格，四面墙都可能有。"
                     : "满级 4 面满墙 10 格，金币区最大。";
                 break;
-            default:
+            case Kind.GoldRate:
                 key = "Chapter2_UpgradeGoldRateL" + level;
                 fallback = level == 0 ? "按原价入账，倍率 ×1。"
                     : level == 1 ? "本局金币 ×2。"
                     : level == 2 ? "本局金币 ×3。"
                     : "满级 ×4，这一征途金币最肥。";
+                break;
+            default:
+                key = "Chapter2_UpgradeScoreRateL" + level;
+                fallback = level == 0 ? "得分 ×1，按块数档位原价入账。"
+                    : level == 1 ? "得分 ×2。"
+                    : level == 2 ? "得分 ×3。"
+                    : "满级 ×4，消行和技能分都乘四。";
                 break;
         }
         return Loc(key, fallback);
@@ -285,8 +326,10 @@ public static class Chapter2RunUpgrades
                     Loc("Chapter2_UpgradeGoldVal", "{0}×{1}"),
                     GoldZoneChainsAt(level),
                     GoldZoneLengthAt(level));
-            default:
+            case Kind.GoldRate:
                 return string.Format(Loc("Chapter2_UpgradeGoldRateVal", "×{0}"), 1 + level);
+            default:
+                return string.Format(Loc("Chapter2_UpgradeScoreRateVal", "×{0}"), 1 + level);
         }
     }
 

@@ -6,7 +6,7 @@ using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 /// <summary>
-/// 第二章小节结束后、地图选择前：五选一升级（仓库 / 回收 / 平台 / 金币区 / 金币倍率）。
+/// 第二章小节结束后、地图选择前：六选一升级（仓库 / 回收 / 平台 / 金币区 / 金币倍率 / 分数倍率）。
 /// 样式跟 Tab 技能弹窗接近。点一块出确认窗；确认后回到升级页，已升项高亮并播动画，结束后出返回。
 /// </summary>
 public class Chapter2UpgradeUi : MonoBehaviour
@@ -16,7 +16,7 @@ public class Chapter2UpgradeUi : MonoBehaviour
     public static bool IsOpen => Instance != null && Instance.open;
 
     const int OverlaySort = 12100;
-    const float CardW = 164f;
+    const float CardW = 148f;
     const float CardH = 168f;
     const float CardGap = 16f;
     const float PanelPadX = 22f;
@@ -57,6 +57,8 @@ public class Chapter2UpgradeUi : MonoBehaviour
 
     Canvas overlayCanvas;
     GameObject overlayRoot;
+    Image dimImg;
+    Outline panelLine;
     RectTransform listPanel;
     RectTransform rowRt;
     Text titleText;
@@ -195,11 +197,76 @@ public class Chapter2UpgradeUi : MonoBehaviour
         UnityEngine.Cursor.visible = true;
         RefreshTexts();
         RefreshCards();
+        try { Chapter2ClearSfx.PlayPopup(); } catch { /* ignore */ }
+        PlayAppearAnim();
+    }
+
+    void PlayAppearAnim()
+    {
+        if (dimImg != null)
+        {
+            dimImg.DOKill();
+            Color c = Dim;
+            c.a = 0f;
+            dimImg.color = c;
+            dimImg.DOFade(Dim.a, 0.22f).SetUpdate(true);
+        }
         if (listPanel != null)
         {
             listPanel.DOKill();
-            listPanel.localScale = Vector3.one * 0.94f;
-            listPanel.DOScale(1f, 0.28f).SetEase(Ease.OutCubic).SetUpdate(true);
+            listPanel.localScale = Vector3.one * 0.78f;
+            listPanel.anchoredPosition = new Vector2(0f, PanelY - 36f);
+            listPanel.DOScale(1f, 0.36f).SetEase(Ease.OutBack).SetUpdate(true);
+            listPanel.DOAnchorPos(new Vector2(0f, PanelY), 0.36f).SetEase(Ease.OutCubic).SetUpdate(true);
+        }
+        if (panelLine != null)
+        {
+            panelLine.DOKill();
+            Color from = new Color(Boom.r, Boom.g, Boom.b, 0.12f);
+            Color to = new Color(Boom.r, Boom.g, Boom.b, 0.85f);
+            panelLine.effectColor = from;
+            DOTween.To(() => panelLine.effectColor, x => panelLine.effectColor = x, to, 0.22f)
+                .SetUpdate(true)
+                .OnComplete(() =>
+                {
+                    if (panelLine != null)
+                        panelLine.effectColor = new Color(Boom.r, Boom.g, Boom.b, 0.42f);
+                });
+        }
+        if (titleText != null)
+        {
+            var trt = titleText.rectTransform;
+            trt.DOKill();
+            trt.localScale = Vector3.one * 0.82f;
+            trt.DOScale(1f, 0.3f).SetDelay(0.05f).SetEase(Ease.OutBack).SetUpdate(true);
+        }
+        if (hintText != null)
+        {
+            hintText.DOKill();
+            Color hc = hintText.color;
+            hc.a = 0f;
+            hintText.color = hc;
+            hintText.DOFade(Muted.a, 0.24f).SetDelay(0.18f).SetUpdate(true);
+        }
+        for (int i = 0; i < cards.Length; i++)
+        {
+            var card = cards[i];
+            if (card.go == null)
+                continue;
+            var rt = card.go.GetComponent<RectTransform>();
+            rt.DOKill();
+            float x = i * CardStep;
+            rt.anchoredPosition = new Vector2(x, -26f);
+            rt.localScale = Vector3.one * 0.68f;
+            float d = 0.05f + i * 0.038f;
+            rt.DOAnchorPos(new Vector2(x, 0f), 0.28f).SetDelay(d).SetEase(Ease.OutCubic).SetUpdate(true);
+            rt.DOScale(1f, 0.3f).SetDelay(d).SetEase(Ease.OutBack).SetUpdate(true);
+            if (card.flash != null)
+            {
+                card.flash.DOKill();
+                card.flash.color = new Color(Boom.r, Boom.g, Boom.b, 0.42f);
+                card.flash.DOFade(0f, 0.32f).SetDelay(d).SetUpdate(true);
+            }
         }
     }
 
@@ -542,9 +609,9 @@ public class Chapter2UpgradeUi : MonoBehaviour
         overlayRoot = go;
         Stretch(go.GetComponent<RectTransform>());
 
-        var dim = MakeImage(go.transform, "Dim", Dim);
-        Stretch(dim.rectTransform);
-        dim.raycastTarget = true;
+        dimImg = MakeImage(go.transform, "Dim", Dim);
+        Stretch(dimImg.rectTransform);
+        dimImg.raycastTarget = true;
 
         var panelGo = new GameObject("Panel", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Outline));
         panelGo.transform.SetParent(go.transform, false);
@@ -555,7 +622,7 @@ public class Chapter2UpgradeUi : MonoBehaviour
         var panelImg = panelGo.GetComponent<Image>();
         panelImg.color = PanelFill;
         panelImg.raycastTarget = true;
-        var panelLine = panelGo.GetComponent<Outline>();
+        panelLine = panelGo.GetComponent<Outline>();
         panelLine.effectColor = new Color(Boom.r, Boom.g, Boom.b, 0.42f);
         panelLine.effectDistance = new Vector2(1.4f, -1.4f);
 

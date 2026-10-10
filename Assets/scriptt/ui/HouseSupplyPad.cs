@@ -90,6 +90,8 @@ public static class HouseSupplyPad
     {
         if (EndlessMode.Active || !ChapterUtil.IsRoguelikeEncounter)
             return;
+        if (RoguelikeMap.IsPhotoCampaign)
+            return;
         PlayerController pc = PlayerController.Instance;
         if (pc == null)
             return;

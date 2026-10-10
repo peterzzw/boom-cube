@@ -342,7 +342,9 @@ public static class Level8PushWall
         }
         if (!ChapterUtil.UsesWidePlatform)
         {
-            if (ChapterUtil.UsesSidePilePlay)
+            if (ChapterUtil.IsRoguelikeEncounter && LevelAtmosphereGate.UsesLevel5PhotoAtmosphere)
+                BeginPhotoCampaignWarehouse();
+            else if (ChapterUtil.UsesSidePilePlay)
                 BeginTenBoardSidePile();
             else
                 Clear();
@@ -390,6 +392,37 @@ public static class Level8PushWall
             Level9RightPile.Clear();
             Level9LinePressure.Clear();
         }
+    }
+
+    /// <summary>第三章静图肉鸽：跟第二章一样藏井壁/围墙，只留静图 house 气氛和右侧仓库。</summary>
+    static void BeginPhotoCampaignWarehouse()
+    {
+        GameUtils.ApplyPlayColorForCurrentLevel();
+        BindScene();
+        if (g1 == null)
+            return;
+
+        ScrapLeftovers();
+        BindScene();
+        ox = 0;
+        oz = 0;
+        active = false;
+        openingSpawned = false;
+        DestroyRingFills();
+        if (tai != null && taiCaptured)
+        {
+            tai.localScale = taiBaseScale;
+            tai.localPosition = taiBasePos;
+        }
+        HideDefaultGridLines(false);
+        MakeTaiClear(false);
+        if (qiang != null)
+            qiang.gameObject.SetActive(false);
+        HideLooseWallPlanes(true);
+        HideQiangFloors(false);
+        HideWellMeshes(true);
+        Level9RightPile.Begin();
+        Level9LinePressure.Begin();
     }
 
     /// <summary>第二章未升级平台：10×10，只藏墙、开右侧回收堆。</summary>

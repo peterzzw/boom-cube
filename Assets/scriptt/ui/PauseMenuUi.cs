@@ -285,6 +285,7 @@ public class PauseMenuUi : MonoBehaviour
                 MusicManager.Instance.musicMain.PauseGame();
         }
         catch { /* ignore */ }
+        try { AtmosphereProxy.PauseAllStems(); } catch { /* ignore */ }
 
         FakeLoadingBarManager.SetMenuPaused(true);
         LevelStartCountdown.SetMenuPaused(true);
@@ -306,6 +307,7 @@ public class PauseMenuUi : MonoBehaviour
                 MusicManager.Instance.musicMain.ResumeGame();
         }
         catch { /* ignore */ }
+        try { AtmosphereProxy.UnpauseAllStems(); } catch { /* ignore */ }
 
         FakeLoadingBarManager.SetMenuPaused(false);
         LevelStartCountdown.SetMenuPaused(false);

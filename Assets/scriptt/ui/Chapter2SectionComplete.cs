@@ -135,7 +135,9 @@ public class Chapter2SectionComplete : MonoBehaviour
         StatusContant.GAMESTATUS = 2;
         InputStatus.SetAll(false);
         PlayerController.Instance?.StopGameplayForVictory();
+        MainManager.StopAll();
 
+        try { Chapter2ClearSfx.PlayGoal(); } catch { /* ignore */ }
         PlayConvertThenShow();
         AnalyticsManager.Instance?.NotifyLevelComplete();
         AnalyticsManager.Instance?.NotifyRoguelikeNodeComplete(pendingNodeId);
@@ -151,6 +153,8 @@ public class Chapter2SectionComplete : MonoBehaviour
         Time.timeScale = 0f;
         InputStatus.SetAll(false);
         UnityEngine.Cursor.visible = true;
+        MainManager.StopAll();
+        try { Chapter2ClearSfx.PlayGoal(); } catch { /* ignore */ }
         PlayConvertThenShow();
         Debug.Log($"[Chapter2SectionComplete] 调试预览 score={pendingSectionScore} node={pendingNodeId}");
     }
@@ -471,6 +475,27 @@ public class Chapter2SectionComplete : MonoBehaviour
             board.RebuildBoardForNextSection();
         else if (pc != null)
             pc.go();
+
+        HousePanelClearPressure.NotifyGameplayStarted();
+        RestartSectionAudio();
+    }
+
+    static void RestartSectionAudio()
+    {
+        if (ChapterUtil.SilencesAtmosphereBgm)
+        {
+            AtmosphereProxy.HardSilence();
+            return;
+        }
+        if (LevelAtmosphereGate.UsesLevel5PhotoAtmosphere)
+        {
+            PhotoCycleHouseSync.LoadTracksIfReady();
+            PhotoCycleHouseSync.NotifyGameplayStarted();
+            return;
+        }
+        if (StatusContant.levelConfig != null)
+            AtmosphereProxy.LoadLevelTracks(StatusContant.levelConfig.music);
+        AtmosphereProxy.RestoreMasterVolume(0.2f);
     }
 
     void Build()

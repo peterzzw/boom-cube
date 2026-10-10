@@ -101,6 +101,7 @@ public class VictoryScoreFlyFx : MonoBehaviour
         {
             if (UIManager.Instance != null)
                 UIManager.Instance.ShowOnly("victory");
+            TryShowChapter1DemoOffer();
         });
     }
 
@@ -121,7 +122,14 @@ public class VictoryScoreFlyFx : MonoBehaviour
             extraBeforePanel?.Invoke();
             if (UIManager.Instance != null)
                 UIManager.Instance.ShowOnly("victory");
+            TryShowChapter1DemoOffer();
         });
+    }
+
+    static void TryShowChapter1DemoOffer()
+    {
+        if (DemoGate.IsDemo && ChapterUtil.IsChapter1Level8)
+            DemoExperienceEndUi.ShowChapter1Offer();
     }
 
     /// <summary>小节金币：HUD 飞入中心滚动后，落到指定栏。不折现技能、不结束本局。</summary>

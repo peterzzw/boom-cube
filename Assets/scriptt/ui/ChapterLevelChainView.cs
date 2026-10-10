@@ -103,6 +103,7 @@ public class ChapterLevelChainView : MonoBehaviour
             if (view != null)
             {
                 if (view.white == null) view.white = whiteSprite;
+                view.UpgradeCircleSprites();
                 return view;
             }
         }
@@ -285,8 +286,7 @@ public class ChapterLevelChainView : MonoBehaviour
     void Build()
     {
         roundSprite = MakeRoundSprite(64, 10);
-        circleSprite = MakeCircleSprite(64);
-        ringSprite = MakeRingSprite(64, 5.2f);
+        UpgradeCircleSprites();
         dashSprite = MakeDashSprite();
         arrowSprite = MakeArrowSprite();
         if (white == null)
@@ -702,26 +702,47 @@ public class ChapterLevelChainView : MonoBehaviour
         return sp;
     }
 
+    const int CircleTexSize = 256;
+
+    void UpgradeCircleSprites()
+    {
+        if (circleSprite != null && circleSprite.texture != null && circleSprite.texture.width >= CircleTexSize
+            && ringSprite != null && ringSprite.texture != null && ringSprite.texture.width >= CircleTexSize)
+            return;
+        circleSprite = MakeCircleSprite(CircleTexSize);
+        ringSprite = MakeRingSprite(CircleTexSize, 5.2f * (CircleTexSize / 64f));
+        for (int i = 0; i < nodes.Count; i++)
+        {
+            if (nodes[i].pad != null) nodes[i].pad.sprite = circleSprite;
+            if (nodes[i].ring != null) nodes[i].ring.sprite = ringSprite;
+        }
+    }
+
+    static float SoftCover(float dist, float radius, float aa = 1.6f)
+    {
+        return Mathf.SmoothStep(0f, 1f, (radius + aa - dist) / (aa * 2f));
+    }
+
     static Sprite MakeCircleSprite(int size)
     {
         var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
         tex.wrapMode = TextureWrapMode.Clamp;
         tex.filterMode = FilterMode.Bilinear;
         var px = new Color32[size * size];
-        float m = (size - 1) * 0.5f;
-        float r = (size - 2) * 0.5f;
+        float m = size * 0.5f;
+        float r = m - 2.5f;
         for (int y = 0; y < size; y++)
         {
             for (int x = 0; x < size; x++)
             {
-                float d = Vector2.Distance(new Vector2(x, y), new Vector2(m, m));
-                byte a = (byte)(Mathf.Clamp01(r - d + 0.5f) * 255f);
+                float d = Vector2.Distance(new Vector2(x + 0.5f, y + 0.5f), new Vector2(m, m));
+                byte a = (byte)(SoftCover(d, r) * 255f);
                 px[y * size + x] = new Color32(255, 255, 255, a);
             }
         }
         tex.SetPixels32(px);
         tex.Apply(false, true);
-        var sp = Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f);
+        var sp = Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect);
         sp.name = "ChainCircle";
         return sp;
     }
@@ -732,23 +753,21 @@ public class ChapterLevelChainView : MonoBehaviour
         tex.wrapMode = TextureWrapMode.Clamp;
         tex.filterMode = FilterMode.Bilinear;
         var px = new Color32[size * size];
-        float m = (size - 1) * 0.5f;
-        float outer = (size - 2) * 0.5f;
+        float m = size * 0.5f;
+        float outer = m - 2.5f;
         float inner = Mathf.Max(2f, outer - thickness);
         for (int y = 0; y < size; y++)
         {
             for (int x = 0; x < size; x++)
             {
-                float d = Vector2.Distance(new Vector2(x, y), new Vector2(m, m));
-                float outerA = Mathf.Clamp01(outer - d + 0.5f);
-                float innerA = Mathf.Clamp01(inner - d + 0.5f);
-                byte a = (byte)(Mathf.Clamp01(outerA - innerA) * 255f);
-                px[y * size + x] = new Color32(255, 255, 255, a);
+                float d = Vector2.Distance(new Vector2(x + 0.5f, y + 0.5f), new Vector2(m, m));
+                float a = Mathf.Clamp01(SoftCover(d, outer) - SoftCover(d, inner));
+                px[y * size + x] = new Color32(255, 255, 255, (byte)(a * 255f));
             }
         }
         tex.SetPixels32(px);
         tex.Apply(false, true);
-        var sp = Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f);
+        var sp = Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect);
         sp.name = "ChainRing";
         return sp;
     }

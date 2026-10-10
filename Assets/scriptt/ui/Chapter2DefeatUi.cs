@@ -13,9 +13,10 @@ public class Chapter2DefeatUi : MonoBehaviour
     public static Chapter2DefeatUi Instance { get; private set; }
 
     const int CanvasSort = 12100;
-    const int UiVersion = 7;
+    const int UiVersion = 8;
     const float CardW = 520f;
     const float BtnH = 46f;
+    static readonly Color Dim = new Color(0.04f, 0.02f, 0.03f, 0.22f);
     static readonly Color Ink = new Color(0.918f, 0.965f, 1f, 1f);
     static readonly Color Muted = new Color(0.745f, 0.843f, 0.922f, 0.72f);
     static readonly Color Hot = new Color(1f, 0.922f, 0.016f, 1f);
@@ -31,6 +32,8 @@ public class Chapter2DefeatUi : MonoBehaviour
     Canvas canvas;
     CanvasGroup group;
     RectTransform cardRt;
+    CanvasGroup cardGroup;
+    Image dimImg;
     int builtVersion;
     Text eyebrowText;
     Text titleText;
@@ -42,6 +45,12 @@ public class Chapter2DefeatUi : MonoBehaviour
     Button mapBtn;
     bool open;
     int lostUnsettledGold;
+    Sequence showSeq;
+    GameObject frostGo;
+    Material frostMat;
+    RenderTexture frostRt;
+    Vector3 frostBaseScale = Vector3.one;
+    float frostAmt;
 
     public static bool IsOpen => Instance != null && Instance.open;
 
@@ -90,36 +99,294 @@ public class Chapter2DefeatUi : MonoBehaviour
         }
         RefreshTexts();
         open = true;
+        try { MainManager.StopAll(); } catch { /* ignore */ }
         canvas.gameObject.SetActive(true);
         UnityEngine.Cursor.visible = true;
         ButtonTabNavigator.Bind(wishBtn, mapBtn);
-        if (cardRt != null)
-        {
-            cardRt.DOKill();
-            cardRt.localScale = Vector3.one * 0.86f;
-            cardRt.DOScale(1f, 0.34f).SetEase(Ease.OutBack).SetUpdate(true);
-        }
         if (group != null)
-        {
-            DOTween.Kill(group);
-            group.alpha = 0f;
-            group.DOFade(1f, 0.22f).SetUpdate(true);
-        }
+            group.alpha = 1f;
+        CaptureFrostBackdrop();
+        try { Chapter2DefeatSfx.Play(); } catch { /* ignore */ }
+        PlayHeartbeatAnim();
     }
 
     void HideInternal()
     {
         open = false;
         ButtonTabNavigator.Clear();
-        if (cardRt != null)
-            cardRt.DOKill();
+        if (showSeq != null && showSeq.IsActive())
+            showSeq.Kill();
+        showSeq = null;
+        KillBeatTweens();
+        try { Chapter2DefeatSfx.Stop(); } catch { /* ignore */ }
         if (group != null)
         {
             DOTween.Kill(group);
             group.alpha = 0f;
         }
+        ReleaseFrostBackdrop();
         if (canvas != null)
             canvas.gameObject.SetActive(false);
+    }
+
+    void OnDestroy()
+    {
+        if (showSeq != null && showSeq.IsActive())
+            showSeq.Kill();
+        showSeq = null;
+        KillBeatTweens();
+        try { Chapter2DefeatSfx.Stop(); } catch { /* ignore */ }
+        ReleaseFrostBackdrop();
+        if (Instance == this)
+            Instance = null;
+    }
+
+    void PlayHeartbeatAnim()
+    {
+        if (showSeq != null && showSeq.IsActive())
+            showSeq.Kill();
+        KillBeatTweens();
+
+        if (cardRt != null)
+            cardRt.localScale = Vector3.one * 0.62f;
+        if (cardGroup != null)
+            cardGroup.alpha = 0f;
+        if (dimImg != null)
+        {
+            Color c = Dim;
+            c.a = 0f;
+            dimImg.color = c;
+        }
+        SetFrostAmt(0f);
+
+        showSeq = DOTween.Sequence().SetUpdate(true);
+        showSeq.Insert(0f, DOTween.To(() => frostAmt, SetFrostAmt, 0.58f, 0.08f).SetEase(Ease.OutQuad));
+        if (dimImg != null)
+            showSeq.Insert(0f, dimImg.DOFade(Dim.a, 0.12f).SetEase(Ease.OutQuad));
+
+        float[] beats = Chapter2DefeatSfx.BeatTimes;
+        for (int i = 0; i < beats.Length; i++)
+        {
+            int idx = i;
+            showSeq.InsertCallback(beats[i], () => PunchBeat(idx));
+        }
+        showSeq.InsertCallback(Chapter2DefeatSfx.DingTime, SettleAfterDing);
+    }
+
+    void PunchBeat(int i)
+    {
+        if (!open) return;
+        float peak = Chapter2DefeatSfx.BeatPeaks[i];
+        float rest = i >= Chapter2DefeatSfx.BeatPeaks.Length - 1 ? 1f : 0.94f + i * 0.02f;
+        float frostPeak = Mathf.Min(1f, 0.72f + i * 0.08f);
+        float frostRest = 0.58f + i * 0.08f;
+        float zoom = 1.038f - i * 0.007f;
+
+        if (cardRt != null)
+        {
+            cardRt.DOKill();
+            DOTween.Sequence().SetUpdate(true)
+                .Append(cardRt.DOScale(peak, 0.07f).SetEase(Ease.OutQuad))
+                .Append(cardRt.DOScale(rest, 0.16f).SetEase(Ease.InOutSine));
+        }
+        if (i == 0 && cardGroup != null)
+        {
+            cardGroup.DOKill();
+            cardGroup.DOFade(1f, 0.08f).SetUpdate(true);
+        }
+
+        DOTween.Kill("Ch2DefeatFrostAmt");
+        DOTween.Sequence().SetUpdate(true).SetId("Ch2DefeatFrostAmt")
+            .Append(DOTween.To(() => frostAmt, SetFrostAmt, frostPeak, 0.07f).SetEase(Ease.OutQuad))
+            .Append(DOTween.To(() => frostAmt, SetFrostAmt, frostRest, 0.18f).SetEase(Ease.InOutSine));
+
+        if (frostGo != null)
+        {
+            frostGo.transform.DOKill();
+            DOTween.Sequence().SetUpdate(true)
+                .Append(frostGo.transform.DOScale(frostBaseScale * zoom, 0.07f).SetEase(Ease.OutQuad))
+                .Append(frostGo.transform.DOScale(frostBaseScale, 0.2f).SetEase(Ease.InOutSine));
+        }
+        if (dimImg != null)
+        {
+            dimImg.DOKill();
+            DOTween.Sequence().SetUpdate(true)
+                .Append(dimImg.DOFade(0.34f, 0.07f).SetEase(Ease.OutQuad))
+                .Append(dimImg.DOFade(Dim.a, 0.18f).SetEase(Ease.InOutSine));
+        }
+    }
+
+    void SettleAfterDing()
+    {
+        if (!open) return;
+        if (cardRt != null)
+        {
+            cardRt.DOKill();
+            cardRt.DOScale(1f, 0.22f).SetEase(Ease.OutCubic).SetUpdate(true);
+        }
+        DOTween.Kill("Ch2DefeatFrostAmt");
+        DOTween.To(() => frostAmt, SetFrostAmt, 0.9f, 0.4f).SetEase(Ease.OutCubic).SetUpdate(true).SetId("Ch2DefeatFrostAmt");
+        if (dimImg != null)
+        {
+            dimImg.DOKill();
+            dimImg.DOFade(0.2f, 0.35f).SetUpdate(true);
+        }
+    }
+
+    void KillBeatTweens()
+    {
+        DOTween.Kill("Ch2DefeatFrostAmt");
+        if (cardRt != null)
+            cardRt.DOKill();
+        if (cardGroup != null)
+            cardGroup.DOKill();
+        if (dimImg != null)
+            dimImg.DOKill();
+        if (frostGo != null)
+            frostGo.transform.DOKill();
+    }
+
+    void CaptureFrostBackdrop()
+    {
+        ReleaseFrostBackdrop();
+        Camera cam = Camera.main;
+        if (cam == null)
+            cam = FindObjectOfType<Camera>();
+        if (cam == null)
+            return;
+
+        int w = Mathf.Max(160, Screen.width / 6);
+        int h = Mathf.Max(90, Screen.height / 6);
+        frostRt = new RenderTexture(w, h, 16, RenderTextureFormat.ARGB32);
+        frostRt.filterMode = FilterMode.Bilinear;
+        frostRt.wrapMode = TextureWrapMode.Clamp;
+        frostRt.name = "Chapter2DefeatFrostRt";
+
+        RenderTexture prev = cam.targetTexture;
+        bool wasEnabled = cam.enabled;
+        try
+        {
+            cam.targetTexture = frostRt;
+            cam.Render();
+        }
+        catch
+        {
+            ReleaseFrostBackdrop();
+            return;
+        }
+        finally
+        {
+            cam.targetTexture = prev;
+            cam.enabled = wasEnabled;
+        }
+
+        Shader sh = Shader.Find("BoomCube/FrostedGlass");
+        bool useFrost = sh != null && sh.isSupported;
+        if (useFrost)
+        {
+            frostMat = new Material(sh);
+            frostMat.name = "Chapter2DefeatFrostMat";
+            frostMat.SetTexture("_MainTex", frostRt);
+            frostMat.mainTexture = frostRt;
+            frostMat.SetFloat("_BlurSize", 11f);
+            frostMat.SetFloat("_NoiseStrength", 0.46f);
+            frostMat.SetFloat("_Milk", 0.48f);
+            frostMat.SetFloat("_MaxAlpha", 0.92f);
+            frostMat.SetColor("_FrostColor", new Color(0.28f, 0.1f, 0.12f, 1f));
+            if (frostMat.HasProperty("_Darken"))
+                frostMat.SetFloat("_Darken", 0.58f);
+            if (frostMat.HasProperty("_MosaicBlocks"))
+                frostMat.SetFloat("_MosaicBlocks", 26f);
+            if (frostMat.HasProperty("_MosaicStrength"))
+                frostMat.SetFloat("_MosaicStrength", 1f);
+        }
+        else
+        {
+            Shader fallback = Shader.Find("Unlit/Transparent") ?? Shader.Find("Sprites/Default") ?? Shader.Find("UI/Default");
+            if (fallback == null)
+            {
+                ReleaseFrostBackdrop();
+                return;
+            }
+            frostMat = new Material(fallback);
+            frostMat.name = "Chapter2DefeatFrostFallback";
+            if (frostMat.HasProperty("_MainTex"))
+                frostMat.SetTexture("_MainTex", frostRt);
+            frostMat.mainTexture = frostRt;
+            Color c = new Color(0.18f, 0.08f, 0.1f, 0.72f);
+            if (frostMat.HasProperty("_Color"))
+                frostMat.SetColor("_Color", c);
+            frostMat.color = c;
+        }
+
+        frostGo = GameObject.CreatePrimitive(PrimitiveType.Quad);
+        frostGo.name = "Chapter2DefeatFrost";
+        var col = frostGo.GetComponent<Collider>();
+        if (col != null)
+            Destroy(col);
+        frostGo.transform.SetParent(cam.transform, false);
+        float z = cam.nearClipPlane + 0.08f;
+        frostGo.transform.localPosition = new Vector3(0f, 0f, z);
+        frostGo.transform.localRotation = Quaternion.identity;
+        float hh;
+        float ww;
+        if (cam.orthographic)
+        {
+            hh = cam.orthographicSize * 2.04f;
+            ww = hh * cam.aspect;
+        }
+        else
+        {
+            hh = 2f * z * Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad);
+            ww = hh * cam.aspect;
+        }
+        frostBaseScale = new Vector3(ww * 1.02f, hh * 1.02f, 1f);
+        frostGo.transform.localScale = frostBaseScale;
+        var mr = frostGo.GetComponent<MeshRenderer>();
+        mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        mr.receiveShadows = false;
+        mr.lightProbeUsage = UnityEngine.Rendering.LightProbeUsage.Off;
+        mr.reflectionProbeUsage = UnityEngine.Rendering.ReflectionProbeUsage.Off;
+        mr.sharedMaterial = frostMat;
+        SetFrostAmt(0f);
+    }
+
+    void SetFrostAmt(float v)
+    {
+        frostAmt = Mathf.Clamp01(v);
+        if (frostMat == null)
+            return;
+        if (frostMat.HasProperty("_FrostAmount"))
+        {
+            frostMat.SetFloat("_FrostAmount", frostAmt);
+            return;
+        }
+        Color c = new Color(0.16f, 0.06f, 0.08f, 0.78f * frostAmt);
+        if (frostMat.HasProperty("_Color"))
+            frostMat.SetColor("_Color", c);
+        frostMat.color = c;
+    }
+
+    void ReleaseFrostBackdrop()
+    {
+        if (frostGo != null)
+        {
+            frostGo.transform.DOKill();
+            Destroy(frostGo);
+            frostGo = null;
+        }
+        if (frostMat != null)
+        {
+            Destroy(frostMat);
+            frostMat = null;
+        }
+        if (frostRt != null)
+        {
+            frostRt.Release();
+            Destroy(frostRt);
+            frostRt = null;
+        }
+        frostAmt = 0f;
     }
 
     void RefreshTexts()
@@ -197,13 +464,15 @@ public class Chapter2DefeatUi : MonoBehaviour
         group = root.AddComponent<CanvasGroup>();
         Stretch(root.GetComponent<RectTransform>());
 
-        var dim = Img(root.transform, "Dim", new Color(0.02f, 0.01f, 0.02f, 0.62f));
-        Stretch(dim.rectTransform);
-        dim.raycastTarget = true;
+        dimImg = Img(root.transform, "Dim", Dim);
+        Stretch(dimImg.rectTransform);
+        dimImg.raycastTarget = true;
 
-        var cardGo = new GameObject("DefeatCard", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(VerticalLayoutGroup), typeof(ContentSizeFitter), typeof(Shadow));
+        var cardGo = new GameObject("DefeatCard", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(VerticalLayoutGroup), typeof(ContentSizeFitter), typeof(Shadow), typeof(CanvasGroup));
         cardGo.transform.SetParent(root.transform, false);
         cardRt = cardGo.GetComponent<RectTransform>();
+        cardGroup = cardGo.GetComponent<CanvasGroup>();
+        cardGroup.alpha = 0f;
         cardRt.anchorMin = cardRt.anchorMax = cardRt.pivot = new Vector2(0.5f, 0.5f);
         cardRt.sizeDelta = new Vector2(CardW, 360f);
         PaintSliced(cardGo.GetComponent<Image>(), Round22(), CardFill);

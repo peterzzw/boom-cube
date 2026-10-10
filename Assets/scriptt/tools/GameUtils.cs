@@ -152,13 +152,15 @@ public static class GameUtils
         return n;
     }
 
-    /// <summary>1–10 → ×2，11–20 → ×4，21–30 → ×6，每满 10 个加 ×2。按计分块数，金币不抬档。</summary>
+    /// <summary>每满 10 个一块：1–10 → ×1，11–20 → ×2，21–30 → ×3，31 块起 → ×4。金币不抬档。</summary>
+    public const int MaxClearCountMultiplier = 4;
+
     public static int ClearCountMultiplier(int scoringCount)
     {
         if (scoringCount <= 0)
             return 1;
-        int tier = Mathf.Min((scoringCount - 1) / 10, 99);
-        return 2 * (tier + 1);
+        int tier = (scoringCount - 1) / 10;
+        return Mathf.Min(MaxClearCountMultiplier, tier + 1);
     }
 
     /// <summary>按这次计分块数定档，所有计分块共用该倍数。金币不计分、不抬档。</summary>

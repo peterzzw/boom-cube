@@ -502,11 +502,17 @@ public class Level1:MonoBehaviour,LevelInterface{
             Level2KeysIntroUi.Show(() => playerController.go());
         else if (!TryShowLevel5CollapseHint() && !TryShowLevel8WideHint())
             playerController.go();
+        if (ChapterUtil.IsChapter2Section1)
+        {
+            if (playerController != null)
+                playerController.clearTutorialPauseAutoFall = true;
+            StartChapter2GoldIntro();
+        }
         TryShowLevel3GoldZoneHint();
         TryShowLevel4SkillTabHint();
 
-        // 第三章：有倒计时就开条；配了过关分则仍走得分通关
-        if (ChapterUtil.IsChapter3 && !EndlessMode.Active && Chapter3TimedClearMode.UsesTimedClear)
+        // 选关第四章：有倒计时就开条；配了过关分则仍走得分通关（含第四章肉鸽）
+        if (Chapter3TimedClearMode.UsesTimedClear)
         {
             if (Chapter3TimedClearMode.UsesClearCountVictory)
                 GameUtils.SetUIProgressVisible(true);
@@ -1389,7 +1395,10 @@ public class Level1:MonoBehaviour,LevelInterface{
         if (EndlessMode.Active)
             return;
         if (playerController != null)
+        {
+            playerController.SuppressDropUntilKeyRelease();
             playerController.clearTutorialPauseAutoFall = false;
+        }
         if (UIManager.Instance != null)
             UIManager.Instance.ScheduleSettingKeyExpandAfterStart(2f);
     }
@@ -1473,9 +1482,14 @@ public class Level1:MonoBehaviour,LevelInterface{
 
     void StartChapter3Intro()
     {
-        if (EndlessMode.Active
-            || RoguelikeMap.ActiveEncounter
-            || StatusContant.levelIndex != ChapterUtil.Chapter2FirstLevelId)
+        if (EndlessMode.Active)
+            return;
+        if (RoguelikeMap.ActiveEncounter)
+        {
+            if (!RoguelikeMap.IsPhotoCampaign || !RoguelikeMap.IsFirstEncounter)
+                return;
+        }
+        else if (StatusContant.levelIndex != ChapterUtil.Chapter2FirstLevelId)
             return;
         if (UIManager.Instance != null)
             UIManager.Instance.CollapseSettingKeyPanel(animated: false);
@@ -1506,7 +1520,21 @@ public class Level1:MonoBehaviour,LevelInterface{
 
     void StartChapter3TimerGuide()
     {
-        if (EndlessMode.Active || StatusContant.levelIndex != ChapterUtil.Chapter3FirstLevelId)
+        if (EndlessMode.Active)
+        {
+            Chapter3TimedClearMode.SetFrozenForGuide(false);
+            return;
+        }
+        if (RoguelikeMap.ActiveEncounter)
+        {
+            if (RoguelikeMap.Campaign != RoguelikeMap.CampaignChapter4
+                || !RoguelikeMap.IsFirstEncounter)
+            {
+                Chapter3TimedClearMode.SetFrozenForGuide(false);
+                return;
+            }
+        }
+        else if (StatusContant.levelIndex != ChapterUtil.Chapter3FirstLevelId)
         {
             Chapter3TimedClearMode.SetFrozenForGuide(false);
             return;
@@ -3286,12 +3314,18 @@ public class Level1:MonoBehaviour,LevelInterface{
         }
         ready();
 
-        if (!EndlessMode.Active && RoguelikeMap.ActiveEncounter && ChapterUtil.IsChapter2Section1)
-            StartCoroutine(CoStartChapter2Open());
+        if (!EndlessMode.Active && RoguelikeMap.ActiveEncounter && RoguelikeMap.IsPhotoCampaign
+            && RoguelikeMap.IsFirstEncounter)
+            StartCoroutine(CoStartChapter3Intro());
         else if (!EndlessMode.Active && !RoguelikeMap.ActiveEncounter
             && StatusContant.levelIndex == ChapterUtil.Chapter2FirstLevelId)
             StartCoroutine(CoStartChapter3Intro());
-        else if (!EndlessMode.Active && StatusContant.levelIndex == ChapterUtil.Chapter3FirstLevelId)
+        else if (!EndlessMode.Active && RoguelikeMap.ActiveEncounter
+            && RoguelikeMap.Campaign == RoguelikeMap.CampaignChapter4
+            && RoguelikeMap.IsFirstEncounter)
+            StartCoroutine(CoStartChapter3TimerGuide());
+        else if (!EndlessMode.Active && !RoguelikeMap.ActiveEncounter
+            && StatusContant.levelIndex == ChapterUtil.Chapter3FirstLevelId)
             StartCoroutine(CoStartChapter3TimerGuide());
     }
     public void PlayDownMusic1(){

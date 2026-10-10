@@ -83,7 +83,7 @@ public static class SaveManager
         WipeOnceAsNewPlayer();
     }
 
-    const string NewPlayerWipeFlag = "BoomCube_NewPlayerWipe_20261005";
+    const string NewPlayerWipeFlag = "BoomCube_NewPlayerWipe_20261011";
 
     /// <summary>只清一次：进度、金币、技能都按新号走。</summary>
     static void WipeOnceAsNewPlayer()
@@ -94,7 +94,7 @@ public static class SaveManager
         GoldWallet.ResetAsNewPlayer();
         SkillCatalog.ClearAllOwned();
         SkillInventory.ClearAll();
-        RoguelikeMap.ResetRun();
+        RoguelikeMap.ResetAllRuns();
         PlayerPrefs.SetInt(NewPlayerWipeFlag, 1);
         PlayerPrefs.Save();
     }
