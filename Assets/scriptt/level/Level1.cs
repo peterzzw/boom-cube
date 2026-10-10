@@ -83,8 +83,11 @@ public class Level1:MonoBehaviour,LevelInterface{
     bool level4YHintArmed;
     bool level4YHintShown;
     bool level4SkillTabHintShown;
+    bool level5GoldClearHintArmed;
+    bool level5GoldClearHintShown;
     bool level5CollapseHintShown;
     bool level5CollapseDemoRunning;
+    bool level8WideHintShown;
     const string Chapter2PressureHintKey = "Info_yindi_Chapter2Pressure";
     const string Chapter3TimerHintKey = "Info_yindi_Chapter3Timer";
     const string Level3GoldLaneHintKey = "Info_yindi_Level3GoldLane";
@@ -224,6 +227,7 @@ public class Level1:MonoBehaviour,LevelInterface{
 
     void ready(){
         InputStatus.SetAll(true);
+        GameUtils.ApplyPlayColorForCurrentLevel();
         cubeColors = GameUtils.GenerateLayerColors(StatusContant.cubeColor, 10);
         playerController.HideTsCube();
         // int xishu = StatusContant.levelIndex%10+1;
@@ -242,7 +246,8 @@ public class Level1:MonoBehaviour,LevelInterface{
         else
         {
             BlockColorType boardColor = GameUtils.PickUnifiedStartBoardColor();
-            StatusContant.cubeColor = GameUtils.ColorFromBlockType(boardColor);
+            if (!GameUtils.ForceGrayBlocks)
+                StatusContant.cubeColor = GameUtils.ColorFromBlockType(boardColor);
             BlockColorType[] boardColors = { boardColor };
             if (ChapterUtil.IsChapter1Level2)
             {
@@ -298,7 +303,7 @@ public class Level1:MonoBehaviour,LevelInterface{
             }
             else if (StatusContant.levelIndex == ChapterUtil.TeachRotateLevelId)
             {
-                randomPoints = GameUtils.GenerateLevel3PackedStartBlocks(boardColor);
+                randomPoints = GameUtils.GenerateLevel4StartBlocks(boardColor);
                 StatusContant.moveType = 2;
             }
             else if (StatusContant.levelIndex == ChapterUtil.TeachFlatLevelId)
@@ -475,6 +480,7 @@ public class Level1:MonoBehaviour,LevelInterface{
             ResetLevel2ScoreShapeUnlock();
         ArmLevel3ZViewHint();
         ArmLevel3GoldHudHint();
+        ArmLevel5GoldClearHint();
         ArmLevel4YCollapseHint();
         if (!EndlessMode.Active)
             LevelPlayTimer.StartRun();
@@ -494,7 +500,7 @@ public class Level1:MonoBehaviour,LevelInterface{
             Level2KeysIntroUi.ShowDockReady(() => playerController.go());
         else if (ChapterUtil.IsChapter1Level2)
             Level2KeysIntroUi.Show(() => playerController.go());
-        else if (!TryShowLevel5CollapseHint())
+        else if (!TryShowLevel5CollapseHint() && !TryShowLevel8WideHint())
             playerController.go();
         TryShowLevel3GoldZoneHint();
         TryShowLevel4SkillTabHint();
@@ -713,8 +719,11 @@ public class Level1:MonoBehaviour,LevelInterface{
         level4YHintArmed = false;
         level4YHintShown = false;
         level4SkillTabHintShown = false;
+        level5GoldClearHintArmed = false;
+        level5GoldClearHintShown = false;
         level5CollapseHintShown = false;
         level5CollapseDemoRunning = false;
+        level8WideHintShown = false;
         GameUtils.StopClearPreviewBlink();
         Level2ClearHintUi.Hide();
         Level2KeysIntroUi.Hide();
@@ -1743,6 +1752,69 @@ public class Level1:MonoBehaviour,LevelInterface{
         if (!(MainManager.ile is Level1 level))
             return;
         level.OnLevel3GoldBlocksCleared();
+        level.OnLevel5GoldBlocksCleared();
+    }
+
+    void ArmLevel5GoldClearHint()
+    {
+        level5GoldClearHintArmed = false;
+        level5GoldClearHintShown = false;
+        if (EndlessMode.Active || !ChapterUtil.IsChapter1Level4)
+            return;
+        level5GoldClearHintArmed = true;
+    }
+
+    void OnLevel5GoldBlocksCleared()
+    {
+        if (!level5GoldClearHintArmed || level5GoldClearHintShown)
+            return;
+        if (EndlessMode.Active || !ChapterUtil.IsChapter1Level4)
+            return;
+        TryShowLevel5GoldClearHint();
+    }
+
+    void TryShowLevel5GoldClearHint()
+    {
+        if (!level5GoldClearHintArmed || level5GoldClearHintShown)
+            return;
+        if (EndlessMode.Active || !ChapterUtil.IsChapter1Level4)
+            return;
+        if (Level2ClearHintUi.IsVisible)
+            return;
+
+        level5GoldClearHintArmed = false;
+        level5GoldClearHintShown = true;
+        if (playerController != null)
+            playerController.clearTutorialPauseAutoFall = true;
+        InputStatus.SetAll(false);
+        GoldCoinBurstFx.WaitUntilIdle(ShowLevel5GoldClearHint);
+    }
+
+    void ShowLevel5GoldClearHint()
+    {
+        if (EndlessMode.Active || !ChapterUtil.IsChapter1Level4)
+        {
+            ResumeAfterLevel5GoldClearHint();
+            return;
+        }
+
+        if (playerController != null)
+            playerController.clearTutorialPauseAutoFall = true;
+        InputStatus.SetAll(false);
+        Level2ClearHintUi.Show(
+            ResumeAfterLevel5GoldClearHint,
+            "Info_yindi_Level5GoldClear",
+            "消除金币方块将获得金币用于购买技能，但金币方块不增加分数");
+    }
+
+    void ResumeAfterLevel5GoldClearHint()
+    {
+        if (playerController != null)
+        {
+            playerController.clearTutorialPauseAutoFall = false;
+            playerController.SuppressDropUntilKeyRelease();
+        }
+        InputStatus.SetAll(true);
     }
 
     void ArmLevel3GoldHudHint()
@@ -2927,7 +2999,7 @@ public class Level1:MonoBehaviour,LevelInterface{
 
     void TryShowLevel4SkillTabHint()
     {
-        if (EndlessMode.Active || !ChapterUtil.IsChapter1Level4)
+        if (EndlessMode.Active || StatusContant.levelIndex != 6)
             return;
         if (level4SkillTabHintShown)
             return;
@@ -2949,8 +3021,6 @@ public class Level1:MonoBehaviour,LevelInterface{
         if (playerController != null)
             playerController.clearTutorialPauseAutoFall = false;
         InputStatus.SetAll(true);
-        if (playerController != null)
-            TryShowLevel4YCollapseHint(playerController.CurrentFallAxis());
     }
 
     void TryShowLevel4YCollapseHint(int axisId)
@@ -2983,6 +3053,41 @@ public class Level1:MonoBehaviour,LevelInterface{
     }
 
     const string Level5CollapseHintKey = "Info_yindi_Level5Collapse";
+    const string Level8WideHintKey = "Info_yindi_Level8Wide";
+
+    bool TryShowLevel8WideHint()
+    {
+        if (EndlessMode.Active || !ChapterUtil.IsChapter1Level8)
+            return false;
+        if (level8WideHintShown)
+            return false;
+        if (Level2ClearHintUi.IsVisible)
+            return false;
+
+        level8WideHintShown = true;
+        if (playerController != null)
+            playerController.clearTutorialPauseAutoFall = true;
+        InputStatus.SetAll(false);
+        Level2ClearHintUi.Show(
+            ResumeAfterLevel8WideHint,
+            Level8WideHintKey,
+            "平台扩大，横纵10个连续便可消除");
+        return true;
+    }
+
+    void ResumeAfterLevel8WideHint()
+    {
+        if (playerController != null)
+        {
+            playerController.clearTutorialPauseAutoFall = false;
+            playerController.SuppressDropUntilKeyRelease();
+        }
+        InputStatus.SetAll(true);
+        if (playerController != null
+            && StatusContant.FLAG == 1
+            && StatusContant.UPDATEFLAG == 1)
+            playerController.go();
+    }
 
     bool TryShowLevel5CollapseHint()
     {
@@ -3108,8 +3213,11 @@ public class Level1:MonoBehaviour,LevelInterface{
         level4YHintArmed = false;
         level4YHintShown = false;
         level4SkillTabHintShown = false;
+        level5GoldClearHintArmed = false;
+        level5GoldClearHintShown = false;
         level5CollapseHintShown = false;
         level5CollapseDemoRunning = false;
+        level8WideHintShown = false;
         GameUtils.StopClearPreviewBlink();
         StopClearTutorialArrowBlink();
         IsClearTutorialRunning = false;

@@ -13,6 +13,8 @@ public class HouseSupplyUi : MonoBehaviour
     public static HouseSupplyUi Instance { get; private set; }
 
     public static bool IsOpen => Instance != null && Instance.sessionOpen;
+    /// <summary>已排队或窗口已开（含房子飞入），技能补给还没关完。</summary>
+    public static bool IsBusy => Instance != null && (Instance.queued || Instance.sessionOpen);
 
     const float CardW = 520f;
     const float CardH = 372f;
@@ -22,6 +24,7 @@ public class HouseSupplyUi : MonoBehaviour
     const float IconRestSize = 96f;
     const float ShopW = 640f;
     const float ShopH = 560f;
+    const int OverlaySort = 6000;
 
     static readonly Color Dim = new Color(0.01f, 0.02f, 0.04f, 0.68f);
     static readonly Color CardFill = new Color(0.055f, 0.094f, 0.149f, 0.96f);
@@ -49,6 +52,7 @@ public class HouseSupplyUi : MonoBehaviour
     Image dimImg;
     GameObject shopGo;
     Transform shopList;
+    ScrollRect shopScroll;
     Text offerEyebrow;
     Text offerTitle;
     Text offerBody;
@@ -151,10 +155,15 @@ public class HouseSupplyUi : MonoBehaviour
         if (!hit) return;
         HouseSupplyPad.ConsumeStamped(blocks);
         queued = true;
+        HoldOverlayAudio();
+        GoldCoinBurstFx.ResumeWorld();
+        ScoreNumberBurstFx.ResumeWorld();
+        GoldRecycleCollectFx.ResumeWorld();
         pendingFlyMapped = false;
         EnsureUi();
         Canvas.ForceUpdateCanvases();
         pendingFlyMapped = TryWorldToHudLocal(pendingFlyWorld, out pendingFlyLocal);
+        HoldZoomCamera.HoldForFx();
         CancelHouseWait();
         DOVirtual.DelayedCall(0.06f, WaitFliesThenShow)
             .SetUpdate(true)
@@ -168,6 +177,11 @@ public class HouseSupplyUi : MonoBehaviour
         KillFlyIcon();
         if (sessionOpen)
             CloseAll();
+        else
+        {
+            ReleaseOverlayAudio();
+            HoldZoomCamera.ReleaseFxHold();
+        }
     }
 
     void CancelHouseWait()
@@ -179,11 +193,9 @@ public class HouseSupplyUi : MonoBehaviour
 
     void WaitFliesThenShow()
     {
-        if (!HintOverlayAudio.IsHolding)
-        {
-            GoldCoinBurstFx.ResumeWorld();
-            ScoreNumberBurstFx.ResumeWorld();
-        }
+        GoldCoinBurstFx.ResumeWorld();
+        ScoreNumberBurstFx.ResumeWorld();
+        GoldRecycleCollectFx.ResumeWorld();
 
         if (!GoldCoinBurstFx.IsBusy && !ScoreNumberBurstFx.IsBusy)
         {
@@ -426,7 +438,7 @@ public class HouseSupplyUi : MonoBehaviour
 
     void OnYes()
     {
-        if (SkillLoadout.RemainingCount >= SkillLoadout.MaxPicksCap)
+        if (SkillLoadout.IsRemainingFull)
         {
             ShowSlotsFull();
             return;
@@ -446,7 +458,7 @@ public class HouseSupplyUi : MonoBehaviour
 
     void TryBuy(int skill)
     {
-        if (SkillLoadout.RemainingCount >= SkillLoadout.MaxPicksCap)
+        if (SkillLoadout.IsRemainingFull)
         {
             ShowSlotsFull();
             return;
@@ -515,6 +527,7 @@ public class HouseSupplyUi : MonoBehaviour
         SkillPickPageUi.Hide();
         if (SkillLoadout.IsSupplyEdit)
             SkillLoadout.CancelSupplyEdit();
+        HoldZoomCamera.ReleaseFxHold();
     }
 
     void Ping(string msg, bool denied = false)
@@ -573,12 +586,14 @@ public class HouseSupplyUi : MonoBehaviour
                     Place(mark, 0.5f, 1f, 0.5f, 1f, 0f, -20f, 72f, 72f);
                 }
             }
+            ApplyOverlaySort(root, OverlaySort);
             return true;
         }
 
-        root = new GameObject("HouseSupplyOverlay", typeof(RectTransform));
+        root = new GameObject("HouseSupplyOverlay", typeof(RectTransform), typeof(Canvas), typeof(GraphicRaycaster));
         root.transform.SetParent(parent, false);
         Stretch(root.GetComponent<RectTransform>());
+        ApplyOverlaySort(root, OverlaySort);
         root.transform.SetAsLastSibling();
 
         dimImg = Img(root.transform, "Dim", Dim, true);
@@ -593,10 +608,29 @@ public class HouseSupplyUi : MonoBehaviour
         Place(shopGold.rectTransform, 1f, 1f, 1f, 1f, -24f, -22f, 180f, 32f);
         shopHint = Label(shopGo.transform, "Hint", 16, Muted, FontStyle.Normal, TextAnchor.MiddleCenter);
         Place(shopHint.rectTransform, 0.5f, 1f, 0.5f, 1f, 0f, -58f, 580f, 28f);
+        var viewGo = new GameObject("ListView", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(RectMask2D), typeof(ScrollRect));
+        viewGo.transform.SetParent(shopGo.transform, false);
+        Place(viewGo.GetComponent<RectTransform>(), 0.5f, 1f, 0.5f, 1f, 0f, -92f, 580f, 290f);
+        var viewImg = viewGo.GetComponent<Image>();
+        viewImg.color = new Color(0f, 0f, 0f, 0f);
+        viewImg.raycastTarget = true;
+        shopScroll = viewGo.GetComponent<ScrollRect>();
+        shopScroll.horizontal = false;
+        shopScroll.vertical = true;
+        shopScroll.movementType = ScrollRect.MovementType.Clamped;
+        shopScroll.scrollSensitivity = 24f;
+        shopScroll.inertia = true;
         var listGo = new GameObject("List", typeof(RectTransform));
-        listGo.transform.SetParent(shopGo.transform, false);
+        listGo.transform.SetParent(viewGo.transform, false);
         shopList = listGo.transform;
-        Place(listGo.GetComponent<RectTransform>(), 0.5f, 1f, 0.5f, 1f, 0f, -92f, 580f, 380f);
+        var listRt = listGo.GetComponent<RectTransform>();
+        listRt.anchorMin = new Vector2(0.5f, 1f);
+        listRt.anchorMax = new Vector2(0.5f, 1f);
+        listRt.pivot = new Vector2(0.5f, 1f);
+        listRt.anchoredPosition = Vector2.zero;
+        listRt.sizeDelta = new Vector2(580f, 290f);
+        shopScroll.content = listRt;
+        shopScroll.viewport = viewGo.GetComponent<RectTransform>();
         shopCloseBtn = Btn(shopGo.transform, "Close", GhostFill, Ink, 0f, () =>
         {
             UiButtonClickSfx.PlayClick();
@@ -618,6 +652,18 @@ public class HouseSupplyUi : MonoBehaviour
         return true;
     }
 
+    static void ApplyOverlaySort(GameObject go, int order)
+    {
+        if (go == null) return;
+        Canvas overlay = go.GetComponent<Canvas>();
+        if (overlay == null)
+            overlay = go.AddComponent<Canvas>();
+        overlay.overrideSorting = true;
+        overlay.sortingOrder = order;
+        if (go.GetComponent<GraphicRaycaster>() == null)
+            go.AddComponent<GraphicRaycaster>();
+    }
+
     void BuildFlyIcon(Transform parent)
     {
         if (flyIconRt != null) return;
@@ -627,7 +673,7 @@ public class HouseSupplyUi : MonoBehaviour
         Place(flyIconRt, 0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, IconRestSize, IconRestSize);
         var overlay = go.GetComponent<Canvas>();
         overlay.overrideSorting = true;
-        overlay.sortingOrder = 5910;
+        overlay.sortingOrder = OverlaySort + 20;
         AttachHouseMark(go.transform, "Mark", IconRestSize);
         go.SetActive(false);
     }
@@ -666,7 +712,7 @@ public class HouseSupplyUi : MonoBehaviour
         successGroup.interactable = false;
         var overlay = successGo.GetComponent<Canvas>();
         overlay.overrideSorting = true;
-        overlay.sortingOrder = 5900;
+        overlay.sortingOrder = OverlaySort + 10;
 
         successHalo = Img(successGo.transform, "Halo", SuccessGlow, false);
         PaintSliced(successHalo, Round12(), SuccessGlow);
@@ -769,14 +815,27 @@ public class HouseSupplyUi : MonoBehaviour
             btn.targetGraphic = img;
             btn.transition = Selectable.Transition.None;
             btn.onClick.AddListener(() => TryBuy(skill));
+            SkillMarkArt.AttachUi(go.transform, out Image icon, out Image frame, 0f, 0.5f, 0f, 0.5f, 10f, 0f, 40f, 0f);
+            SkillMarkArt.Bind(icon, frame, skill, 1f);
+            SkillMarkArt.AttachQtyBadge(icon.transform, out Image qtyBg, out Text qtyLabel, 18f);
+            SkillMarkArt.BindQty(qtyBg, qtyLabel, SkillLoadout.CountOf(SkillLoadout.Remaining, skill));
             var name = Label(go.transform, "N", 20, Ink, FontStyle.Bold, TextAnchor.MiddleLeft);
-            Place(name.rectTransform, 0f, 0.5f, 0f, 0.5f, 16f, 0f, 320f, 40f);
+            Place(name.rectTransform, 0f, 0.5f, 0f, 0.5f, 58f, 0f, 280f, 40f);
             name.text = SkillCatalog.GetName(skill);
             var cost = Label(go.transform, "C", 20, ConfirmFill, FontStyle.Bold, TextAnchor.MiddleRight);
-            Place(cost.rectTransform, 1f, 0.5f, 1f, 0.5f, -16f, 0f, 160f, 40f);
+            Place(cost.rectTransform, 1f, 0.5f, 1f, 0.5f, -16f, 0f, 140f, 40f);
             cost.text = "-" + SkillCatalog.GetUseCost(skill);
             DialogButtonVisual.BindGhost(btn, img, name, GhostFill, Ink, null);
             row++;
+        }
+        float contentH = Mathf.Max(290f, 8f + row * 58f);
+        var contentRt = shopList as RectTransform;
+        if (contentRt != null)
+            contentRt.sizeDelta = new Vector2(580f, contentH);
+        if (shopScroll != null)
+        {
+            shopScroll.vertical = row > 5;
+            shopScroll.normalizedPosition = new Vector2(0f, 1f);
         }
     }
 

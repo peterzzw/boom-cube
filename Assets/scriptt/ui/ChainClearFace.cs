@@ -12,8 +12,6 @@ public static class ChainClearFace
     public const string GlowName = "ChainClearGlow";
     public const string PulseTweenId = "ChainClearPulse";
     public const string HighlightTweenId = "ChainClearHighlight";
-    public const int MaxSteps = 30;
-    const int MaxSearchNodes = 8000;
 
     static readonly Vector3Int[] Dirs =
     {
@@ -90,8 +88,8 @@ public static class ChainClearFace
     }
 
     /// <summary>
-    /// 以 4 个根节点为起点搜所有合法路线，锁定最长一条（同长比总高度，再随机）。
-    /// 不含相邻时返回空列表。
+    /// 以下落件为起点走六面相邻最长路线（同长比总高度，再随机）。
+    /// 不含相邻时返回空列表。不穷举所有路径，避免递归卡死。
     /// </summary>
     public static List<GameObject> FindLockedRoute(IList<GameObject> roots, IList<GameObject> board)
     {
@@ -114,15 +112,16 @@ public static class ChainClearFace
         if (rootSet.Count == 0)
             return new List<GameObject>();
 
-        int searchNodes = 0;
+        const int tries = 8;
         foreach (GameObject root in rootSet)
         {
             if (root == null) continue;
-            var path = new List<GameObject> { root };
-            var visited = new HashSet<GameObject>(rootSet);
-            Search(root, path, visited, occ, ref bestLen, ref bestHeight, best, ref searchNodes);
-            if (bestLen >= MaxSteps || searchNodes >= MaxSearchNodes)
-                break;
+            for (int t = 0; t < tries; t++)
+            {
+                int[] order = ShuffledDirOrder();
+                List<GameObject> path = WalkGreedy(root, rootSet, occ, order, t % 2 == 0);
+                Consider(path, ref bestLen, ref bestHeight, best);
+            }
         }
 
         if (bestLen <= 1 || best.Count == 0)
@@ -134,8 +133,11 @@ public static class ChainClearFace
     {
         if (route == null)
             return;
+        Material mat = GlowMat(RandomBrightGlow());
+        if (mat == null)
+            return;
         for (int i = 0; i < route.Count; i++)
-            AttachGlow(route[i]);
+            AttachGlow(route[i], mat);
     }
 
     public static void HideRouteHighlight(IList<GameObject> list)
@@ -178,15 +180,12 @@ public static class ChainClearFace
         return null;
     }
 
-    static void AttachGlow(GameObject block)
+    static void AttachGlow(GameObject block, Material mat)
     {
-        if (block == null)
+        if (block == null || mat == null)
             return;
         HideGlow(block);
         Transform visual = GameUtils.GetBlockVisualRoot(block.transform);
-        Material mat = GlowMat();
-        if (mat == null)
-            return;
 
         var root = new GameObject(GlowName);
         root.layer = block.layer;
@@ -292,21 +291,26 @@ public static class ChainClearFace
         return false;
     }
 
-    static Material GlowMat()
+    static Color RandomBrightGlow()
     {
-        if (s_glowMat != null)
+        Color c = Color.HSVToRGB(Random.value, Random.Range(0.82f, 1f), 1f);
+        const float hdr = 2.1f;
+        return new Color(c.r * hdr, c.g * hdr, c.b * hdr, 1f);
+    }
+
+    static Material GlowMat(Color glow)
+    {
+        if (s_glowMat == null)
         {
-            s_glowMat.SetColor("_Color", new Color(2.2f, 2.2f, 2.2f, 1f));
-            return s_glowMat;
+            Shader sh = PlayerShaderUtil.GetHdrAdditive();
+            if (sh == null)
+                return null;
+            s_glowMat = new Material(sh) { name = "ChainClearGlowMat" };
+            s_glowMat.SetTexture("_MainTex", Texture2D.whiteTexture);
+            s_glowMat.mainTexture = Texture2D.whiteTexture;
+            s_glowMat.renderQueue = 3000;
         }
-        Shader sh = PlayerShaderUtil.GetHdrAdditive();
-        if (sh == null)
-            return null;
-        s_glowMat = new Material(sh) { name = "ChainClearGlowMat" };
-        s_glowMat.SetTexture("_MainTex", Texture2D.whiteTexture);
-        s_glowMat.mainTexture = Texture2D.whiteTexture;
-        s_glowMat.SetColor("_Color", new Color(2.2f, 2.2f, 2.2f, 1f));
-        s_glowMat.renderQueue = 3000;
+        s_glowMat.SetColor("_Color", glow);
         return s_glowMat;
     }
 
@@ -321,57 +325,82 @@ public static class ChainClearFace
         }
     }
 
-    static void Search(
-        GameObject current,
-        List<GameObject> path,
-        HashSet<GameObject> visited,
-        Dictionary<(int x, int y, int z), GameObject> occ,
-        ref int bestLen,
-        ref int bestHeight,
-        List<List<GameObject>> best,
-        ref int searchNodes)
+    static int[] ShuffledDirOrder()
     {
-        if (bestLen >= MaxSteps)
-            return;
-        searchNodes++;
-        if (searchNodes >= MaxSearchNodes)
+        int[] order = { 0, 1, 2, 3, 4, 5 };
+        for (int i = order.Length - 1; i > 0; i--)
         {
-            Consider(path, ref bestLen, ref bestHeight, best);
-            return;
+            int j = Random.Range(0, i + 1);
+            int tmp = order[i];
+            order[i] = order[j];
+            order[j] = tmp;
         }
-        if (path.Count >= MaxSteps)
+        return order;
+    }
+
+    static List<GameObject> WalkGreedy(
+        GameObject start,
+        HashSet<GameObject> rootSet,
+        Dictionary<(int x, int y, int z), GameObject> occ,
+        int[] dirOrder,
+        bool preferRemain)
+    {
+        var path = new List<GameObject> { start };
+        var visited = new HashSet<GameObject>(rootSet);
+        GameObject cur = start;
+        while (true)
         {
-            Consider(path, ref bestLen, ref bestHeight, best);
-            return;
+            GameObject pick = null;
+            int bestScore = int.MinValue;
+            for (int i = 0; i < dirOrder.Length; i++)
+            {
+                Vector3Int d = Dirs[dirOrder[i]];
+                var cell = CellOf(cur);
+                var next = (cell.x + d.x, cell.y + d.y, cell.z + d.z);
+                if (!occ.TryGetValue(next, out GameObject nb) || nb == null)
+                    continue;
+                if (visited.Contains(nb) || GameUtils.IsIndestructible(nb))
+                    continue;
+                visited.Add(nb);
+                int remain = CountReachable(nb, visited, occ);
+                int unusedAdj = CountUnusedAdj(nb, visited, occ);
+                visited.Remove(nb);
+                int score = preferRemain ? remain * 16 - unusedAdj : -unusedAdj * 16 + remain;
+                if (pick == null || score > bestScore)
+                {
+                    bestScore = score;
+                    pick = nb;
+                }
+            }
+            if (pick == null)
+                break;
+            path.Add(pick);
+            visited.Add(pick);
+            cur = pick;
         }
+        return path;
+    }
 
-        int cap = MaxSteps - path.Count;
-        int extra = CountReachable(current, visited, occ, cap);
-        if (path.Count + extra < bestLen)
-            return;
-
+    static int CountUnusedAdj(
+        GameObject current,
+        HashSet<GameObject> visited,
+        Dictionary<(int x, int y, int z), GameObject> occ)
+    {
+        if (current == null)
+            return 0;
         var cell = CellOf(current);
-        bool extended = false;
+        int n = 0;
         for (int i = 0; i < Dirs.Length; i++)
         {
             Vector3Int d = Dirs[i];
             var next = (cell.x + d.x, cell.y + d.y, cell.z + d.z);
-            if (!occ.TryGetValue(next, out GameObject nb) || nb == null)
+            if (!occ.TryGetValue(next, out GameObject b) || b == null)
                 continue;
-            if (visited.Contains(nb) || GameUtils.IsIndestructible(nb))
+            if (visited.Contains(b) || GameUtils.IsIndestructible(b))
                 continue;
-            extended = true;
-            path.Add(nb);
-            visited.Add(nb);
-            Search(nb, path, visited, occ, ref bestLen, ref bestHeight, best, ref searchNodes);
-            visited.Remove(nb);
-            path.RemoveAt(path.Count - 1);
-            if (bestLen >= MaxSteps || searchNodes >= MaxSearchNodes)
-                return;
+            n++;
         }
-
-        if (!extended)
-            Consider(path, ref bestLen, ref bestHeight, best);
+        return n;
     }
 
     static void Consider(
@@ -399,17 +428,16 @@ public static class ChainClearFace
     static int CountReachable(
         GameObject current,
         HashSet<GameObject> visited,
-        Dictionary<(int x, int y, int z), GameObject> occ,
-        int cap)
+        Dictionary<(int x, int y, int z), GameObject> occ)
     {
-        if (current == null || cap <= 0)
+        if (current == null)
             return 0;
         var start = CellOf(current);
         var seen = new HashSet<(int x, int y, int z)> { start };
         var q = new Queue<(int x, int y, int z)>();
         q.Enqueue(start);
         int n = 0;
-        while (q.Count > 0 && n < cap)
+        while (q.Count > 0)
         {
             var c = q.Dequeue();
             for (int i = 0; i < Dirs.Length; i++)
@@ -423,8 +451,6 @@ public static class ChainClearFace
                 if (visited.Contains(b) || GameUtils.IsIndestructible(b))
                     continue;
                 n++;
-                if (n >= cap)
-                    return n;
                 q.Enqueue(next);
             }
         }

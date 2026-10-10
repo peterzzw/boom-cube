@@ -155,6 +155,7 @@ public static class RoguelikeMap
         if (currentId == 0 && cleared.Count == 0)
             currentId = -1;
         RunScore = Mathf.Max(0, PlayerPrefs.GetInt(PrefRunScore, 0));
+        Chapter2RunUpgrades.Load();
         if (currentId >= NodeCount)
             currentId = -1;
         if (pendingId >= NodeCount)
@@ -176,6 +177,7 @@ public static class RoguelikeMap
 
     public static void ResetRun()
     {
+        Chapter2RunUpgrades.Reset();
         PlayerPrefs.DeleteKey(PrefSeed);
         PlayerPrefs.DeleteKey(PrefCurrent);
         PlayerPrefs.DeleteKey(PrefCleared);
@@ -189,6 +191,7 @@ public static class RoguelikeMap
         cleared.Clear();
         RunScore = 0;
         SectionStartGold = 0;
+        SkillLoadout.Clear();
         AnalyticsManager.Instance?.ClearRoguelikeRun();
         Ensure();
     }

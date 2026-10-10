@@ -26,7 +26,7 @@ public static class LevelAtmosphereGate
                 return false;
             if (UsesLevel5PhotoAtmosphere)
                 return false;
-            if (ChapterUtil.IsChapter1Level8)
+            if (ChapterUtil.UsesWidePlatform)
                 return false;
             if (ChapterUtil.PlaysLikeChapter1Level2)
                 return true;

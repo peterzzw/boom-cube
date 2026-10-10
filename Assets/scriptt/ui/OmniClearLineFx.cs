@@ -127,10 +127,11 @@ public static class OmniClearLineFx
 
     static void PlaceLine(Transform parent, Line line, int yMax)
     {
-        int minX = GoldLaneRound.MinCoord;
-        int maxX = GoldLaneRound.MaxCoord;
-        float spanXz = maxX - minX + 1f;
-        float midXz = (minX + maxX) * 0.5f + XzOffset;
+        Level8PushWall.GetMoveBounds(out int minX, out int maxX, out int minZ, out int maxZ);
+        float spanX = maxX - minX + 1f;
+        float spanZ = maxZ - minZ + 1f;
+        float midX = (minX + maxX) * 0.5f + XzOffset;
+        float midZ = (minZ + maxZ) * 0.5f + XzOffset;
         float yCol = (YMin + yMax) * 0.5f;
         float spanY = yMax - YMin + 1f;
 
@@ -138,13 +139,13 @@ public static class OmniClearLineFx
         Vector3 scale;
         if (line.kind == 0)
         {
-            pos = new Vector3(midXz, line.a, line.b + XzOffset);
-            scale = new Vector3(spanXz, Thick, Thick);
+            pos = new Vector3(midX, line.a, line.b + XzOffset);
+            scale = new Vector3(spanX, Thick, Thick);
         }
         else if (line.kind == 1)
         {
-            pos = new Vector3(line.a + XzOffset, line.b, midXz);
-            scale = new Vector3(Thick, Thick, spanXz);
+            pos = new Vector3(line.a + XzOffset, line.b, midZ);
+            scale = new Vector3(Thick, Thick, spanZ);
         }
         else
         {

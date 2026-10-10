@@ -33,6 +33,7 @@ public class LevelScorePanel : MonoBehaviour
     static readonly Color FillColor = new Color(0.06f, 0.08f, 0.16f, 0.94f);
     static readonly Color FormulaBgColor = new Color(0f, 0f, 0f, 0.55f);
     static readonly Color FormulaTextColor = Color.white;
+    static readonly Color DeductTextColor = new Color(1f, 0.32f, 0.28f, 1f);
 
     const string SkillRemainHudName = "SkillRemainHud";
     const string GoldHudName = "GoldCountHud";
@@ -189,6 +190,17 @@ public class LevelScorePanel : MonoBehaviour
     public static void ShowClearFormula(int baseSum, int unit, int mult, int score)
     {
         ShowClearFormula(new List<int> { baseSum }, unit, mult, score);
+    }
+
+    /// <summary>扣分：分数条下方弹出红色 -N，与加分公式同一套展开动画。</summary>
+    public static void ShowScoreDeduct(int lost)
+    {
+        if (lost <= 0)
+            return;
+        EnsureVisible();
+        if (Instance == null)
+            return;
+        Instance.PlayDeductAnim(lost);
     }
 
     void BuildPanel()
@@ -613,7 +625,9 @@ public class LevelScorePanel : MonoBehaviour
         EnsureResourceDock();
         if (IsStyledChip(goldHudRoot) && resourceDock != null
             && goldHudRoot.transform.parent == resourceDock.transform)
+        {
             return;
+        }
 
         if (goldHudRoot != null)
             Destroy(goldHudRoot);
@@ -1378,9 +1392,15 @@ public class LevelScorePanel : MonoBehaviour
     public static void NotifyGoldAdded(int count)
     {
         if (count <= 0) return;
+        int before = GoldWallet.GetRun();
         GoldWallet.AddRun(count, "block_clear");
-        if (Instance != null)
-            Instance.RefreshGoldHud();
+        int added = GoldWallet.GetRun() - before;
+        if (Instance == null)
+            return;
+        Instance.EnsureGoldHud();
+        Instance.RefreshGoldHud();
+        if (added > 0)
+            GoldCoinBurstFx.PopHudPlus(added);
     }
 
     static Sprite GetSkillRemainSprite()
@@ -1581,6 +1601,7 @@ public class LevelScorePanel : MonoBehaviour
             formulaSeq.Kill();
 
         float endScaleX = Mathf.Clamp(FormulaScale, 0.2f, 1f);
+        formulaRoot.anchoredPosition = new Vector2(0f, -8f);
         formulaRoot.localScale = Vector3.one;
         formulaRoot.gameObject.SetActive(true);
         formulaGroup.alpha = 1f;
@@ -1614,6 +1635,61 @@ public class LevelScorePanel : MonoBehaviour
             formulaSeq.Pause();
     }
 
+    void PlayDeductAnim(int lost)
+    {
+        if (formulaRoot == null || formulaLabel == null || formulaGroup == null)
+            BuildFormulaLabel();
+        if (formulaRoot == null || formulaLabel == null || formulaGroup == null)
+            return;
+
+        if (formulaSeq != null && formulaSeq.IsActive())
+            formulaSeq.Kill();
+
+        float endScaleX = Mathf.Clamp(FormulaScale, 0.2f, 1f);
+        float startScaleX = Mathf.Min(FormulaStartScaleX, endScaleX);
+        Vector2 restPos = new Vector2(0f, -8f);
+
+        formulaRoot.anchoredPosition = restPos;
+        formulaRoot.localScale = Vector3.one;
+        formulaRoot.gameObject.SetActive(true);
+        formulaGroup.alpha = 1f;
+        formulaLabel.text = "-" + lost;
+        formulaLabel.color = DeductTextColor;
+        formulaLabel.transform.localScale = Vector3.one;
+        HideFormulaCoinLeftover();
+        FitFormulaFont(Mathf.RoundToInt(FormulaFontSize * 1.2f * FormulaBright));
+
+        Transform row = formulaLabel.transform.parent;
+        if (row == null)
+            row = formulaLabel.transform;
+        row.localScale = new Vector3(startScaleX, 1f, 1f);
+
+        formulaSeq = DOTween.Sequence().SetUpdate(true);
+        formulaSeq.Append(
+            row.DOScaleX(endScaleX, FormulaSettleDuration)
+                .SetEase(Ease.OutCubic));
+        formulaSeq.Join(formulaRoot.DOPunchScale(new Vector3(0.1f, 0.16f, 0f), 0.32f, 5, 0.55f));
+        formulaSeq.Join(formulaRoot.DOAnchorPosY(restPos.y - 12f, 0.28f).SetEase(Ease.OutCubic));
+        formulaSeq.AppendInterval(FormulaHoldDuration);
+        formulaSeq.Append(formulaGroup.DOFade(0f, FormulaFadeDuration).SetEase(Ease.InQuad));
+        formulaSeq.OnComplete(() =>
+        {
+            if (formulaLabel != null)
+            {
+                formulaLabel.text = "";
+                formulaLabel.transform.localScale = Vector3.one;
+            }
+            if (row != null)
+                row.localScale = Vector3.one;
+            if (formulaRoot != null)
+            {
+                formulaRoot.anchoredPosition = restPos;
+                formulaRoot.localScale = Vector3.one;
+                formulaRoot.gameObject.SetActive(false);
+            }
+        });
+    }
+
     void PlayFormulaAnim(List<int> lineBases, int unit, int mult, int score)
     {
         if (formulaRoot == null || formulaLabel == null || formulaGroup == null)
@@ -1627,6 +1703,7 @@ public class LevelScorePanel : MonoBehaviour
         float endScaleX = Mathf.Clamp(FormulaScale, 0.2f, 1f);
         float startScaleX = Mathf.Min(FormulaStartScaleX, endScaleX);
 
+        formulaRoot.anchoredPosition = new Vector2(0f, -8f);
         formulaRoot.localScale = Vector3.one;
         formulaRoot.gameObject.SetActive(true);
         formulaGroup.alpha = 1f;

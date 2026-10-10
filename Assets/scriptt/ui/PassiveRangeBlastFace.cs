@@ -63,6 +63,36 @@ public static class PassiveRangeBlastFace
         }
     }
 
+    /// <summary>第 8 关开局：在连锁网上盖被动范围爆炸（每列取最高块，方便看见）。</summary>
+    public static void StampOpening(IList<GameObject> blocks)
+    {
+        if (blocks == null)
+            return;
+        if (!ChapterUtil.IsChapter1Level8)
+            return;
+        var top = new Dictionary<(int x, int z), GameObject>();
+        for (int i = 0; i < blocks.Count; i++)
+        {
+            GameObject b = blocks[i];
+            if (b == null) continue;
+            Vector3 p = b.transform.position;
+            int x = Mathf.RoundToInt(p.x);
+            int z = Mathf.RoundToInt(p.z);
+            if (!GameUtils.IsOpeningRangeBlastStampCell(x, z))
+                continue;
+            var key = (x, z);
+            if (!top.TryGetValue(key, out GameObject cur) || cur == null
+                || p.y > cur.transform.position.y)
+                top[key] = b;
+        }
+        if (top.Count == 0)
+            return;
+        var hits = new List<GameObject>(top.Count);
+        foreach (var kv in top)
+            hits.Add(kv.Value);
+        ApplyToBlocks(hits);
+    }
+
     public static bool IsStamped(GameObject block)
     {
         if (block == null) return false;

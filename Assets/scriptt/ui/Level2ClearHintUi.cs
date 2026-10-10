@@ -356,6 +356,8 @@ public class Level2ClearHintUi : MonoBehaviour
         onContinue = null;
         UiButtonClickSfx.PlayClick();
         UiButtonClickSfx.PlayPopupFly();
+        if (PlayerController.Instance != null)
+            PlayerController.Instance.SuppressDropUntilKeyRelease();
         cb?.Invoke();
         HideInternal();
     }

@@ -142,7 +142,7 @@ public class GridLineRenderer : MonoBehaviour
     /// <summary>把 g1/tai 平台底改成不透明黑，衬托白线。</summary>
     void ApplyBlackPlatformBase()
     {
-        if (ChapterUtil.IsChapter1Level8)
+        if (ChapterUtil.UsesWidePlatform)
             return;
         Transform tai = transform.Find("tai");
         if (tai == null)

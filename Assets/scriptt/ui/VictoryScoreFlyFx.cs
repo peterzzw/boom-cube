@@ -95,7 +95,7 @@ public class VictoryScoreFlyFx : MonoBehaviour
         int runGold = GoldWallet.GetRun();
         int skillGold = SkillLoadout.GetRemainingGoldValue();
         int scoreGold = GetEndScoreGold();
-        if (runGold <= 0 && skillGold <= 0 && scoreGold <= 0)
+        if (runGold <= 0 && skillGold <= 0 && scoreGold <= 0 && !ChapterUtil.IsChapter1Level8)
             runGold = DemoScoreIfZero;
         instance.PlayInternal(runGold, skillGold, scoreGold, keepCenter: true, commitOnLand: false, onReady: () =>
         {

@@ -83,14 +83,18 @@ public static class SaveManager
         WipeOnceAsNewPlayer();
     }
 
-    const string NewPlayerWipeFlag = "BoomCube_NewPlayerWipe";
+    const string NewPlayerWipeFlag = "BoomCube_NewPlayerWipe_20261005";
 
-    /// <summary>只清一次：去掉测试解锁的第三章进度，之后按正常存档走。</summary>
+    /// <summary>只清一次：进度、金币、技能都按新号走。</summary>
     static void WipeOnceAsNewPlayer()
     {
         if (PlayerPrefs.GetInt(NewPlayerWipeFlag, 0) == 1)
             return;
         ResetProgress();
+        GoldWallet.ResetAsNewPlayer();
+        SkillCatalog.ClearAllOwned();
+        SkillInventory.ClearAll();
+        RoguelikeMap.ResetRun();
         PlayerPrefs.SetInt(NewPlayerWipeFlag, 1);
         PlayerPrefs.Save();
     }

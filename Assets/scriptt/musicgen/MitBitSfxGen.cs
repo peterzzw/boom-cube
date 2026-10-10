@@ -115,7 +115,15 @@ public static class MitBitSfxGen
         /// <summary>引导飞入键位：两音提示，低→高</summary>
         GuideChimeRise = 56,
         /// <summary>解锁一排：明亮上行三音，和飞分叮/whoosh 错开频段</summary>
-        RowUnlock = 57
+        RowUnlock = 57,
+        /// <summary>第 8 关出墙加速：厚风一口，demo NO.4</summary>
+        Level8AccelWhoosh = 58,
+        /// <summary>扣分：demo NO.5 回声否，约 0.46s</summary>
+        ScoreDeduct = 59,
+        /// <summary>第二章小节升级：demo NO.3 爬升琶音，约 0.42s</summary>
+        Chapter2Upgrade = 60,
+        /// <summary>仓库不足警示：demo NO.8 轻提示，约 0.70s 循环</summary>
+        Chapter2WarehouseLow = 61
     }
 
     const int SampleRate = 44100;
@@ -181,6 +189,7 @@ public static class MitBitSfxGen
             case Kind.GuideChime: return BuildGuideChime(false);
             case Kind.GuideChimeRise: return BuildGuideChime(true);
             case Kind.RowUnlock: return BuildRowUnlock();
+            case Kind.Level8AccelWhoosh: return BuildLevel8AccelWhoosh();
             case Kind.SmartFillPulse: return BuildSmartFillPulse();
             case Kind.SmartFillArm: return BuildSmartFillArm();
             case Kind.SmartFillFly: return BuildSmartFillFly();
@@ -191,6 +200,9 @@ public static class MitBitSfxGen
             case Kind.RecycleCollectBank: return BuildRecycleCollectBank();
             case Kind.RecycleCollectShine: return BuildRecycleCollectShine();
             case Kind.ScoreHudHop: return BuildScoreHudHop();
+            case Kind.ScoreDeduct: return BuildScoreDeduct();
+            case Kind.Chapter2Upgrade: return BuildChapter2Upgrade();
+            case Kind.Chapter2WarehouseLow: return BuildChapter2WarehouseLow();
             default: return BuildClearPulse();
         }
     }
@@ -272,6 +284,24 @@ public static class MitBitSfxGen
             float freq = Mathf.Lerp(f0, f1, u * u);
             phase += freq / SampleRate;
             buf[idx] += Sine(phase) * amp * env;
+        }
+    }
+
+    /// <summary>线性下滑持音：正弦+三角，给失落回声用，不像 chirp 那么尖。</summary>
+    static void WriteHeld(float[] buf, int start, int len, float f0, float f1, float amp, float attackSec, float decay)
+    {
+        float phase = 0f;
+        float attack = Mathf.Max(1f, SampleRate * attackSec);
+        for (int i = 0; i < len; i++)
+        {
+            int idx = start + i;
+            if (idx < 0 || idx >= buf.Length) break;
+            float u = i / (float)Mathf.Max(1, len - 1);
+            float t = i / (float)SampleRate;
+            float env = Mathf.Min(1f, i / attack) * Mathf.Exp(-t * decay);
+            float freq = Mathf.Lerp(f0, f1, u);
+            phase += freq / SampleRate;
+            buf[idx] += (Sine(phase) * 0.7f + Tri(phase) * 0.3f) * amp * env;
         }
     }
 
@@ -723,8 +753,64 @@ public static class MitBitSfxGen
         return buf;
     }
 
-    /// <summary>保留枚举；加速下落不再用循环，回退为 whoosh。</summary>
-    static float[] BuildSoftDropLoop() => BuildSoftDropWhoosh();
+    /// <summary>出墙加速：无缝循环的下行风噪，整数周波。</summary>
+    static float[] BuildSoftDropLoop()
+    {
+        const float loopSec = 0.4f;
+        float[] buf = Alloc(loopSec);
+        int n = buf.Length;
+        for (int i = 0; i < n; i++)
+        {
+            float t = i / (float)SampleRate;
+            float u = i / (float)n;
+            float swell = 0.62f + 0.38f * (0.5f - 0.5f * Mathf.Cos(u * Mathf.PI * 2f));
+            float rush = 0.5f - 0.5f * Mathf.Cos(u * Mathf.PI * 4f);
+            buf[i] += Sine((32f / loopSec) * t) * 0.16f * swell;
+            buf[i] += Sine((48f / loopSec) * t) * 0.10f * swell;
+            buf[i] += Sine((72f / loopSec) * t) * 0.05f * rush;
+            buf[i] += Noise(i, 47) * Sine((20f / loopSec) * t) * 0.10f * swell;
+            buf[i] += Noise(i / 2, 31) * 0.045f * rush;
+        }
+        SoftClip(buf, 1.1f);
+        NormalizePeak(buf, 0.64f);
+        return buf;
+    }
+
+    /// <summary>第 8 关出墙：厚风呼——，对齐 demo NO.4，0.32s 不循环。</summary>
+    static float[] BuildLevel8AccelWhoosh()
+    {
+        const float dur = 0.32f;
+        const float atk = 0.03f;
+        const float q = 0.7f;
+        float[] buf = Alloc(dur);
+        float brown = 0f;
+        float lp = 0f;
+        float bp = 0f;
+        for (int i = 0; i < buf.Length; i++)
+        {
+            float t = i / (float)SampleRate;
+            float u = Mathf.Clamp01(t / dur);
+            float env = Mathf.Min(1f, t / atk) * Mathf.Pow(1f - u, 1.05f);
+            float w = WhiteLcg(i, 41);
+            brown = (brown + w * 0.05f) * 0.986f;
+            float hz = Mathf.Lerp(780f, 90f, u);
+            float g = Mathf.Min(0.85f, (2f * Mathf.PI * hz) / SampleRate);
+            bp += g * (brown - lp - q * bp);
+            lp += g * bp;
+            buf[i] = (lp * 1.2f + bp * 0.7f + brown * 0.45f) * env;
+        }
+        NormalizePeak(buf, 0.72f);
+        return buf;
+    }
+
+    static float WhiteLcg(int i, int seed)
+    {
+        unchecked
+        {
+            uint n = (uint)(i + 1) * 1664525u + (uint)seed * 1013904223u;
+            return n / 4294967295f * 2f - 1f;
+        }
+    }
 
     /// <summary>多排震地：低频隆鸣 + 冷金属颤，不尖。</summary>
     static float[] BuildCollapseQuake()
@@ -967,6 +1053,48 @@ public static class MitBitSfxGen
         }
         SoftClip(buf, 1.08f);
         NormalizePeak(buf, peak);
+        return buf;
+    }
+
+    /// <summary>第二章小节升级：demo NO.3 爬升琶音。C-E-G-C 往上走，垫一点低音。</summary>
+    static float[] BuildChapter2Upgrade()
+    {
+        float[] buf = Alloc(0.42f);
+        int s = SampleRate;
+        WriteChirp(buf, 0, (int)(s * 0.14f), 523.25f, 523.25f, 0.34f, 0.004f, 10f);
+        WriteChirp(buf, (int)(s * 0.09f), (int)(s * 0.16f), 659.25f, 659.25f, 0.32f, 0.004f, 10f);
+        WriteChirp(buf, (int)(s * 0.18f), (int)(s * 0.2f), 783.99f, 783.99f, 0.34f, 0.004f, 9f);
+        WriteChirp(buf, (int)(s * 0.26f), (int)(s * 0.16f), 1046.5f, 1046.5f, 0.22f, 0.004f, 12f);
+        WriteChirp(buf, (int)(s * 0.02f), (int)(s * 0.1f), 130.8f, 130.8f, 0.14f, 0.004f, 14f);
+        SoftClip(buf, 1.08f);
+        NormalizePeak(buf, 0.88f);
+        return buf;
+    }
+
+    /// <summary>仓库不足：demo NO.8 轻提示。两下闷音 + 低垫，0.70s，循环不刺耳。</summary>
+    static float[] BuildChapter2WarehouseLow()
+    {
+        float[] buf = Alloc(0.7f);
+        int s = SampleRate;
+        WriteChirp(buf, 0, (int)(s * 0.16f), 392f, 392f, 0.28f, 0.004f, 10f);
+        WriteChirp(buf, (int)(s * 0.12f), (int)(s * 0.22f), 329.63f, 329.63f, 0.24f, 0.004f, 8f);
+        WriteChirp(buf, 0, (int)(s * 0.1f), 196f, 196f, 0.1f, 0.004f, 12f);
+        SoftClip(buf, 1.02f);
+        NormalizePeak(buf, 0.8f);
+        return buf;
+    }
+
+    /// <summary>扣分：demo NO.5 回声否。一声不行，空房间里再弱弱回一下。</summary>
+    static float[] BuildScoreDeduct()
+    {
+        float[] buf = Alloc(0.46f);
+        int s = SampleRate;
+        WriteHeld(buf, 0, (int)(s * 0.16f), 277f, 262f, 0.55f, 0.008f, 10f);
+        WriteHeld(buf, (int)(s * 0.02f), (int)(s * 0.14f), 138f, 131f, 0.16f, 0.01f, 11f);
+        WriteHeld(buf, (int)(s * 0.2f), (int)(s * 0.24f), 208f, 174f, 0.32f, 0.012f, 6.5f);
+        WriteHeld(buf, (int)(s * 0.22f), (int)(s * 0.22f), 104f, 87f, 0.12f, 0.014f, 7f);
+        SoftClip(buf, 1.04f);
+        NormalizePeak(buf, 0.78f);
         return buf;
     }
 

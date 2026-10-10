@@ -43,6 +43,7 @@ public static class MitBitSfxRuntime
     public static AudioClip ScoreHudLandGreen { get; private set; }
     public static AudioClip ScoreHudLandPurple { get; private set; }
     public static AudioClip ScoreHudHop { get; private set; }
+    public static AudioClip ScoreDeduct { get; private set; }
     public static AudioClip CoinHudLand { get; private set; }
     public static AudioClip CoinBurstDing { get; private set; }
 
@@ -67,6 +68,7 @@ public static class MitBitSfxRuntime
             && ClipNamed(ScoreFlyWhoosh, "whoosh_v2")
             && ClipNamed(ScoreHudLand, "white_v1") && ClipNamed(ScoreHudLandGreen, "green_v1")
             && ClipNamed(ScoreHudLandPurple, "purple_v1") && ClipNamed(ScoreHudHop, "zip_v1")
+            && ClipNamed(ScoreDeduct, "echo_v2")
             && ClipNamed(CoinHudLand, "sparkle_v9")
             && ClipNamed(CoinBurstDing, "ding_v1")
             && ClipNamed(Ui, "ui_soft") && ClipNamed(UiClick, "ui_soft")
@@ -142,6 +144,8 @@ public static class MitBitSfxRuntime
             ScoreHudLandPurple = Gen(MitBitSfxGen.Kind.ScoreHudLandPurple, "score_pop_purple_v1");
         if (ScoreHudHop == null || !ClipNamed(ScoreHudHop, "zip_v1"))
             ScoreHudHop = Gen(MitBitSfxGen.Kind.ScoreHudHop, "score_fly_zip_v1");
+        if (ScoreDeduct == null || !ClipNamed(ScoreDeduct, "echo_v2"))
+            ScoreDeduct = Gen(MitBitSfxGen.Kind.ScoreDeduct, "score_deduct_echo_v2");
         if (CoinHudLand == null || !ClipNamed(CoinHudLand, "sparkle_v9"))
             CoinHudLand = Gen(MitBitSfxGen.Kind.CoinHudLand, "coin_sparkle_v9");
         if (CoinBurstDing == null || !ClipNamed(CoinBurstDing, "ding_v1"))
@@ -173,6 +177,7 @@ public static class MitBitSfxRuntime
         ScoreHudLandGreen = null;
         ScoreHudLandPurple = null;
         ScoreHudHop = null;
+        ScoreDeduct = null;
         CoinHudLand = null;
         CoinBurstDing = null;
         GuideChime = null;
@@ -410,7 +415,29 @@ public static class MitBitSfxRuntime
         }
     }
 
+    static AudioSource s_scoreDeductSrc;
     static AudioSource s_rowUnlockSrc;
+
+    /// <summary>扣分：独立声道，不和飞分抢同一个 OneShot 池。</summary>
+    public static void PlayScoreDeduct(float volume = 0.92f)
+    {
+        EnsureLoaded();
+        if (ScoreDeduct == null)
+            return;
+        if (s_scoreDeductSrc == null)
+        {
+            var go = new GameObject("ScoreDeductSfx");
+            Object.DontDestroyOnLoad(go);
+            s_scoreDeductSrc = go.AddComponent<AudioSource>();
+            s_scoreDeductSrc.playOnAwake = false;
+            s_scoreDeductSrc.spatialBlend = 0f;
+            s_scoreDeductSrc.loop = false;
+            s_scoreDeductSrc.priority = 28;
+            s_scoreDeductSrc.ignoreListenerPause = true;
+        }
+        s_scoreDeductSrc.pitch = 1f;
+        s_scoreDeductSrc.PlayOneShot(ScoreDeduct, Mathf.Clamp01(volume));
+    }
 
     /// <summary>解锁一排：独立声道，不和飞分抢同一个 OneShot 池。</summary>
     public static void PlayRowUnlock()

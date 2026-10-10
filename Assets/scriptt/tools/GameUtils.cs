@@ -124,6 +124,56 @@ public static class GameUtils
         return GetClearValueMultiplier(block);
     }
 
+    /// <summary>这一次清掉的块数（含金币，不含空引用）。</summary>
+    public static int CountClearBlocks(IList<GameObject> list)
+    {
+        if (list == null)
+            return 0;
+        int n = 0;
+        for (int i = 0; i < list.Count; i++)
+        {
+            if (list[i] != null)
+                n++;
+        }
+        return n;
+    }
+
+    /// <summary>这一次真正计分的块数（金币为 0，不定档）。</summary>
+    public static int CountScoringBlocks(IList<GameObject> list)
+    {
+        if (list == null)
+            return 0;
+        int n = 0;
+        for (int i = 0; i < list.Count; i++)
+        {
+            if (GetBlockClearScore(list[i]) > 0)
+                n++;
+        }
+        return n;
+    }
+
+    /// <summary>1–10 → ×2，11–20 → ×4，21–30 → ×6，每满 10 个加 ×2。按计分块数，金币不抬档。</summary>
+    public static int ClearCountMultiplier(int scoringCount)
+    {
+        if (scoringCount <= 0)
+            return 1;
+        int tier = Mathf.Min((scoringCount - 1) / 10, 99);
+        return 2 * (tier + 1);
+    }
+
+    /// <summary>按这次计分块数定档，所有计分块共用该倍数。金币不计分、不抬档。</summary>
+    public static int SumClearCountScore(IList<GameObject> list)
+    {
+        int n = CountScoringBlocks(list);
+        int mult = ClearCountMultiplier(n);
+        if (list == null || n <= 0)
+            return 0;
+        int sum = 0;
+        for (int i = 0; i < list.Count; i++)
+            sum += GetBlockClearScore(list[i]);
+        return sum * mult;
+    }
+
     /// <summary>把整次消除的基础分按各块面值加权；金币块不参与。</summary>
     public static int ApplyDigitScoreScale(IList<GameObject> list, int baseScore)
     {
@@ -478,7 +528,7 @@ public static class GameUtils
             return;
         }
 
-        if (ChapterUtil.IsChapter1Level8)
+        if (ChapterUtil.UsesChapter2BlockColors)
         {
             ForceGrayBlocks = true;
             ForcedPlayColor = Level8BlockColor;
@@ -560,6 +610,8 @@ public static class GameUtils
     {
         if (IsLevel1)
             return Chapter1Level1BlockColor;
+        if (ChapterUtil.UsesChapter2BlockColors)
+            return Level8BlockColor;
         if (ForceGrayBlocks)
             return ForcedPlayColor;
         // 非强制主题时：用本局进关色（随机鲜艳），避免一律刷成统一灰
@@ -574,8 +626,8 @@ public static class GameUtils
     /// </summary>
     public static Color ResolveFieldMatchedPlayColor(PlayerController pc)
     {
-        // 主题色锁定时以 ForcedPlayColor 为准，禁止再采样场上（避免读到旧材质/MPB 把主题色带偏）
-        if (ForceGrayBlocks)
+        // 主题色锁定 / 第 7 关与第二章：禁止采样场上 5 连变色，下落件始终回主题灰绿
+        if (ForceGrayBlocks || ChapterUtil.UsesChapter2BlockColors)
             return GetActivePlayColor();
 
         Color fallback = GetActivePlayColor();
@@ -638,16 +690,16 @@ public static class GameUtils
             return;
         }
 
-        // 主题色锁定：只认 ForcedPlayColor，绝不因场上采样改写主题色
-        Color play = ForceGrayBlocks
-            ? ForcedPlayColor
+        // 主题色锁定 / 第 7 关与第二章：只认玩法色，绝不因场上采样改写
+        Color play = (ForceGrayBlocks || ChapterUtil.UsesChapter2BlockColors)
+            ? GetActivePlayColor()
             : (pc != null ? ResolveFieldMatchedPlayColor(pc) : GetActivePlayColor());
         play.a = 1f;
 
-        if (!ForceGrayBlocks)
+        if (!ForceGrayBlocks && !ChapterUtil.UsesChapter2BlockColors)
             StatusContant.cubeColor = play;
 
-        float emis = ForceGrayBlocks ? ThemeEmissionScale : 0f;
+        float emis = (ForceGrayBlocks || ChapterUtil.UsesChapter2BlockColors) ? ThemeEmissionScale : 0f;
         ForceSetBlockVisualColor(blockRoot, play, emis);
     }
 
@@ -795,7 +847,7 @@ public static class GameUtils
         if (!PlayColorThemeEnabled) return;
         if (!PostClearRecolorEnabled) return;
         ForceGrayBlocks = true;
-        ForcedPlayColor = ChapterUtil.IsChapter1Level8 ? Level8BlockColor : PostClearGrayColor;
+        ForcedPlayColor = ChapterUtil.UsesChapter2BlockColors ? Level8BlockColor : PostClearGrayColor;
         RecolorAllTrackedBlocks(blocks);
     }
 
@@ -803,13 +855,15 @@ public static class GameUtils
     public static void EnablePostClearGrayFromPlayer(PlayerController pc)
     {
         if (!PlayColorThemeEnabled) return;
-        EnableForcedPlayColorFromPlayer(pc, ChapterUtil.IsChapter1Level8 ? Level8BlockColor : PostClearGrayColor);
+        if (ChapterUtil.UsesChapter2BlockColors) return;
+        EnableForcedPlayColorFromPlayer(pc, PostClearGrayColor);
     }
 
-    /// <summary>多排消除：全场 + 后续方块切到同一主题色。0° 平视不刷已落地其它排，避免冲掉半透明。</summary>
+    /// <summary>多排消除：全场 + 后续方块切到同一主题色。初始盘面一并变色。</summary>
     public static void EnableForcedPlayColorFromPlayer(PlayerController pc, Color color)
     {
         if (!PlayColorThemeEnabled) return;
+        if (ChapterUtil.UsesChapter2BlockColors) return;
         if (!PostClearRecolorEnabled) return;
         ForceGrayBlocks = true;
         ForcedPlayColor = color;
@@ -818,13 +872,11 @@ public static class GameUtils
         var set = new HashSet<GameObject>();
         if (pc != null)
         {
-            if (!pc.IsFlatViewPitch())
-                AddRangeUnique(set, pc.blocks);
+            AddRangeUnique(set, pc.blocks);
             AddRangeUnique(set, pc.clones);
             AddRangeUnique(set, pc.PreviewBlocks);
         }
-        if (pc == null || !pc.IsFlatViewPitch())
-            AddRangeUnique(set, PlayerController.AllBlocks);
+        AddRangeUnique(set, PlayerController.AllBlocks);
         RecolorAllTrackedBlocks(set);
         if (pc != null)
         {
@@ -1243,9 +1295,6 @@ public static class GameUtils
                 || child.name == RangeBlastFace.RootName
                 || child.name == PassiveRangeBlastFace.RootName
                 || child.name == PassiveOmniClearFace.RootName
-                || child.name == PassiveBlockMergeFace.RootName
-                || child.name == PassiveRangeMergeFace.RootName
-                || child.name == PassiveSmartFillFace.RootName
                 || child.name == SkillMarkArt.FrameRootName
                 || child.name == SkillMarkArt.GlowRootName
                 || child.name == BlockMergeFace.RootName
@@ -2110,6 +2159,7 @@ public static class GameUtils
         DOTween.Kill(blockRoot, "ClearPreviewBlink");
         DOTween.Kill(blockRoot, "SmartFillPulse");
         DOTween.Kill(blockRoot, MergeVictimGlowId);
+        DOTween.Kill(blockRoot, HighStackRedBlinkId);
     }
 
     /// <summary>消除行立刻刷成随机主题色（粒子/碎块取色用）。第一关跳过。</summary>
@@ -2171,6 +2221,8 @@ public static class GameUtils
     /// <summary>撞墙短震动（弱于落地）。</summary>
     public static void PlayWallHitScreenShake()
     {
+        if (HoldZoomCamera.IsHeld)
+            return;
         Camera cam = Camera.main;
         if (cam == null)
             return;
@@ -2259,7 +2311,6 @@ public static class GameUtils
 
             restoreActions.Add(() =>
             {
-                // 消除后可能已切主题色：恢复时以当前玩法色为准，避免 tween 把旧色刷回来
                 Color finalBase = GetActivePlayColor();
                 Cube cube = blockRoot.GetComponent<Cube>();
                 if (cube != null)
@@ -2273,16 +2324,18 @@ public static class GameUtils
         if (restoreActions.Count == 0)
             return;
 
-        seq.OnKill(() =>
+        seq.OnKill(() => RestoreLandingHighlight(restoreActions));
+        seq.OnComplete(() => RestoreLandingHighlight(restoreActions));
+    }
+
+    static void RestoreLandingHighlight(List<System.Action> restoreActions)
+    {
+        if (restoreActions != null)
         {
-            foreach (var restore in restoreActions)
-                restore();
-        });
-        seq.OnComplete(() =>
-        {
-            foreach (var restore in restoreActions)
-                restore();
-        });
+            for (int i = 0; i < restoreActions.Count; i++)
+                restoreActions[i]?.Invoke();
+        }
+        Level9LinePressure.Refresh(PlayerController.Instance);
     }
 
     /// <summary>瞬间贴上贴图，按方块本色拉高自发光，再 1 秒过渡回正常。</summary>
@@ -2401,7 +2454,7 @@ public static class GameUtils
 
     static bool UseWhiteClearGlow(Color rest)
     {
-        if (!ChapterUtil.IsChapter1Level8)
+        if (!ChapterUtil.UsesChapter2BlockColors)
             return false;
         Color g = Level8BlockColor;
         return Mathf.Abs(rest.r - g.r) < 0.14f
@@ -2697,9 +2750,6 @@ public static class GameUtils
         SetDirectChildActive(blockRoot, RangeBlastFace.RootName, cube != null && cube.rangeBlastStamped);
         SetDirectChildActive(blockRoot, PassiveRangeBlastFace.RootName, cube != null && cube.passiveRangeBlastStamped);
         SetDirectChildActive(blockRoot, PassiveOmniClearFace.RootName, cube != null && cube.passiveOmniClearStamped);
-        SetDirectChildActive(blockRoot, PassiveBlockMergeFace.RootName, cube != null && cube.passiveBlockMergeStamped);
-        SetDirectChildActive(blockRoot, PassiveRangeMergeFace.RootName, cube != null && cube.passiveRangeMergeStamped);
-        SetDirectChildActive(blockRoot, PassiveSmartFillFace.RootName, cube != null && cube.passiveSmartFillStamped);
         bool activeSkillStamp = cube != null && (cube.doubleDropStamped || cube.rangeBlastStamped
             || cube.blockMergeStamped || cube.rangeMergeStamped
             || cube.omniClearStamped || cube.globalCollapseStamped || cube.chainClearStamped);
@@ -2732,9 +2782,6 @@ public static class GameUtils
         HideDirectChild(blockRoot, RangeBlastFace.RootName);
         HideDirectChild(blockRoot, PassiveRangeBlastFace.RootName);
         HideDirectChild(blockRoot, PassiveOmniClearFace.RootName);
-        HideDirectChild(blockRoot, PassiveBlockMergeFace.RootName);
-        HideDirectChild(blockRoot, PassiveRangeMergeFace.RootName);
-        HideDirectChild(blockRoot, PassiveSmartFillFace.RootName);
         HideDirectChild(blockRoot, SkillMarkArt.FrameRootName);
         HideDirectChild(blockRoot, SkillMarkArt.GlowRootName);
         HideDirectChild(blockRoot, BlockMergeFace.RootName);
@@ -2780,12 +2827,6 @@ public static class GameUtils
         if (cube.passiveRangeBlastStamped && TryStampTex(blockRoot, PassiveRangeBlastFace.RootName, out tex, out faceSize))
             return true;
         if (cube.passiveOmniClearStamped && TryStampTex(blockRoot, PassiveOmniClearFace.RootName, out tex, out faceSize))
-            return true;
-        if (cube.passiveBlockMergeStamped && TryStampTex(blockRoot, PassiveBlockMergeFace.RootName, out tex, out faceSize))
-            return true;
-        if (cube.passiveRangeMergeStamped && TryStampTex(blockRoot, PassiveRangeMergeFace.RootName, out tex, out faceSize))
-            return true;
-        if (cube.passiveSmartFillStamped && TryStampTex(blockRoot, PassiveSmartFillFace.RootName, out tex, out faceSize))
             return true;
         return false;
     }
@@ -2852,9 +2893,6 @@ public static class GameUtils
             if (n == DoubleDropFace.RootName || n == RangeBlastFace.RootName
                 || n == PassiveRangeBlastFace.RootName
                 || n == PassiveOmniClearFace.RootName
-                || n == PassiveBlockMergeFace.RootName
-                || n == PassiveRangeMergeFace.RootName
-                || n == PassiveSmartFillFace.RootName
                 || n == SkillMarkArt.FrameRootName || n == SkillMarkArt.GlowRootName
                 || n == BlockMergeFace.RootName || n == RangeMergeFace.RootName                 || n == OmniClearFace.RootName
                 || n == GlobalCollapseFace.RootName
@@ -3051,13 +3089,20 @@ public static class GameUtils
 
     public static void PlayLandingScreenShake()
     {
+        if (HoldZoomCamera.IsHeld)
+            return;
         Camera cam = Camera.main;
         if (cam == null)
             return;
 
         Transform rig = cam.transform.parent != null ? cam.transform.parent : cam.transform;
-        rig.DOShakePosition(0.2f, 0.075f, 12, 90f, false, true);
-        cam.transform.DOShakeRotation(0.2f, new Vector3(0.375f, 0.375f, 0f), 10, 90f, true);
+        DOTween.Kill("LandingScreenShake");
+        rig.DOShakePosition(0.2f, 0.075f, 12, 90f, false, true)
+            .SetUpdate(true)
+            .SetId("LandingScreenShake");
+        cam.transform.DOShakeRotation(0.2f, new Vector3(0.375f, 0.375f, 0f), 10, 90f, true)
+            .SetUpdate(true)
+            .SetId("LandingScreenShake");
     }
 
     public static void ShowBlockClearScore(int scoreGained, int scorePerBlock = 1, int combo = 1, int lineCount = 1)
@@ -3105,9 +3150,6 @@ public static class GameUtils
             RangeBlastFace.ClearFromBlock(block);
             PassiveRangeBlastFace.ClearFromBlock(block);
             PassiveOmniClearFace.ClearFromBlock(block);
-            PassiveBlockMergeFace.ClearFromBlock(block);
-            PassiveRangeMergeFace.ClearFromBlock(block);
-            PassiveSmartFillFace.ClearFromBlock(block);
             SkillMarkArt.ClearFromBlock(block);
             BlockMergeFace.ClearFromBlock(block);
             RangeMergeFace.ClearFromBlock(block);
@@ -3126,9 +3168,6 @@ public static class GameUtils
         RangeBlastFace.ClearFromBlock(block);
         PassiveRangeBlastFace.ClearFromBlock(block);
         PassiveOmniClearFace.ClearFromBlock(block);
-        PassiveBlockMergeFace.ClearFromBlock(block);
-        PassiveRangeMergeFace.ClearFromBlock(block);
-        PassiveSmartFillFace.ClearFromBlock(block);
         SkillMarkArt.ClearFromBlock(block);
         BlockMergeFace.ClearFromBlock(block);
         RangeMergeFace.ClearFromBlock(block);
@@ -3138,15 +3177,15 @@ public static class GameUtils
         HouseSupplyPad.ClearFromBlock(block);
         GoldRecycleFace.ClearFromBlock(block);
 
-        // 主题色锁定时直接用 ForcedPlayColor；否则再尝试对齐场上
-        Color playColor = ForceGrayBlocks
+        // 主题色锁定 / 第 7 关与第二章：直接用玩法色，避免采到满 5 连续变色
+        Color playColor = (ForceGrayBlocks || ChapterUtil.UsesChapter2BlockColors)
             ? GetActivePlayColor()
             : (PlayerController.Instance != null
                 ? ResolveFieldMatchedPlayColor(PlayerController.Instance)
                 : GetActivePlayColor());
-        if (!IsLevel1 && !ForceGrayBlocks)
+        if (!IsLevel1 && !ForceGrayBlocks && !ChapterUtil.UsesChapter2BlockColors)
             StatusContant.cubeColor = playColor;
-        float playEmis = ForceGrayBlocks ? -1f : 0f;
+        float playEmis = (ForceGrayBlocks || ChapterUtil.UsesChapter2BlockColors) ? -1f : 0f;
 
         // 第二章：Cube0 外观，开局刷统一玩法色，避免对象池旧色
         if (Cube0GlossyStyle.KeepPrefabMaterial)
@@ -3223,17 +3262,12 @@ public static class GameUtils
         ForceSetBlockVisualColor(block.transform, playColor, playEmis);
         attr.setBlockColorType(playColor);
 
-        // 灰色玩法：下落块也接阴影，方便看出光照
-        bool recv = ForceGrayBlocks || castShadows;
-        ShadowCastingMode shadowMode = castShadows || ForceGrayBlocks
-            ? ShadowCastingMode.On
-            : ShadowCastingMode.Off;
         foreach (Renderer renderer in GetBlockVisualRenderers(block.transform))
         {
+            if (renderer == null) continue;
             renderer.sortingOrder = 5;
-            renderer.shadowCastingMode = shadowMode;
-            renderer.receiveShadows = recv;
         }
+        SetBlockShadowCasting(block.transform, castShadows);
         }
         finally
         {
@@ -3243,15 +3277,21 @@ public static class GameUtils
 
     public static void SetBlockShadowCasting(Transform blockRoot, bool castShadows)
     {
-        // 消除变白后始终投射/接收阴影，避免下落阶段把阴影关掉
-        if (ForceGrayBlocks)
-            castShadows = true;
-
         ShadowCastingMode shadowMode = castShadows ? ShadowCastingMode.On : ShadowCastingMode.Off;
+        LightProbeUsage probes = castShadows ? LightProbeUsage.BlendProbes : LightProbeUsage.Off;
+        float recvMat = castShadows ? 1f : 0f;
         foreach (Renderer renderer in GetBlockVisualRenderers(blockRoot))
         {
+            if (renderer == null) continue;
             renderer.shadowCastingMode = shadowMode;
-            renderer.receiveShadows = true;
+            renderer.receiveShadows = castShadows;
+            renderer.lightProbeUsage = probes;
+            renderer.reflectionProbeUsage = castShadows
+                ? ReflectionProbeUsage.BlendProbes
+                : ReflectionProbeUsage.Off;
+            Material mat = renderer.material;
+            if (mat != null && mat.HasProperty("_ReceiveShadows"))
+                mat.SetFloat("_ReceiveShadows", recvMat);
         }
     }
 
@@ -3282,6 +3322,70 @@ public static class GameUtils
         }
     }
 
+    public const string HighStackRedBlinkId = "HighStackRedBlink";
+    public const int HighStackRedBlinkMinY = 8;
+    const float HighStackRedBlinkSec = 0.42f;
+    const float HighStackRedBlinkGlow = 3.4f;
+    static readonly Color HighStackBlinkRed = new Color(1.28f, 0.08f, 0.05f, 1f);
+
+    /// <summary>第二章：已落块世界 Y ≥ 8（高于 8 层）用红色辉光闪烁。</summary>
+    public static bool UsesHighStackRedBlink => ChapterUtil.IsRoguelikeEncounter;
+
+    public static bool ShouldHighStackRedBlink(int y)
+    {
+        return UsesHighStackRedBlink && y >= HighStackRedBlinkMinY;
+    }
+
+    /// <summary>在当前底色上叠红色自发光呼吸。低于 8 层的块由调用方 Kill 后保持静色。</summary>
+    public static void ApplyHighStackRedBlink(GameObject block, Color rest, float restEmis)
+    {
+        if (block == null || !UsesHighStackRedBlink)
+            return;
+        Transform t = block.transform;
+        rest.a = 1f;
+        Color peak = Color.Lerp(rest, HighStackBlinkRed, 0.72f);
+        peak.a = 1f;
+        float peakEmis = HighStackRedBlinkGlow;
+
+        Sequence seq = DOTween.Sequence()
+            .SetId(HighStackRedBlinkId)
+            .SetTarget(t)
+            .SetLoops(-1, LoopType.Yoyo)
+            .SetEase(Ease.InOutSine);
+        seq.Append(DOVirtual.Float(0f, 1f, HighStackRedBlinkSec, u =>
+        {
+            if (t == null)
+                return;
+            ForceSetBlockVisualColor(
+                t,
+                Color.Lerp(rest, peak, u),
+                Mathf.Lerp(restEmis, peakEmis, u));
+        }));
+    }
+
+    /// <summary>
+    /// 已落块高度 7–10：从当前色趋近黑色。下落中的新块不要走这里。
+    /// </summary>
+    public static void HeightLayerTint(ref Color color, ref float emission, int y)
+    {
+        if (ShouldHighStackRedBlink(y))
+            return;
+        if (y < 7)
+            return;
+        float u = Mathf.InverseLerp(7f, 10f, Mathf.Clamp(y, 7, 10));
+        float t = Mathf.Lerp(0.28f, 0.88f, u);
+        color = Color.Lerp(color, Color.black, t);
+        color.a = 1f;
+        emission = Mathf.Lerp(emission, 0f, t);
+    }
+
+    public static Color HeightLayerTint(Color color, int y)
+    {
+        float emission = 0f;
+        HeightLayerTint(ref color, ref emission, y);
+        return color;
+    }
+
     /// <summary>落地/消行后刷新场上预制体方块的堆叠层次。</summary>
     public static void RefreshPrefabStackDepth(IEnumerable<GameObject> blocks)
     {
@@ -3296,6 +3400,34 @@ public static class GameUtils
                 Chapter2BlockStyle.RefreshStackDepth(go.transform);
             }
             return;
+        }
+
+        if (ChapterUtil.UsesChapter2BlockColors)
+            return;
+
+        PlayerController pc = PlayerController.Instance;
+        Color rest = GetActivePlayColor();
+        float restEmis = ForceGrayBlocks ? ThemeEmissionScale : 0f;
+        foreach (GameObject go in blocks)
+        {
+            if (go == null) continue;
+            if (pc != null)
+            {
+                if (pc.clones != null && pc.clones.Contains(go))
+                {
+                    ForceSetBlockVisualColor(go.transform, rest, restEmis);
+                    continue;
+                }
+                if (pc.PreviewBlocks != null && pc.PreviewBlocks.Contains(go))
+                    continue;
+            }
+            if (IsIndestructible(go))
+                continue;
+            int y = Mathf.RoundToInt(go.transform.position.y);
+            Color c = rest;
+            float glow = restEmis;
+            HeightLayerTint(ref c, ref glow, y);
+            ForceSetBlockVisualColor(go.transform, c, glow);
         }
     }
 
@@ -4224,6 +4356,52 @@ public static class GameUtils
     }
 
     /// <summary>
+    /// 第 4 关开局：四角小堆散开，最高 3 层且有支撑；中间空着，行/列都不满 10。
+    /// </summary>
+    public static List<BlockSpawnData> GenerateLevel4StartBlocks()
+    {
+        return GenerateLevel4StartBlocks(PickUnifiedStartBoardColor());
+    }
+
+    public static List<BlockSpawnData> GenerateLevel4StartBlocks(BlockColorType color)
+    {
+        var result = new List<BlockSpawnData>(32);
+        var used = new HashSet<Vector3Int>();
+
+        void Add(int x, int y, int z)
+        {
+            if (x < -4 || x > 5 || z < -4 || z > 5 || y < 0 || y > 2)
+                return;
+            if (HouseSupplyPad.OccupiesCell(x, z))
+                return;
+            var p = new Vector3Int(x, y, z);
+            if (!used.Add(p))
+                return;
+            result.Add(new BlockSpawnData { pos = p, color = color });
+        }
+
+        void Corner(int cx, int cz, int sx, int sz)
+        {
+            Add(cx, 0, cz);
+            Add(cx + sx, 0, cz);
+            Add(cx, 0, cz + sz);
+            Add(cx + sx, 0, cz + sz);
+            Add(cx + sx * 2, 0, cz);
+            Add(cx, 0, cz + sz * 2);
+            Add(cx, 1, cz);
+            Add(cx + sx, 1, cz);
+            Add(cx, 1, cz + sz);
+            Add(cx, 2, cz);
+        }
+
+        Corner(-4, -4, 1, 1);
+        Corner(5, -4, -1, 1);
+        Corner(-4, 5, 1, -1);
+        Corner(5, 5, -1, -1);
+        return result;
+    }
+
+    /// <summary>
     /// 第 3 关开局：高度 1 / 2 贴地柱随机散开，互不挨着，行/列都不满 10。无墙。
     /// </summary>
     public static List<BlockSpawnData> GenerateLevel3PackedStartBlocks()
@@ -4488,7 +4666,107 @@ public static class GameUtils
     }
 
     /// <summary>
+    /// 第 7 关开局方位消除块：四角 + 四散点，共 8 格（贴地、不叠高）。
+    /// </summary>
+    public static readonly Vector2Int[] Level7OmniStampCells =
+    {
+        new Vector2Int(-4, -4),
+        new Vector2Int(-4, 5),
+        new Vector2Int(5, -4),
+        new Vector2Int(5, 5),
+        new Vector2Int(-2, 1),
+        new Vector2Int(1, -2),
+        new Vector2Int(3, 2),
+        new Vector2Int(0, 4)
+    };
+
+    /// <summary>
+    /// 第 8 关开局被动方位消除：平台四角 + 墙内散点，共 8 格（贴地、不叠高）。
+    /// </summary>
+    public static readonly Vector2Int[] Level8OmniStampCells =
+    {
+        new Vector2Int(-7, -7),
+        new Vector2Int(-7, 7),
+        new Vector2Int(7, -7),
+        new Vector2Int(7, 7),
+        new Vector2Int(-4, 0),
+        new Vector2Int(0, -6),
+        new Vector2Int(5, 5),
+        new Vector2Int(-2, 4)
+    };
+
+    /// <summary>
+    /// 第 8 关开局预设爆炸：3 间隔连锁网，切比雪夫 ≤3 能互相引爆，覆盖整盘。
+    /// </summary>
+    public static readonly Vector2Int[] Level8RangeBlastStampCells =
+    {
+        new Vector2Int(-3, -3),
+        new Vector2Int(-3, 0),
+        new Vector2Int(-3, 3),
+        new Vector2Int(0, -3),
+        new Vector2Int(0, 0),
+        new Vector2Int(0, 3),
+        new Vector2Int(3, -3),
+        new Vector2Int(3, 0),
+        new Vector2Int(3, 3),
+        new Vector2Int(-6, -6),
+        new Vector2Int(-6, 6),
+        new Vector2Int(6, -6),
+        new Vector2Int(6, 6)
+    };
+
+    public static bool IsLevel7OmniStampCell(int x, int z)
+    {
+        return IsOpeningOmniStampCell(x, z);
+    }
+
+    public static bool IsOpeningOmniStampCell(int x, int z)
+    {
+        Vector2Int[] cells = OpeningOmniStampCells();
+        if (cells == null)
+            return false;
+        for (int i = 0; i < cells.Length; i++)
+        {
+            Vector2Int c = cells[i];
+            if (c.x == x && c.y == z)
+                return true;
+        }
+        return false;
+    }
+
+    public static Vector2Int[] OpeningOmniStampCells()
+    {
+        if (StatusContant.levelIndex == 7)
+            return Level7OmniStampCells;
+        if (StatusContant.levelIndex == 9)
+            return Level8OmniStampCells;
+        return null;
+    }
+
+    public static bool IsOpeningRangeBlastStampCell(int x, int z)
+    {
+        Vector2Int[] cells = OpeningRangeBlastStampCells();
+        if (cells == null)
+            return false;
+        for (int i = 0; i < cells.Length; i++)
+        {
+            Vector2Int c = cells[i];
+            if (c.x == x && c.y == z)
+                return true;
+        }
+        return false;
+    }
+
+    public static Vector2Int[] OpeningRangeBlastStampCells()
+    {
+        if (ChapterUtil.IsChapter1Level8)
+            return Level8RangeBlastStampCells;
+        return null;
+    }
+
+    /// <summary>
     /// 第 7 关开局：30 块，最高 3 层（y=0/1/2），全部有支撑。
+    /// 8 个方位消除格固定贴地，其余随机。
     /// </summary>
     public static List<BlockSpawnData> GenerateLevel7StartBlocks()
     {
@@ -4499,7 +4777,7 @@ public static class GameUtils
     {
         var result = new List<BlockSpawnData>();
         var used = new HashSet<Vector3Int>();
-        var ground = new List<Vector2Int>(18);
+        var stackable = new List<Vector2Int>(12);
         var mid = new List<Vector2Int>(8);
 
         void Add(int x, int y, int z)
@@ -4510,11 +4788,24 @@ public static class GameUtils
             result.Add(new BlockSpawnData { pos = p, color = color });
         }
 
+        var reserved = new HashSet<Vector2Int>();
+        for (int i = 0; i < Level7OmniStampCells.Length; i++)
+        {
+            Vector2Int c = Level7OmniStampCells[i];
+            Add(c.x, 0, c.y);
+            reserved.Add(c);
+        }
+
         var xz = new List<Vector2Int>(100);
         for (int x = -4; x <= 5; x++)
         {
             for (int z = -4; z <= 5; z++)
-                xz.Add(new Vector2Int(x, z));
+            {
+                var c = new Vector2Int(x, z);
+                if (reserved.Contains(c))
+                    continue;
+                xz.Add(c);
+            }
         }
         for (int i = xz.Count - 1; i > 0; i--)
         {
@@ -4525,23 +4816,24 @@ public static class GameUtils
         }
 
         int gi = 0;
-        while (ground.Count < 18 && gi < xz.Count)
+        int needGround = 18 - reserved.Count;
+        while (stackable.Count < needGround && gi < xz.Count)
         {
             Vector2Int c = xz[gi++];
             Add(c.x, 0, c.y);
-            ground.Add(c);
+            stackable.Add(c);
         }
 
-        for (int i = ground.Count - 1; i > 0; i--)
+        for (int i = stackable.Count - 1; i > 0; i--)
         {
             int j = Random.Range(0, i + 1);
-            Vector2Int t = ground[i];
-            ground[i] = ground[j];
-            ground[j] = t;
+            Vector2Int t = stackable[i];
+            stackable[i] = stackable[j];
+            stackable[j] = t;
         }
-        for (int i = 0; i < 8 && i < ground.Count; i++)
+        for (int i = 0; i < 8 && i < stackable.Count; i++)
         {
-            Vector2Int c = ground[i];
+            Vector2Int c = stackable[i];
             Add(c.x, 1, c.y);
             mid.Add(c);
         }

@@ -54,15 +54,14 @@ public static class MainManager
                 lineHeightBases = fallback > 0 ? new List<int> { fallback } : new List<int>();
             }
             int current = Score2Manager.Instance != null ? Score2Manager.Instance.LogicalScore : 0;
-            int comboGained = GameUtils.ApplyDigitScoreScale(list, CalcClearScore(lineHeightBases, combo));
-            int comboForScore = Level2StageReveal.ResolvePreUnlockCombo(combo, current, comboGained);
-            int gained = GameUtils.ApplyDigitScoreScale(list, CalcClearScore(lineHeightBases, comboForScore));
+            int n = GameUtils.CountScoringBlocks(list);
+            int mult = GameUtils.ClearCountMultiplier(n);
+            int gained = GameUtils.SumClearCountScore(list);
             gained = Level2StageReveal.ClampPreUnlockGain(current, gained);
-            GetClearScoreParts(lineHeightBases, comboForScore, out int unit, out int mult, out _);
             if (gained > 0)
             {
-                GameUtils.ShowBlockClearScore(gained, 1, comboForScore, lineCount > 0 ? lineCount : lineHeightBases.Count);
-                LevelScorePanel.ShowClearFormula(lineHeightBases, unit, mult, gained);
+                GameUtils.ShowBlockClearScore(gained, 1, combo, lineCount);
+                LevelScorePanel.ShowClearFormula(n, 1, mult, gained);
                 List<int> perBlock = GameUtils.BuildPerBlockClearScores(list, gained);
                 if (!ScoreNumberBurstFx.PlayFromBlocks(list, perBlock) && Score2Manager.Instance != null)
                 {
@@ -72,7 +71,8 @@ public static class MainManager
             }
             HouseSupplyUi.NotifyCleared(list, gained);
         }
-        PowerUI.Instance?.OnBlocksEliminated(list != null ? list.Count : 0);
+        int cleared = list != null ? list.Count : 0;
+        PowerUI.Instance?.OnBlocksEliminated(cleared);
         HousePanelClearPressure.NotifyClear();
         GoldCoinBurstFx.PlayFromBlocks(list);
         GoldRecycleCollectFx.PlayFromBlocks(list);

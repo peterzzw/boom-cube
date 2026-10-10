@@ -101,6 +101,7 @@ public class PauseMenuUi : MonoBehaviour
             return false;
         if (Chapter2DefeatUi.IsOpen) return false;
         if (Chapter2SectionComplete.IsOpen) return false;
+        if (Chapter2UpgradeUi.IsOpen) return false;
         if (DemoExperienceEndUi.IsVisible) return false;
         if (EndlessGameOverUi.IsVisible) return false;
         if (PanelOn("main") || PanelOn("level") || PanelOn("victory") || PanelOn("defeat"))

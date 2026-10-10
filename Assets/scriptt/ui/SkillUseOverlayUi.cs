@@ -8,7 +8,8 @@ using UnityEngine.InputSystem;
 using System.Collections.Generic;
 
 /// <summary>
-/// 游戏中 Tab 或点左下技能数量：暂停（含音乐音效），半透明蒙层，居中横排本关剩余技能。
+/// 游戏中 Tab 或点左下技能数量：暂停（含音乐音效），半透明蒙层，半屏宽技能列表。
+/// 左右先在可见卡之间高亮；选到视口外才整排挪一格，把藏着的卡滑出来。
 /// 无剩余技能时不蒙层，只在屏幕中间偏上弹出「无技能可用」并在 1 秒内渐隐。
 /// 左右选择、Enter 或点击卡片用掉一个；蒙层打开后再按 Tab / 点空白关闭且不消耗。
 /// </summary>
@@ -23,6 +24,12 @@ public class SkillUseOverlayUi : MonoBehaviour
     const float CardW = 200f;
     const float CardH = 140f;
     const float CardGap = 24f;
+    const float PanelPadX = 22f;
+    const float PanelPadY = 20f;
+    const float PanelY = 40f;
+    const float SlideSec = 0.2f;
+    static float CardStep => CardW + CardGap;
+    static float PanelH => CardH + PanelPadY * 2f;
 
     static readonly Color Boom = new Color(0f, 0.941f, 1f, 1f);
     static readonly Color Hot = new Color(1f, 0.922f, 0.016f, 1f);
@@ -30,10 +37,14 @@ public class SkillUseOverlayUi : MonoBehaviour
     static readonly Color Muted = new Color(0.745f, 0.843f, 0.922f, 0.62f);
     static readonly Color Fill = new Color(0.024f, 0.055f, 0.094f, 0.92f);
     static readonly Color Dim = new Color(0.008f, 0.016f, 0.031f, 0.72f);
+    static readonly Color PanelFill = new Color(0.016f, 0.038f, 0.068f, 0.94f);
 
     Canvas overlayCanvas;
     Canvas hudCanvas;
+    RectTransform listPanel;
     RectTransform rowRt;
+    RectTransform cardViewport;
+    Coroutine slideCo;
     Text hintSwitch;
     Text hintConfirm;
     Text hintCancel;
@@ -45,10 +56,12 @@ public class SkillUseOverlayUi : MonoBehaviour
     Text emptyToastText;
     Coroutine emptyToastCo;
     static Sprite whiteSprite;
-    readonly CardUi[] cards = new CardUi[SkillLoadout.MaxPicksCap];
+    readonly List<CardUi> cards = new List<CardUi>();
+    readonly List<SkillLoadout.StackedSkill> stackedRemaining = new List<SkillLoadout.StackedSkill>();
 
     bool open;
     int selected;
+    int windowStart;
     int savedUpdateFlag = 1;
     float savedTimeScale = 1f;
     bool savedListenerPause;
@@ -62,6 +75,8 @@ public class SkillUseOverlayUi : MonoBehaviour
         public Image frame;
         public Text index;
         public Text name;
+        public Image qtyBg;
+        public Text qtyLabel;
     }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -185,6 +200,10 @@ public class SkillUseOverlayUi : MonoBehaviour
             return false;
         if (PauseMenuUi.IsOpen)
             return false;
+        if (Chapter2UpgradeUi.IsOpen)
+            return false;
+        if (Chapter2SectionComplete.IsOpen)
+            return false;
         if (SkillPickPageUi.IsVisible)
             return false;
         if (HtmlStyleLevelSelect.Instance != null && HtmlStyleLevelSelect.Instance.IsOpen)
@@ -246,9 +265,11 @@ public class SkillUseOverlayUi : MonoBehaviour
         catch { /* ignore */ }
 
         selected = 0;
+        windowStart = 0;
+        overlayRoot.SetActive(true);
+        Canvas.ForceUpdateCanvases();
         RebuildCards();
         RefreshHints();
-        overlayRoot.SetActive(true);
         open = true;
     }
 
@@ -261,10 +282,16 @@ public class SkillUseOverlayUi : MonoBehaviour
             Close();
             return;
         }
-        selected = Mathf.Clamp(selected, 0, n - 1);
-        int skill = SkillLoadout.Remaining[selected];
+        SkillLoadout.FillStacked(SkillLoadout.Remaining, 0, stackedRemaining);
+        if (stackedRemaining.Count == 0)
+        {
+            Close();
+            return;
+        }
+        selected = Mathf.Clamp(selected, 0, stackedRemaining.Count - 1);
+        int skill = stackedRemaining[selected].skill;
         PlayConfirmSfx();
-        SkillLoadout.TryConsumeRemainingAt(selected);
+        SkillLoadout.TryConsumeOneRemaining(skill);
         Close(keepSmartFillPreview: skill == SmartFillFace.SkillIndex);
         if (PlayerController.Instance != null)
             PlayerController.Instance.ApplySkillFromLoadout(skill);
@@ -275,6 +302,11 @@ public class SkillUseOverlayUi : MonoBehaviour
     {
         if (!open) return;
         open = false;
+        if (slideCo != null)
+        {
+            StopCoroutine(slideCo);
+            slideCo = null;
+        }
         if (overlayRoot != null)
             overlayRoot.SetActive(false);
         if (!keepSmartFillPreview)
@@ -301,39 +333,130 @@ public class SkillUseOverlayUi : MonoBehaviour
 
     void MoveSelect(int delta)
     {
-        int n = SkillLoadout.RemainingCount;
+        SkillLoadout.FillStacked(SkillLoadout.Remaining, 0, stackedRemaining);
+        int n = stackedRemaining.Count;
         if (n <= 0) return;
+        int old = selected;
         selected = (selected + delta + n) % n;
         RefreshCardVisuals();
         PlaySelectSfx();
+        bool wrap = n > 1 && Mathf.Abs(selected - old) > 1;
+        RevealSelected(!wrap);
     }
 
     void RebuildCards()
     {
-        int n = SkillLoadout.RemainingCount;
-        float total = n * CardW + Mathf.Max(0, n - 1) * CardGap;
-        rowRt.sizeDelta = new Vector2(total, CardH);
-        float origin = -total * 0.5f + CardW * 0.5f;
-        for (int i = 0; i < cards.Length; i++)
+        SkillLoadout.FillStacked(SkillLoadout.Remaining, 0, stackedRemaining);
+        int n = stackedRemaining.Count;
+        EnsureCards(n);
+        float total = n <= 0 ? CardW : n * CardW + Mathf.Max(0, n - 1) * CardGap;
+        if (rowRt != null)
+        {
+            rowRt.localScale = Vector3.one;
+            rowRt.sizeDelta = new Vector2(Mathf.Max(CardW, total), CardH);
+        }
+        for (int i = 0; i < cards.Count; i++)
         {
             bool on = i < n;
             cards[i].go.SetActive(on);
             if (!on) continue;
             var rt = cards[i].go.GetComponent<RectTransform>();
-            rt.anchoredPosition = new Vector2(origin + i * (CardW + CardGap), 0f);
+            rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0f, 0.5f);
+            rt.anchoredPosition = new Vector2(i * CardStep, 0f);
             rt.sizeDelta = new Vector2(CardW, CardH);
-            int skill = SkillLoadout.Remaining[i];
+            int skill = stackedRemaining[i].skill;
+            int qty = stackedRemaining[i].count;
             cards[i].index.text = (i + 1).ToString("00");
             cards[i].name.text = SkillCatalog.GetName(skill);
             SkillMarkArt.Bind(cards[i].icon, cards[i].frame, skill, 1f);
+            SkillMarkArt.BindQty(cards[i].qtyBg, cards[i].qtyLabel, qty);
         }
         RefreshCardVisuals();
+        RevealSelected(false);
+    }
+
+    float ViewportW()
+    {
+        if (cardViewport != null && cardViewport.rect.width > 1f)
+            return cardViewport.rect.width;
+        if (listPanel != null && listPanel.rect.width > 1f)
+            return Mathf.Max(CardW, listPanel.rect.width - PanelPadX * 2f);
+        return 1920f * 0.5f - PanelPadX * 2f;
+    }
+
+    int FullVisibleCount()
+    {
+        float w = ViewportW();
+        int k = Mathf.FloorToInt((w - CardW) / CardStep) + 1;
+        return Mathf.Max(1, k);
+    }
+
+    void RevealSelected(bool animate)
+    {
+        int n = stackedRemaining.Count;
+        int vis = Mathf.Min(FullVisibleCount(), Mathf.Max(1, n));
+        int oldStart = windowStart;
+        if (n <= vis)
+            windowStart = 0;
+        else
+        {
+            if (selected < windowStart)
+                windowStart = selected;
+            else if (selected > windowStart + vis - 1)
+                windowStart = selected - vis + 1;
+            windowStart = Mathf.Clamp(windowStart, 0, n - vis);
+        }
+        ApplyWindow(animate && windowStart != oldStart);
+    }
+
+    void ApplyWindow(bool animate)
+    {
+        if (rowRt == null)
+            return;
+        float x = -windowStart * CardStep;
+        if (slideCo != null)
+        {
+            StopCoroutine(slideCo);
+            slideCo = null;
+        }
+        if (!animate || overlayRoot == null || !overlayRoot.activeInHierarchy)
+        {
+            rowRt.anchoredPosition = new Vector2(x, 0f);
+            return;
+        }
+        slideCo = StartCoroutine(SlideRow(x));
+    }
+
+    IEnumerator SlideRow(float x)
+    {
+        Vector2 from = rowRt.anchoredPosition;
+        Vector2 to = new Vector2(x, 0f);
+        float dist = Mathf.Abs(to.x - from.x);
+        float dur = dist < 1f ? 0f : SlideSec;
+        float t = 0f;
+        while (t < dur && rowRt != null)
+        {
+            t += Time.unscaledDeltaTime;
+            float k = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(t / dur));
+            rowRt.anchoredPosition = Vector2.LerpUnclamped(from, to, k);
+            yield return null;
+        }
+        if (rowRt != null)
+            rowRt.anchoredPosition = to;
+        slideCo = null;
+    }
+
+    void EnsureCards(int n)
+    {
+        if (rowRt == null) return;
+        while (cards.Count < n)
+            cards.Add(MakeCard(rowRt, cards.Count));
     }
 
     void RefreshCardVisuals()
     {
         Font nameFont = LocalizationManager.GetCurrentOsFont(18);
-        int n = SkillLoadout.RemainingCount;
+        int n = Mathf.Min(stackedRemaining.Count, cards.Count);
         for (int i = 0; i < n; i++)
         {
             bool sel = i == selected;
@@ -351,10 +474,10 @@ public class SkillUseOverlayUi : MonoBehaviour
     void RefreshSmartFillPreview()
     {
         bool pulse = false;
-        if (open && SkillLoadout.RemainingCount > 0)
+        if (open && stackedRemaining.Count > 0)
         {
-            int i = Mathf.Clamp(selected, 0, SkillLoadout.RemainingCount - 1);
-            pulse = SkillLoadout.Remaining[i] == SmartFillFace.SkillIndex;
+            int i = Mathf.Clamp(selected, 0, stackedRemaining.Count - 1);
+            pulse = stackedRemaining[i].skill == SmartFillFace.SkillIndex;
         }
         IList<GameObject> cubes = PlayerController.Instance != null ? PlayerController.Instance.clones : null;
         SmartFillFace.SetSelectPreview(pulse, cubes);
@@ -655,27 +778,54 @@ public class SkillUseOverlayUi : MonoBehaviour
         dimBtn.navigation = new Navigation { mode = Navigation.Mode.None };
         dimBtn.onClick.AddListener(() => Close());
 
+        var panelGo = new GameObject("ListPanel", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Outline));
+        panelGo.transform.SetParent(go.transform, false);
+        listPanel = panelGo.GetComponent<RectTransform>();
+        listPanel.anchorMin = new Vector2(0.25f, 0.5f);
+        listPanel.anchorMax = new Vector2(0.75f, 0.5f);
+        listPanel.pivot = new Vector2(0.5f, 0.5f);
+        listPanel.anchoredPosition = new Vector2(0f, PanelY);
+        listPanel.sizeDelta = new Vector2(0f, PanelH);
+        var panelImg = panelGo.GetComponent<Image>();
+        panelImg.color = PanelFill;
+        panelImg.raycastTarget = true;
+        var panelLine = panelGo.GetComponent<Outline>();
+        panelLine.effectColor = new Color(Boom.r, Boom.g, Boom.b, 0.42f);
+        panelLine.effectDistance = new Vector2(1.4f, -1.4f);
+
+        var viewGo = new GameObject("CardView", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(RectMask2D));
+        viewGo.transform.SetParent(panelGo.transform, false);
+        cardViewport = viewGo.GetComponent<RectTransform>();
+        cardViewport.anchorMin = Vector2.zero;
+        cardViewport.anchorMax = Vector2.one;
+        cardViewport.pivot = new Vector2(0.5f, 0.5f);
+        cardViewport.offsetMin = new Vector2(PanelPadX, PanelPadY);
+        cardViewport.offsetMax = new Vector2(-PanelPadX, -PanelPadY);
+        var viewImg = viewGo.GetComponent<Image>();
+        viewImg.color = new Color(0f, 0f, 0f, 0.001f);
+        viewImg.raycastTarget = true;
+
         rowRt = new GameObject("Row", typeof(RectTransform)).GetComponent<RectTransform>();
-        rowRt.SetParent(go.transform, false);
-        rowRt.anchorMin = rowRt.anchorMax = rowRt.pivot = new Vector2(0.5f, 0.5f);
-        rowRt.anchoredPosition = new Vector2(0f, 36f);
+        rowRt.SetParent(viewGo.transform, false);
+        rowRt.anchorMin = new Vector2(0f, 0.5f);
+        rowRt.anchorMax = new Vector2(0f, 0.5f);
+        rowRt.pivot = new Vector2(0f, 0.5f);
+        rowRt.anchoredPosition = Vector2.zero;
         rowRt.sizeDelta = new Vector2(CardW, CardH);
 
-        for (int i = 0; i < cards.Length; i++)
-            cards[i] = MakeCard(rowRt, i);
-
+        float hintTop = PanelY - PanelH * 0.5f - 28f;
         hintSwitch = MakeText(go.transform, "HintSwitch", 22, Muted, TextAnchor.MiddleCenter);
-        Place(hintSwitch.rectTransform, 0.5f, 0.5f, 0.5f, 0.5f, 0f, -58f, 900f, 32f);
+        Place(hintSwitch.rectTransform, 0.5f, 0.5f, 0.5f, 0.5f, 0f, hintTop, 900f, 32f);
         hintSwitch.supportRichText = true;
         hintSwitch.horizontalOverflow = HorizontalWrapMode.Overflow;
 
         hintConfirm = MakeText(go.transform, "HintConfirm", 22, Muted, TextAnchor.MiddleCenter);
-        Place(hintConfirm.rectTransform, 0.5f, 0.5f, 0.5f, 0.5f, 0f, -90f, 900f, 32f);
+        Place(hintConfirm.rectTransform, 0.5f, 0.5f, 0.5f, 0.5f, 0f, hintTop - 32f, 900f, 32f);
         hintConfirm.supportRichText = true;
         hintConfirm.horizontalOverflow = HorizontalWrapMode.Overflow;
 
         hintCancel = MakeText(go.transform, "HintCancel", 22, Muted, TextAnchor.MiddleCenter);
-        Place(hintCancel.rectTransform, 0.5f, 0.5f, 0.5f, 0.5f, 0f, -122f, 900f, 32f);
+        Place(hintCancel.rectTransform, 0.5f, 0.5f, 0.5f, 0.5f, 0f, hintTop - 64f, 900f, 32f);
         hintCancel.supportRichText = true;
         hintCancel.horizontalOverflow = HorizontalWrapMode.Overflow;
     }
@@ -685,7 +835,7 @@ public class SkillUseOverlayUi : MonoBehaviour
         var go = new GameObject("Card" + i, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
         go.transform.SetParent(parent, false);
         var rt = go.GetComponent<RectTransform>();
-        rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0.5f, 0.5f);
+        rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0f, 0.5f);
         rt.sizeDelta = new Vector2(CardW, CardH);
         var bg = go.GetComponent<Image>();
         bg.color = Fill;
@@ -702,19 +852,21 @@ public class SkillUseOverlayUi : MonoBehaviour
         var idx = MakeText(go.transform, "No", 16, Boom, TextAnchor.UpperLeft);
         Place(idx.rectTransform, 0f, 1f, 0f, 1f, 12f, -10f, 80f, 24f);
         SkillMarkArt.AttachUi(go.transform, out Image icon, out Image frame, 0.5f, 1f, 0.5f, 1f, 0f, -12f, 72f, 0f);
+        SkillMarkArt.AttachQtyBadge(icon.transform, out Image qtyBg, out Text qtyLabel, 24f);
         var name = MakeText(go.transform, "Name", 18, Ink, TextAnchor.MiddleCenter);
         Place(name.rectTransform, 0.5f, 0f, 0.5f, 0f, 0f, 10f, CardW - 16f, 36f);
         name.fontStyle = FontStyle.Bold;
         name.horizontalOverflow = HorizontalWrapMode.Wrap;
         name.verticalOverflow = VerticalWrapMode.Overflow;
-        return new CardUi { go = go, bg = bg, line = line, icon = icon, frame = frame, index = idx, name = name };
+
+        return new CardUi { go = go, bg = bg, line = line, icon = icon, frame = frame, index = idx, name = name, qtyBg = qtyBg, qtyLabel = qtyLabel };
     }
 
     void OnCardClicked(int i)
     {
         if (!open)
             return;
-        int n = SkillLoadout.RemainingCount;
+        int n = stackedRemaining.Count;
         if (n <= 0)
             return;
         selected = Mathf.Clamp(i, 0, n - 1);

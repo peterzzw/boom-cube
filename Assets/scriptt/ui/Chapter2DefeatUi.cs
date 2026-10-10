@@ -5,15 +5,15 @@ using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 /// <summary>
-/// 第二章肉鸽失败：独立结算卡。失败后征途作废，从第一节重开。
-/// 不改其它章节的 scene defeat 面板。
+/// 第二章肉鸽失败：独立结算卡。失败后征途作废。
+/// 按钮：返回地图 / 引导加入 Steam 心愿单。不改其它章节的 scene defeat 面板。
 /// </summary>
 public class Chapter2DefeatUi : MonoBehaviour
 {
     public static Chapter2DefeatUi Instance { get; private set; }
 
     const int CanvasSort = 12100;
-    const int UiVersion = 6;
+    const int UiVersion = 7;
     const float CardW = 520f;
     const float BtnH = 46f;
     static readonly Color Ink = new Color(0.918f, 0.965f, 1f, 1f);
@@ -36,9 +36,9 @@ public class Chapter2DefeatUi : MonoBehaviour
     Text titleText;
     Text hintText;
     Text goldText;
-    Text retryLabel;
+    Text wishLabel;
     Text mapLabel;
-    Button retryBtn;
+    Button wishBtn;
     Button mapBtn;
     bool open;
     int lostUnsettledGold;
@@ -92,7 +92,7 @@ public class Chapter2DefeatUi : MonoBehaviour
         open = true;
         canvas.gameObject.SetActive(true);
         UnityEngine.Cursor.visible = true;
-        ButtonTabNavigator.Bind(retryBtn, mapBtn);
+        ButtonTabNavigator.Bind(wishBtn, mapBtn);
         if (cardRt != null)
         {
             cardRt.DOKill();
@@ -149,44 +149,27 @@ public class Chapter2DefeatUi : MonoBehaviour
         if (hintText != null)
         {
             if (bodyFont != null) hintText.font = bodyFont;
-            hintText.text = Loc("Chapter2_DefeatHint", "需从第一节重开");
+            hintText.text = Loc("Chapter2_DefeatHint", "失败后征途作废，可加入心愿单关注完整版");
         }
-        if (retryLabel != null)
+        if (wishLabel != null)
         {
-            if (btnFont != null) retryLabel.font = btnFont;
-            retryLabel.fontSize = 18;
-            retryLabel.text = Loc("Chapter2_DefeatRetry", "从第一节开始");
+            if (btnFont != null) wishLabel.font = btnFont;
+            wishLabel.fontSize = 18;
+            wishLabel.text = Loc("Achievement_DemoAddWishlist", "加入心愿单");
         }
         if (mapLabel != null)
         {
             if (btnFont != null) mapLabel.font = btnFont;
             mapLabel.fontSize = 18;
-            mapLabel.text = Loc("Chapter2_DefeatMap", "返回地图");
+            mapLabel.text = Loc("Chapter2_SectionBack", "返回");
         }
     }
 
-    void OnRetryFromFirst()
+    void OnWishlist()
     {
         if (!open) return;
         UiButtonClickSfx.PlayClick();
-        if (!RoguelikeMap.TryRestartFromFirst(out int levelId))
-        {
-            OnBackToMap();
-            return;
-        }
-        HideInternal();
-        Chapter2SectionComplete.ClearLatch();
-        Time.timeScale = 1f;
-        HtmlStyleLevelSelect.LockLevelStart(levelId);
-        StatusContant.levelIndex = levelId;
-        if (UIManager.Instance != null)
-            UIManager.Instance.ShowOnly("ready");
-        if (MusicManager.Instance != null && MusicManager.Instance.musicMain != null)
-        {
-            MusicManager.Instance.musicMain.stopAllAudio();
-            MusicManager.Instance.musicMain.PlayAllAudio();
-        }
-        StartEncounterLoad();
+        DemoGate.OpenWishlistPage();
     }
 
     void OnBackToMap()
@@ -197,39 +180,6 @@ public class Chapter2DefeatUi : MonoBehaviour
         Chapter2SectionComplete.ClearLatch();
         HideInternal();
         HtmlStyleLevelSelect.ShowChapter2Map();
-    }
-
-    static void StartEncounterLoad()
-    {
-        var nc = Object.FindObjectOfType<NodeController>(true);
-        if (nc != null)
-        {
-            nc.loadingGame();
-            return;
-        }
-        var nc2 = Object.FindObjectOfType<NodeController2>(true);
-        if (nc2 != null)
-        {
-            nc2.loadingGame();
-            return;
-        }
-        foreach (var c in Resources.FindObjectsOfTypeAll<NodeController>())
-        {
-            if (c != null && c.gameObject.scene.IsValid())
-            {
-                c.loadingGame();
-                return;
-            }
-        }
-        foreach (var c in Resources.FindObjectsOfTypeAll<NodeController2>())
-        {
-            if (c != null && c.gameObject.scene.IsValid())
-            {
-                c.loadingGame();
-                return;
-            }
-        }
-        Debug.LogError("[Chapter2DefeatUi] 找不到 NodeController");
     }
 
     void Build()
@@ -321,8 +271,8 @@ public class Chapter2DefeatUi : MonoBehaviour
 
         mapBtn = MakeButton(btns, "Map", GhostFill, Ink, out mapLabel, false);
         mapBtn.onClick.AddListener(OnBackToMap);
-        retryBtn = MakeButton(btns, "Retry", Hot, ConfirmInk, out retryLabel, true);
-        retryBtn.onClick.AddListener(OnRetryFromFirst);
+        wishBtn = MakeButton(btns, "Wish", Hot, ConfirmInk, out wishLabel, true);
+        wishBtn.onClick.AddListener(OnWishlist);
 
         canvas.gameObject.SetActive(false);
         builtVersion = UiVersion;

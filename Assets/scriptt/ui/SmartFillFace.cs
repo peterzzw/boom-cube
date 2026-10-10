@@ -171,41 +171,45 @@ public static class SmartFillFace
         }
 
         StatusContant.GAMESTATUS = 2;
-        Highlight(falling);
-        List<Assign> assigns = pendingAssigns != null && pendingAssigns.Count > 0
-            ? pendingAssigns
-            : Plan(pc, falling);
-        pendingAssigns = null;
-        ClearGhosts();
-        HideLaunchHint();
-        SmartFillSfx.PlayLaunch();
+        Level8PushWall.HideWallForFx();
+        HoldZoomCamera.HoldForFx(() =>
+        {
+            Highlight(falling);
+            List<Assign> assigns = pendingAssigns != null && pendingAssigns.Count > 0
+                ? pendingAssigns
+                : Plan(pc, falling);
+            pendingAssigns = null;
+            ClearGhosts();
+            HideLaunchHint();
+            SmartFillSfx.PlayLaunch();
 
-        DOTween.Kill(FlyId);
-        Sequence seq = DOTween.Sequence().SetUpdate(true).SetId(FlyId);
-        seq.AppendInterval(0.14f);
-        float t = 0f;
-        int flyIndex = 0;
-        for (int i = 0; i < assigns.Count; i++)
-        {
-            Assign a = assigns[i];
-            if (a.go == null) continue;
-            int idx = flyIndex++;
-            float start = 0.14f + t;
-            seq.Insert(start, a.go.transform.DOMove(a.pos, 0.42f).SetEase(Ease.InOutCubic).SetUpdate(true));
-            seq.InsertCallback(start, () => SmartFillSfx.PlayFly(idx));
-            t += 0.05f;
-        }
-        seq.OnComplete(() =>
-        {
+            DOTween.Kill(FlyId);
+            Sequence seq = DOTween.Sequence().SetUpdate(true).SetId(FlyId);
+            seq.AppendInterval(0.14f);
+            float t = 0f;
+            int flyIndex = 0;
             for (int i = 0; i < assigns.Count; i++)
             {
                 Assign a = assigns[i];
-                if (a.go != null)
-                    a.go.transform.position = a.pos;
+                if (a.go == null) continue;
+                int idx = flyIndex++;
+                float start = 0.14f + t;
+                seq.Insert(start, a.go.transform.DOMove(a.pos, 0.42f).SetEase(Ease.InOutCubic).SetUpdate(true));
+                seq.InsertCallback(start, () => SmartFillSfx.PlayFly(idx));
+                t += 0.05f;
             }
-            SmartFillSfx.PlayLand();
-            Disarm();
-            pc.FinishSmartFillLanding();
+            seq.OnComplete(() =>
+            {
+                for (int i = 0; i < assigns.Count; i++)
+                {
+                    Assign a = assigns[i];
+                    if (a.go != null)
+                        a.go.transform.position = a.pos;
+                }
+                SmartFillSfx.PlayLand();
+                Disarm();
+                pc.FinishSmartFillLanding();
+            });
         });
     }
 
@@ -231,37 +235,41 @@ public static class SmartFillFace
 
         List<Assign> assigns = Plan(pc, falling);
         StatusContant.GAMESTATUS = 2;
-        Highlight(falling);
-        SmartFillSfx.PlayLaunch();
+        Level8PushWall.HideWallForFx();
+        HoldZoomCamera.HoldForFx(() =>
+        {
+            Highlight(falling);
+            SmartFillSfx.PlayLaunch();
 
-        const string PassiveFlyId = "PassiveSmartFillFly";
-        DOTween.Kill(PassiveFlyId);
-        Sequence seq = DOTween.Sequence().SetUpdate(true).SetId(PassiveFlyId);
-        seq.AppendInterval(0.14f);
-        float t = 0f;
-        int flyIndex = 0;
-        for (int i = 0; i < assigns.Count; i++)
-        {
-            Assign a = assigns[i];
-            if (a.go == null) continue;
-            int idx = flyIndex++;
-            float start = 0.14f + t;
-            seq.Insert(start, a.go.transform.DOMove(a.pos, 0.42f).SetEase(Ease.InOutCubic).SetUpdate(true));
-            seq.InsertCallback(start, () => SmartFillSfx.PlayFly(idx));
-            t += 0.05f;
-        }
-        seq.OnComplete(() =>
-        {
+            const string PassiveFlyId = "PassiveSmartFillFly";
+            DOTween.Kill(PassiveFlyId);
+            Sequence seq = DOTween.Sequence().SetUpdate(true).SetId(PassiveFlyId);
+            seq.AppendInterval(0.14f);
+            float t = 0f;
+            int flyIndex = 0;
             for (int i = 0; i < assigns.Count; i++)
             {
                 Assign a = assigns[i];
-                if (a.go != null)
-                    a.go.transform.position = a.pos;
+                if (a.go == null) continue;
+                int idx = flyIndex++;
+                float start = 0.14f + t;
+                seq.Insert(start, a.go.transform.DOMove(a.pos, 0.42f).SetEase(Ease.InOutCubic).SetUpdate(true));
+                seq.InsertCallback(start, () => SmartFillSfx.PlayFly(idx));
+                t += 0.05f;
             }
-            GameUtils.KillClearHighlightBlink(PulseId, restore: true);
-            GameUtils.RestoreClearHighlight(falling);
-            SmartFillSfx.PlayLand();
-            onDone?.Invoke();
+            seq.OnComplete(() =>
+            {
+                for (int i = 0; i < assigns.Count; i++)
+                {
+                    Assign a = assigns[i];
+                    if (a.go != null)
+                        a.go.transform.position = a.pos;
+                }
+                GameUtils.KillClearHighlightBlink(PulseId, restore: true);
+                GameUtils.RestoreClearHighlight(falling);
+                SmartFillSfx.PlayLand();
+                onDone?.Invoke();
+            });
         });
     }
 

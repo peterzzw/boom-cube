@@ -109,67 +109,90 @@ public class Score2Manager : MonoBehaviour
         if (!allowDuringVictory && (StatusContant.FLAG == 2 || StatusContant.UPDATEFLAG == 2))
             return;
 
-        if (Level2StageReveal.CapsScoreUntilSecondRow)
+        int before = targetScore;
+        try
         {
-            int room = Level2StageReveal.ActiveScoreCap - targetScore;
-            if (room <= 0)
+            if (value < 0 && targetScore + value < 0)
+                value = -targetScore;
+            if (value == 0)
                 return;
-            if (value > room)
-                value = room;
-        }
 
-        if (allowDuringVictory)
-        {
-            int next = CapScore(targetScore + value);
-            if (next == targetScore)
+            if (Level2StageReveal.CapsScoreUntilSecondRow)
             {
-                UpdateScoreUI();
+                int room = Level2StageReveal.ActiveScoreCap - targetScore;
+                if (room <= 0)
+                    return;
+                if (value > room)
+                    value = room;
+            }
+
+            if (allowDuringVictory)
+            {
+                int next = CapScore(targetScore + value);
+                if (next == targetScore)
+                {
+                    UpdateScoreUI();
+                    return;
+                }
+                targetScore = next;
+                if (animate)
+                    AnimateDisplayTo(targetScore, unscaled: true, duration: 0.18f);
+                else
+                    UpdateScoreUI();
                 return;
             }
-            targetScore = next;
-            if (animate)
-                AnimateDisplayTo(targetScore, unscaled: true, duration: 0.18f);
-            else
-                UpdateScoreUI();
-            return;
-        }
 
-        // 无限模式：只累加，不封顶、不通关
-        if (EndlessMode.Active)
-        {
-            targetScore += value;
-            AnimateDisplayTo(targetScore);
+            // 无限模式：只累加，不封顶、不通关
+            if (EndlessMode.Active)
+            {
+                targetScore = Mathf.Max(0, targetScore + value);
+                AnimateDisplayTo(targetScore);
+                ClearFogScatterVideo.SyncFromScore(targetScore);
+                GameUtils.ApplyLandingBounceFromScore(PlayerController.Instance);
+                return;
+            }
+
+            // 消除次数通关：分数只按规则累加，不封顶、不靠得分过关
+            if (LevelClearPass.BlocksScoreVictory)
+            {
+                targetScore = Mathf.Max(0, targetScore + value);
+                AnimateDisplayTo(targetScore);
+                ClearFogScatterVideo.SyncFromScore(targetScore);
+                GameUtils.ApplyLandingBounceFromScore(PlayerController.Instance);
+                return;
+            }
+
+            int goal = LevelGoalUtil.GetTargetScore();
+            targetScore = CapScore(targetScore + value);
+
+            bool reachedGoal = goal > 0 && targetScore >= goal;
+            if (reachedGoal)
+                pendingVictory = true;
+
             ClearFogScatterVideo.SyncFromScore(targetScore);
-            GameUtils.ApplyLandingBounceFromScore(PlayerController.Instance);
-            return;
-        }
+            Level1.NotifyScoreChanged(targetScore);
 
-        // 消除次数通关：分数只按规则累加，不封顶、不靠得分过关
-        if (LevelClearPass.BlocksScoreVictory)
-        {
-            targetScore += value;
             AnimateDisplayTo(targetScore);
-            ClearFogScatterVideo.SyncFromScore(targetScore);
             GameUtils.ApplyLandingBounceFromScore(PlayerController.Instance);
-            return;
         }
+        finally
+        {
+            NotifyScoreDeduct(before);
+        }
+    }
 
-        int goal = LevelGoalUtil.GetTargetScore();
-        targetScore = CapScore(targetScore + value);
-
-        bool reachedGoal = goal > 0 && targetScore >= goal;
-        if (reachedGoal)
-            pendingVictory = true;
-
-        ClearFogScatterVideo.SyncFromScore(targetScore);
-        Level1.NotifyScoreChanged(targetScore);
-
-        AnimateDisplayTo(targetScore);
-        GameUtils.ApplyLandingBounceFromScore(PlayerController.Instance);
+    void NotifyScoreDeduct(int before)
+    {
+        int lost = before - targetScore;
+        if (lost <= 0)
+            return;
+        MitBitSfxRuntime.PlayScoreDeduct();
     }
 
     static int CapScore(int score)
     {
+        if (score < 0)
+            score = 0;
         int cap = LevelGoalUtil.GetScoreCap();
         if (cap <= 0)
             return score;
@@ -228,7 +251,9 @@ public class Score2Manager : MonoBehaviour
     {
         if (HintOverlayAudio.IsHolding)
             return;
-        if (Chapter2SectionComplete.IsOpen)
+        if (Level2StageReveal.ShouldHoldVictory)
+            return;
+        if (Chapter2SectionComplete.IsOpen || Chapter2UpgradeUi.IsOpen)
         {
             pendingVictory = false;
             return;

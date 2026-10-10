@@ -1,8 +1,8 @@
 using UnityEngine;
 
 /// <summary>
-/// 首页技能列表：20 个技能格。0–11 会随关卡开放，其余未解锁。
-/// 第 5 关前三个+被动方位合并；第 6 关第 4–5 个+被动方位消除/范围合并；第 7 关崩塌；第 8 关智能填充、被动范围消除/智能填充、传递消除。
+/// 首页技能列表：20 个技能格。被动只保留消除类（范围/方位）；合并、填充被动已下架。
+/// 第 6 关解锁前两个；第 7 关再开第 3、第 4 个（带新解锁）；其余已实装技能第 8 关起开放。下架格仍锁。
 /// </summary>
 public static class SkillCatalog
 {
@@ -15,7 +15,7 @@ public static class SkillCatalog
     {
         "二次掉落", "范围消除", "方位合并", "方位消除",
         "范围合并", "全局崩塌", "智能填充", "被动范围消除",
-        "被动方位消除", "被动方位合并", "被动范围合并", "被动智能填充",
+        "被动方位消除", "", "", "",
         "传递消除", "未解锁", "未解锁", "未解锁",
         "未解锁", "未解锁", "未解锁", "未解锁"
     };
@@ -44,18 +44,36 @@ public static class SkillCatalog
         "选中时下落块闪烁，确认后飞向能凑满整行整列的空位",
         "落地不炸，被消除后整组一起由内向外炸三圈",
         "落地不消，被消除后整组一起清同排同列同纵",
-        "落地不合，被消除后整组一起同排同列同纵吸过来",
-        "落地不合，被消除后整组一起将3格内吸过来",
-        "落地不飞，被消除后整组一起飞向能凑满整行整列的空位",
+        "",
+        "",
+        "",
         "落地后沿六面搜出最长相邻路线，整路高亮后再按顺序逐个消除",
         "", "", "",
         "", "", "", ""
     };
 
+    public static bool IsRetired(int index) => index == 9 || index == 10 || index == 11;
+
+    public static int SnapListed(int index, int dir)
+    {
+        if (index < 0) index = 0;
+        if (index >= Count) index = Count - 1;
+        int step = dir >= 0 ? 1 : -1;
+        for (int n = 0; n < Count; n++)
+        {
+            if (!IsRetired(index))
+                return index;
+            index += step;
+            if (index < 0 || index >= Count)
+                return Mathf.Clamp(index - step, 0, Count - 1);
+        }
+        return index;
+    }
+
     public static string GetName(int index)
     {
         if (index < 0 || index >= Count) return "";
-        if (index >= UnlockedCount) return LockedLabel();
+        if (IsRetired(index) || index >= UnlockedCount) return LockedLabel();
         string key = "SkillList_Name_" + index.ToString("00");
         string t = LocalizationManager.GetText(key);
         if (string.IsNullOrEmpty(t) || t == key) return DefaultNames[index];
@@ -65,7 +83,7 @@ public static class SkillCatalog
     public static string GetDesc(int index)
     {
         if (index < 0 || index >= Count) return "";
-        if (index >= UnlockedCount) return "";
+        if (IsRetired(index) || index >= UnlockedCount) return "";
         string key = "SkillList_Desc_" + index.ToString("00");
         string t = LocalizationManager.GetText(key);
         if (string.IsNullOrEmpty(t) || t == key) return DefaultDescs[index];
@@ -85,7 +103,8 @@ public static class SkillCatalog
     /// <summary>进关携带费用：仅已开放技能。0–12 为 50 / 100 / 150 / 100 / 200 / 250 / 200 / 100 / 100 / 150 / 200 / 200 / 150。</summary>
     public static int GetUseCost(int index)
     {
-        if (index < 0 || index >= UnlockedCount) return 0;
+        if (index < 0 || index >= UnlockedCount || IsRetired(index)) return 0;
+        if (ChapterUtil.IsChapter1Level8) return 0;
         if (index == 0) return 50;
         if (index == 1 || index == 3 || index == 7 || index == 8) return 100;
         if (index == 2 || index == 9 || index == 12) return 150;
@@ -94,38 +113,36 @@ public static class SkillCatalog
         return 0;
     }
 
-    /// <summary>技能随关卡开放：0–2、9 第 5 关；3–4、8、10 第 6 关；5 第 7 关；6–7、11–12 第 8 关。</summary>
+    /// <summary>技能随关卡开放：L6 前两个，L7 四个（第 3、4 个为新解锁），L8 起其余已实装技能。下架格仍锁。</summary>
     public static int GetUnlockLevel(int index)
     {
-        if (index < 0 || index >= UnlockedCount) return int.MaxValue;
-        if (index <= 2 || index == 9) return 5;
-        if (index <= 4 || index == 8 || index == 10) return 6;
-        if (index == 5) return 7;
+        if (index < 0 || index >= UnlockedCount || IsRetired(index)) return int.MaxValue;
+        if (index <= 1) return 6;
+        if (index <= 3) return 7;
         return 8;
     }
 
-        /// <summary>进关选技能只看本关；未在进关流程时看通关进度。第二章按第一章前八关技能全开。</summary>
-        static int GetViewLevel()
-        {
-            int playing = StatusContant.levelIndex;
-            if (playing == RoguelikeMap.EncounterLevelId || ChapterUtil.GetChapter(playing) == 2)
-                return 8;
+    /// <summary>进关选技能看本关编号；未在进关流程时看已通关进度。</summary>
+    static int GetViewLevel()
+    {
+        int playing = StatusContant.levelIndex;
+        if (playing == RoguelikeMap.EncounterLevelId || ChapterUtil.GetChapter(playing) >= 2)
+            return CampaignMaxLevelId;
 
-            if (playing >= 1 && playing <= CampaignMaxLevelId
-                && SkillLoadout.GetMaxPicksForLevel(playing) > 0)
-                return playing;
+        if (playing >= 1 && playing <= CampaignMaxLevelId
+            && SkillLoadout.GetMaxPicksForLevel(playing) > 0)
+            return playing;
 
-            if (DemoGate.IsLevelCleared(7)) return 8;
-            if (DemoGate.IsLevelCleared(6)) return 7;
-            if (DemoGate.IsLevelCleared(5)) return 6;
-            if (DemoGate.IsLevelCleared(4)) return 5;
-            return 0;
-        }
+        int cleared = SaveManager.GetMaxUnlockedLevel();
+        if (cleared >= 5)
+            return Mathf.Max(6, cleared + 1);
+        return 0;
+    }
 
     public static bool IsOwned(int index)
     {
         if (index < 0 || index >= Count) return false;
-        if (index >= UnlockedCount) return false;
+        if (index >= UnlockedCount || IsRetired(index)) return false;
         return GetViewLevel() >= GetUnlockLevel(index);
     }
 
@@ -213,7 +230,7 @@ public static class SkillCatalog
         PlayerPrefs.Save();
     }
 
-    public static bool IsPassive(int index) => index >= 7 && index <= 11;
+    public static bool IsPassive(int index) => index == 7 || index == 8;
 
     public static string GetIconResource(int index)
     {
@@ -229,6 +246,13 @@ public static class SkillCatalog
     public static void ClearDoubleDropUnlock()
     {
         PlayerPrefs.DeleteKey(PrefKey + 0);
+        PlayerPrefs.Save();
+    }
+
+    public static void ClearAllOwned()
+    {
+        for (int i = 0; i < Count; i++)
+            PlayerPrefs.DeleteKey(PrefKey + i);
         PlayerPrefs.Save();
     }
 }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 boom-cube contributors
 using System;
+using System.Collections.Generic;
 using DG.Tweening;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -14,7 +15,7 @@ public class SkillPickPageUi : MonoBehaviour
 {
     public static SkillPickPageUi Instance { get; private set; }
 
-    const int CanvasSort = 5800;
+    const int CanvasSort = 6100;
     const int Cols = 5;
     const float CellW = 192f;
     const float CellH = 136f;
@@ -30,7 +31,7 @@ public class SkillPickPageUi : MonoBehaviour
     const float RightPad = 16f;
     const float RightW = CellW + RightPad * 2f;
     const float SlotGap = 8f;
-    const int SlotVisualRows = SkillLoadout.MaxPicksCap;
+    static int SlotVisualRows => SkillLoadout.MaxPicksCap;
 
     static readonly Color Ink = new Color(0.918f, 0.965f, 1f, 1f);
     static readonly Color Muted = new Color(0.745f, 0.843f, 0.922f, 0.62f);
@@ -53,6 +54,7 @@ public class SkillPickPageUi : MonoBehaviour
     static readonly Color PanelLine = new Color(0f, 0.941f, 1f, 0.22f);
     static readonly Color ConfirmFill = new Color(1f, 0.902f, 0.290f, 1f);
     static readonly Color ConfirmInk = new Color(0.086f, 0.071f, 0f, 1f);
+    static readonly Color TrialHintRed = Color.white;
     static readonly Color GhostFill = new Color(0f, 0.941f, 1f, 0.12f);
     static readonly Color GhostLine = new Color(0f, 0.941f, 1f, 0.40f);
     static readonly Color ForbidInk = new Color(0.239f, 0.290f, 0.361f, 1f);
@@ -67,6 +69,8 @@ public class SkillPickPageUi : MonoBehaviour
     Text leftLabel;
     Text ownedHint;
     Text previewText;
+    Text trialHint;
+    GameObject trialBar;
     Text rightLabel;
     Text countText;
     Text confirmLabel;
@@ -96,12 +100,17 @@ public class SkillPickPageUi : MonoBehaviour
     Image payTotalIcon;
     Image payDeductIcon;
     readonly CellUi[] leftCells = new CellUi[SkillCatalog.Count];
-    readonly SlotUi[] rightSlots = new SlotUi[SkillLoadout.MaxPicksCap];
+    readonly List<SlotUi> rightSlots = new List<SlotUi>();
+    readonly List<SkillLoadout.StackedSkill> stackedPicks = new List<SkillLoadout.StackedSkill>();
+    RectTransform slotsContent;
+    ScrollRect slotsScroll;
+    bool slotListDragging;
     Action onConfirm;
     Action onCancel;
     float ignoreInputUntil;
     int hoverIndex;
     int slotIndex;
+    int skillHelpIndex = -1;
     int footerIndex = 1;
     NavZone navZone = NavZone.Grid;
     Tween toastTween;
@@ -129,6 +138,7 @@ public class SkillPickPageUi : MonoBehaviour
         public Text name;
         public Image costIcon;
         public Text costLabel;
+        public Text lvLabel;
         public Button btn;
     }
 
@@ -141,8 +151,11 @@ public class SkillPickPageUi : MonoBehaviour
         public Text name;
         public Image costIcon;
         public Text costLabel;
+        public Text lvLabel;
         public Button deleteBtn;
         public Text deleteLabel;
+        public Image qtyBg;
+        public Text qtyLabel;
     }
 
     public static bool IsVisible =>
@@ -184,6 +197,7 @@ public class SkillPickPageUi : MonoBehaviour
     void OnDestroy()
     {
         if (Instance == this) Instance = null;
+        StopTrialHintPulse();
         LocalizationManager.OnLanguageChanged -= RefreshTexts;
         ButtonTabNavigator.Clear();
     }
@@ -198,6 +212,8 @@ public class SkillPickPageUi : MonoBehaviour
 
     void Update()
     {
+        if (!Input.GetMouseButton(0) && !Input.GetMouseButtonUp(0))
+            slotListDragging = false;
         if (!IsVisible) return;
         if (Time.unscaledTime < ignoreInputUntil) return;
         if (Input.GetKeyDown(KeyCode.Escape))
@@ -290,7 +306,7 @@ public class SkillPickPageUi : MonoBehaviour
         RefreshTexts();
         SetVisible(true);
         if (!supply)
-            TryShowLevel4BuyHint();
+            TryShowEnterHint();
         BindDialogNav();
         LocalizationManager.OnLanguageChanged -= RefreshTexts;
         LocalizationManager.OnLanguageChanged += RefreshTexts;
@@ -338,6 +354,7 @@ public class SkillPickPageUi : MonoBehaviour
             if (mid != null) backLabel.font = mid;
             backLabel.text = Loc("Button_Back", "返回");
         }
+        RefreshTrialMaxHint();
         RefreshPayDlgTexts();
         RefreshEmptyDlgTexts();
         RefreshBuyHintDlgTexts();
@@ -349,7 +366,6 @@ public class SkillPickPageUi : MonoBehaviour
 
     void RefreshLeft()
     {
-        Font nameFont = LocalizationManager.GetCurrentOsFont(14);
         int ownedCount = 0;
         for (int i = 0; i < SkillCatalog.Count; i++)
         {
@@ -357,6 +373,12 @@ public class SkillPickPageUi : MonoBehaviour
             if (owned) ownedCount++;
             var c = leftCells[i];
             if (c.bg == null) continue;
+            if (SkillCatalog.IsRetired(i))
+            {
+                c.bg.gameObject.SetActive(false);
+                continue;
+            }
+            c.bg.gameObject.SetActive(true);
             bool hover = navZone == NavZone.Grid && i == hoverIndex;
             bool locked = !SkillCatalog.IsCatalogUnlocked(i);
             bool isNew = SkillCatalog.IsNewUnlock(i);
@@ -402,20 +424,17 @@ public class SkillPickPageUi : MonoBehaviour
                     c.badge.gameObject.SetActive(false);
             }
             if (c.name != null)
-            {
-                if (nameFont != null) c.name.font = nameFont;
-                c.name.text = SkillCatalog.GetName(i);
-                c.name.color = owned ? Hot : Locked;
-            }
+                c.name.gameObject.SetActive(false);
             float markA = locked ? 0.28f : (owned ? 1f : 0.55f);
             SkillMarkArt.Bind(c.icon, c.frame, i, markA);
-            BindCost(c.costIcon, c.costLabel, owned ? SkillCatalog.GetUseCost(i) : 0);
+            BindCost(c.costIcon, c.costLabel, owned ? SkillCatalog.GetUseCost(i) : -1, owned);
+            BindLvMark(c.lvLabel, DemoGate.IsDemo);
         }
         if (ownedHint != null)
         {
             Font f = LocalizationManager.GetCurrentOsFont(14);
             if (f != null) ownedHint.font = f;
-            ownedHint.text = string.Format(Loc("SkillPick_OwnedHint", "已获得 {0} / {1}"), ownedCount, SkillCatalog.Count);
+            ownedHint.text = string.Format(Loc("SkillPick_OwnedHint", "已获得 {0} / {1}"), ownedCount, SkillCatalog.Count - 3);
             ownedHint.color = Muted;
         }
     }
@@ -426,26 +445,41 @@ public class SkillPickPageUi : MonoBehaviour
         Font delFont = LocalizationManager.GetCurrentOsFont(14);
         if (countText != null)
         {
-            UiNumberFont.Apply(countText);
-            countText.text = SkillLoadout.Count + " / " + SkillLoadout.MaxPicks;
+            if (SkillLoadout.UnlimitedSlots)
+            {
+                Font countFont = LocalizationManager.GetCurrentOsFont(14);
+                if (countFont != null) countText.font = countFont;
+                countText.text = string.Format(Loc("SkillPick_CountUnlimited", "{0} / 不限"), SkillLoadout.Count);
+            }
+            else
+            {
+                UiNumberFont.Apply(countText);
+                countText.text = SkillLoadout.Count + " / " + SkillLoadout.MaxPicks;
+            }
             countText.color = Hot;
         }
 
-        for (int i = 0; i < SkillLoadout.MaxPicks; i++)
+        int n = SkillLoadout.VisibleSlotCount;
+        SkillLoadout.FillStacked(SkillLoadout.Picks, SkillLoadout.SupplyLockedCount, stackedPicks);
+        EnsureRightSlots(n);
+        LayoutRightSlots();
+        for (int i = 0; i < n; i++)
         {
             var s = rightSlots[i];
             if (s.bg == null) continue;
-            bool filled = i < SkillLoadout.Count;
+            bool filled = i < stackedPicks.Count;
             bool slotSel = navZone == NavZone.Slots && i == slotIndex;
             s.bg.color = slotSel ? HoverFill : filled ? SlotFill : SlotEmptyFill;
             if (s.line != null)
                 s.line.effectColor = slotSel ? HoverLine : filled ? SlotLine : SlotEmptyLine;
+            int skill = filled ? stackedPicks[i].skill : -1;
+            int qty = filled ? stackedPicks[i].count : 0;
             if (s.name != null)
             {
                 if (nameFont != null) s.name.font = nameFont;
                 if (filled)
                 {
-                    s.name.text = SkillCatalog.GetName(SkillLoadout.Picks[i]);
+                    s.name.text = SkillCatalog.GetName(skill);
                     s.name.color = Hot;
                 }
                 else
@@ -455,11 +489,12 @@ public class SkillPickPageUi : MonoBehaviour
                 }
             }
             if (filled)
-                SkillMarkArt.Bind(s.icon, s.frame, SkillLoadout.Picks[i], 1f);
+                SkillMarkArt.Bind(s.icon, s.frame, skill, 1f);
             else
                 SkillMarkArt.Bind(s.icon, s.frame, -1, 0f);
-            BindCost(s.costIcon, s.costLabel, filled ? SkillCatalog.GetUseCost(SkillLoadout.Picks[i]) : 0);
-            bool canDelete = filled && !SkillLoadout.IsSupplySlotLocked(i);
+            BindCost(s.costIcon, s.costLabel, filled ? SkillCatalog.GetUseCost(skill) : -1, filled);
+            BindLvMark(s.lvLabel, DemoGate.IsDemo && filled);
+            bool canDelete = filled && stackedPicks[i].removable > 0;
             if (s.deleteBtn != null)
                 s.deleteBtn.gameObject.SetActive(canDelete);
             if (s.deleteLabel != null)
@@ -467,7 +502,10 @@ public class SkillPickPageUi : MonoBehaviour
                 if (delFont != null) s.deleteLabel.font = delFont;
                 s.deleteLabel.text = Loc("SkillPick_Remove", "删除");
             }
+            SkillMarkArt.BindQty(s.qtyBg, s.qtyLabel, qty);
         }
+        if (navZone == NavZone.Slots)
+            EnsureSlotVisible(slotIndex);
     }
 
     void RefreshPreview()
@@ -477,8 +515,8 @@ public class SkillPickPageUi : MonoBehaviour
         if (f != null) previewText.font = f;
         previewText.supportRichText = true;
         int i = hoverIndex;
-        if (navZone == NavZone.Slots && slotIndex >= 0 && slotIndex < SkillLoadout.Count)
-            i = SkillLoadout.Picks[slotIndex];
+        if (navZone == NavZone.Slots && slotIndex >= 0 && slotIndex < stackedPicks.Count)
+            i = stackedPicks[slotIndex].skill;
         if (i < 0 || i >= SkillCatalog.Count)
         {
             previewText.text = Loc("SkillPick_PreviewIdle", "把鼠标移到技能上查看说明。点已获得的技能加入本关。");
@@ -506,7 +544,7 @@ public class SkillPickPageUi : MonoBehaviour
     {
         if (fromKey && (navZone != NavZone.Grid || hoverIndex != index))
             UiButtonClickSfx.PlayHover();
-        hoverIndex = index;
+        hoverIndex = SkillCatalog.SnapListed(index, 1);
         navZone = NavZone.Grid;
         if (EventSystem.current != null)
             EventSystem.current.SetSelectedGameObject(null);
@@ -546,11 +584,11 @@ public class SkillPickPageUi : MonoBehaviour
         }
         if (navZone == NavZone.Slots)
         {
-            int n = Mathf.Max(1, SkillLoadout.MaxPicks);
+            int n = Mathf.Max(1, SkillLoadout.VisibleSlotCount);
             if (dx < 0)
             {
                 int row = Mathf.Clamp(slotIndex, 0, Rows - 1);
-                SetHover(Mathf.Min(SkillCatalog.Count - 1, row * Cols + (Cols - 1)), true);
+                SetHover(SkillCatalog.SnapListed(Mathf.Min(SkillCatalog.Count - 1, row * Cols + (Cols - 1)), -1), true);
                 return;
             }
             if (dy != 0)
@@ -572,7 +610,7 @@ public class SkillPickPageUi : MonoBehaviour
         rowG += dy;
         if (dx > 0 && col >= Cols)
         {
-            FocusSlots(Mathf.Clamp(rowG, 0, Mathf.Max(0, SkillLoadout.MaxPicks - 1)), true);
+            FocusSlots(Mathf.Clamp(rowG, 0, Mathf.Max(0, SkillLoadout.VisibleSlotCount - 1)), true);
             return;
         }
         if (dx < 0 && col < 0)
@@ -590,6 +628,19 @@ public class SkillPickPageUi : MonoBehaviour
             idx = SkillCatalog.Count - 1;
         if (idx < 0)
             idx = 0;
+        int step = dy != 0 ? (dy > 0 ? Cols : -Cols) : (dx >= 0 ? 1 : -1);
+        int guard = 0;
+        while (SkillCatalog.IsRetired(idx) && guard++ < SkillCatalog.Count)
+        {
+            idx += step;
+            if (idx < 0 || idx >= SkillCatalog.Count)
+            {
+                idx = Mathf.Clamp(idx, 0, SkillCatalog.Count - 1);
+                break;
+            }
+        }
+        if (SkillCatalog.IsRetired(idx))
+            return;
         SetHover(idx, true);
     }
 
@@ -601,12 +652,12 @@ public class SkillPickPageUi : MonoBehaviour
         int idx = row * Cols + Mathf.Clamp(hoverIndex % Cols, 0, Cols - 1);
         if (idx >= SkillCatalog.Count)
             idx = SkillCatalog.Count - 1;
-        return Mathf.Max(0, idx);
+        return SkillCatalog.SnapListed(Mathf.Max(0, idx), -1);
     }
 
     void FocusSlots(int index, bool fromKey)
     {
-        int n = Mathf.Max(1, SkillLoadout.MaxPicks);
+        int n = Mathf.Max(1, SkillLoadout.VisibleSlotCount);
         slotIndex = Mathf.Clamp(index, 0, n - 1);
         if (fromKey)
             UiButtonClickSfx.PlayHover();
@@ -683,6 +734,8 @@ public class SkillPickPageUi : MonoBehaviour
 
     void TryAdd(int skillIndex)
     {
+        if (SkillCatalog.IsRetired(skillIndex))
+            return;
         SetHover(skillIndex);
         if (!SkillCatalog.IsOwned(skillIndex))
         {
@@ -694,10 +747,10 @@ public class SkillPickPageUi : MonoBehaviour
             UiButtonClickSfx.SuppressClick();
             if (supplyMode)
             {
-                HouseSupplyUi.ShowSlotsFull();
+                Ping(Loc("HouseSupply_SlotsFull", "技能槽已满，先将已有技能使用"), denied: true);
                 return;
             }
-            Ping(string.Format(Loc("SkillPick_ToastFull", "本关必须选择 {0} 个技能，不能多选"), SkillLoadout.MaxPicks), denied: true);
+            Ping(string.Format(Loc("SkillPick_ToastCap", "本关最多购买 {0} 个技能"), SkillLoadout.MaxPicks), denied: true);
             return;
         }
         if (!SkillLoadout.TryAdd(skillIndex)) return;
@@ -708,12 +761,17 @@ public class SkillPickPageUi : MonoBehaviour
 
     void TryRemove(int slot)
     {
-        if (SkillLoadout.IsSupplySlotLocked(slot))
+        if (slotListDragging)
+            return;
+        SkillLoadout.FillStacked(SkillLoadout.Picks, SkillLoadout.SupplyLockedCount, stackedPicks);
+        if (slot < 0 || slot >= stackedPicks.Count)
+            return;
+        if (stackedPicks[slot].removable <= 0)
         {
             Ping(Loc("HouseSupply_SlotLocked", "已有技能不能删除"));
             return;
         }
-        if (!SkillLoadout.RemoveAt(slot)) return;
+        if (!SkillLoadout.TryRemoveOneOf(stackedPicks[slot].skill)) return;
         UiButtonClickSfx.PlayClick();
         RefreshLeft();
         RefreshRight();
@@ -764,6 +822,11 @@ public class SkillPickPageUi : MonoBehaviour
             ShowEmptyDlg();
             return;
         }
+        if (PayCost() <= 0)
+        {
+            EnterAfterPay();
+            return;
+        }
         ShowPayDlg();
     }
 
@@ -797,12 +860,16 @@ public class SkillPickPageUi : MonoBehaviour
         BindDialogNav();
     }
 
-    void TryShowLevel4BuyHint()
+    void TryShowEnterHint()
     {
-        if (EndlessMode.Active || StatusContant.levelIndex != 5)
+        if (EndlessMode.Active)
             return;
-        ShowBuyHintDlg();
+        if (StatusContant.levelIndex == 5 || ChapterUtil.IsChapter1Level8)
+            ShowBuyHintDlg();
     }
+
+    static bool IsChapter2TrialHint() =>
+        DemoGate.IsDemo && ChapterUtil.IsRoguelikeEncounter;
 
     void ShowBuyHintDlg()
     {
@@ -819,6 +886,14 @@ public class SkillPickPageUi : MonoBehaviour
         BindDialogNav();
     }
 
+    void ShowSkillHelpDlg(int index)
+    {
+        if (index < 0 || index >= SkillCatalog.Count || SkillCatalog.IsRetired(index))
+            return;
+        skillHelpIndex = index;
+        ShowIconHelpDlg();
+    }
+
     void ShowIconHelpDlg()
     {
         if (iconHelpDlg == null) return;
@@ -829,6 +904,7 @@ public class SkillPickPageUi : MonoBehaviour
 
     void HideIconHelpDlg()
     {
+        skillHelpIndex = -1;
         if (iconHelpDlg != null)
             iconHelpDlg.SetActive(false);
         BindDialogNav();
@@ -974,7 +1050,11 @@ public class SkillPickPageUi : MonoBehaviour
         if (buyHintBody != null)
         {
             if (bodyFont != null) buyHintBody.font = bodyFont;
-            buyHintBody.text = Loc("SkillPick_BuyHint", "每局结算后的金币可用于购买技能");
+            buyHintBody.text = IsChapter2TrialHint()
+                ? Loc("SkillPick_Chapter2TrialHint", "体验版技能全解锁并满级")
+                : ChapterUtil.IsChapter1Level8
+                    ? Loc("SkillPick_Level8TrialHint", "本关是体验关卡。技能免费体验，最多购买 10 个。本关获得的金币不会计入总金币。")
+                    : Loc("SkillPick_BuyHint", "每局结算后的金币可用于购买技能");
         }
         if (buyHintContinueLabel != null)
         {
@@ -991,14 +1071,26 @@ public class SkillPickPageUi : MonoBehaviour
         if (iconHelpTitle != null)
         {
             if (titleFont != null) iconHelpTitle.font = titleFont;
-            iconHelpTitle.text = Loc("SkillPick_IconHelpTitle", "图标说明");
+            iconHelpTitle.text = skillHelpIndex >= 0
+                ? SkillCatalog.GetName(skillHelpIndex)
+                : Loc("SkillPick_IconHelpTitle", "图标说明");
         }
         if (iconHelpBody != null)
         {
             if (bodyFont != null) iconHelpBody.font = bodyFont;
-            iconHelpBody.text = Loc(
-                "SkillPick_IconHelpBody",
-                "圆圈边框：方块落到地上，技能马上就会放出来。\n\n方块边框：落到地上先当普通方块用。等这些方块被消掉时，技能才会发动。");
+            if (skillHelpIndex >= 0)
+            {
+                string desc = SkillCatalog.GetDesc(skillHelpIndex);
+                iconHelpBody.text = string.IsNullOrEmpty(desc)
+                    ? Loc("SkillList_LockedOverlay", "未解锁")
+                    : desc;
+            }
+            else
+            {
+                iconHelpBody.text = Loc(
+                    "SkillPick_IconHelpBody",
+                    "圆圈边框：方块落到地上，技能马上就会放出来。\n\n方块边框：落到地上先当普通方块用。等这些方块被消掉时，技能才会发动。");
+            }
         }
         if (iconHelpOkLabel != null)
         {
@@ -1060,7 +1152,7 @@ public class SkillPickPageUi : MonoBehaviour
         const float BtnW = 168f;
         const float BtnH = 48f;
         const float BtnGap = 12f;
-        const float FootGap = 20f;
+        const float FootGap = 58f;
         float boardH = BoardH + FootGap + BtnH;
         float boardY = -(TitleH + TitleToBoard) * 0.5f;
         var boardRt = board.GetComponent<RectTransform>();
@@ -1124,9 +1216,22 @@ public class SkillPickPageUi : MonoBehaviour
         rightLabel = UiText(right, "H", 18, Hot, TextAnchor.MiddleLeft);
         Place(rightLabel.rectTransform, 0f, 1f, 0f, 1f, 12f, -12f, 130f, 28f);
         countText = UiText(right, "Count", 14, Hot, TextAnchor.MiddleRight);
-        Place(countText.rectTransform, 1f, 1f, 1f, 1f, -12f, -12f, 70f, 28f);
-        for (int i = 0; i < SkillLoadout.MaxPicks; i++)
-            rightSlots[i] = MakeRightSlot(right, i);
+        Place(countText.rectTransform, 1f, 1f, 1f, 1f, -12f, -12f, 108f, 28f);
+        BuildSlotColumn(right);
+
+        var trialGo = new GameObject("TrialBar", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        trialGo.transform.SetParent(board.transform, false);
+        Place(trialGo.GetComponent<RectTransform>(), 0.5f, 0f, 0.5f, 0f, 0f, BtnH + 8f, boardW, 42f);
+        var trialImg = trialGo.GetComponent<Image>();
+        trialImg.color = new Color(Hot.r, Hot.g, Hot.b, 0.18f);
+        trialImg.raycastTarget = false;
+        var trialOl = trialGo.AddComponent<Outline>();
+        trialOl.effectColor = new Color(Hot.r, Hot.g, Hot.b, 0.85f);
+        trialOl.effectDistance = new Vector2(1.6f, -1.6f);
+        trialBar = trialGo;
+        trialHint = UiText(trialGo.transform, "L", 22, ConfirmInk, TextAnchor.MiddleCenter);
+        Stretch(trialHint.rectTransform);
+        trialHint.fontStyle = FontStyle.Bold;
 
         backLabel = MakeGhost(board.transform, "Back", Boom, 1f, 0f, 1f, 0f, -(BtnW + BtnGap), 0f, BtnW, BtnH, Cancel, out backBtn);
         confirmLabel = MakeHot(board.transform, "Go", 1f, 0f, 1f, 0f, 0f, 0f, BtnW, BtnH, Confirm, out confirmBtn);
@@ -1244,7 +1349,7 @@ public class SkillPickPageUi : MonoBehaviour
 
         var card = new GameObject("Card", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
         card.transform.SetParent(buyHintDlg.transform, false);
-        Place(card.GetComponent<RectTransform>(), 0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, 640f, 240f);
+        Place(card.GetComponent<RectTransform>(), 0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, 640f, 300f);
         var cardImg = card.GetComponent<Image>();
         cardImg.color = new Color(0.016f, 0.039f, 0.071f, 0.98f);
         cardImg.raycastTarget = true;
@@ -1256,7 +1361,7 @@ public class SkillPickPageUi : MonoBehaviour
         buyHintBody.fontStyle = FontStyle.Bold;
         buyHintBody.horizontalOverflow = HorizontalWrapMode.Wrap;
         buyHintBody.verticalOverflow = VerticalWrapMode.Overflow;
-        Place(buyHintBody.rectTransform, 0.5f, 0.5f, 0.5f, 0.5f, 0f, 22f, 560f, 80f);
+        Place(buyHintBody.rectTransform, 0.5f, 0.5f, 0.5f, 0.5f, 0f, 28f, 560f, 140f);
 
         buyHintContinueLabel = MakeHot(card.transform, "Continue", 0.5f, 0f, 0.5f, 0f, 0f, 28f, 188f, 48f, HideBuyHintDlg, out buyHintBtn);
         buyHintDlg.SetActive(false);
@@ -1317,6 +1422,7 @@ public class SkillPickPageUi : MonoBehaviour
         iconHelpBtn.onClick.AddListener(() =>
         {
             UiButtonClickSfx.PlayClick();
+            skillHelpIndex = -1;
             ShowIconHelpDlg();
         });
         var mark = UiText(go.transform, "Q", 16, Ink, TextAnchor.MiddleCenter);
@@ -1324,6 +1430,30 @@ public class SkillPickPageUi : MonoBehaviour
         Stretch(mark.rectTransform);
         mark.raycastTarget = false;
         mark.text = "?";
+    }
+
+    Button MakeSkillInfoBtn(Transform parent, int skillIndex)
+    {
+        var go = new GameObject("Info", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
+        go.transform.SetParent(parent, false);
+        Place(go.GetComponent<RectTransform>(), 1f, 1f, 1f, 1f, -6f, -6f, 26f, 26f);
+        var img = go.GetComponent<Image>();
+        img.sprite = Chapter2UpgradeIcons.Bang();
+        img.color = Hot;
+        img.preserveAspect = true;
+        img.raycastTarget = true;
+        var btn = go.GetComponent<Button>();
+        btn.targetGraphic = img;
+        btn.transition = Selectable.Transition.None;
+        btn.navigation = new Navigation { mode = Navigation.Mode.None };
+        int captured = skillIndex;
+        btn.onClick.AddListener(() =>
+        {
+            UiButtonClickSfx.PlayClick();
+            ShowSkillHelpDlg(captured);
+        });
+        go.transform.SetAsLastSibling();
+        return btn;
     }
 
     void MakePayRow(Transform parent, float y, out Image icon, out Text caption, out Text value)
@@ -1388,7 +1518,7 @@ public class SkillPickPageUi : MonoBehaviour
 
     void MakeCostBits(Transform parent, float ax, float ay, float px, float py, float x, float y, out Image icon, out Text label)
     {
-        const float RowH = 18f;
+        const float RowH = 22f;
         var row = new GameObject("CostRow", typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(ContentSizeFitter));
         row.transform.SetParent(parent, false);
         Place(row.GetComponent<RectTransform>(), ax, ay, px, py, x, y, 0f, RowH);
@@ -1404,7 +1534,7 @@ public class SkillPickPageUi : MonoBehaviour
         fitter.horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
         fitter.verticalFit = ContentSizeFitter.FitMode.Unconstrained;
 
-        label = UiText(row.transform, "Cost", 14, Hot, TextAnchor.MiddleCenter);
+        label = UiText(row.transform, "Cost", 16, Hot, TextAnchor.MiddleCenter);
         label.fontStyle = FontStyle.Bold;
         label.alignment = TextAnchor.MiddleCenter;
         var labLe = label.gameObject.AddComponent<LayoutElement>();
@@ -1412,18 +1542,90 @@ public class SkillPickPageUi : MonoBehaviour
         labLe.flexibleHeight = 0f;
         labLe.minHeight = RowH;
         labLe.preferredHeight = RowH;
-        icon = MakeCoinAfterNumber(row.transform, 16f, 0f);
+        icon = MakeCoinAfterNumber(row.transform, 18f, 0f);
         var holdLe = icon.transform.parent != null ? icon.transform.parent.GetComponent<LayoutElement>() : null;
         if (holdLe != null)
         {
             holdLe.minHeight = holdLe.preferredHeight = RowH;
-            holdLe.minWidth = holdLe.preferredWidth = 16f;
+            holdLe.minWidth = holdLe.preferredWidth = 18f;
         }
     }
 
-    void BindCost(Image icon, Text label, int cost)
+    void RefreshTrialMaxHint()
     {
-        bool show = cost > 0;
+        bool on = DemoGate.IsDemo;
+        if (trialBar != null)
+            trialBar.SetActive(on);
+        if (trialHint == null) return;
+        StopTrialHintPulse();
+        bool pulse = on && IsChapter2TrialHint();
+        Font f = LocalizationManager.GetCurrentOsFont(22);
+        if (f != null) trialHint.font = f;
+        trialHint.fontSize = 22;
+        trialHint.fontStyle = FontStyle.Bold;
+        trialHint.rectTransform.localScale = Vector3.one;
+        trialHint.text = pulse
+            ? Loc("SkillPick_Chapter2TrialHint", "体验版技能全解锁并满级")
+            : Loc("SkillPick_TrialMaxHint", "体验版 技能自动为满级体验");
+        trialHint.color = pulse ? TrialHintRed : ConfirmInk;
+        if (pulse)
+            trialHint.rectTransform.DOScale(1.12f, 0.7f)
+                .SetLoops(-1, LoopType.Yoyo).SetEase(Ease.InOutSine).SetUpdate(true);
+    }
+
+    void StopTrialHintPulse()
+    {
+        if (trialHint == null) return;
+        DOTween.Kill(trialHint.rectTransform);
+        trialHint.rectTransform.localScale = Vector3.one;
+    }
+
+    Text MakeLvMark(Transform parent, float ax, float ay, float px, float py, float x, float y)
+    {
+        var go = new GameObject("LvMark", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        go.transform.SetParent(parent, false);
+        Place(go.GetComponent<RectTransform>(), ax, ay, px, py, x, y, 40f, 22f);
+        var img = go.GetComponent<Image>();
+        img.color = ConfirmFill;
+        img.raycastTarget = false;
+        var t = UiText(go.transform, "L", 14, ConfirmInk, TextAnchor.MiddleCenter);
+        Stretch(t.rectTransform);
+        CenterChipLabel(t);
+        t.fontStyle = FontStyle.Bold;
+        t.text = "L3";
+        go.SetActive(false);
+        return t;
+    }
+
+    static void CenterChipLabel(Text label)
+    {
+        if (label == null) return;
+        label.alignment = TextAnchor.MiddleCenter;
+        label.alignByGeometry = true;
+        label.horizontalOverflow = HorizontalWrapMode.Overflow;
+        label.verticalOverflow = VerticalWrapMode.Overflow;
+        label.resizeTextForBestFit = false;
+        var rt = label.rectTransform;
+        rt.offsetMin = new Vector2(0f, -1f);
+        rt.offsetMax = new Vector2(0f, -1f);
+    }
+
+    static void BindLvMark(Text label, bool on)
+    {
+        if (label == null) return;
+        GameObject go = label.transform.parent != null ? label.transform.parent.gameObject : label.gameObject;
+        go.SetActive(on);
+        if (!on) return;
+        label.font = LocalizationManager.GetCurrentOsFont(14);
+        label.fontSize = 14;
+        label.fontStyle = FontStyle.Bold;
+        label.text = "L3";
+        label.color = ConfirmInk;
+        CenterChipLabel(label);
+    }
+
+    void BindCost(Image icon, Text label, int cost, bool show)
+    {
         Transform row = null;
         if (label != null && label.transform.parent != null)
             row = label.transform.parent;
@@ -1440,9 +1642,9 @@ public class SkillPickPageUi : MonoBehaviour
         if (label != null)
         {
             UiNumberFont.Apply(label);
-            label.fontSize = 14;
+            label.fontSize = 16;
             label.alignment = TextAnchor.MiddleCenter;
-            label.text = "-" + cost;
+            label.text = Mathf.Max(0, cost).ToString();
             label.color = Hot;
         }
     }
@@ -1486,10 +1688,10 @@ public class SkillPickPageUi : MonoBehaviour
         SkillMarkArt.AttachUi(go.transform, out Image icon, out Image frame, 0.5f, 1f, 0.5f, 1f, 0f, -6f, 78f, 0f);
         var name = UiText(go.transform, "Name", 14, Hot, TextAnchor.MiddleCenter);
         Place(name.rectTransform, 0.5f, 1f, 0.5f, 1f, 0f, -88f, CellW - 16f, 22f);
-        name.horizontalOverflow = HorizontalWrapMode.Wrap;
-        name.verticalOverflow = VerticalWrapMode.Overflow;
-        name.fontStyle = FontStyle.Bold;
-        MakeCostBits(go.transform, 1f, 1f, 1f, 1f, -8f, -8f, out Image costIcon, out Text costLabel);
+        name.gameObject.SetActive(false);
+        MakeCostBits(go.transform, 0.5f, 1f, 0.5f, 1f, 0f, -90f, out Image costIcon, out Text costLabel);
+        Text lvLabel = MakeLvMark(go.transform, 1f, 1f, 1f, 1f, -6f, -52f);
+        MakeSkillInfoBtn(go.transform, captured);
         return new CellUi
         {
             bg = bg,
@@ -1500,35 +1702,144 @@ public class SkillPickPageUi : MonoBehaviour
             name = name,
             costIcon = costIcon,
             costLabel = costLabel,
+            lvLabel = lvLabel,
             btn = btn
         };
     }
 
+    void BuildSlotColumn(Transform right)
+    {
+        rightSlots.Clear();
+        var scrollGo = new GameObject("SlotsView", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(ScrollRect));
+        scrollGo.transform.SetParent(right, false);
+        Place(scrollGo.GetComponent<RectTransform>(), 0.5f, 1f, 0.5f, 1f, 0f, GridTop, CellW, GridH);
+        var scrollImg = scrollGo.GetComponent<Image>();
+        scrollImg.color = new Color(0f, 0f, 0f, 0.001f);
+        scrollImg.raycastTarget = true;
+
+        var viewGo = new GameObject("Viewport", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(RectMask2D));
+        viewGo.transform.SetParent(scrollGo.transform, false);
+        var viewRt = viewGo.GetComponent<RectTransform>();
+        Stretch(viewRt);
+        var viewImg = viewGo.GetComponent<Image>();
+        viewImg.color = new Color(1f, 1f, 1f, 0.001f);
+        viewImg.raycastTarget = true;
+
+        var contentGo = new GameObject("SlotsContent", typeof(RectTransform));
+        contentGo.transform.SetParent(viewGo.transform, false);
+        slotsContent = contentGo.GetComponent<RectTransform>();
+        slotsContent.anchorMin = new Vector2(0.5f, 1f);
+        slotsContent.anchorMax = new Vector2(0.5f, 1f);
+        slotsContent.pivot = new Vector2(0.5f, 1f);
+        slotsContent.anchoredPosition = Vector2.zero;
+        slotsContent.sizeDelta = new Vector2(CellW, GridH);
+
+        slotsScroll = scrollGo.GetComponent<ScrollRect>();
+        slotsScroll.horizontal = false;
+        slotsScroll.vertical = true;
+        slotsScroll.movementType = ScrollRect.MovementType.Clamped;
+        slotsScroll.scrollSensitivity = 48f;
+        slotsScroll.inertia = true;
+        slotsScroll.viewport = viewRt;
+        slotsScroll.content = slotsContent;
+
+        EnsureRightSlots(SkillLoadout.VisibleSlotCount);
+        LayoutRightSlots();
+    }
+
+    void EnsureRightSlots(int n)
+    {
+        if (slotsContent == null) return;
+        while (rightSlots.Count < n)
+            rightSlots.Add(MakeRightSlot(slotsContent, rightSlots.Count));
+        for (int i = 0; i < rightSlots.Count; i++)
+        {
+            if (rightSlots[i].bg != null)
+                rightSlots[i].bg.gameObject.SetActive(i < n);
+        }
+    }
+
+    void LayoutRightSlots()
+    {
+        int n = SkillLoadout.VisibleSlotCount;
+        float slotH = SlotRowH;
+        float contentH = n > SlotVisualRows
+            ? n * slotH + Mathf.Max(0, n - 1) * SlotGap
+            : GridH;
+        if (slotsContent != null)
+        {
+            slotsContent.sizeDelta = new Vector2(CellW, contentH);
+            if (n <= SlotVisualRows)
+                slotsContent.anchoredPosition = new Vector2(0f, 0f);
+            else
+            {
+                float maxY = Mathf.Max(0f, contentH - GridH);
+                float y = Mathf.Clamp(slotsContent.anchoredPosition.y, 0f, maxY);
+                slotsContent.anchoredPosition = new Vector2(0f, y);
+            }
+        }
+        if (slotsScroll != null)
+        {
+            slotsScroll.horizontal = false;
+            slotsScroll.vertical = true;
+        }
+        for (int i = 0; i < n && i < rightSlots.Count; i++)
+        {
+            if (rightSlots[i].bg == null) continue;
+            Place(rightSlots[i].bg.rectTransform, 0.5f, 1f, 0.5f, 1f, 0f, -i * (slotH + SlotGap), CellW, slotH);
+        }
+    }
+
+    void EnsureSlotVisible(int index)
+    {
+        if (slotsContent == null)
+            return;
+        int n = SkillLoadout.VisibleSlotCount;
+        if (n <= SlotVisualRows || index < 0 || index >= n)
+            return;
+        float slotH = SlotRowH;
+        float step = slotH + SlotGap;
+        float top = index * step;
+        float bot = top + slotH;
+        float maxY = Mathf.Max(0f, slotsContent.sizeDelta.y - GridH);
+        float y = slotsContent.anchoredPosition.y;
+        if (top < y)
+            y = top;
+        else if (bot > y + GridH)
+            y = bot - GridH;
+        y = Mathf.Clamp(y, 0f, maxY);
+        slotsContent.anchoredPosition = new Vector2(0f, y);
+    }
+
+    float SlotRowH => (GridH - SlotGap * (SlotVisualRows - 1)) / SlotVisualRows;
+
     SlotUi MakeRightSlot(Transform parent, int slot)
     {
-        float slotH = (GridH - SlotGap * (SlotVisualRows - 1)) / SlotVisualRows;
+        float slotH = SlotRowH;
         var go = new GameObject("Slot" + slot, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
         go.transform.SetParent(parent, false);
-        Place(go.GetComponent<RectTransform>(), 0.5f, 1f, 0.5f, 1f, 0f, GridTop - slot * (slotH + SlotGap), CellW, slotH);
+        Place(go.GetComponent<RectTransform>(), 0.5f, 1f, 0.5f, 1f, 0f, -slot * (slotH + SlotGap), CellW, slotH);
         var bg = go.GetComponent<Image>();
         bg.color = SlotEmptyFill;
         bg.raycastTarget = true;
         var line = go.AddComponent<Outline>();
         line.effectColor = SlotEmptyLine;
         line.effectDistance = new Vector2(1.2f, -1.2f);
-        var slotEt = go.AddComponent<EventTrigger>();
-        var slotEnter = new EventTrigger.Entry { eventID = EventTriggerType.PointerEnter };
         int slotCaptured = slot;
-        slotEnter.callback.AddListener(_ => FocusSlots(slotCaptured, false));
-        slotEt.triggers.Add(slotEnter);
+        var pointer = go.AddComponent<SlotListPointer>();
+        pointer.page = this;
+        pointer.slot = slotCaptured;
+        pointer.scroll = slotsScroll;
 
         SkillMarkArt.AttachUi(go.transform, out Image icon, out Image frame, 0f, 1f, 0f, 1f, 10f, -10f, 56f, 0f);
+        SkillMarkArt.AttachQtyBadge(icon.transform, out Image qtyBg, out Text qtyLabel, 22f);
         var name = UiText(go.transform, "Name", 15, Muted, TextAnchor.UpperLeft);
         Place(name.rectTransform, 0f, 1f, 0f, 1f, 74f, -10f, CellW - 84f, slotH - 72f);
         name.fontStyle = FontStyle.Bold;
         name.horizontalOverflow = HorizontalWrapMode.Wrap;
         name.verticalOverflow = VerticalWrapMode.Overflow;
         MakeCostBits(go.transform, 0f, 0f, 0f, 0f, 8f, 34f, out Image costIcon, out Text costLabel);
+        Text lvLabel = MakeLvMark(go.transform, 1f, 0f, 1f, 0f, -8f, 34f);
 
         var delGo = new GameObject("Delete", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
         delGo.transform.SetParent(go.transform, false);
@@ -1545,6 +1856,7 @@ public class SkillPickPageUi : MonoBehaviour
         delBtn.onClick.AddListener(() => TryRemove(captured));
         var delLabel = UiText(delGo.transform, "L", 14, Hot, TextAnchor.MiddleCenter);
         Stretch(delLabel.rectTransform);
+
         return new SlotUi
         {
             bg = bg,
@@ -1554,8 +1866,11 @@ public class SkillPickPageUi : MonoBehaviour
             name = name,
             costIcon = costIcon,
             costLabel = costLabel,
+            lvLabel = lvLabel,
             deleteBtn = delBtn,
-            deleteLabel = delLabel
+            deleteLabel = delLabel,
+            qtyBg = qtyBg,
+            qtyLabel = qtyLabel
         };
     }
 
@@ -1628,6 +1943,7 @@ public class SkillPickPageUi : MonoBehaviour
         if (!on)
         {
             if (group != null) DOTween.Kill(group);
+            StopTrialHintPulse();
             if (toastTween != null)
             {
                 toastTween.Kill();
@@ -1822,5 +2138,56 @@ public class SkillPickPageUi : MonoBehaviour
         string t = LocalizationManager.GetText(key);
         if (string.IsNullOrEmpty(t) || t == key) return fallback;
         return t;
+    }
+
+    sealed class SlotListPointer : MonoBehaviour,
+        IPointerEnterHandler,
+        IInitializePotentialDragHandler,
+        IBeginDragHandler,
+        IDragHandler,
+        IEndDragHandler,
+        IScrollHandler
+    {
+        public SkillPickPageUi page;
+        public int slot;
+        public ScrollRect scroll;
+
+        public void OnPointerEnter(PointerEventData eventData)
+        {
+            if (page != null)
+                page.FocusSlots(slot, false);
+        }
+
+        public void OnInitializePotentialDrag(PointerEventData eventData)
+        {
+            if (scroll != null)
+                scroll.OnInitializePotentialDrag(eventData);
+        }
+
+        public void OnBeginDrag(PointerEventData eventData)
+        {
+            if (page != null)
+                page.slotListDragging = true;
+            if (scroll != null)
+                scroll.OnBeginDrag(eventData);
+        }
+
+        public void OnDrag(PointerEventData eventData)
+        {
+            if (scroll != null)
+                scroll.OnDrag(eventData);
+        }
+
+        public void OnEndDrag(PointerEventData eventData)
+        {
+            if (scroll != null)
+                scroll.OnEndDrag(eventData);
+        }
+
+        public void OnScroll(PointerEventData eventData)
+        {
+            if (scroll != null)
+                scroll.OnScroll(eventData);
+        }
     }
 }

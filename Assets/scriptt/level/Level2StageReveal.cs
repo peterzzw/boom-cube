@@ -23,10 +23,14 @@ public static class Level2StageReveal
     public static bool IsBlocking { get; private set; }
     public static float VisibleRowsAnim { get; private set; } = 1f;
 
-    /// <summary>第一关 30 分解锁第二排前、第二关全部排解锁前：连消/多消封顶，避免一次过关。</summary>
+    /// <summary>第一关 30 分解锁第二排前：连消/多消封顶，避免一次过关。</summary>
     public static bool CapsScoreUntilSecondRow =>
-        (ChapterUtil.IsChapter1Level1 && !ForwardBackUnlocked)
-        || (ChapterUtil.IsChapter1Level2Only && !AllRowsUnlocked);
+        ChapterUtil.IsChapter1Level1 && !ForwardBackUnlocked;
+
+    /// <summary>第三关：墙还在砸落时先记下通关，等最后一面墙动画完再结算。</summary>
+    public static bool ShouldHoldVictory =>
+        ChapterUtil.IsChapter1Level2Only
+        && (rowDropBusy || pendingUnlocks > 0 || Level2RowWalls.HasRemaining());
 
     public static int ActiveScoreCap =>
         ChapterUtil.IsChapter1Level2Only ? AllRowsScoreCap : UnlockScore;
@@ -191,19 +195,55 @@ public static class Level2StageReveal
     {
         if (IsBlocking)
             return;
-        if (StatusContant.FLAG == 2 || StatusContant.UPDATEFLAG == 2)
+        if (StatusContant.UPDATEFLAG == 2)
             return;
+        if (ScoreReachedGoal())
+            pendingUnlocks = Mathf.Max(pendingUnlocks, RemainingWallCount());
         if (pendingUnlocks <= 0)
+            return;
+        if (StatusContant.FLAG == 2 && !ScoreReachedGoal())
             return;
         unlockedThisChain = false;
         int nextWall = Mathf.RoundToInt(VisibleRowsAnim);
         if (nextWall >= MaxPlayRows || !Level2RowWalls.HasRow(nextWall))
         {
             pendingUnlocks = 0;
+            TryFlushHeldVictory();
             return;
         }
         PausePlay();
         UnlockNextLevel2Row();
+    }
+
+    static int RemainingWallCount()
+    {
+        int n = 0;
+        int row = Mathf.RoundToInt(VisibleRowsAnim);
+        while (row < MaxPlayRows && Level2RowWalls.HasRow(row))
+        {
+            n++;
+            row++;
+        }
+        return n;
+    }
+
+    static bool ScoreReachedGoal()
+    {
+        if (Score2Manager.Instance == null)
+            return false;
+        if (Score2Manager.Instance.HasPendingVictory)
+            return true;
+        int goal = LevelGoalUtil.GetTargetScore();
+        return goal > 0 && Score2Manager.Instance.LogicalScore >= goal;
+    }
+
+    static void TryFlushHeldVictory()
+    {
+        if (!ChapterUtil.IsChapter1Level2Only)
+            return;
+        if (rowDropBusy || pendingUnlocks > 0 || Level2RowWalls.HasRemaining())
+            return;
+        Score2Manager.Instance?.FlushPendingVictory();
     }
 
     static void UnlockNextLevel2Row()
@@ -252,6 +292,7 @@ public static class Level2StageReveal
         if (unlockedThisChain)
             ApplyClearedSpawnRow();
         ResumePlay();
+        TryFlushHeldVictory();
     }
 
     static void BeginLookUnlock()

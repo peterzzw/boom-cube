@@ -32,19 +32,13 @@ public static class SkillMarkArt
             || rootName == GlobalCollapseFace.RootName
             || rootName == ChainClearFace.RootName
             || rootName == PassiveRangeBlastFace.RootName
-            || rootName == PassiveOmniClearFace.RootName
-            || rootName == PassiveBlockMergeFace.RootName
-            || rootName == PassiveRangeMergeFace.RootName
-            || rootName == PassiveSmartFillFace.RootName;
+            || rootName == PassiveOmniClearFace.RootName;
     }
 
     public static bool IsPassiveSkillRoot(string rootName)
     {
         return rootName == PassiveRangeBlastFace.RootName
-            || rootName == PassiveOmniClearFace.RootName
-            || rootName == PassiveBlockMergeFace.RootName
-            || rootName == PassiveRangeMergeFace.RootName
-            || rootName == PassiveSmartFillFace.RootName;
+            || rootName == PassiveOmniClearFace.RootName;
     }
 
     public static void AttachUi(Transform parent, out Image icon, out Image frame,
@@ -76,6 +70,90 @@ public static class SkillMarkArt
         Color c = Color.white;
         c.a = alpha;
         icon.color = c;
+    }
+
+    public static readonly Color QtyBadgeBlue = new Color(0.16f, 0.52f, 1f, 1f);
+    static Sprite s_qtyCircle;
+
+    public static Sprite QtyCircleSprite()
+    {
+        if (s_qtyCircle != null)
+            return s_qtyCircle;
+        const int n = 64;
+        var tex = new Texture2D(n, n, TextureFormat.RGBA32, false)
+        {
+            filterMode = FilterMode.Bilinear,
+            wrapMode = TextureWrapMode.Clamp
+        };
+        var px = new Color32[n * n];
+        float cx = (n - 1) * 0.5f;
+        float r = n * 0.5f - 1.2f;
+        for (int y = 0; y < n; y++)
+        {
+            for (int x = 0; x < n; x++)
+            {
+                float d = Mathf.Sqrt((x - cx) * (x - cx) + (y - cx) * (y - cx));
+                float a = Mathf.Clamp01(r - d + 0.65f);
+                byte b = (byte)Mathf.RoundToInt(a * 255f);
+                px[y * n + x] = new Color32(255, 255, 255, b);
+            }
+        }
+        tex.SetPixels32(px);
+        tex.Apply(false, true);
+        s_qtyCircle = Sprite.Create(tex, new Rect(0f, 0f, n, n), new Vector2(0.5f, 0.5f), 100f);
+        s_qtyCircle.name = "SkillQtyCircle";
+        return s_qtyCircle;
+    }
+
+    public static void AttachQtyBadge(Transform icon, out Image bg, out Text label, float size = 22f)
+    {
+        bg = null;
+        label = null;
+        if (icon == null) return;
+        var go = new GameObject("Qty", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        go.transform.SetParent(icon, false);
+        var rt = go.GetComponent<RectTransform>();
+        rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(1f, 1f);
+        rt.sizeDelta = new Vector2(size, size);
+        rt.anchoredPosition = new Vector2(size * 0.18f, size * 0.18f);
+        bg = go.GetComponent<Image>();
+        bg.sprite = QtyCircleSprite();
+        bg.color = QtyBadgeBlue;
+        bg.raycastTarget = false;
+        bg.preserveAspect = true;
+
+        var textGo = new GameObject("N", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
+        textGo.transform.SetParent(go.transform, false);
+        var tr = textGo.GetComponent<RectTransform>();
+        tr.anchorMin = Vector2.zero;
+        tr.anchorMax = Vector2.one;
+        tr.offsetMin = Vector2.zero;
+        tr.offsetMax = Vector2.zero;
+        label = textGo.GetComponent<Text>();
+        label.alignment = TextAnchor.MiddleCenter;
+        label.color = Color.white;
+        label.fontStyle = FontStyle.Bold;
+        label.fontSize = Mathf.Max(11, Mathf.RoundToInt(size * 0.58f));
+        label.raycastTarget = false;
+        label.horizontalOverflow = HorizontalWrapMode.Overflow;
+        label.verticalOverflow = VerticalWrapMode.Overflow;
+        Font os = LocalizationManager.GetCurrentOsFont(label.fontSize);
+        if (os != null)
+            label.font = os;
+        go.SetActive(false);
+    }
+
+    public static void BindQty(Image bg, Text label, int qty)
+    {
+        bool show = qty > 1;
+        if (bg != null)
+            bg.gameObject.SetActive(show);
+        if (!show || label == null)
+            return;
+        UiNumberFont.Apply(label);
+        label.text = qty.ToString();
+        label.color = Color.white;
+        label.fontStyle = FontStyle.Bold;
     }
 
     public static void ApplyCubeKindFrame(Transform blockRoot, bool passive)

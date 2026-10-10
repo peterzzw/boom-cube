@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+using DG.Tweening;
 using UnityEngine;
 
 /// <summary>
@@ -51,7 +52,41 @@ public static class HintOverlayAudio
         ScoreNumberBurstFx.ResumeWorld();
         GoldCoinBurstFx.ResumeWorld();
         GoldRecycleCollectFx.ResumeWorld();
+        CubeParticleBurstFx.ResumeWorld();
         LevelScorePanel.ResumeWorldFx();
+        PlayGameplayTweens();
+    }
+
+    static readonly string[] GameplayTweenIds =
+    {
+        "ChainClear",
+        "ChainClearPulse",
+        "OmniClearFx",
+        "RangeBlast",
+        "RangeBlastPreview",
+        "OmniClearPreview",
+        "LineClearFx",
+        "ClearColumnFall",
+        "CamClearMove",
+        "CamClearHold",
+        "ClearStyleFlash",
+        "ClearBurstBloom",
+        "LandingFallback",
+        "BoomFallback",
+        "BlockMerge",
+        "DoubleDropSettle",
+    };
+
+    static void PauseGameplayTweens()
+    {
+        for (int i = 0; i < GameplayTweenIds.Length; i++)
+            DOTween.Pause(GameplayTweenIds[i]);
+    }
+
+    static void PlayGameplayTweens()
+    {
+        for (int i = 0; i < GameplayTweenIds.Length; i++)
+            DOTween.Play(GameplayTweenIds[i]);
     }
 
     static void ApplyPause()
@@ -61,7 +96,9 @@ public static class HintOverlayAudio
         ScoreNumberBurstFx.PauseWorld();
         GoldCoinBurstFx.PauseWorld();
         GoldRecycleCollectFx.PauseWorld();
+        CubeParticleBurstFx.PauseWorld();
         LevelScorePanel.PauseWorldFx();
+        PauseGameplayTweens();
         Chapter3TimedClearMode.SetFrozenForGuide(true);
         HousePanelClearPressure.SetFrozenForGuide(true);
 
@@ -83,7 +120,9 @@ public static class HintOverlayAudio
         ScoreNumberBurstFx.ResumeWorld();
         GoldCoinBurstFx.ResumeWorld();
         GoldRecycleCollectFx.ResumeWorld();
+        CubeParticleBurstFx.ResumeWorld();
         LevelScorePanel.ResumeWorldFx();
+        PlayGameplayTweens();
         Chapter3TimedClearMode.SetFrozenForGuide(false);
         HousePanelClearPressure.SetFrozenForGuide(false);
 

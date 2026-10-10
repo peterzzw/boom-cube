@@ -14,7 +14,7 @@ public static class DemoGate
 
     public const int OpenChapterCount = 4;
     public const int LevelsPerOpenChapter = 3;
-    /// <summary>第一章试玩只开放前几关，其余显示完整版并引导收藏。</summary>
+    /// <summary>第一章试玩开放前几关，其余显示完整版并引导收藏。</summary>
     public const int Chapter1DemoLevels = 8;
     /// <summary>第二章肉鸽试玩只开放前几节（21–23）。</summary>
     public const int Chapter2DemoSections = 3;
@@ -144,7 +144,6 @@ public static class DemoGate
         }
 
         if (IsChapterFirstLevel(levelId)) return true;
-        if (ChapterUtil.GetChapter(levelId) == 1) return true;
         if (IsLevelCleared(levelId)) return true;
         return IsLevelCleared(levelId - 1);
     }

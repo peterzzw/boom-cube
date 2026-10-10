@@ -5,8 +5,9 @@ using UnityEngine;
 using UnityEngine.Rendering;
 
 /// <summary>
-/// 房子补给。第六/七关以及第二章第一节是落位；落到格子上才盖房子。
-/// 贴图与效果跟第二章一致：半尺寸房子 + 绿色呼吸辉光圈。
+/// 房子补给。第六/七关开局直接盖 3–4 个房子方块，不再预设落位。
+/// 第八关仍是落位：落到格子上才盖房子。第二章改成开局盖一块预设房子。
+/// 贴图与效果：半尺寸房子 + 绿色呼吸辉光圈。
 /// </summary>
 public static class HouseSupplyPad
 {
@@ -15,12 +16,17 @@ public static class HouseSupplyPad
     const string FloorRootName = "HouseSupplyFloor";
     const float CellCenterOffset = -0.5f;
     const float FloorY = 0.12f;
+
+    static float FloorDecalY()
+    {
+        if (Level8PushWall.Active)
+            return Level8PushWall.FloorWorldY + FloorY;
+        return FloorY;
+    }
     const float IconLift = 0.08f;
     /// <summary>相对方块面宽：房子贴图约为面宽三分之一；外圈辉光另贴。</summary>
     const float HouseIconSize = 0.333f;
     const float HouseRingSize = 0.573f;
-    const int PadX = 5;
-    const int PadZ = 0;
     static readonly List<(int x, int z)> pads = new List<(int x, int z)>();
     const int IconVersion = 9;
     const string IconResource = "UI/house_supply_icon";
@@ -49,11 +55,19 @@ public static class HouseSupplyPad
         return false;
     }
 
+    static bool UsesOpeningHouseStamps =>
+        !EndlessMode.Active && (StatusContant.levelIndex == 6 || StatusContant.levelIndex == 7);
+
     public static void Begin()
     {
         Clear();
         if (EndlessMode.Active)
             return;
+        if (UsesOpeningHouseStamps)
+        {
+            Active = true;
+            return;
+        }
         int n = ChapterUtil.HousePadCount;
         if (n > 0)
         {
@@ -62,17 +76,300 @@ public static class HouseSupplyPad
             else
                 PickScatteredPads(n);
         }
-        else if (StatusContant.levelIndex == 6)
-            pads.Add((PadX, PadZ));
-        else if (StatusContant.levelIndex == 7)
-            PickScatteredPads(2);
-        else if (ChapterUtil.IsChapter1Level8)
+        else if (ChapterUtil.UsesLevel8BoardExtras)
             PickLevel8OuterPads();
         else
             return;
         Active = true;
         SpawnFloor();
         StampExistingBoard();
+    }
+
+    /// <summary>第二章：开局各盖一块房子 / 回收，拉开距离且不在同一层。</summary>
+    public static void StampChapter2Presets()
+    {
+        if (EndlessMode.Active || !ChapterUtil.IsRoguelikeEncounter)
+            return;
+        PlayerController pc = PlayerController.Instance;
+        if (pc == null)
+            return;
+        if (HasChapter2Presets(pc))
+            return;
+
+        if (!TryPickChapter2PresetPair(pc, out GameObject house, out GameObject recycle))
+            SpawnChapter2PresetPair(pc, out house, out recycle);
+        if (house != null)
+            StampBlock(house);
+        if (recycle != null)
+            GoldRecycleFace.ApplyToBlock(recycle.GetComponent<Cube>());
+    }
+
+    public static void StampBlock(GameObject block)
+    {
+        if (block == null)
+            return;
+        ApplyStamp(block.transform);
+    }
+
+    const int Chapter2PresetMinChebyshev = 3;
+
+    static bool HasChapter2Presets(PlayerController pc)
+    {
+        if (pc.blocks == null)
+            return false;
+        bool house = false;
+        bool recycle = false;
+        for (int i = 0; i < pc.blocks.Count; i++)
+        {
+            Cube cube = pc.blocks[i] != null ? pc.blocks[i].GetComponent<Cube>() : null;
+            if (cube == null)
+                continue;
+            if (cube.houseStamped)
+                house = true;
+            if (cube.goldRecycleStamped)
+                recycle = true;
+            if (house && recycle)
+                return true;
+        }
+        return false;
+    }
+
+    static bool TryPickChapter2PresetPair(PlayerController pc, out GameObject house, out GameObject recycle)
+    {
+        house = null;
+        recycle = null;
+        if (pc.blocks == null)
+            return false;
+
+        var list = new List<GameObject>();
+        for (int i = 0; i < pc.blocks.Count; i++)
+        {
+            GameObject b = pc.blocks[i];
+            if (IsChapter2StampCandidate(pc, b))
+                list.Add(b);
+        }
+        if (list.Count < 2)
+            return false;
+
+        int best = -1;
+        GameObject bestA = null;
+        GameObject bestB = null;
+        for (int i = 0; i < list.Count; i++)
+        {
+            Vector3 pa = list[i].transform.position;
+            int ax = Mathf.RoundToInt(pa.x);
+            int ay = Mathf.RoundToInt(pa.y);
+            int az = Mathf.RoundToInt(pa.z);
+            for (int j = i + 1; j < list.Count; j++)
+            {
+                Vector3 pb = list[j].transform.position;
+                int by = Mathf.RoundToInt(pb.y);
+                if (ay == by)
+                    continue;
+                int dx = Mathf.Abs(ax - Mathf.RoundToInt(pb.x));
+                int dz = Mathf.Abs(az - Mathf.RoundToInt(pb.z));
+                int dist = dx > dz ? dx : dz;
+                if (dist < Chapter2PresetMinChebyshev)
+                    continue;
+                if (dist > best)
+                {
+                    best = dist;
+                    bestA = list[i];
+                    bestB = list[j];
+                }
+            }
+        }
+        if (bestA == null || bestB == null)
+            return false;
+
+        int ya = Mathf.RoundToInt(bestA.transform.position.y);
+        int yb = Mathf.RoundToInt(bestB.transform.position.y);
+        if (ya <= yb)
+        {
+            house = bestA;
+            recycle = bestB;
+        }
+        else
+        {
+            house = bestB;
+            recycle = bestA;
+        }
+        return true;
+    }
+
+    static bool IsChapter2StampCandidate(PlayerController pc, GameObject b)
+    {
+        if (b == null)
+            return false;
+        if (pc.clones != null && pc.clones.Contains(b))
+            return false;
+        if (pc.PreviewBlocks != null && pc.PreviewBlocks.Contains(b))
+            return false;
+        if (GameUtils.IsIndestructible(b))
+            return false;
+        Cube cube = b.GetComponent<Cube>();
+        if (cube != null && (cube.houseStamped || cube.goldRecycleStamped || cube.HasClearSkillStamp))
+            return false;
+        return true;
+    }
+
+    static void SpawnChapter2PresetPair(PlayerController pc, out GameObject house, out GameObject recycle)
+    {
+        house = null;
+        recycle = null;
+        PickChapter2SpawnCells(pc, out int hx, out int hz, out int rx, out int rz);
+        BlockColorType color = GameUtils.PickUnifiedStartBoardColor();
+        house = FindOrPlaceSettled(pc, hx, 0, hz, color);
+        if (FindSettledAt(pc, rx, 0, rz) == null)
+            FindOrPlaceSettled(pc, rx, 0, rz, color);
+        recycle = FindOrPlaceSettled(pc, rx, 1, rz, color);
+    }
+
+    static void PickChapter2SpawnCells(PlayerController pc, out int hx, out int hz, out int rx, out int rz)
+    {
+        var corners = new (int x, int z)[]
+        {
+            (-3, -3), (4, 4), (-3, 4), (4, -3), (-4, 1), (5, -2)
+        };
+        hx = corners[0].x;
+        hz = corners[0].z;
+        rx = corners[1].x;
+        rz = corners[1].z;
+        for (int i = 0; i < corners.Length; i++)
+        {
+            for (int j = i + 1; j < corners.Length; j++)
+            {
+                int dx = Mathf.Abs(corners[i].x - corners[j].x);
+                int dz = Mathf.Abs(corners[i].z - corners[j].z);
+                int dist = dx > dz ? dx : dz;
+                if (dist < Chapter2PresetMinChebyshev)
+                    continue;
+                hx = corners[i].x;
+                hz = corners[i].z;
+                rx = corners[j].x;
+                rz = corners[j].z;
+                if (FindSettledAt(pc, hx, 0, hz) == null || FindSettledAt(pc, rx, 1, rz) == null)
+                    return;
+            }
+        }
+    }
+
+    static GameObject FindSettledAt(PlayerController pc, int x, int y, int z)
+    {
+        if (pc.blocks == null)
+            return null;
+        for (int i = 0; i < pc.blocks.Count; i++)
+        {
+            GameObject b = pc.blocks[i];
+            if (b == null)
+                continue;
+            Vector3 p = b.transform.position;
+            if (Mathf.RoundToInt(p.x) == x
+                && Mathf.RoundToInt(p.y) == y
+                && Mathf.RoundToInt(p.z) == z)
+                return b;
+        }
+        return null;
+    }
+
+    static GameObject FindOrPlaceSettled(PlayerController pc, int x, int y, int z, BlockColorType color)
+    {
+        GameObject existing = FindSettledAt(pc, x, y, z);
+        if (existing != null)
+            return existing;
+        return pc.PlaceSettledBlock(new Vector3(x, y, z), color);
+    }
+
+    /// <summary>第六/七关：在已有贴地块上盖 3–4 个房子，散开、不占方位消除格。</summary>
+    public static void StampOpeningHouses()
+    {
+        if (!UsesOpeningHouseStamps)
+            return;
+        PlayerController pc = PlayerController.Instance;
+        if (pc == null || pc.blocks == null || pc.blocks.Count == 0)
+            return;
+
+        var prefer = new List<GameObject>();
+        var fallback = new List<GameObject>();
+        var seen = new HashSet<(int x, int z)>();
+        for (int i = 0; i < pc.blocks.Count; i++)
+        {
+            GameObject b = pc.blocks[i];
+            if (b == null) continue;
+            Vector3 p = b.transform.position;
+            if (Mathf.RoundToInt(p.y) != 0) continue;
+            int x = Mathf.RoundToInt(p.x);
+            int z = Mathf.RoundToInt(p.z);
+            if (!seen.Add((x, z))) continue;
+            if (GameUtils.IsLevel7OmniStampCell(x, z)) continue;
+            Cube cube = b.GetComponent<Cube>();
+            if (cube != null && cube.HasPassiveSkillStamp) continue;
+            if (cube != null && cube.goldRecycleStamped) continue;
+            if (cube != null && cube.houseStamped) continue;
+            if (cube != null && cube.goldCoinStamped)
+                fallback.Add(b);
+            else
+                prefer.Add(b);
+        }
+
+        var pool = new List<GameObject>(prefer);
+        if (pool.Count < 3)
+        {
+            for (int i = 0; i < fallback.Count; i++)
+                pool.Add(fallback[i]);
+        }
+
+        int want = Mathf.Min(Random.Range(3, 5), pool.Count);
+        if (want <= 0)
+            return;
+        List<GameObject> picks = PickScatteredBlocks(pool, want);
+        for (int i = 0; i < picks.Count; i++)
+        {
+            if (picks[i] != null)
+                ApplyStamp(picks[i].transform);
+        }
+    }
+
+    static List<GameObject> PickScatteredBlocks(List<GameObject> pool, int count)
+    {
+        var picks = new List<GameObject>(count);
+        if (pool == null || pool.Count == 0 || count <= 0)
+            return picks;
+
+        for (int i = pool.Count - 1; i > 0; i--)
+        {
+            int j = Random.Range(0, i + 1);
+            GameObject t = pool[i];
+            pool[i] = pool[j];
+            pool[j] = t;
+        }
+
+        for (int minDist = 3; minDist >= 1 && picks.Count < count; minDist--)
+        {
+            for (int i = 0; i < pool.Count && picks.Count < count; i++)
+            {
+                GameObject b = pool[i];
+                if (b == null || picks.Contains(b)) continue;
+                Vector3 p = b.transform.position;
+                int x = Mathf.RoundToInt(p.x);
+                int z = Mathf.RoundToInt(p.z);
+                bool far = true;
+                for (int k = 0; k < picks.Count; k++)
+                {
+                    Vector3 q = picks[k].transform.position;
+                    int dx = Mathf.Abs(x - Mathf.RoundToInt(q.x));
+                    int dz = Mathf.Abs(z - Mathf.RoundToInt(q.z));
+                    if (Mathf.Max(dx, dz) < minDist)
+                    {
+                        far = false;
+                        break;
+                    }
+                }
+                if (far)
+                    picks.Add(b);
+            }
+        }
+        return picks;
     }
 
     public static void Clear()
@@ -133,6 +430,8 @@ public static class HouseSupplyPad
                     continue;
                 if (GoldRecycleFace.OccupiesCell(x, z))
                     continue;
+                if (GameUtils.IsLevel7OmniStampCell(x, z))
+                    continue;
                 pool.Add((x, z));
             }
         }
@@ -168,6 +467,7 @@ public static class HouseSupplyPad
             if (!seen.Add((x, z))) continue;
             if (GoldLaneRound.OccupiesCell(x, z)) continue;
             if (GoldRecycleFace.OccupiesCell(x, z)) continue;
+            if (GameUtils.IsLevel7OmniStampCell(x, z)) continue;
             pool.Add((x, z));
         }
 
@@ -227,9 +527,7 @@ public static class HouseSupplyPad
                 GameObject b = hits[i];
                 if (b == null) continue;
                 if (!MatchesPad(b.transform.position)) continue;
-                if (PassiveRangeBlastFace.IsStamped(b) || PassiveOmniClearFace.IsStamped(b)
-                    || PassiveBlockMergeFace.IsStamped(b) || PassiveRangeMergeFace.IsStamped(b)
-                    || PassiveSmartFillFace.IsStamped(b)) continue;
+                if (PassiveRangeBlastFace.IsStamped(b) || PassiveOmniClearFace.IsStamped(b)) continue;
                 ApplyStamp(b.transform);
             }
         });
@@ -352,9 +650,11 @@ public static class HouseSupplyPad
         if (block == null) return;
         if (popping.Contains(block))
         {
-            readyToPool.Add(block);
+            if (readyToPool.Add(block))
+                Level9RightPile.NotifyCleared(1);
             return;
         }
+        Level9RightPile.NotifyCleared(1);
         if (TryBeginClearPop(block))
         {
             readyToPool.Add(block);
@@ -709,7 +1009,7 @@ public static class HouseSupplyPad
         if (sprite == null) return;
         for (int i = 0; i < pads.Count; i++)
         {
-            Vector3 pos = new Vector3(pads[i].x + CellCenterOffset, FloorY, pads[i].z + CellCenterOffset);
+            Vector3 pos = new Vector3(pads[i].x + CellCenterOffset, FloorDecalY(), pads[i].z + CellCenterOffset);
             if (ring != null)
             {
                 var ringGo = new GameObject("HouseRing");

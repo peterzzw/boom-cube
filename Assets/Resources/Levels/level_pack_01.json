@@ -217,7 +217,7 @@
         "id": "D4",
         "description": "极限节奏，挑战极大",
         "paramsData": {
-          "targetScore": 100,
+          "targetScore": 60,
           "clearTarget": 20,
           "highCountdownDuration": [
             30,
@@ -497,7 +497,7 @@
         "id": "D4",
         "description": "极限节奏，挑战极大",
         "paramsData": {
-          "targetScore": 150,
+          "targetScore": 1000,
           "clearTarget": 20,
           "highCountdownDuration": [
             10,
@@ -566,7 +566,7 @@
         "id": "D4",
         "description": "极限节奏，挑战极大",
         "paramsData": {
-          "targetScore": 180,
+          "targetScore": 1000,
           "clearTarget": 20,
           "highCountdownDuration": [
             10,

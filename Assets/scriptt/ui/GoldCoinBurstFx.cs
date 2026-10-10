@@ -14,6 +14,7 @@ public class GoldCoinBurstFx : MonoBehaviour
     const int MaxPoolSize = 160;
     const int PrewarmCount = 64;
     const int MaxSparkPool = 64;
+    const int MaxPlusOnScreen = 4;
     const string ScheduleId = "GoldCoinBurstSchedule";
     const float DemoH = 620f;
     const float Gravity = 1480f;
@@ -83,6 +84,9 @@ public class GoldCoinBurstFx : MonoBehaviour
     readonly List<SparkState> liveSparks = new List<SparkState>(32);
     readonly Queue<Image> sparkFree = new Queue<Image>(MaxSparkPool);
     readonly List<Image> sparkAll = new List<Image>(MaxSparkPool);
+    readonly Queue<Text> plusFree = new Queue<Text>(32);
+    readonly List<Text> plusAll = new List<Text>(32);
+    int plusSpawn;
     RectTransform layerRt;
     Canvas hudCanvas;
     AudioSource sfxSource;
@@ -592,6 +596,195 @@ public class GoldCoinBurstFx : MonoBehaviour
         coin.DOPunchScale(Vector3.one * 0.18f, 0.16f, 6, 0.55f).SetUpdate(true);
     }
 
+    public static void PopHudPlus(int amount)
+    {
+        if (amount <= 0)
+            return;
+        if (instance == null)
+            Bootstrap();
+        instance.ShowHudPlus(amount);
+    }
+
+    void ShowHudPlus(int amount)
+    {
+        if (!EnsureLayer())
+            return;
+        Text label = RentPlus();
+        if (label == null)
+            return;
+
+        Vector2 origin;
+        RectTransform chip = LevelScorePanel.TryGetGoldHudRect()
+            ?? LevelScorePanel.TryGetGoldHudIconRect();
+        if (!TryHudLocalTop(chip, out origin))
+        {
+            CacheMagnet();
+            origin = magnetTarget;
+        }
+
+        float k = ScaleK();
+        plusSpawn++;
+        float jx = (Random.value * 2f - 1f) * 18f * k;
+        float jy = (Random.value * 2f - 1f) * 16f * k;
+        Vector2 start = origin + new Vector2(jx, 6f * k + jy);
+        Vector2 end = origin + new Vector2(jx + (Random.value * 2f - 1f) * 6f * k, 28f * k + jy);
+
+        int tier = PlusTier();
+        Color fill = PlusFill(tier);
+        float font = PlusFont(tier) * k;
+
+        label.text = "+" + amount;
+        label.fontSize = Mathf.Max(8, Mathf.RoundToInt(font));
+        label.fontStyle = FontStyle.Normal;
+        UiNumberFont.Apply(label);
+        label.color = fill;
+        var ol = label.GetComponent<Outline>();
+        if (ol != null)
+        {
+            ol.effectColor = new Color(0f, 0f, 0f, 0.5f);
+            ol.effectDistance = new Vector2(0.6f, -0.6f);
+        }
+        Text glow = EnsurePlusGlow(label);
+        glow.text = label.text;
+        glow.fontSize = label.fontSize;
+        glow.fontStyle = FontStyle.Normal;
+        glow.font = label.font;
+        glow.color = new Color(fill.r, fill.g, fill.b, 0.42f);
+        glow.rectTransform.localScale = Vector3.one * 1.55f;
+        var group = label.GetComponent<CanvasGroup>();
+        if (group != null)
+            group.alpha = 1f;
+        RectTransform rt = label.rectTransform;
+        rt.SetParent(layerRt, false);
+        rt.sizeDelta = new Vector2(36f + font * 2.4f, font + 18f);
+        rt.anchoredPosition = start;
+        rt.localScale = Vector3.one;
+        rt.SetAsLastSibling();
+        label.gameObject.SetActive(true);
+
+        Sequence seq = DOTween.Sequence().SetUpdate(true).SetId(PlusTweenId(rt));
+        seq.Append(rt.DOScale(1.06f, 0.12f).SetEase(Ease.OutQuad));
+        seq.Join(rt.DOAnchorPos(end, 0.7f).SetEase(Ease.OutCubic));
+        if (group != null)
+            seq.Insert(0.38f, group.DOFade(0f, 0.32f));
+        seq.OnComplete(() => ReturnPlus(label));
+    }
+
+    static int PlusTier()
+    {
+        if (!ChapterUtil.IsRoguelikeEncounter)
+            return 0;
+        return Mathf.Clamp(Chapter2RunUpgrades.Get(Chapter2RunUpgrades.Kind.GoldRate), 0, 3);
+    }
+
+    static Color PlusFill(int tier)
+    {
+        if (tier <= 0) return new Color(1f, 0.9f, 0.22f, 1f);
+        if (tier == 1) return new Color(0.28f, 0.95f, 0.42f, 1f);
+        if (tier == 2) return new Color(0.72f, 0.42f, 1f, 1f);
+        return new Color(1f, 0.42f, 0.95f, 1f);
+    }
+
+    static float PlusFont(int tier)
+    {
+        if (tier <= 0) return 10f;
+        if (tier == 1) return 12f;
+        if (tier == 2) return 14f;
+        return 16f;
+    }
+
+    static Text EnsurePlusGlow(Text label)
+    {
+        Transform t = label.transform.Find("Glow");
+        Text glow = t != null ? t.GetComponent<Text>() : null;
+        if (glow != null)
+            return glow;
+        var go = new GameObject("Glow", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
+        go.transform.SetParent(label.transform, false);
+        go.transform.SetAsFirstSibling();
+        var rt = go.GetComponent<RectTransform>();
+        rt.anchorMin = Vector2.zero;
+        rt.anchorMax = Vector2.one;
+        rt.offsetMin = Vector2.zero;
+        rt.offsetMax = Vector2.zero;
+        glow = go.GetComponent<Text>();
+        glow.alignment = TextAnchor.MiddleCenter;
+        glow.fontStyle = FontStyle.Normal;
+        glow.raycastTarget = false;
+        glow.horizontalOverflow = HorizontalWrapMode.Overflow;
+        glow.verticalOverflow = VerticalWrapMode.Overflow;
+        glow.supportRichText = false;
+        return glow;
+    }
+
+    static string PlusTweenId(RectTransform rt)
+    {
+        return "GoldHudPlus_" + rt.GetInstanceID();
+    }
+
+    bool TryHudLocalTop(RectTransform target, out Vector2 local)
+    {
+        local = Vector2.zero;
+        if (target == null || layerRt == null)
+            return false;
+        Vector3[] corners = new Vector3[4];
+        target.GetWorldCorners(corners);
+        Vector3 top = (corners[1] + corners[2]) * 0.5f;
+        Camera uiCam = UiCamera();
+        Vector2 screen = RectTransformUtility.WorldToScreenPoint(uiCam, top);
+        return RectTransformUtility.ScreenPointToLocalPointInRectangle(layerRt, screen, uiCam, out local);
+    }
+
+    Text RentPlus()
+    {
+        while (plusFree.Count > 0)
+        {
+            Text t = plusFree.Dequeue();
+            if (t != null)
+                return t;
+        }
+        if (plusAll.Count >= MaxPlusOnScreen || layerRt == null)
+            return null;
+        var go = new GameObject("GoldHudPlus", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text), typeof(Outline), typeof(CanvasGroup));
+        go.transform.SetParent(layerRt, false);
+        var rt = go.GetComponent<RectTransform>();
+        rt.sizeDelta = new Vector2(120f, 40f);
+        rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0.5f, 0.5f);
+        var label = go.GetComponent<Text>();
+        label.alignment = TextAnchor.MiddleCenter;
+        label.fontStyle = FontStyle.Normal;
+        label.raycastTarget = false;
+        label.horizontalOverflow = HorizontalWrapMode.Overflow;
+        label.verticalOverflow = VerticalWrapMode.Overflow;
+        label.supportRichText = false;
+        UiNumberFont.Apply(label);
+        var ol = go.GetComponent<Outline>();
+        ol.effectColor = new Color(0f, 0f, 0f, 0.55f);
+        ol.effectDistance = new Vector2(0.8f, -0.8f);
+        var group = go.GetComponent<CanvasGroup>();
+        group.blocksRaycasts = false;
+        group.interactable = false;
+        plusAll.Add(label);
+        go.SetActive(false);
+        return label;
+    }
+
+    void ReturnPlus(Text label)
+    {
+        if (label == null)
+            return;
+        RectTransform rt = label.rectTransform;
+        DOTween.Kill(PlusTweenId(rt));
+        DOTween.Kill(rt, false);
+        label.gameObject.SetActive(false);
+        var group = label.GetComponent<CanvasGroup>();
+        if (group != null)
+            group.alpha = 1f;
+        if (layerRt != null)
+            label.transform.SetParent(layerRt, false);
+        plusFree.Enqueue(label);
+    }
+
     bool TryWorldToHud(Vector3 world, Camera worldCam, out Vector2 local)
     {
         local = Vector2.zero;
@@ -678,6 +871,12 @@ public class GoldCoinBurstFx : MonoBehaviour
             if (img == null) continue;
             img.transform.SetParent(layerRt, false);
         }
+        for (int i = 0; i < plusAll.Count; i++)
+        {
+            Text t = plusAll[i];
+            if (t == null) continue;
+            t.transform.SetParent(layerRt, false);
+        }
     }
 
     void Prewarm()
@@ -748,6 +947,21 @@ public class GoldCoinBurstFx : MonoBehaviour
             s_flying = Mathf.Max(0, s_flying - n);
             queued += n;
         }
+        for (int i = 0; i < plusAll.Count; i++)
+        {
+            Text t = plusAll[i];
+            if (t == null) continue;
+            ReturnPlus(t);
+        }
+        plusFree.Clear();
+        for (int i = 0; i < plusAll.Count; i++)
+        {
+            Text t = plusAll[i];
+            if (t == null) continue;
+            t.gameObject.SetActive(false);
+            plusFree.Enqueue(t);
+        }
+
         if (credit && queued > 0 && !s_suppressCredit)
             LevelScorePanel.NotifyGoldAdded(queued);
         NotifyIdleIfDone();

@@ -4,6 +4,7 @@ using UnityEngine;
 /// <summary>
 /// 总金币存档在 PlayerPrefs。关内另记未入库金币：回收方块会划进总额。
 /// 第二章小节过关不入库，未结算会累积；失败或中途退出丢弃未入库部分。
+/// 第一章第 8 关体验：本关金币与技能折现都不进总额。
 /// </summary>
 public static class GoldWallet
 {
@@ -11,7 +12,13 @@ public static class GoldWallet
     const string Seeded20kKey = "BoomCube.Gold.Seeded20k";
     const string LocalForceKey = "BoomCube.Gold.Local3232323";
     const string ClearedZeroKey = "BoomCube.Gold.ClearedZero.20260914";
-    const int StartGold = 20000;
+    const string Grant20kNowKey = "BoomCube.Gold.Grant20k.20260930";
+    const string Grant30kNowKey = "BoomCube.Gold.Grant30k.20261001";
+    const string Start10kKey = "BoomCube.Gold.Start10k.20261005";
+    const string Grant20kPlayKey = "BoomCube.Gold.Grant20k.20261006";
+    const string Grant20000WanKey = "BoomCube.Gold.Grant20000wan.20261007";
+    const int StartGold = 10000;
+    const int Grant20000WanAmount = 200000000;
 
     static int s_runGold;
     static bool s_runCommitted;
@@ -20,23 +27,51 @@ public static class GoldWallet
 
     public static int Get()
     {
-        if (PlayerPrefs.GetInt(ClearedZeroKey, 0) == 0)
+        if (PlayerPrefs.GetInt(Start10kKey, 0) == 0)
         {
-            PlayerPrefs.SetInt(ClearedZeroKey, 1);
-            PlayerPrefs.SetInt(Seeded20kKey, 1);
-            PlayerPrefs.SetInt(LocalForceKey, 1);
-            Set(0);
-            return 0;
-        }
-
-        if (PlayerPrefs.GetInt(Seeded20kKey, 0) == 0)
-        {
-            PlayerPrefs.SetInt(Seeded20kKey, 1);
-            Set(StartGold);
+            ResetAsNewPlayer();
             return StartGold;
         }
 
+        if (PlayerPrefs.GetInt(Grant20kPlayKey, 0) == 0)
+        {
+            PlayerPrefs.SetInt(Grant20kPlayKey, 1);
+            int n = Mathf.Max(0, PlayerPrefs.GetInt(PrefKey, StartGold)) + 20000;
+            PlayerPrefs.SetInt(PrefKey, n);
+            PlayerPrefs.Save();
+            OnChanged?.Invoke();
+            return n;
+        }
+
+        if (PlayerPrefs.GetInt(Grant20000WanKey, 0) == 0)
+        {
+            PlayerPrefs.SetInt(Grant20000WanKey, 1);
+            int n = Mathf.Max(0, PlayerPrefs.GetInt(PrefKey, StartGold)) + Grant20000WanAmount;
+            PlayerPrefs.SetInt(PrefKey, n);
+            PlayerPrefs.Save();
+            OnChanged?.Invoke();
+            return n;
+        }
+
         return Mathf.Max(0, PlayerPrefs.GetInt(PrefKey, StartGold));
+    }
+
+    /// <summary>新号：总余额固定为一万，旧的加金币标记全部作废。</summary>
+    public static void ResetAsNewPlayer()
+    {
+        PlayerPrefs.SetInt(ClearedZeroKey, 1);
+        PlayerPrefs.SetInt(Seeded20kKey, 1);
+        PlayerPrefs.SetInt(LocalForceKey, 1);
+        PlayerPrefs.SetInt(Grant20kNowKey, 1);
+        PlayerPrefs.SetInt(Grant30kNowKey, 1);
+        PlayerPrefs.SetInt(Start10kKey, 1);
+        PlayerPrefs.SetInt(Grant20kPlayKey, 1);
+        PlayerPrefs.SetInt(Grant20000WanKey, 1);
+        s_runGold = 0;
+        s_runCommitted = false;
+        PlayerPrefs.SetInt(PrefKey, StartGold);
+        PlayerPrefs.Save();
+        OnChanged?.Invoke();
     }
 
     /// <summary>本局已飞到的金币（未过关不进总额）。</summary>
@@ -57,9 +92,13 @@ public static class GoldWallet
     {
         if (delta <= 0)
             return;
+        if (ChapterUtil.IsRoguelikeEncounter)
+            delta = Chapter2RunUpgrades.ApplyGold(delta);
+        if (delta <= 0)
+            return;
         s_runGold += delta;
         AnalyticsManager.Instance?.NotifyCoinEarn(delta, source);
-        if (s_runCommitted)
+        if (s_runCommitted && !ChapterUtil.IsChapter1Level8)
             AddInternal(delta, false);
     }
 
@@ -79,7 +118,7 @@ public static class GoldWallet
     /// </summary>
     public static int CommitSection(int amount)
     {
-        if (s_runCommitted)
+        if (s_runCommitted || ChapterUtil.IsChapter1Level8)
             return 0;
         amount = Mathf.Clamp(amount, 0, s_runGold);
         if (amount <= 0)
@@ -101,6 +140,11 @@ public static class GoldWallet
         if (s_runCommitted)
             return 0;
         s_runCommitted = true;
+        if (ChapterUtil.IsChapter1Level8)
+        {
+            s_runGold = 0;
+            return 0;
+        }
         int n = Mathf.Max(0, s_runGold) + Mathf.Max(0, bonus);
         if (n > 0)
         {

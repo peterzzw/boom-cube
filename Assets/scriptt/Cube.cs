@@ -40,9 +40,14 @@ public class Cube : MonoBehaviour
     public bool passiveSmartFillStamped;
 
     public bool HasPassiveSkillStamp =>
-        passiveRangeBlastStamped || passiveOmniClearStamped
-        || passiveBlockMergeStamped || passiveRangeMergeStamped
-        || passiveSmartFillStamped;
+        passiveRangeBlastStamped || passiveOmniClearStamped;
+
+    /// <summary>场上带技能标记、不能被其它消除顺带走的方块。</summary>
+    public bool HasClearSkillStamp =>
+        HasPassiveSkillStamp
+        || rangeBlastStamped || omniClearStamped || chainClearStamped
+        || blockMergeStamped || rangeMergeStamped || globalCollapseStamped
+        || passiveBlockMergeStamped || passiveRangeMergeStamped || passiveSmartFillStamped;
     public bool blockMergeStamped;
     public bool rangeMergeStamped;
     public bool omniClearStamped;

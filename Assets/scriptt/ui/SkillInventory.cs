@@ -32,4 +32,11 @@ public static class SkillInventory
         PlayerPrefs.Save();
         return true;
     }
+
+    public static void ClearAll()
+    {
+        for (int i = 0; i < SkillCatalog.Count; i++)
+            PlayerPrefs.DeleteKey(PrefKey + i);
+        PlayerPrefs.Save();
+    }
 }

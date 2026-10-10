@@ -1251,7 +1251,64 @@ public static class VictoryPanelStyle
         if (dock != null)
             dock.SetSiblingIndex(1);
         StyleClearTimeRow(stats);
+        ApplyTrialEarnedMask(stats);
         LayoutRebuilder.ForceRebuildLayoutImmediate(stats);
+    }
+
+    const string TrialEarnedMaskName = "TrialEarnedMask";
+
+    static void ApplyTrialEarnedMask(RectTransform stats)
+    {
+        Transform dock = stats != null ? stats.Find("DockRow") : null;
+        if (dock == null)
+            return;
+        Transform maskT = dock.Find(TrialEarnedMaskName);
+        bool trial = ChapterUtil.IsChapter1Level8;
+        if (!trial)
+        {
+            if (maskT != null)
+                maskT.gameObject.SetActive(false);
+            return;
+        }
+
+        Image img;
+        TextMeshProUGUI label;
+        if (maskT == null)
+        {
+            var go = new GameObject(TrialEarnedMaskName, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(LayoutElement));
+            go.transform.SetParent(dock, false);
+            var le = go.GetComponent<LayoutElement>();
+            le.ignoreLayout = true;
+            StretchFull(go.GetComponent<RectTransform>());
+            img = go.GetComponent<Image>();
+            PaintSliced(img, Round14(), new Color(0.02f, 0.03f, 0.05f, 0.86f));
+            img.raycastTarget = false;
+            maskT = go.transform;
+
+            var textGo = new GameObject("Label", typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI));
+            textGo.transform.SetParent(go.transform, false);
+            StretchFull(textGo.GetComponent<RectTransform>());
+            label = textGo.GetComponent<TextMeshProUGUI>();
+            label.alignment = TextAlignmentOptions.Center;
+            label.fontStyle = FontStyles.Bold;
+            label.enableAutoSizing = true;
+            label.fontSizeMin = 13f;
+            label.fontSizeMax = 18f;
+            label.color = Hot;
+            label.raycastTarget = false;
+        }
+        else
+        {
+            maskT.gameObject.SetActive(true);
+            label = maskT.GetComponentInChildren<TextMeshProUGUI>(true);
+        }
+
+        if (label != null)
+        {
+            LocalizationManager.ApplyFont(label, LocalizationManager.GetCurrentFont());
+            label.text = Loc("Victory_TrialNoGold", "体验局无金币");
+        }
+        maskT.SetAsLastSibling();
     }
 
     static TextMeshProUGUI EnsureGoldStatRow(

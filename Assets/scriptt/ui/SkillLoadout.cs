@@ -1,13 +1,15 @@
 using System;
 using System.Collections.Generic;
+using UnityEngine;
 
 /// <summary>
-/// 本局进关前选择的技能槽。第 5 关起 5 槽；第 1–4 关不带技能。
+/// 本局进关前选择的技能槽。第 6、7、10+ 关 5 槽；第 9 关不设上限；第 8 关体验最多 10 个；第 1–5 关不带技能。
 /// 可以不满；完全不选时会提示确认。进关后 Remaining 为尚未使用的技能；Tab 使用会从 Remaining 里扣掉。
 /// </summary>
 public static class SkillLoadout
 {
     public const int MaxPicksCap = 5;
+    public const int TrialMaxPicks = 10;
 
     static readonly List<int> picks = new List<int>(MaxPicksCap);
     static readonly List<int> remaining = new List<int>(MaxPicksCap);
@@ -15,14 +17,155 @@ public static class SkillLoadout
 
     public static event Action OnRemainingChanged;
 
+    public static bool HasUnlimitedSlots(int levelId)
+    {
+        if (ChapterUtil.IsRoguelikeEncounter)
+            return false;
+        return levelId == 9;
+    }
+
+    public static bool UnlimitedSlots => HasUnlimitedSlots(StatusContant.levelIndex);
+
     public static int GetMaxPicksForLevel(int levelId)
     {
-        if (levelId <= 4)
+        if (ChapterUtil.IsRoguelikeEncounter)
+            return Chapter2RunUpgrades.WarehouseSlots;
+        if (levelId <= 5)
             return 0;
+        if (levelId == 8)
+            return TrialMaxPicks;
         return MaxPicksCap;
     }
 
     public static int MaxPicks => GetMaxPicksForLevel(StatusContant.levelIndex);
+
+    public static int SlotCap
+    {
+        get
+        {
+            if (ChapterUtil.IsRoguelikeEncounter)
+                return Chapter2RunUpgrades.WarehouseSlots;
+            if (UnlimitedSlots)
+                return int.MaxValue / 4;
+            return Mathf.Max(MaxPicksCap, MaxPicks);
+        }
+    }
+
+    public struct StackedSkill
+    {
+        public int skill;
+        public int count;
+        public int removable;
+    }
+
+    /// <summary>选技能页右侧槽数：相同技能合成一格；超过 5 格可滑。有上限时补空槽到 MaxPicks 件。</summary>
+    public static int VisibleSlotCount
+    {
+        get
+        {
+            if (MaxPicks <= 0)
+                return 0;
+            int unique = UniqueCount(picks);
+            if (UnlimitedSlots)
+                return Mathf.Max(1, unique);
+            return unique + Mathf.Max(0, MaxPicks - Count);
+        }
+    }
+
+    public static int UniqueCount(IReadOnlyList<int> src)
+    {
+        if (src == null || src.Count == 0)
+            return 0;
+        int n = 0;
+        for (int i = 0; i < src.Count; i++)
+        {
+            bool seen = false;
+            for (int j = 0; j < i; j++)
+            {
+                if (src[j] == src[i])
+                {
+                    seen = true;
+                    break;
+                }
+            }
+            if (!seen)
+                n++;
+        }
+        return n;
+    }
+
+    public static int CountOf(IReadOnlyList<int> src, int skill)
+    {
+        if (src == null) return 0;
+        int n = 0;
+        for (int i = 0; i < src.Count; i++)
+        {
+            if (src[i] == skill)
+                n++;
+        }
+        return n;
+    }
+
+    public static void FillStacked(IReadOnlyList<int> src, int lockedCount, List<StackedSkill> dest)
+    {
+        dest.Clear();
+        if (src == null) return;
+        for (int i = 0; i < src.Count; i++)
+        {
+            int skill = src[i];
+            bool locked = i < lockedCount;
+            int found = -1;
+            for (int k = 0; k < dest.Count; k++)
+            {
+                if (dest[k].skill == skill)
+                {
+                    found = k;
+                    break;
+                }
+            }
+            if (found >= 0)
+            {
+                StackedSkill s = dest[found];
+                s.count++;
+                if (!locked)
+                    s.removable++;
+                dest[found] = s;
+            }
+            else
+            {
+                dest.Add(new StackedSkill
+                {
+                    skill = skill,
+                    count = 1,
+                    removable = locked ? 0 : 1
+                });
+            }
+        }
+    }
+
+    public static bool TryRemoveOneOf(int skill)
+    {
+        for (int i = picks.Count - 1; i >= 0; i--)
+        {
+            if (picks[i] != skill)
+                continue;
+            if (IsSupplySlotLocked(i))
+                continue;
+            return RemoveAt(i);
+        }
+        return false;
+    }
+
+    public static bool TryConsumeOneRemaining(int skill)
+    {
+        for (int i = remaining.Count - 1; i >= 0; i--)
+        {
+            if (remaining[i] != skill)
+                continue;
+            return TryConsumeRemainingAt(i);
+        }
+        return false;
+    }
 
     public static IReadOnlyList<int> Picks => picks;
 
@@ -32,7 +175,10 @@ public static class SkillLoadout
 
     public static int RemainingCount => remaining.Count;
 
-    public static bool IsFull => picks.Count >= MaxPicks;
+    public static bool IsFull => !UnlimitedSlots && picks.Count >= MaxPicks;
+
+    public static bool IsRemainingFull =>
+        !UnlimitedSlots && remaining.Count >= SlotCap;
 
     public static bool IsSupplyEdit { get; private set; }
 
@@ -128,7 +274,10 @@ public static class SkillLoadout
             if (!EndlessMode.Active && MaxPicks > 0)
             {
                 for (int i = 0; i < picks.Count; i++)
-                    remaining.Add(picks[i]);
+                {
+                    if (!SkillCatalog.IsRetired(picks[i]))
+                        remaining.Add(picks[i]);
+                }
             }
             OnRemainingChanged?.Invoke();
         }
@@ -161,12 +310,12 @@ public static class SkillLoadout
         return true;
     }
 
-    /// <summary>关内补给：把技能加进本局剩余槽（最多 5）。</summary>
+    /// <summary>关内补给：把技能加进本局剩余槽。</summary>
     public static bool TryAddRemaining(int skillIndex)
     {
         if (skillIndex < 0 || skillIndex >= SkillCatalog.Count) return false;
         if (!SkillCatalog.IsOwned(skillIndex)) return false;
-        if (remaining.Count >= MaxPicksCap) return false;
+        if (!UnlimitedSlots && remaining.Count >= SlotCap) return false;
         remaining.Add(skillIndex);
         AnalyticsManager.Instance?.NotifySkillEquip(skillIndex, remaining.Count);
         OnRemainingChanged?.Invoke();

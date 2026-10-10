@@ -4,17 +4,26 @@ using UnityEngine;
 using UnityEngine.Rendering;
 
 /// <summary>
-/// 第 8 关：15×15 底座；10×10 墙留在屏幕中间。撞墙时平移平台和盘上已落方块，不推墙。
+/// 第 8 / 9 关：16×16 底座（10×10 内场 + 外白 3 圈），墙不显示。
+/// 第二章平台升级后同样走外圈：白圈、推平台、外圈加速；内场仍是 10×10。
+/// 下落件与平台相对走位，平台自己平移，让下落件留在屏幕中间；整组不能离开平台。
 /// </summary>
 public static class Level8PushWall
 {
-    public const int PlatformMin = -7;
-    public const int PlatformMax = 7;
-    public const int DefaultWallMin = -4;
-    public const int DefaultWallMax = 5;
-    const int WallOffsetMin = PlatformMin - DefaultWallMin;
-    const int WallOffsetMax = PlatformMax - DefaultWallMax;
-    const float PlatformScale = 15f;
+    public const int WidePlatformMin = -7;
+    public const int WidePlatformMax = 8;
+    public const int BasePlayMin = -4;
+    public const int BasePlayMax = 5;
+    public static int PlatformMin =>
+        ChapterUtil.UsesExpandedPlatform ? Chapter2RunUpgrades.BoardMin : WidePlatformMin;
+    public static int PlatformMax =>
+        ChapterUtil.UsesExpandedPlatform ? Chapter2RunUpgrades.BoardMax : WidePlatformMax;
+    /// <summary>镜头窗口始终 10×10；外圈按第 8 关推平台。</summary>
+    public static int DefaultWallMin => BasePlayMin;
+    public static int DefaultWallMax => BasePlayMax;
+    static int WallOffsetMin => PlatformMin - BasePlayMin;
+    static int WallOffsetMax => PlatformMax - BasePlayMax;
+    static float PlatformScale => PlatformMax - PlatformMin + 1;
     /// <summary>与 GoldLaneRound 一致：逻辑格 n 的外观中心在 n-0.5，格子占 [n-1, n]。</summary>
     const float CellVisual = -0.5f;
     const string WallRootName = "qiang";
@@ -48,9 +57,15 @@ public static class Level8PushWall
     static bool gridCaptured;
     static float floorTopY = -2f;
     static readonly List<Renderer> hiddenWallFloors = new List<Renderer>();
+    static bool wallFxHidden;
+    static readonly List<GameObject> wallFxObjs = new List<GameObject>();
+    static readonly List<bool> wallFxWasActive = new List<bool>();
+    static readonly List<GameObject> wellMeshHidden = new List<GameObject>();
+    static readonly List<bool> wellMeshWasActive = new List<bool>();
 
     static bool openingSpawned;
 
+    /// <summary>x, z, 高度(1–3)。墙内外都铺，最高 3 层。</summary>
     static readonly int[,] OpeningStacks =
     {
         { -3, -4, 2 },
@@ -64,11 +79,129 @@ public static class Level8PushWall
         { 5, -2, 2 },
         { 5, 3, 1 },
         { -1, 4, 2 },
-        { 1, -1, 1 }
+        { 1, -1, 1 },
+        { -6, -5, 2 },
+        { -6, 2, 1 },
+        { -6, 6, 2 },
+        { -4, -2, 1 },
+        { -4, 3, 2 },
+        { -4, 5, 3 },
+        { -2, -6, 2 },
+        { -2, 2, 3 },
+        { -2, 6, 1 },
+        { -1, -4, 1 },
+        { 0, 5, 2 },
+        { 1, 2, 2 },
+        { 2, -5, 3 },
+        { 2, 3, 1 },
+        { 4, -1, 2 },
+        { 4, 6, 1 },
+        { 6, -4, 2 },
+        { 6, 1, 1 },
+        { 6, 5, 3 },
+        { 7, -1, 1 },
+        { 7, 4, 2 },
+        { -7, 0, 2 },
+        { -5, -7, 1 },
+        { 5, -6, 2 }
     };
 
+    public static Transform GroundRoot => g1;
+    public static Vector3 VisualFollowLocal => new Vector3(-ox, 0f, -oz);
+    public static float FloorWorldY => floorTopY;
+
     public static bool Active =>
-        active && !EndlessMode.Active && StatusContant.levelIndex == ChapterUtil.PushWallLevelId;
+        active && !EndlessMode.Active && ChapterUtil.UsesWidePlatform;
+
+    /// <summary>墙可隐藏，推平台从开局就开：下落件留在屏幕中间。</summary>
+    public static bool HasPushWall => Active;
+
+    /// <summary>第 8 / 9 关都不显示墙。</summary>
+    public static bool ShowsPushWall => false;
+
+    /// <summary>
+    /// 消除 / 技能时藏你圈的那两组墙：cubeHeight 下的 Plane，以及 mainPanel 下 Plane / Plane(2–4)。
+    /// </summary>
+    public static void HideWallForFx()
+    {
+        if (!ShowsPushWall || wallFxHidden)
+            return;
+        if (g1 == null)
+            BindScene();
+        wallFxHidden = true;
+        HideMarkedWallNodes();
+    }
+
+    static void HideMarkedWallNodes()
+    {
+        Transform cubeHeight = FindNamed(g1, "cubeHeight");
+        RememberAndHide(cubeHeight);
+
+        Transform groundRoot = g1 != null ? g1.parent : null;
+        if (groundRoot == null)
+        {
+            GameObject groundGo = GameObject.FindWithTag("ground");
+            if (groundGo != null)
+                groundRoot = groundGo.transform;
+        }
+        Transform panel = groundRoot != null ? groundRoot.parent : null;
+        if (panel == null)
+            return;
+        for (int i = 0; i < panel.childCount; i++)
+        {
+            Transform child = panel.GetChild(i);
+            if (child == null)
+                continue;
+            string n = child.name;
+            if (n == "Plane" || n == "Plane (2)" || n == "Plane (3)" || n == "Plane (4)")
+                RememberAndHide(child);
+        }
+    }
+
+    public static void ShowWallAfterFx()
+    {
+        if (!wallFxHidden)
+            return;
+        for (int i = 0; i < wallFxObjs.Count; i++)
+        {
+            GameObject go = wallFxObjs[i];
+            if (go != null)
+                go.SetActive(wallFxWasActive[i]);
+        }
+        wallFxObjs.Clear();
+        wallFxWasActive.Clear();
+        wallFxHidden = false;
+        if (Active)
+            ApplyWallVisual();
+    }
+
+    static void RememberAndHide(Transform t)
+    {
+        if (t != null)
+            RememberAndHide(t.gameObject);
+    }
+
+    static void RememberAndHide(GameObject go)
+    {
+        if (go == null)
+            return;
+        for (int i = 0; i < wallFxObjs.Count; i++)
+        {
+            if (wallFxObjs[i] == go)
+                return;
+        }
+        wallFxObjs.Add(go);
+        wallFxWasActive.Add(go.activeSelf);
+        if (go.activeSelf)
+            go.SetActive(false);
+    }
+
+    static void ForgetWallFxHide()
+    {
+        wallFxObjs.Clear();
+        wallFxWasActive.Clear();
+        wallFxHidden = false;
+    }
 
     public static int WallMinX => DefaultWallMin;
     public static int WallMaxX => DefaultWallMax;
@@ -78,13 +211,20 @@ public static class Level8PushWall
     public static int MoveMin => Active ? PlatformMin - ox : DefaultWallMin;
     public static int MoveMax => Active ? PlatformMax - ox : DefaultWallMax;
 
-    public static bool IsInsideWall(int x, int z) =>
-        x >= WallMinX && x <= WallMaxX && z >= WallMinZ && z <= WallMaxZ;
+    public static bool IsInsideWall(int x, int z)
+    {
+        if (!HasPushWall)
+        {
+            return x >= DefaultWallMin && x <= DefaultWallMax
+                && z >= DefaultWallMin && z <= DefaultWallMax;
+        }
+        return x >= WallMinX && x <= WallMaxX && z >= WallMinZ && z <= WallMaxZ;
+    }
 
     public static bool IsOnPlatform(int x, int z) =>
         x >= PlatformMin && x <= PlatformMax && z >= PlatformMin && z <= PlatformMax;
 
-    /// <summary>落在 15×15 外圈彩色格上（墙外青/黄/粉）。</summary>
+    /// <summary>落在 16×16 外圈格上。</summary>
     public static bool IsOnColoredRing(Vector3 world)
     {
         if (!Active)
@@ -120,17 +260,43 @@ public static class Level8PushWall
         maxZ = PlatformMax - oz;
     }
 
-    public static bool IsInsideMoveBounds(float x, float z)
+    public static bool IsInsideMoveBounds(float x, float z) =>
+        IsInsideMoveBounds(Mathf.RoundToInt(x), Mathf.RoundToInt(z));
+
+    public static bool IsInsideMoveBounds(int x, int z)
     {
-        GetMoveBounds(out int minX, out int maxX, out int minZ, out int maxZ);
-        return x >= minX && x <= maxX && z >= minZ && z <= maxZ;
+        if (!Active)
+        {
+            return x >= DefaultWallMin && x <= DefaultWallMax
+                && z >= DefaultWallMin && z <= DefaultWallMax;
+        }
+        ToBoard(x, z, out int bx, out int bz);
+        return IsOnPlatform(bx, bz);
     }
 
     public static bool IsInsideWall(Vector3 pos) =>
         IsInsideWall(Mathf.RoundToInt(pos.x), Mathf.RoundToInt(pos.z));
 
+    /// <summary>范围爆炸覆盖：宽平台用整盘，其它关仍是 10×10。</summary>
+    public static bool IsInsideBlastField(int x, int z)
+    {
+        if (Active)
+            return IsInsideClearField(x, z);
+        return IsInsideWall(x, z);
+    }
+
+    /// <summary>满行消除范围：第 8/9 关整块 16×16 平台，其它关仍是 10×10。</summary>
+    public static bool IsInsideClearField(int x, int z)
+    {
+        if (!Active)
+            return x >= DefaultWallMin && x <= DefaultWallMax
+                && z >= DefaultWallMin && z <= DefaultWallMax;
+        ToBoard(x, z, out int bx, out int bz);
+        return IsOnPlatform(bx, bz);
+    }
+
     /// <summary>墙内 1 倍；任一格超出 10×10 则整件 5 倍。</summary>
-    const float OutsideFallMul = 5f;
+    const float OutsideFallMul = 10f;
 
     public static int MaxOutsideRing(IList<GameObject> clones)
     {
@@ -169,9 +335,17 @@ public static class Level8PushWall
 
     public static void Begin()
     {
-        if (EndlessMode.Active || StatusContant.levelIndex != ChapterUtil.PushWallLevelId)
+        if (EndlessMode.Active)
         {
             Clear();
+            return;
+        }
+        if (!ChapterUtil.UsesWidePlatform)
+        {
+            if (ChapterUtil.UsesSidePilePlay)
+                BeginTenBoardSidePile();
+            else
+                Clear();
             return;
         }
 
@@ -183,25 +357,96 @@ public static class Level8PushWall
 
         ScrapLeftovers();
         BindScene();
-        if (qiang != null)
-            qiang.gameObject.SetActive(true);
+        ox = 0;
+        oz = 0;
+        active = true;
+        openingSpawned = false;
 
+        if (qiang != null)
+            qiang.gameObject.SetActive(ShowsPushWall);
         HideLooseWallPlanes(true);
-        HideQiangFloors(true);
+        if (ShowsPushWall)
+        {
+            HideQiangFloors(true);
+            HideWellMeshes(false);
+        }
+        else
+        {
+            HideQiangFloors(false);
+            HideWellMeshes(true);
+        }
         ScalePlatform();
         BuildRingFills();
         MakeTaiClear(true);
         HideDefaultGridLines(true);
+        ApplyWallVisual();
+        if (ChapterUtil.UsesSidePilePlay)
+        {
+            Level9RightPile.Begin();
+            Level9LinePressure.Begin();
+        }
+        else
+        {
+            Level9RightPile.Clear();
+            Level9LinePressure.Clear();
+        }
+    }
+
+    /// <summary>第二章未升级平台：10×10，只藏墙、开右侧回收堆。</summary>
+    static void BeginTenBoardSidePile()
+    {
+        GameUtils.ApplyPlayColorForCurrentLevel();
+        BindScene();
+        if (g1 == null)
+            return;
+
+        ScrapLeftovers();
+        BindScene();
         ox = 0;
         oz = 0;
-        active = true;
-        ApplyWallVisual();
+        active = false;
+        openingSpawned = false;
+        DestroyRingFills();
+        if (tai != null && taiCaptured)
+        {
+            tai.localScale = taiBaseScale;
+            tai.localPosition = taiBasePos;
+        }
+        ApplyTenBoardVisual();
+        HideDefaultGridLines(false);
+        MakeTaiClear(false);
+        HideLooseWallPlanes(true);
+        HideQiangFloors(false);
+        HideWellMeshes(true);
+        Level9RightPile.Begin();
+        Level9LinePressure.Begin();
+    }
+
+    static void ApplyTenBoardVisual()
+    {
+        int size = ChapterUtil.IsRoguelikeEncounter ? Chapter2RunUpgrades.PlatformSize : 10;
+        int bMin = ChapterUtil.IsRoguelikeEncounter ? Chapter2RunUpgrades.BoardMin : BasePlayMin;
+        float shift = CellLo(bMin) - CellLo(BasePlayMin);
+        if (tai != null && taiCaptured)
+        {
+            float s = size / 10f;
+            tai.localScale = new Vector3(taiBaseScale.x * s, taiBaseScale.y, taiBaseScale.z * s);
+            tai.localPosition = taiBasePos + new Vector3(shift, 0f, shift);
+        }
+        if (grid != null && gridCaptured)
+        {
+            if (grid.gridSize != size)
+                grid.Rebuild(size);
+            grid.yOffset = gridBaseYOffset;
+            grid.SetOffset(gridBaseOffset + new Vector3(shift, 0f, shift));
+        }
     }
 
     public static void Clear()
     {
         BindScene();
         ScrapLeftovers();
+        ForgetWallFxHide();
         active = false;
         DestroyRingFills();
         ox = 0;
@@ -209,6 +454,7 @@ public static class Level8PushWall
         ApplyWallVisual();
         HideLooseWallPlanes(false);
         HideQiangFloors(false);
+        HideWellMeshes(false);
         HideDefaultGridLines(false);
         MakeTaiClear(false);
         if (tai != null && taiCaptured)
@@ -227,26 +473,65 @@ public static class Level8PushWall
         openingSpawned = false;
         qiang = null;
         l8Grid = null;
+        Level9RightPile.Clear();
+        Level9LinePressure.Clear();
     }
 
-    /// <summary>开局稀疏矮堆，最高 3 层，左右留空；避开补给/金币落位。</summary>
+    /// <summary>开局多铺矮堆，最高 3 层；避开补给/金币落位。</summary>
     public static void SpawnOpeningBlocks()
     {
+        if (EndlessMode.Active || !ChapterUtil.UsesLevel8BoardExtras)
+            return;
+        if (!Active)
+            Begin();
         if (!Active || openingSpawned)
             return;
         PlayerController pc = PlayerController.Instance;
         if (pc == null)
             return;
         openingSpawned = true;
+        var placed = new HashSet<(int x, int z)>();
         for (int i = 0; i < OpeningStacks.GetLength(0); i++)
         {
             int x = OpeningStacks[i, 0];
             int z = OpeningStacks[i, 1];
             int h = OpeningStacks[i, 2];
+            if (GameUtils.IsOpeningOmniStampCell(x, z))
+                h = 1;
             if (HouseSupplyPad.OccupiesCell(x, z) || GoldLaneRound.OccupiesCell(x, z))
                 continue;
             for (int y = 0; y < h; y++)
                 pc.PlaceSettledBlock(new Vector3(x, y, z), BlockColorType.Blue);
+            placed.Add((x, z));
+        }
+        Vector2Int[] omni = GameUtils.OpeningOmniStampCells();
+        if (omni != null)
+        {
+            for (int i = 0; i < omni.Length; i++)
+            {
+                int x = omni[i].x;
+                int z = omni[i].y;
+                if (placed.Contains((x, z)))
+                    continue;
+                if (HouseSupplyPad.OccupiesCell(x, z) || GoldLaneRound.OccupiesCell(x, z))
+                    continue;
+                pc.PlaceSettledBlock(new Vector3(x, 0, z), BlockColorType.Blue);
+            }
+        }
+        Vector2Int[] blasts = GameUtils.OpeningRangeBlastStampCells();
+        if (blasts != null)
+        {
+            for (int i = 0; i < blasts.Length; i++)
+            {
+                int x = blasts[i].x;
+                int z = blasts[i].y;
+                if (placed.Contains((x, z)))
+                    continue;
+                if (HouseSupplyPad.OccupiesCell(x, z))
+                    continue;
+                pc.PlaceSettledBlock(new Vector3(x, 0, z), BlockColorType.Blue);
+                placed.Add((x, z));
+            }
         }
     }
 
@@ -261,9 +546,58 @@ public static class Level8PushWall
     {
         if (!Active || clones == null)
             return;
-        if (!TryComputeShift(clones, Vector3.zero, out int sx, out int sz))
+        if (HasPushWall && TryComputeShift(clones, Vector3.zero, out int sx, out int sz))
+            ApplyShift(sx, sz);
+        KickFallingOntoPlatform(clones);
+    }
+
+    public static bool AllowsFallingCells(IList<Vector3> cells)
+    {
+        if (!Active || cells == null)
+            return true;
+        return TryComputeShiftCells(cells, out _, out _);
+    }
+
+    /// <summary>整组只做整格平移，把探出平台的部分推回来。</summary>
+    static void KickFallingOntoPlatform(IList<GameObject> clones)
+    {
+        int minX = int.MaxValue, maxX = int.MinValue;
+        int minZ = int.MaxValue, maxZ = int.MinValue;
+        bool any = false;
+        for (int i = 0; i < clones.Count; i++)
+        {
+            GameObject clone = clones[i];
+            if (clone == null)
+                continue;
+            Vector3 p = clone.transform.position;
+            int x = Mathf.RoundToInt(p.x);
+            int z = Mathf.RoundToInt(p.z);
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (z < minZ) minZ = z;
+            if (z > maxZ) maxZ = z;
+            any = true;
+        }
+        if (!any)
             return;
-        ApplyShift(sx, sz);
+
+        GetMoveBounds(out int boundMinX, out int boundMaxX, out int boundMinZ, out int boundMaxZ);
+        int kx = 0, kz = 0;
+        if (minX < boundMinX) kx = boundMinX - minX;
+        else if (maxX > boundMaxX) kx = boundMaxX - maxX;
+        if (minZ < boundMinZ) kz = boundMinZ - minZ;
+        else if (maxZ > boundMaxZ) kz = boundMaxZ - maxZ;
+        if (kx == 0 && kz == 0)
+            return;
+
+        Vector3 d = new Vector3(kx, 0f, kz);
+        for (int i = 0; i < clones.Count; i++)
+        {
+            GameObject clone = clones[i];
+            if (clone == null)
+                continue;
+            clone.transform.position += d;
+        }
     }
 
     public static Vector3 GetWindowKick(Vector3 pivot, List<Vector3> offsets)
@@ -284,8 +618,8 @@ public static class Level8PushWall
             if (y < minY) minY = y;
         }
 
-        int boundMin = DefaultWallMin;
-        int boundMax = DefaultWallMax;
+        int boundMin = HasPushWall ? DefaultWallMin : PlatformMin - ox;
+        int boundMax = HasPushWall ? DefaultWallMax : PlatformMax - ox;
         int kx = 0, ky = 0, kz = 0;
         if (minX < boundMin) kx = boundMin - minX;
         else if (maxX > boundMax) kx = boundMax - maxX;
@@ -305,29 +639,48 @@ public static class Level8PushWall
 
     static bool TryComputeShift(IList<GameObject> clones, Vector3 delta, out int shiftX, out int shiftZ)
     {
+        var cells = new List<Vector3>(clones != null ? clones.Count : 0);
+        if (clones != null)
+        {
+            for (int i = 0; i < clones.Count; i++)
+            {
+                GameObject clone = clones[i];
+                if (clone == null)
+                    continue;
+                cells.Add(clone.transform.position + delta);
+            }
+        }
+        return TryComputeShiftCells(cells, out shiftX, out shiftZ);
+    }
+
+    static bool TryComputeShiftCells(IList<Vector3> cells, out int shiftX, out int shiftZ)
+    {
         shiftX = 0;
         shiftZ = 0;
         int minX = int.MaxValue, maxX = int.MinValue;
         int minZ = int.MaxValue, maxZ = int.MinValue;
         bool any = false;
-        for (int i = 0; i < clones.Count; i++)
+        if (cells != null)
         {
-            GameObject clone = clones[i];
-            if (clone == null)
-                continue;
-            Vector3 p = clone.transform.position + delta;
-            int x = Mathf.RoundToInt(p.x);
-            int z = Mathf.RoundToInt(p.z);
-            ToBoard(x, z, out int bx, out int bz);
-            if (!IsOnPlatform(bx, bz))
-                return false;
-            if (x < minX) minX = x;
-            if (x > maxX) maxX = x;
-            if (z < minZ) minZ = z;
-            if (z > maxZ) maxZ = z;
-            any = true;
+            for (int i = 0; i < cells.Count; i++)
+            {
+                Vector3 p = cells[i];
+                int x = Mathf.RoundToInt(p.x);
+                int z = Mathf.RoundToInt(p.z);
+                ToBoard(x, z, out int bx, out int bz);
+                if (!IsOnPlatform(bx, bz))
+                    return false;
+                if (x < minX) minX = x;
+                if (x > maxX) maxX = x;
+                if (z < minZ) minZ = z;
+                if (z > maxZ) maxZ = z;
+                any = true;
+            }
         }
         if (!any)
+            return true;
+
+        if (!HasPushWall)
             return true;
 
         int sxLo = maxX - DefaultWallMax;
@@ -465,6 +818,67 @@ public static class Level8PushWall
         }
     }
 
+    /// <summary>第九关藏井壁：qiang / cubeHeight，以及 mainPanel 上那几块 Plane。</summary>
+    static void HideWellMeshes(bool hide)
+    {
+        if (!hide)
+        {
+            for (int i = 0; i < wellMeshHidden.Count; i++)
+            {
+                if (wellMeshHidden[i] != null)
+                    wellMeshHidden[i].SetActive(wellMeshWasActive[i]);
+            }
+            wellMeshHidden.Clear();
+            wellMeshWasActive.Clear();
+            return;
+        }
+
+        HideWellMeshes(false);
+        Transform groundRoot = g1 != null ? g1.parent : null;
+        if (groundRoot == null)
+        {
+            GameObject groundGo = GameObject.FindWithTag("ground");
+            if (groundGo != null)
+                groundRoot = groundGo.transform;
+        }
+        Transform panel = groundRoot != null ? groundRoot.parent : null;
+        Transform search = panel != null ? panel : (groundRoot != null ? groundRoot : g1);
+
+        TakeWellMesh(qiang);
+        TakeWellMesh(FindNamed(search, WallRootName));
+        TakeWellMesh(FindNamed(search, "kuang"));
+        TakeWellMesh(FindNamed(search, "cubeHeight"));
+
+        if (panel == null)
+            return;
+        for (int i = 0; i < panel.childCount; i++)
+        {
+            Transform child = panel.GetChild(i);
+            if (child == null)
+                continue;
+            string n = child.name;
+            if (n == "Plane" || n == "Plane (1)" || n == "Plane (2)"
+                || n == "Plane (3)" || n == "Plane (4)")
+                TakeWellMesh(child);
+        }
+    }
+
+    static void TakeWellMesh(Transform t)
+    {
+        if (t == null)
+            return;
+        GameObject go = t.gameObject;
+        for (int i = 0; i < wellMeshHidden.Count; i++)
+        {
+            if (wellMeshHidden[i] == go)
+                return;
+        }
+        wellMeshHidden.Add(go);
+        wellMeshWasActive.Add(go.activeSelf);
+        if (go.activeSelf)
+            go.SetActive(false);
+    }
+
     /// <summary>藏墙盒子的底板，墙内只留格子线，让平台圈色透出来。</summary>
     static void HideQiangFloors(bool hide)
     {
@@ -503,16 +917,27 @@ public static class Level8PushWall
 
     static void ScalePlatform()
     {
-        if (tai != null)
+        if (tai == null)
+            return;
+        Vector3 s = tai.localScale;
+        if (ChapterUtil.UsesExpandedPlatform && taiCaptured)
         {
-            Vector3 s = tai.localScale;
-            s.x = PlatformScale;
-            s.z = PlatformScale;
+            float mul = PlatformScale / 10f;
+            s.x = taiBaseScale.x * mul;
+            s.z = taiBaseScale.z * mul;
             tai.localScale = s;
-            Vector3 p = taiBasePos;
+            float shift = CellLo(PlatformMin) - CellLo(BasePlayMin);
+            Vector3 p = taiBasePos + new Vector3(shift, 0f, shift);
             tai.localPosition = p;
             taiPlayPos = p;
+            return;
         }
+        s.x = PlatformScale;
+        s.z = PlatformScale;
+        tai.localScale = s;
+        Vector3 rest = taiCaptured ? taiBasePos : tai.localPosition;
+        tai.localPosition = rest;
+        taiPlayPos = rest;
     }
 
     static void DestroyRingFills()
@@ -526,7 +951,8 @@ public static class Level8PushWall
             Transform child = g1.GetChild(i);
             if (child == null)
                 continue;
-            if (child.name == RingFillName || child.name == GridRootName || child.name == "Level8InteriorFill")
+            if (child.name == RingFillName || child.name == GridRootName
+                || child.name == "Level8InteriorFill" || child.name == Level8WindFx.RootName)
                 Object.DestroyImmediate(child.gameObject);
         }
     }
@@ -543,6 +969,16 @@ public static class Level8PushWall
     };
 
     static readonly Color InteriorFloorColor = new Color(0.16f, 0.16f, 0.18f, 1f);
+    static readonly Color OuterFloorWhite = new Color(0.96f, 0.96f, 0.97f, 1f);
+
+    static Color RingFillColor(int ring)
+    {
+        if (ring <= 0)
+            return InteriorFloorColor;
+        if (ChapterUtil.UsesSidePilePlay)
+            return OuterFloorWhite;
+        return RingColors[Mathf.Clamp(ring, 1, RingColors.Length) - 1];
+    }
 
     static void BuildRingFills()
     {
@@ -629,13 +1065,6 @@ public static class Level8PushWall
         if (z < DefaultWallMin) dz = DefaultWallMin - z;
         else if (z > DefaultWallMax) dz = z - DefaultWallMax;
         return dx > dz ? dx : dz;
-    }
-
-    static Color RingFillColor(int ring)
-    {
-        if (ring <= 0)
-            return InteriorFloorColor;
-        return RingColors[Mathf.Clamp(ring, 1, RingColors.Length) - 1];
     }
 
     static Material[] MakeRingFillMats()

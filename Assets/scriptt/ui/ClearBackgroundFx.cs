@@ -135,10 +135,14 @@ public static class ClearBackgroundFx
 
     static void ShakeCamera(float strength, float duration)
     {
+        // 技能/消除近景由 HoldZoom 接管机位；再抖会把 look-at 拧回 identity，镜头像跳了第二下。
+        if (HoldZoomCamera.IsHeld) return;
+
         Camera cam = Camera.main;
         if (cam == null) return;
         Transform camT = cam.transform;
         Transform rig = camT.parent != null ? camT.parent : camT;
+        Quaternion rot = camT.localRotation;
 
         DOTween.Kill(TweenId);
         rig.DOShakePosition(duration, strength, 14, 90f, false, true)
@@ -148,13 +152,12 @@ public static class ClearBackgroundFx
             .OnComplete(() =>
             {
                 if (camT != null)
-                    camT.localRotation = Quaternion.identity;
+                    camT.localRotation = rot;
             })
             .OnKill(() =>
             {
-                // 被下一次震动打断时也归零，避免残留倾斜
                 if (camT != null)
-                    camT.localRotation = Quaternion.identity;
+                    camT.localRotation = rot;
             });
     }
 

@@ -76,6 +76,18 @@ public static class RangeBlastFace
             ClearFromBlock(blocks[i]);
     }
 
+    public static bool IsStamped(GameObject block)
+    {
+        if (block == null) return false;
+        Cube cube = block.GetComponent<Cube>();
+        return cube != null && cube.rangeBlastStamped;
+    }
+
+    public static void ConsumeStamp(GameObject block)
+    {
+        ClearFromBlock(block);
+    }
+
     public static void ClearFromBlock(GameObject block)
     {
         if (block == null) return;

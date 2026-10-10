@@ -13796,6 +13796,7 @@ MonoBehaviour:
   rangeMergeStamped: 0
   omniClearStamped: 0
   globalCollapseStamped: 0
+  chainClearStamped: 0
   prefabRestColor: {r: 1, g: 1, b: 1, a: 1}
   prefabRestEmission: {r: 0, g: 0, b: 0, a: 1}
   hasPrefabRestColor: 0
@@ -19588,7 +19589,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!4 &221423590
 Transform:
   m_ObjectHideFlags: 0
@@ -34848,6 +34849,7 @@ MonoBehaviour:
   rangeMergeStamped: 0
   omniClearStamped: 0
   globalCollapseStamped: 0
+  chainClearStamped: 0
   prefabRestColor: {r: 1, g: 1, b: 1, a: 1}
   prefabRestEmission: {r: 0, g: 0, b: 0, a: 1}
   hasPrefabRestColor: 0
@@ -38395,7 +38397,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!4 &436017308
 Transform:
   m_ObjectHideFlags: 0
@@ -51691,6 +51693,7 @@ MonoBehaviour:
   rangeMergeStamped: 0
   omniClearStamped: 0
   globalCollapseStamped: 0
+  chainClearStamped: 0
   prefabRestColor: {r: 1, g: 1, b: 1, a: 1}
   prefabRestEmission: {r: 0, g: 0, b: 0, a: 1}
   hasPrefabRestColor: 0
@@ -58272,7 +58275,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!4 &560068029
 Transform:
   m_ObjectHideFlags: 0
@@ -84692,7 +84695,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!4 &932799081
 Transform:
   m_ObjectHideFlags: 0
@@ -145688,6 +145691,7 @@ MonoBehaviour:
   rangeMergeStamped: 0
   omniClearStamped: 0
   globalCollapseStamped: 0
+  chainClearStamped: 0
   prefabRestColor: {r: 1, g: 1, b: 1, a: 1}
   prefabRestEmission: {r: 0, g: 0, b: 0, a: 1}
   hasPrefabRestColor: 0
@@ -147702,6 +147706,7 @@ MonoBehaviour:
   rangeMergeStamped: 0
   omniClearStamped: 0
   globalCollapseStamped: 0
+  chainClearStamped: 0
   prefabRestColor: {r: 1, g: 1, b: 1, a: 1}
   prefabRestEmission: {r: 0, g: 0, b: 0, a: 1}
   hasPrefabRestColor: 0

@@ -11,6 +11,8 @@ public class CursorManager : MonoBehaviour
             return;
         if (SkillUseOverlayUi.IsOpen)
             return;
+        if (Chapter2UpgradeUi.IsOpen)
+            return;
         if (InGameKeyBindPopupUi.IsOpen)
             return;
         if (Level5ExpertDemoUi.IsOpen)

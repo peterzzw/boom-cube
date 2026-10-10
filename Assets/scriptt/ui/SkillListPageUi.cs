@@ -138,6 +138,11 @@ public class SkillListPageUi : MonoBehaviour
             bool isNew = SkillCatalog.IsNewUnlock(i);
             var c = cells[i];
             if (c.bg == null) continue;
+            if (SkillCatalog.IsRetired(i))
+            {
+                c.bg.gameObject.SetActive(false);
+                continue;
+            }
             c.bg.gameObject.SetActive(true);
             c.bg.color = isNew ? NewBg : owned ? OwnedBg : LockedBg;
             if (c.line != null)

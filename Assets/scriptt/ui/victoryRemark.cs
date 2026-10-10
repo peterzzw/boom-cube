@@ -47,6 +47,11 @@ public class victoryRemark : MonoBehaviour
     {
         if (SocreText == null) return;
         SocreText.gameObject.SetActive(true);
+        if (ChapterUtil.IsChapter1Level8)
+        {
+            SocreText.text = "";
+            return;
+        }
         VictoryPanelStyle.FitLandedScore(SocreText, amount);
     }
 

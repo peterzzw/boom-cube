@@ -11,7 +11,7 @@ public class Chapter2SectionComplete : MonoBehaviour
     public static Chapter2SectionComplete Instance { get; private set; }
 
     const int CanvasSort = 12000;
-    const int UiVersion = 11;
+    const int UiVersion = 12;
     const float MapW = 1120f;
     const float MapH = 520f;
     const float HeadH = 110f;
@@ -36,7 +36,7 @@ public class Chapter2SectionComplete : MonoBehaviour
     Canvas canvas;
     CanvasGroup group;
     RectTransform cardRt;
-    RoguelikeMapView mapView;
+    ChapterLevelChainView chainView;
     Image glowBehind;
     Image beamImg;
     Text eyebrowText;
@@ -171,7 +171,7 @@ public class Chapter2SectionComplete : MonoBehaviour
 
     void OnConvertDone()
     {
-        ShowUi();
+        Chapter2UpgradeUi.Show(ShowUi);
     }
 
     void CloseDebugPreview()
@@ -226,18 +226,73 @@ public class Chapter2SectionComplete : MonoBehaviour
         {
             if (!open)
                 return;
-            if (mapView == null)
+            if (chainView == null)
             {
                 FinishSettle();
                 return;
             }
-            mapView.NodeSize = 50f;
-            mapView.PadX = 56f;
-            mapView.PadTop = 44f;
-            mapView.PadBot = 40f;
-            mapView.Rebuild();
-            mapView.PlaySectionCleared(pendingNodeId, FinishSettle);
+            RoguelikeMap.Ensure();
+            int from = Mathf.Clamp(pendingNodeId, 0, RoguelikeMap.NodeCount - 1);
+            int next = NextNodeId(from);
+            chainView.SetVisible(true);
+            chainView.SetPlayButtonVisible(false);
+            chainView.Bind(BuildChainInfos(from), from, animate: false);
+            FillChainCard(from);
+            Chapter2SectionComplete.PlayClearSfx();
+            chainView.PlayAdvance(from, next, () =>
+            {
+                if (!open) return;
+                FillChainCard(next >= 0 ? next : from);
+                FinishSettle();
+            });
         }).SetUpdate(true);
+    }
+
+    static int NextNodeId(int from)
+    {
+        RoguelikeNode n = RoguelikeMap.Get(from);
+        if (n != null && n.next != null && n.next.Count > 0)
+        {
+            int next = n.next[0];
+            if (DemoGate.IsRoguelikeNodeInDemo(next))
+                return next;
+        }
+        return -1;
+    }
+
+    ChapterLevelChainView.NodeInfo[] BuildChainInfos(int current)
+    {
+        int count = RoguelikeMap.NodeCount;
+        var infos = new ChapterLevelChainView.NodeInfo[count];
+        for (int i = 0; i < count; i++)
+        {
+            string st = i < current ? "done" : i == current ? "open" : "locked";
+            infos[i] = new ChapterLevelChainView.NodeInfo
+            {
+                caption = "LEVEL",
+                number = ChapterUtil.DisplayNumberOf(ChapterUtil.UiChapter2Index, i).ToString(),
+                status = st,
+                isCurrent = i == current,
+                interactable = false,
+            };
+        }
+        return infos;
+    }
+
+    void FillChainCard(int nodeId)
+    {
+        if (chainView == null) return;
+        nodeId = Mathf.Clamp(nodeId, 0, RoguelikeMap.NodeCount - 1);
+        var n = RoguelikeMap.Get(nodeId);
+        int num = ChapterUtil.DisplayNumberOf(ChapterUtil.UiChapter2Index, nodeId);
+        string raw = Loc("Info_LevelNo", "第{0}关");
+        string title = raw.Contains("{0}") ? string.Format(raw, num) : ("第" + num + "关");
+        string rewardKey = Loc("Select_ChainReward", "奖励");
+        string targetKey = Loc("Select_ChainTarget", "过关分");
+        string reward = n != null ? RoguelikeMap.KindName(n.kind) : "";
+        int goal = LevelGoalUtil.GetTargetScoreForLevel(RoguelikeMap.LevelIdForNode(nodeId));
+        chainView.SetCard(title, rewardKey, reward, targetKey, goal > 0 ? goal.ToString() : "—",
+            Loc("Chapter2_SectionContinue", "继续"), false);
     }
 
     void EnsureCard()
@@ -249,7 +304,7 @@ public class Chapter2SectionComplete : MonoBehaviour
             Destroy(canvas.gameObject);
         canvas = null;
         cardRt = null;
-        mapView = null;
+        chainView = null;
         Build();
     }
 
@@ -379,7 +434,7 @@ public class Chapter2SectionComplete : MonoBehaviour
         open = false;
         goldSettled = false;
         ButtonTabNavigator.Clear();
-        mapView?.KillClearAnim();
+        chainView?.KillAdvanceAnim();
         if (cardRt != null)
             cardRt.DOKill();
         if (group != null)
@@ -519,10 +574,11 @@ public class Chapter2SectionComplete : MonoBehaviour
         mapHost.offsetMin = new Vector2(6f, 6f);
         mapHost.offsetMax = new Vector2(-6f, -6f);
 
-        mapView = RoguelikeMapView.Ensure(mapHost, WhitePx());
-        mapView.OnNodeChosen = null;
-        mapView.OnMapChanged = null;
-        mapView.SetVisible(true);
+        chainView = ChapterLevelChainView.Ensure(mapHost, WhitePx());
+        chainView.OnNodeChosen = null;
+        chainView.OnPlayClicked = null;
+        chainView.SetPlayButtonVisible(false);
+        chainView.SetVisible(true);
 
         var btns = new GameObject("Btns", typeof(RectTransform), typeof(HorizontalLayoutGroup)).GetComponent<RectTransform>();
         btns.SetParent(cardRt, false);

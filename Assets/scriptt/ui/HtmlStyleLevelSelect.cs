@@ -51,6 +51,11 @@ public class HtmlStyleLevelSelect : MonoBehaviour
     static Texture2D arenaGridTex;
     static Sprite beamSprite;
     static Sprite shineSprite;
+    static Sprite skillUnlockSprite;
+    static Sprite unlockGradSprite;
+    static Sprite trialGradSprite;
+    static Sprite unlockLockSprite;
+    static Sprite trialMarkSprite;
     static Texture2D scanTex;
 
     GameObject overlay;
@@ -58,6 +63,7 @@ public class HtmlStyleLevelSelect : MonoBehaviour
     RectTransform chaptersHost;
     RectTransform gridHost;
     RoguelikeMapView rogueMap;
+    ChapterLevelChainView levelChain;
     RectTransform boardRt;
     RectTransform detailRt;
     Image boardBeam;
@@ -66,6 +72,21 @@ public class HtmlStyleLevelSelect : MonoBehaviour
     TextMeshProUGUI eyebrowTmp, titleTmp, subTmp, backLabelTmp;
     TextMeshProUGUI chapterTitleTmp, chapterDisTmp, legendTmp, detailLabelTmp;
     TextMeshProUGUI levelNoTmp, levelChapterTmp, levelStatusTmp, levelTipTmp, playLabelTmp;
+    RectTransform unlockBoxRt;
+    RectTransform unlockListRt;
+    TextMeshProUGUI unlockTitleTmp;
+    Image unlockBoxBg;
+    Image unlockHeadIco;
+    Outline unlockBoxOl;
+    readonly List<UnlockSkillRow> unlockRows = new List<UnlockSkillRow>();
+
+    struct UnlockSkillRow
+    {
+        public GameObject go;
+        public Image bar;
+        public TextMeshProUGUI name;
+        public TextMeshProUGUI desc;
+    }
     TextMeshProUGUI footHintTmp, footEscTmp;
     Button playBtn;
     Image restartImg;
@@ -103,6 +124,7 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         public Outline ringOl;
         public TextMeshProUGUI num;
         public TextMeshProUGUI badge;
+        public Image unlockIco;
         public CanvasGroup cg;
         public Button btn;
         public int slot;
@@ -124,6 +146,8 @@ public class HtmlStyleLevelSelect : MonoBehaviour
     int levelIndex;
     Color theme = Boom;
     bool IsRogueChapter => chapterIndex == ChapterUtil.UiChapter2Index;
+    bool UsesLevelChain =>
+        chapterIndex >= ChapterUtil.UiChapter2Index && chapterIndex <= ChapterUtil.UiChapter4Index;
     bool built;
     bool oldHidden;
     bool laidOut;
@@ -205,6 +229,196 @@ public class HtmlStyleLevelSelect : MonoBehaviour
     }
 
     static string L(string key, params object[] args) => LocalizationManager.GetText(key, args);
+
+    string LegendHtml()
+    {
+        string skill = L("Select_SkillUnlockLegend");
+        if (IsMissingLoc(skill, "Select_SkillUnlockLegend"))
+            skill = "解锁技能";
+        string trial = TrialLabel();
+        return
+            $"<color=#{ColorUtility.ToHtmlStringRGB(Cube)}>◆ {L("Info_Togame_3")}</color>\n" +
+            $"<color=#{ColorUtility.ToHtmlStringRGB(Boom)}>◆ {L("Info_Togame_2")}</color>\n" +
+            $"<color=#{ColorUtility.ToHtmlStringRGB(Locked)}>◆ {L("Info_Togame_1")}</color>\n" +
+            $"<color=#{ColorUtility.ToHtmlStringRGB(Hot)}>◆ {skill}</color>\n" +
+            $"<color=#{ColorUtility.ToHtmlStringRGB(Boom)}>◆ {trial}</color>";
+    }
+
+    static bool IsSelectTrial(int levelId) =>
+        levelId == ChapterUtil.PushWallLevelId;
+
+    static string TrialLabel()
+    {
+        string t = L("Select_TrialLegend");
+        if (IsMissingLoc(t, "Select_TrialLegend"))
+            t = "体验局";
+        return t;
+    }
+
+    static bool HasSkillUnlock(int levelId)
+    {
+        if (IsSelectTrial(levelId)) return false;
+        for (int i = 0; i < SkillCatalog.Count; i++)
+        {
+            if (SkillCatalog.GetUnlockLevel(i) == levelId)
+                return true;
+        }
+        return false;
+    }
+
+    static List<(string name, string desc)> SkillsUnlockingAt(int levelId)
+    {
+        var list = new List<(string, string)>(8);
+        if (levelId <= 0) return list;
+        for (int i = 0; i < SkillCatalog.Count; i++)
+        {
+            if (SkillCatalog.GetUnlockLevel(i) != levelId) continue;
+            string name = SkillCatalog.GetName(i);
+            if (string.IsNullOrEmpty(name)) continue;
+            list.Add((name, SkillCatalog.GetDesc(i)));
+        }
+        return list;
+    }
+
+    void LayoutUnlockBox(int levelId)
+    {
+        if (unlockBoxRt == null || unlockListRt == null)
+            return;
+        bool trial = IsSelectTrial(levelId);
+        var skills = trial ? TrialPoints() : SkillsUnlockingAt(levelId);
+        bool show = skills.Count > 0;
+        unlockBoxRt.gameObject.SetActive(show);
+        const float actionH = 50f;
+        const float actionGap = 12f;
+        const float actionBottom = 20f;
+        float actions = actionBottom + actionH * 2f + actionGap;
+        const float HeadH = 22f;
+        const float Pad = 11f;
+        const float Gap = 7f;
+        const float RowH = 52f;
+        float need = Pad + HeadH + 8f + skills.Count * (RowH + Gap) - Gap + Pad;
+        float boxH = show ? Mathf.Clamp(need, 96f, 228f) : 0f;
+        unlockBoxRt.anchorMin = new Vector2(0f, 0f);
+        unlockBoxRt.anchorMax = new Vector2(1f, 0f);
+        unlockBoxRt.pivot = new Vector2(0.5f, 0f);
+        unlockBoxRt.offsetMin = new Vector2(18f, actions + 8f);
+        unlockBoxRt.offsetMax = new Vector2(-18f, actions + 8f + boxH);
+        if (levelTipTmp != null)
+        {
+            var tipRt = levelTipTmp.rectTransform;
+            tipRt.offsetMin = new Vector2(18f, actions + 16f + (show ? boxH + 8f : 0f));
+        }
+        if (!show)
+            return;
+
+        ApplyInfoBoxTheme(trial);
+        string title = trial ? TrialLabel() : L("Select_SkillUnlockTitle");
+        if (!trial && IsMissingLoc(title, "Select_SkillUnlockTitle"))
+            title = "本关将解锁技能";
+        if (unlockTitleTmp != null)
+        {
+            LocalizationManager.SafeSetText(unlockTitleTmp, title, LocalizationManager.GetCurrentFont() ?? uiFont);
+            unlockTitleTmp.color = trial ? Boom : Hot;
+        }
+
+        Color nameCol = trial ? new Color(0.78f, 0.98f, 1f) : new Color(1f, 0.965f, 0.784f);
+        Color barCol = trial ? Boom : Hot;
+        EnsureUnlockRows(skills.Count);
+        for (int i = 0; i < unlockRows.Count; i++)
+        {
+            bool on = i < skills.Count;
+            unlockRows[i].go.SetActive(on);
+            if (!on) continue;
+            unlockRows[i].name.text = skills[i].name;
+            unlockRows[i].name.color = nameCol;
+            if (unlockRows[i].bar != null)
+                unlockRows[i].bar.color = barCol;
+            unlockRows[i].desc.text = skills[i].desc ?? "";
+            unlockRows[i].desc.gameObject.SetActive(!string.IsNullOrEmpty(skills[i].desc));
+        }
+    }
+
+    void ApplyInfoBoxTheme(bool trial)
+    {
+        if (unlockBoxBg != null)
+            unlockBoxBg.sprite = trial ? TrialGradSprite() : UnlockGradSprite();
+        if (unlockBoxOl != null)
+            unlockBoxOl.effectColor = trial
+                ? new Color(Boom.r, Boom.g, Boom.b, 0.5f)
+                : new Color(Hot.r, Hot.g, Hot.b, 0.42f);
+        if (unlockHeadIco != null)
+        {
+            unlockHeadIco.sprite = trial ? TrialMarkSprite() : UnlockLockSprite();
+            unlockHeadIco.color = Color.white;
+        }
+    }
+
+    static List<(string name, string desc)> TrialPoints()
+    {
+        return new List<(string, string)>
+        {
+            (LocOr("Select_TrialSkillName", "技能免费"), LocOr("Select_TrialSkillDesc", "最多购买 10 个，本关免费体验")),
+            (LocOr("Select_TrialGoldName", "金币不计"), LocOr("Select_TrialGoldDesc", "本关获得的金币不计入总金币")),
+            (LocOr("Select_TrialBoardName", "宽平台"), LocOr("Select_TrialBoardDesc", "横纵连续 10 个即可消除")),
+        };
+    }
+
+    static string LocOr(string key, string fallback)
+    {
+        string t = L(key);
+        return IsMissingLoc(t, key) ? fallback : t;
+    }
+
+    void EnsureUnlockRows(int n)
+    {
+        while (unlockRows.Count < n)
+            unlockRows.Add(MakeUnlockRow(unlockRows.Count));
+    }
+
+    UnlockSkillRow MakeUnlockRow(int index)
+    {
+        var go = new GameObject("Skill" + index, typeof(RectTransform), typeof(Image), typeof(LayoutElement));
+        go.transform.SetParent(unlockListRt, false);
+        var img = go.GetComponent<Image>();
+        img.sprite = whiteSprite;
+        img.color = new Color(0f, 0f, 0f, 0.28f);
+        img.raycastTarget = false;
+        var le = go.GetComponent<LayoutElement>();
+        le.minHeight = 48f;
+        le.preferredHeight = 52f;
+        le.flexibleWidth = 1f;
+
+        var bar = Img(go.transform, "Bar", whiteSprite, Hot, false);
+        var bRt = bar.rectTransform;
+        bRt.anchorMin = new Vector2(0f, 0f);
+        bRt.anchorMax = new Vector2(0f, 1f);
+        bRt.pivot = new Vector2(0f, 0.5f);
+        bRt.anchoredPosition = Vector2.zero;
+        bRt.sizeDelta = new Vector2(2f, 0f);
+
+        var name = Tmp(go.transform, "N", "", 14f, new Color(1f, 0.965f, 0.784f), false, TextAlignmentOptions.TopLeft);
+        name.fontStyle = FontStyles.Bold;
+        name.enableWordWrapping = false;
+        name.overflowMode = TextOverflowModes.Ellipsis;
+        var nRt = name.rectTransform;
+        nRt.anchorMin = new Vector2(0f, 1f);
+        nRt.anchorMax = new Vector2(1f, 1f);
+        nRt.pivot = new Vector2(0f, 1f);
+        nRt.anchoredPosition = new Vector2(10f, -6f);
+        nRt.sizeDelta = new Vector2(-16f, 18f);
+
+        var desc = Tmp(go.transform, "D", "", 11.5f, Muted, false, TextAlignmentOptions.TopLeft);
+        desc.enableWordWrapping = true;
+        desc.overflowMode = TextOverflowModes.Ellipsis;
+        desc.lineSpacing = -4f;
+        var dRt = desc.rectTransform;
+        dRt.anchorMin = Vector2.zero;
+        dRt.anchorMax = Vector2.one;
+        dRt.offsetMin = new Vector2(10f, 4f);
+        dRt.offsetMax = new Vector2(-8f, -22f);
+
+        return new UnlockSkillRow { go = go, bar = bar, name = name, desc = desc };
+    }
 
     static string ChapterTitle(int i)
     {
@@ -882,7 +1096,7 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         lg.anchorMax = new Vector2(1f, 1f);
         lg.pivot = new Vector2(1f, 1f);
         lg.anchoredPosition = new Vector2(-14f, -14f);
-        lg.sizeDelta = new Vector2(0f, 52f);
+        lg.sizeDelta = new Vector2(0f, 84f);
         legendTmp.richText = true;
         legendTmp.characterSpacing = 1f;
         legendTmp.enableWordWrapping = true;
@@ -902,6 +1116,11 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         rogueMap.OnNodeChosen = null;
         rogueMap.OnMapChanged = RefreshDetail;
         rogueMap.SetVisible(false);
+
+        levelChain = ChapterLevelChainView.Ensure(gridHost, whiteSprite);
+        levelChain.OnNodeChosen = null;
+        levelChain.OnPlayClicked = OnPlay;
+        levelChain.SetVisible(false);
 
         BuildDemoChapterMask(boardRt);
 
@@ -954,23 +1173,105 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         levelStatusTmp.overflowMode = TextOverflowModes.Ellipsis;
         dy -= 42f;
 
-        levelTipTmp = Tmp(detailRt, "Tip", "", 18f, Ink, true, TextAlignmentOptions.TopLeft);
-        PlaceDetail(levelTipTmp.rectTransform, ref dy, 88f);
+        const float actionH = 50f;
+        const float actionGap = 12f;
+        const float actionSide = 20f;
+        const float actionBottom = 20f;
+
+        levelTipTmp = Tmp(detailRt, "Tip", "", 16f, Ink, true, TextAlignmentOptions.TopLeft);
+        var tipRt = levelTipTmp.rectTransform;
+        tipRt.anchorMin = new Vector2(0f, 0f);
+        tipRt.anchorMax = new Vector2(1f, 1f);
+        tipRt.pivot = new Vector2(0.5f, 1f);
+        tipRt.offsetMin = new Vector2(18f, actionBottom + actionH * 2f + actionGap + 16f);
+        tipRt.offsetMax = new Vector2(-18f, dy);
         levelTipTmp.enableWordWrapping = true;
         levelTipTmp.enableAutoSizing = true;
-        levelTipTmp.fontSizeMin = 14f;
-        levelTipTmp.fontSizeMax = 18f;
+        levelTipTmp.fontSizeMin = 12f;
+        levelTipTmp.fontSizeMax = 16f;
         levelTipTmp.overflowMode = TextOverflowModes.Ellipsis;
         levelTipTmp.margin = new Vector4(0f, 0f, 6f, 0f);
+        levelTipTmp.lineSpacing = -6f;
         levelTipTmp.richText = true;
         levelTipTmp.raycastTarget = true;
         var tipLink = levelTipTmp.gameObject.AddComponent<TMPLinkOpener>();
         tipLink.text = levelTipTmp;
 
-        const float actionH = 50f;
-        const float actionGap = 12f;
-        const float actionSide = 20f;
-        const float actionBottom = 20f;
+        unlockBoxRt = new GameObject("UnlockBox", typeof(RectTransform), typeof(Image)).GetComponent<RectTransform>();
+        unlockBoxRt.SetParent(detailRt, false);
+        unlockBoxBg = unlockBoxRt.GetComponent<Image>();
+        unlockBoxBg.sprite = UnlockGradSprite();
+        unlockBoxBg.color = Color.white;
+        unlockBoxBg.raycastTarget = true;
+        unlockBoxOl = unlockBoxRt.gameObject.AddComponent<Outline>();
+        unlockBoxOl.effectColor = new Color(Hot.r, Hot.g, Hot.b, 0.42f);
+        unlockBoxOl.effectDistance = new Vector2(1f, -1f);
+
+        var head = new GameObject("Head", typeof(RectTransform)).GetComponent<RectTransform>();
+        head.SetParent(unlockBoxRt, false);
+        head.anchorMin = new Vector2(0f, 1f);
+        head.anchorMax = new Vector2(1f, 1f);
+        head.pivot = new Vector2(0.5f, 1f);
+        head.anchoredPosition = new Vector2(0f, -11f);
+        head.sizeDelta = new Vector2(-22f, 22f);
+        var headLay = head.gameObject.AddComponent<HorizontalLayoutGroup>();
+        headLay.spacing = 6f;
+        headLay.childAlignment = TextAnchor.MiddleLeft;
+        headLay.childControlWidth = false;
+        headLay.childControlHeight = false;
+        headLay.childForceExpandWidth = false;
+        headLay.childForceExpandHeight = false;
+
+        unlockHeadIco = Img(head, "Lock", UnlockLockSprite(), Color.white, false);
+        unlockHeadIco.preserveAspect = true;
+        var lockLe = unlockHeadIco.gameObject.AddComponent<LayoutElement>();
+        lockLe.preferredWidth = 18f;
+        lockLe.preferredHeight = 18f;
+        lockLe.minWidth = 18f;
+        lockLe.minHeight = 18f;
+        unlockHeadIco.rectTransform.sizeDelta = new Vector2(18f, 18f);
+
+        unlockTitleTmp = Tmp(head, "Title", "", 11f, Hot, false, TextAlignmentOptions.MidlineLeft);
+        unlockTitleTmp.fontStyle = FontStyles.Bold;
+        unlockTitleTmp.characterSpacing = 16f;
+        unlockTitleTmp.enableWordWrapping = false;
+        unlockTitleTmp.overflowMode = TextOverflowModes.Ellipsis;
+        var titleLe = unlockTitleTmp.gameObject.AddComponent<LayoutElement>();
+        titleLe.flexibleWidth = 1f;
+        titleLe.preferredHeight = 18f;
+        unlockTitleTmp.rectTransform.sizeDelta = new Vector2(200f, 18f);
+
+        var view = new GameObject("ListView", typeof(RectTransform), typeof(RectMask2D), typeof(ScrollRect)).GetComponent<RectTransform>();
+        view.SetParent(unlockBoxRt, false);
+        view.anchorMin = Vector2.zero;
+        view.anchorMax = Vector2.one;
+        view.offsetMin = new Vector2(11f, 11f);
+        view.offsetMax = new Vector2(-11f, -38f);
+        unlockListRt = new GameObject("List", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(ContentSizeFitter)).GetComponent<RectTransform>();
+        unlockListRt.SetParent(view, false);
+        unlockListRt.anchorMin = new Vector2(0f, 1f);
+        unlockListRt.anchorMax = new Vector2(1f, 1f);
+        unlockListRt.pivot = new Vector2(0.5f, 1f);
+        unlockListRt.anchoredPosition = Vector2.zero;
+        unlockListRt.sizeDelta = new Vector2(0f, 0f);
+        var listLay = unlockListRt.GetComponent<VerticalLayoutGroup>();
+        listLay.spacing = 7f;
+        listLay.childAlignment = TextAnchor.UpperLeft;
+        listLay.childControlWidth = true;
+        listLay.childControlHeight = true;
+        listLay.childForceExpandWidth = true;
+        listLay.childForceExpandHeight = false;
+        var listFit = unlockListRt.GetComponent<ContentSizeFitter>();
+        listFit.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+        listFit.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
+        var listScroll = view.GetComponent<ScrollRect>();
+        listScroll.horizontal = false;
+        listScroll.vertical = true;
+        listScroll.movementType = ScrollRect.MovementType.Clamped;
+        listScroll.scrollSensitivity = 28f;
+        listScroll.viewport = view;
+        listScroll.content = unlockListRt;
+        unlockBoxRt.gameObject.SetActive(false);
 
         playBtn = Btn(detailRt, "Play", Round12(), ConfirmFill);
         playBtn.transition = Selectable.Transition.None;
@@ -1088,13 +1389,7 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         if (titleTmp != null) titleTmp.text = L("Select_Info_Level_Title");
         if (backLabelTmp != null) backLabelTmp.text = L("Button_Back");
         if (legendTmp != null)
-        {
-            // 俄语等较长文案：竖排三行，避免顶穿章节介绍
-            legendTmp.text =
-                $"<color=#{ColorUtility.ToHtmlStringRGB(Cube)}>◆ {L("Info_Togame_3")}</color>\n" +
-                $"<color=#{ColorUtility.ToHtmlStringRGB(Boom)}>◆ {L("Info_Togame_2")}</color>\n" +
-                $"<color=#{ColorUtility.ToHtmlStringRGB(Locked)}>◆ {L("Info_Togame_1")}</color>";
-        }
+            legendTmp.text = LegendHtml();
         if (detailLabelTmp != null) detailLabelTmp.text = L("Select_LevelInfo");
         if (footHintTmp != null) footHintTmp.text = L("Select_FootHint");
         if (footEscTmp != null) footEscTmp.text = L("Select_FootEsc");
@@ -1380,6 +1675,14 @@ public class HtmlStyleLevelSelect : MonoBehaviour
             cell.badge.fontSizeMax = 16f;
             cell.badge.overflowMode = TextOverflowModes.Ellipsis;
 
+            cell.unlockIco = Img(go.transform, "UnlockIco", SkillUnlockSprite(), Color.white, false);
+            var uIco = cell.unlockIco.rectTransform;
+            uIco.anchorMin = uIco.anchorMax = new Vector2(1f, 1f);
+            uIco.pivot = new Vector2(0.72f, 0.72f);
+            uIco.sizeDelta = new Vector2(38f, 38f);
+            uIco.anchoredPosition = new Vector2(-4f, -6f);
+            cell.unlockIco.gameObject.SetActive(false);
+
             var btn = go.GetComponent<Button>();
             cell.btn = btn;
             StyleSelectableButton(btn);
@@ -1401,6 +1704,11 @@ public class HtmlStyleLevelSelect : MonoBehaviour
     void RefreshLevelVisuals()
     {
         ApplyRogueBoard();
+        if (UsesLevelChain)
+        {
+            RefreshChainBoard();
+            return;
+        }
         if (IsRogueChapter)
         {
             rogueMap?.RefreshNodeVisuals();
@@ -1487,12 +1795,30 @@ public class HtmlStyleLevelSelect : MonoBehaviour
             }
             if (cell.badge != null)
             {
-                cell.badge.text = StatusLabel(st);
+                bool trial = IsSelectTrial(id) && st != "locked";
+                cell.badge.text = trial ? TrialLabel() : StatusLabel(st);
                 cell.badge.fontSize = Mathf.Max(12f, cellH * 0.14f);
-                cell.badge.color = numCol;
+                cell.badge.color = trial ? Boom : numCol;
             }
             if (cell.cg != null)
                 cell.cg.alpha = st == "locked" ? 0.72f : 1f;
+            if (cell.unlockIco != null)
+            {
+                bool trial = IsSelectTrial(id);
+                bool unlock = HasSkillUnlock(id) && st != "done";
+                bool mark = trial || unlock;
+                cell.unlockIco.gameObject.SetActive(mark);
+                cell.unlockIco.rectTransform.DOKill();
+                if (mark)
+                {
+                    cell.unlockIco.sprite = trial ? TrialMarkSprite() : SkillUnlockSprite();
+                    cell.unlockIco.color = Color.white;
+                }
+                cell.unlockIco.rectTransform.localScale = selected ? Vector3.one * 1.08f : Vector3.one;
+                if (mark)
+                    cell.unlockIco.rectTransform.DOScale(selected ? 1.18f : 1.12f, 0.575f)
+                        .SetLoops(-1, LoopType.Yoyo).SetEase(Ease.InOutSine);
+            }
         }
     }
 
@@ -1512,12 +1838,7 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         }
         SetRestartVisible(false);
         if (legendTmp != null)
-        {
-            legendTmp.text =
-                $"<color=#{ColorUtility.ToHtmlStringRGB(Cube)}>◆ {L("Info_Togame_3")}</color>\n" +
-                $"<color=#{ColorUtility.ToHtmlStringRGB(Boom)}>◆ {L("Info_Togame_2")}</color>\n" +
-                $"<color=#{ColorUtility.ToHtmlStringRGB(Locked)}>◆ {L("Info_Togame_1")}</color>";
-        }
+            legendTmp.text = LegendHtml();
         int id = LevelIdOf(levelIndex);
         string st = GetStatus(id);
 
@@ -1543,14 +1864,18 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         }
         if (levelStatusTmp != null)
         {
-            levelStatusTmp.text = StatusLabel(st);
-            levelStatusTmp.color = st == "done" ? Cube : st == "open" ? Boom : Locked;
+            bool trial = IsSelectTrial(id) && st != "locked";
+            levelStatusTmp.text = trial ? TrialLabel() : StatusLabel(st);
+            levelStatusTmp.color = trial ? Boom : st == "done" ? Cube : st == "open" ? Boom : Locked;
         }
         if (statusBg != null)
         {
             var ol = statusBg.GetComponent<Outline>();
             if (ol != null)
-                ol.effectColor = st == "done" ? Cube : st == "open" ? Boom : Locked;
+            {
+                bool trial = IsSelectTrial(id) && st != "locked";
+                ol.effectColor = trial ? Boom : st == "done" ? Cube : st == "open" ? Boom : Locked;
+            }
         }
 
         bool coming = DemoGate.IsChapterComingSoon(chapterIndex);
@@ -1568,28 +1893,128 @@ public class HtmlStyleLevelSelect : MonoBehaviour
                     : L("Select_Play");
         }
         StyleActionButtons();
+        LayoutUnlockBox(id);
 
         RefreshDemoOverlay();
+        if (UsesLevelChain) FillChainCard();
     }
 
     void ApplyRogueBoard()
     {
-        bool rogue = IsRogueChapter && !DemoGate.IsChapterComingSoon(chapterIndex);
+        bool chain = UsesLevelChain;
         if (rogueMap != null)
+            rogueMap.SetVisible(false);
+        if (chain && gridHost != null)
         {
-            if (rogue)
-            {
-                rogueMap.SetVisible(true);
-                rogueMap.transform.SetAsLastSibling();
-            }
-            else if (rogueMap.gameObject.activeSelf)
-                rogueMap.SetVisible(false);
+            levelChain = ChapterLevelChainView.Ensure(gridHost, whiteSprite);
+            levelChain.OnNodeChosen = null;
+            levelChain.OnPlayClicked = OnPlay;
+        }
+        if (levelChain != null)
+        {
+            levelChain.SetVisible(chain);
+            if (chain) levelChain.transform.SetAsLastSibling();
         }
         for (int i = 0; i < levelCells.Count; i++)
         {
             if (levelCells[i]?.go != null)
-                levelCells[i].go.SetActive(!rogue);
+                levelCells[i].go.SetActive(!chain);
         }
+    }
+
+    int CurrentChainSlot()
+    {
+        if (IsRogueChapter)
+        {
+            RoguelikeMap.Ensure();
+            int rid = RoguelikeMap.FirstReachableId();
+            if (rid < 0 && RoguelikeMap.IsRunCleared())
+                return RoguelikeMap.NodeCount - 1;
+            if (rid < 0)
+                return Mathf.Clamp(Mathf.Max(0, RoguelikeMap.CurrentId), 0, Slots - 1);
+            return Mathf.Clamp(rid, 0, Slots - 1);
+        }
+
+        int lastDone = 0;
+        bool anyDone = false;
+        for (int n = 0; n < Slots; n++)
+        {
+            string st = GetStatus(LevelIdOf(n));
+            if (st == "open") return n;
+            if (st == "done")
+            {
+                lastDone = n;
+                anyDone = true;
+            }
+        }
+        return anyDone ? lastDone : 0;
+    }
+
+    void RefreshChainBoard()
+    {
+        if (levelChain == null) return;
+        levelIndex = CurrentChainSlot();
+        var infos = new ChapterLevelChainView.NodeInfo[Slots];
+        for (int i = 0; i < Slots; i++)
+        {
+            if (IsRogueChapter)
+            {
+                bool done = RoguelikeMap.IsCleared(i);
+                bool open = RoguelikeMap.IsReachable(i);
+                infos[i] = new ChapterLevelChainView.NodeInfo
+                {
+                    caption = "LEVEL",
+                    number = ChapterUtil.DisplayNumberOf(chapterIndex, i).ToString(),
+                    status = done ? "done" : open ? "open" : "locked",
+                    isCurrent = i == levelIndex,
+                    interactable = false,
+                };
+            }
+            else
+            {
+                string st = GetStatus(LevelIdOf(i));
+                infos[i] = new ChapterLevelChainView.NodeInfo
+                {
+                    caption = "LEVEL",
+                    number = ChapterUtil.DisplayNumberOf(chapterIndex, i).ToString(),
+                    status = st,
+                    isCurrent = i == levelIndex,
+                    interactable = false,
+                };
+            }
+        }
+        levelChain.Bind(infos, levelIndex, animate: true);
+        FillChainCard();
+    }
+
+    void FillChainCard()
+    {
+        if (levelChain == null) return;
+        string play = playLabelTmp != null ? playLabelTmp.text : L("Select_Play");
+        string rewardKey = L("Select_ChainReward");
+        if (IsMissingLoc(rewardKey, "Select_ChainReward")) rewardKey = "奖励";
+        string targetKey = L("Select_ChainTarget");
+        if (IsMissingLoc(targetKey, "Select_ChainTarget")) targetKey = "过关分";
+
+        if (IsRogueChapter)
+        {
+            RoguelikeMap.Ensure();
+            var n = RoguelikeMap.Get(Mathf.Clamp(levelIndex, 0, RoguelikeMap.NodeCount - 1));
+            string title = L("Info_LevelNo", ChapterUtil.DisplayNumberOf(chapterIndex, levelIndex));
+            string reward = n != null ? RoguelikeMap.KindName(n.kind) : "";
+            int goal = n != null ? LevelGoalUtil.GetTargetScoreForLevel(RoguelikeMap.LevelIdForNode(n.id)) : 0;
+            bool open = n != null && (RoguelikeMap.IsReachable(n.id) || RoguelikeMap.IsRunCleared());
+            bool playOn = open || DemoGate.ShouldPromptChapter2DemoEnd();
+            levelChain.SetCard(title, rewardKey, reward, targetKey, goal > 0 ? goal.ToString() : "—", play, playOn);
+            return;
+        }
+
+        int id = LevelIdOf(levelIndex);
+        string st = GetStatus(id);
+        string title2 = L("Info_LevelNo", ChapterUtil.DisplayNumberOf(chapterIndex, levelIndex));
+        int target = LevelGoalUtil.GetTargetScoreForLevel(id);
+        bool can = st == "open" || st == "done";
+        levelChain.SetCard(title2, rewardKey, StatusLabel(st), targetKey, target > 0 ? target.ToString() : "—", play, can);
     }
 
     void RefreshRogueDetail()
@@ -1687,8 +2112,10 @@ public class HtmlStyleLevelSelect : MonoBehaviour
             restartLabelTmp.text = restartLabel;
         }
         StyleActionButtons();
+        LayoutUnlockBox(-1);
 
         RefreshDemoOverlay();
+        if (UsesLevelChain) FillChainCard();
     }
 
     void PlayRogueSelection()
@@ -1869,7 +2296,7 @@ public class HtmlStyleLevelSelect : MonoBehaviour
     void SetupKeyboardFocus(bool preferLevel)
     {
         RebuildFocusList();
-        if (preferLevel && IsRogueChapter && playBtn != null)
+        if (preferLevel && UsesLevelChain && playBtn != null)
         {
             focusZone = FocusZone.Play;
             focusIndex = IndexOfFocusButton(playBtn);
@@ -1895,7 +2322,7 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         if (backBtn != null) focusButtons.Add(backBtn);
         for (int i = 0; i < chapterCells.Count; i++)
             if (chapterCells[i]?.btn != null) focusButtons.Add(chapterCells[i].btn);
-        if (!IsRogueChapter)
+        if (!UsesLevelChain)
         {
             for (int i = 0; i < levelCells.Count; i++)
                 if (levelCells[i]?.btn != null) focusButtons.Add(levelCells[i].btn);
@@ -2312,26 +2739,10 @@ public class HtmlStyleLevelSelect : MonoBehaviour
                 return "full";
         }
 
-        int cleared = SaveManager.GetMaxUnlockedLevel();
-        if (DemoGate.IsDemo)
-        {
-            if (!DemoGate.CanEnterLevel(levelId))
-                return "locked";
-            if (DemoGate.IsLevelCleared(levelId))
-                return "done";
+        if (DemoGate.IsLevelCleared(levelId))
+            return "done";
+        if (DemoGate.CanEnterLevel(levelId))
             return "open";
-        }
-
-        if (ChapterUtil.GetChapter(levelId) == 1)
-        {
-            if (DemoGate.IsLevelCleared(levelId))
-                return "done";
-            return "open";
-        }
-
-        if (levelId <= cleared) return "done";
-        if (cleared <= 0 && levelId == 1) return "open";
-        if (levelId == cleared + 1) return "open";
         return "locked";
     }
 
@@ -2563,6 +2974,294 @@ public class HtmlStyleLevelSelect : MonoBehaviour
         }
         tex.Apply(false, false);
         return Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f);
+    }
+
+    static Sprite SkillUnlockSprite()
+    {
+        if (skillUnlockSprite != null) return skillUnlockSprite;
+        const int n = 64;
+        var tex = new Texture2D(n, n, TextureFormat.RGBA32, false)
+        {
+            filterMode = FilterMode.Bilinear,
+            wrapMode = TextureWrapMode.Clamp
+        };
+        var hex = new[]
+        {
+            new Vector2(17f, 32.6f), new Vector2(32f, 24f), new Vector2(32f, 9.8f),
+            new Vector2(17f, 1.4f), new Vector2(2f, 9.8f), new Vector2(2f, 24f)
+        };
+        for (int i = 0; i < hex.Length; i++)
+            hex[i] = new Vector2(hex[i].x * (n / 34f), hex[i].y * (n / 34f));
+        Color gold = new Color(1f, 0.922f, 0.016f, 1f);
+        Color rim = new Color(1f, 0.965f, 0.69f, 1f);
+        Color ink = new Color(0.102f, 0.071f, 0f, 1f);
+        for (int y = 0; y < n; y++)
+        for (int x = 0; x < n; x++)
+        {
+            var p = new Vector2(x + 0.5f, y + 0.5f);
+            if (!PointInPoly(p, hex))
+            {
+                tex.SetPixel(x, y, Color.clear);
+                continue;
+            }
+            float edge = EdgeDist(p, hex);
+            Color c = Color.Lerp(gold, rim, Mathf.Clamp01(1.2f - edge / 4f) * 0.35f);
+            if (edge < 2.2f) c = Color.Lerp(rim, c, Mathf.Clamp01(edge / 2.2f));
+            c.a = Mathf.Clamp01(edge / 1.2f);
+            tex.SetPixel(x, y, c);
+        }
+        void StampPoly(Vector2[] svg)
+        {
+            var poly = new Vector2[svg.Length];
+            for (int i = 0; i < svg.Length; i++)
+            {
+                float hx = svg[i].x * 0.916f + 6f;
+                float hy = svg[i].y * 0.916f + 6f;
+                poly[i] = new Vector2(hx * (n / 34f), (34f - hy) * (n / 34f));
+            }
+            for (int y = 0; y < n; y++)
+            for (int x = 0; x < n; x++)
+            {
+                var p = new Vector2(x + 0.5f, y + 0.5f);
+                if (!PointInPoly(p, poly)) continue;
+                Color c = tex.GetPixel(x, y);
+                if (c.a < 0.04f) continue;
+                tex.SetPixel(x, y, Color.Lerp(c, ink, 0.92f));
+            }
+        }
+        StampPoly(new[]
+        {
+            new Vector2(14.2f, 3.2f), new Vector2(15.6f, 6.4f), new Vector2(18.8f, 7.8f),
+            new Vector2(15.6f, 9.2f), new Vector2(14.2f, 12.4f), new Vector2(12.8f, 9.2f),
+            new Vector2(9.6f, 7.8f), new Vector2(12.8f, 6.4f)
+        });
+        StampPoly(new[]
+        {
+            new Vector2(4.2f, 19.6f), new Vector2(12.1f, 9.4f), new Vector2(13.4f, 10.7f), new Vector2(5.5f, 20.9f)
+        });
+        StampPoly(new[] { new Vector2(6.6f, 4.8f), new Vector2(8.1f, 4.8f), new Vector2(8.1f, 6.3f), new Vector2(6.6f, 6.3f) });
+        StampPoly(new[] { new Vector2(3.4f, 8.4f), new Vector2(4.9f, 8.4f), new Vector2(4.9f, 9.9f), new Vector2(3.4f, 9.9f) });
+        StampPoly(new[] { new Vector2(16.1f, 16.6f), new Vector2(17.6f, 16.6f), new Vector2(17.6f, 18.1f), new Vector2(16.1f, 18.1f) });
+        tex.Apply(false, false);
+        skillUnlockSprite = Sprite.Create(tex, new Rect(0, 0, n, n), new Vector2(0.5f, 0.5f), 100f);
+        skillUnlockSprite.name = "SkillUnlockHex";
+        return skillUnlockSprite;
+    }
+
+    static Sprite UnlockGradSprite()
+    {
+        if (unlockGradSprite != null) return unlockGradSprite;
+        const int w = 48;
+        const int h = 64;
+        var tex = new Texture2D(w, h, TextureFormat.RGBA32, false)
+        {
+            filterMode = FilterMode.Bilinear,
+            wrapMode = TextureWrapMode.Clamp
+        };
+        Color navy = new Color(0.024f, 0.047f, 0.086f, 1f);
+        Color gold = new Color(1f, 0.922f, 0.016f, 1f);
+        Color a = Color.Lerp(navy, gold, 0.18f);
+        a.a = 0.96f;
+        Color b = new Color(0.047f, 0.031f, 0f, 0.96f);
+        for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++)
+        {
+            float u = x / (float)(w - 1);
+            float v = 1f - y / (float)(h - 1);
+            float t = Mathf.Clamp01(u * 0.22f + v * 0.78f);
+            tex.SetPixel(x, y, Color.Lerp(a, b, t));
+        }
+        tex.Apply(false, false);
+        unlockGradSprite = Sprite.Create(tex, new Rect(0f, 0f, w, h), new Vector2(0.5f, 0.5f), 100f);
+        unlockGradSprite.name = "UnlockGrad";
+        return unlockGradSprite;
+    }
+
+    static Sprite TrialGradSprite()
+    {
+        if (trialGradSprite != null) return trialGradSprite;
+        const int w = 48;
+        const int h = 64;
+        var tex = new Texture2D(w, h, TextureFormat.RGBA32, false)
+        {
+            filterMode = FilterMode.Bilinear,
+            wrapMode = TextureWrapMode.Clamp
+        };
+        Color navy = new Color(0.016f, 0.055f, 0.086f, 1f);
+        Color a = Color.Lerp(navy, Boom, 0.22f);
+        a.a = 0.96f;
+        Color b = new Color(0.016f, 0.039f, 0.055f, 0.96f);
+        for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++)
+        {
+            float u = x / (float)(w - 1);
+            float v = 1f - y / (float)(h - 1);
+            float t = Mathf.Clamp01(u * 0.22f + v * 0.78f);
+            tex.SetPixel(x, y, Color.Lerp(a, b, t));
+        }
+        tex.Apply(false, false);
+        trialGradSprite = Sprite.Create(tex, new Rect(0f, 0f, w, h), new Vector2(0.5f, 0.5f), 100f);
+        trialGradSprite.name = "TrialGrad";
+        return trialGradSprite;
+    }
+
+    static Sprite TrialMarkSprite()
+    {
+        if (trialMarkSprite != null) return trialMarkSprite;
+        const int n = 64;
+        var tex = new Texture2D(n, n, TextureFormat.RGBA32, false)
+        {
+            filterMode = FilterMode.Bilinear,
+            wrapMode = TextureWrapMode.Clamp
+        };
+        var hex = new[]
+        {
+            new Vector2(17f, 32.6f), new Vector2(32f, 24f), new Vector2(32f, 9.8f),
+            new Vector2(17f, 1.4f), new Vector2(2f, 9.8f), new Vector2(2f, 24f)
+        };
+        for (int i = 0; i < hex.Length; i++)
+            hex[i] = new Vector2(hex[i].x * (n / 34f), hex[i].y * (n / 34f));
+        Color fill = Boom;
+        Color rim = new Color(0.72f, 1f, 1f, 1f);
+        Color ink = new Color(0.02f, 0.07f, 0.1f, 1f);
+        for (int y = 0; y < n; y++)
+        for (int x = 0; x < n; x++)
+        {
+            var p = new Vector2(x + 0.5f, y + 0.5f);
+            if (!PointInPoly(p, hex))
+            {
+                tex.SetPixel(x, y, Color.clear);
+                continue;
+            }
+            float edge = EdgeDist(p, hex);
+            Color c = Color.Lerp(fill, rim, Mathf.Clamp01(1.2f - edge / 4f) * 0.35f);
+            if (edge < 2.2f) c = Color.Lerp(rim, c, Mathf.Clamp01(edge / 2.2f));
+            c.a = Mathf.Clamp01(edge / 1.2f);
+            tex.SetPixel(x, y, c);
+        }
+        var play = new[]
+        {
+            new Vector2(9.2f, 6.2f), new Vector2(9.2f, 17.8f), new Vector2(19.2f, 12f)
+        };
+        var poly = new Vector2[play.Length];
+        for (int i = 0; i < play.Length; i++)
+        {
+            float hx = play[i].x * 0.916f + 6f;
+            float hy = play[i].y * 0.916f + 6f;
+            poly[i] = new Vector2(hx * (n / 34f), (34f - hy) * (n / 34f));
+        }
+        for (int y = 0; y < n; y++)
+        for (int x = 0; x < n; x++)
+        {
+            var p = new Vector2(x + 0.5f, y + 0.5f);
+            if (!PointInPoly(p, poly)) continue;
+            Color c = tex.GetPixel(x, y);
+            if (c.a < 0.04f) continue;
+            tex.SetPixel(x, y, Color.Lerp(c, ink, 0.92f));
+        }
+        tex.Apply(false, false);
+        trialMarkSprite = Sprite.Create(tex, new Rect(0f, 0f, n, n), new Vector2(0.5f, 0.5f), 100f);
+        trialMarkSprite.name = "TrialMarkHex";
+        return trialMarkSprite;
+    }
+
+    static Sprite UnlockLockSprite()
+    {
+        if (unlockLockSprite != null) return unlockLockSprite;
+        const int n = 48;
+        var tex = new Texture2D(n, n, TextureFormat.RGBA32, false)
+        {
+            filterMode = FilterMode.Bilinear,
+            wrapMode = TextureWrapMode.Clamp
+        };
+        var px = new Color[n * n];
+        Color gold = new Color(1f, 0.922f, 0.016f, 1f);
+        Color ink = new Color(0.102f, 0.071f, 0f, 1f);
+        void Plot(float x, float y, Color c, float a)
+        {
+            int ix = Mathf.RoundToInt(x);
+            int iy = Mathf.RoundToInt(y);
+            if ((uint)ix >= n || (uint)iy >= n || a <= 0f) return;
+            int i = iy * n + ix;
+            Color o = px[i];
+            float na = Mathf.Clamp01(o.a + a * (1f - o.a));
+            if (na <= 0.001f) return;
+            px[i] = Color.Lerp(o, c, a / na);
+            var p = px[i];
+            p.a = na;
+            px[i] = p;
+        }
+        void Disk(float cx, float cy, float r, Color c)
+        {
+            int x0 = Mathf.Max(0, Mathf.FloorToInt(cx - r - 1f));
+            int x1 = Mathf.Min(n - 1, Mathf.CeilToInt(cx + r + 1f));
+            int y0 = Mathf.Max(0, Mathf.FloorToInt(cy - r - 1f));
+            int y1 = Mathf.Min(n - 1, Mathf.CeilToInt(cy + r + 1f));
+            for (int y = y0; y <= y1; y++)
+            for (int x = x0; x <= x1; x++)
+            {
+                float d = Vector2.Distance(new Vector2(x + 0.5f, y + 0.5f), new Vector2(cx, cy));
+                float a = Mathf.Clamp01(r + 0.6f - d);
+                if (a > 0f) Plot(x, y, c, a);
+            }
+        }
+        void Stroke(float x0, float y0, float x1, float y1, float half, Color c)
+        {
+            float dx = x1 - x0;
+            float dy = y1 - y0;
+            int steps = Mathf.Max(2, Mathf.CeilToInt(Mathf.Sqrt(dx * dx + dy * dy) * 1.6f));
+            for (int s = 0; s <= steps; s++)
+            {
+                float t = s / (float)steps;
+                Disk(x0 + dx * t, y0 + dy * t, half, c);
+            }
+        }
+        float Sx(float x) => x * (n / 24f);
+        float Sy(float y) => (24f - y) * (n / 24f);
+        // body
+        float bx0 = Sx(4.2f), bx1 = Sx(19.8f), by0 = Sy(21.2f), by1 = Sy(11f);
+        float rad = 2f * (n / 24f);
+        for (int y = 0; y < n; y++)
+        for (int x = 0; x < n; x++)
+        {
+            float pxX = x + 0.5f;
+            float pxY = y + 0.5f;
+            float ix = Mathf.Clamp(pxX, bx0 + rad, bx1 - rad);
+            float iy = Mathf.Clamp(pxY, by0 + rad, by1 - rad);
+            float d = Vector2.Distance(new Vector2(pxX, pxY), new Vector2(ix, iy));
+            float aa = Mathf.Clamp01(rad + 0.55f - d);
+            if (aa > 0.02f) Plot(x, y, gold, aa);
+        }
+        // shackle
+        float half = 1.1f * (n / 24f);
+        Stroke(Sx(7.2f), Sy(11f), Sx(7.2f), Sy(8.2f), half, gold);
+        Vector2 a0 = new Vector2(Sx(7.2f), Sy(8.2f));
+        Vector2 a1 = new Vector2(Sx(16.4f), Sy(7.4f));
+        Vector2 mid = (a0 + a1) * 0.5f;
+        Vector2 dir = a1 - a0;
+        Vector2 perp = new Vector2(-dir.y, dir.x).normalized;
+        float chord = dir.magnitude;
+        float r = 4.8f * (n / 24f);
+        float rise = Mathf.Sqrt(Mathf.Max(0f, r * r - (chord * 0.5f) * (chord * 0.5f)));
+        Vector2 c = mid + perp * rise;
+        for (int s = 0; s <= 22; s++)
+        {
+            float t = s / 22f;
+            Vector2 p0 = a0 - c;
+            Vector2 p1 = a1 - c;
+            float ang0 = Mathf.Atan2(p0.y, p0.x);
+            float ang1 = Mathf.Atan2(p1.y, p1.x);
+            float dang = Mathf.DeltaAngle(ang0 * Mathf.Rad2Deg, ang1 * Mathf.Rad2Deg) * Mathf.Deg2Rad;
+            float ang = ang0 + dang * t;
+            Disk(c.x + Mathf.Cos(ang) * r, c.y + Mathf.Sin(ang) * r, half, gold);
+        }
+        Disk(Sx(12f), Sy(16.2f), 1.5f * (n / 24f), ink);
+        Stroke(Sx(12f), Sy(17.6f), Sx(12f), Sy(19.4f), 0.8f * (n / 24f), ink);
+        tex.SetPixels(px);
+        tex.Apply(false, false);
+        unlockLockSprite = Sprite.Create(tex, new Rect(0f, 0f, n, n), new Vector2(0.5f, 0.5f), 100f);
+        unlockLockSprite.name = "UnlockLock";
+        return unlockLockSprite;
     }
 
     static Sprite GetBeamSprite()

@@ -12,59 +12,106 @@ public class TetrisChecker
     static int MaxX = 5;
     static int MinZ = -4;
     static int MaxZ = 5;
-
     static float step = 1f;
+
+    const int ClearRunLen = 10;
+
+    static HashSet<int> QualifyingRunCoords(HashSet<int> occupied)
+    {
+        var hit = new HashSet<int>();
+        if (occupied == null || occupied.Count < ClearRunLen)
+            return hit;
+        var list = new List<int>(occupied);
+        list.Sort();
+        int start = 0;
+        for (int i = 1; i <= list.Count; i++)
+        {
+            if (i < list.Count && list[i] == list[i - 1] + 1)
+                continue;
+            int len = i - start;
+            if (len >= ClearRunLen)
+            {
+                for (int k = start; k < i; k++)
+                    hit.Add(list[k]);
+            }
+            start = i;
+        }
+        return hit;
+    }
+
+    static Dictionary<(int x, int y), HashSet<int>> xyOccupancy;
+    static Dictionary<(int z, int y), HashSet<int>> zyOccupancy;
+    static Dictionary<(int x, int y), HashSet<int>> xyQualifying;
+    static Dictionary<(int z, int y), HashSet<int>> zyQualifying;
+
+    static void BuildOccupancy(List<GameObject> blocks)
+    {
+        xyOccupancy = new Dictionary<(int x, int y), HashSet<int>>();
+        zyOccupancy = new Dictionary<(int z, int y), HashSet<int>>();
+        xyQualifying = new Dictionary<(int x, int y), HashSet<int>>();
+        zyQualifying = new Dictionary<(int z, int y), HashSet<int>>();
+        if (blocks == null)
+            return;
+        for (int i = 0; i < blocks.Count; i++)
+        {
+            GameObject block = blocks[i];
+            if (block == null)
+                continue;
+            Vector3 p = block.transform.position;
+            int x = Mathf.RoundToInt(p.x);
+            int y = Mathf.RoundToInt(p.y);
+            int z = Mathf.RoundToInt(p.z);
+            if (Level8PushWall.Active && !Level8PushWall.IsInsideClearField(x, z))
+                continue;
+            var keyXY = (x, y);
+            if (!xyOccupancy.TryGetValue(keyXY, out HashSet<int> zs))
+            {
+                zs = new HashSet<int>();
+                xyOccupancy[keyXY] = zs;
+            }
+            zs.Add(z);
+            var keyZY = (z, y);
+            if (!zyOccupancy.TryGetValue(keyZY, out HashSet<int> xs))
+            {
+                xs = new HashSet<int>();
+                zyOccupancy[keyZY] = xs;
+            }
+            xs.Add(x);
+        }
+        foreach (var kv in xyOccupancy)
+            xyQualifying[kv.Key] = QualifyingRunCoords(kv.Value);
+        foreach (var kv in zyOccupancy)
+            zyQualifying[kv.Key] = QualifyingRunCoords(kv.Value);
+    }
+
+    static bool InQualifyingClear(int x, int y, int z)
+    {
+        if (xyQualifying != null
+            && xyQualifying.TryGetValue((x, y), out HashSet<int> zs)
+            && zs.Contains(z))
+            return true;
+        if (zyQualifying != null
+            && zyQualifying.TryGetValue((z, y), out HashSet<int> xs)
+            && xs.Contains(x))
+            return true;
+        return false;
+    }
+
     public static (List<(int x, int y)>, List<(int z, int y)>) CheckTetrisLayers(List<GameObject> blocks)
     {
-        Dictionary<(int x, int y), HashSet<int>> positionDictionaryXy = new Dictionary<(int x, int y), HashSet<int>>();
-        Dictionary<(int z, int y), HashSet<int>> positionDictionaryZy = new Dictionary<(int z, int y), HashSet<int>>();
-
+        BuildOccupancy(blocks);
         List<(int x, int y)> listXy = new List<(int x, int y)>();
         List<(int z, int y)> listZy = new List<(int z, int y)>();
-
-        foreach (GameObject block in blocks)
+        foreach (var kv in xyQualifying)
         {
-            Vector3 currentPosition = block.transform.position;
-
-            int roundedX = Mathf.RoundToInt(currentPosition.x);
-            int roundedY = Mathf.RoundToInt(currentPosition.y);
-            int roundedZ = Mathf.RoundToInt(currentPosition.z);
-
-            if (Level8PushWall.Active && !Level8PushWall.IsInsideWall(roundedX, roundedZ))
-                continue;
-
-            // ===== XY 平面（记录 z）=====
-            var keyXY = (roundedX, roundedY);
-            if (!positionDictionaryXy.ContainsKey(keyXY))
-                positionDictionaryXy[keyXY] = new HashSet<int>();
-
-            positionDictionaryXy[keyXY].Add(roundedZ);
-
-            // ===== ZY 平面（记录 x）=====
-            var keyZY = (roundedZ, roundedY);
-            if (!positionDictionaryZy.ContainsKey(keyZY))
-                positionDictionaryZy[keyZY] = new HashSet<int>();
-
-            positionDictionaryZy[keyZY].Add(roundedX);
-        }
-
-        // 判断是否满10个
-        foreach (var kv in positionDictionaryXy)
-        {
-            if (kv.Value.Count >= 10)
-            {
+            if (kv.Value.Count > 0)
                 listXy.Add(kv.Key);
-            }
         }
-
-        foreach (var kv in positionDictionaryZy)
+        foreach (var kv in zyQualifying)
         {
-            if (kv.Value.Count >= 10)
-            {
+            if (kv.Value.Count > 0)
                 listZy.Add(kv.Key);
-            }
         }
-
         return (listXy, listZy);
     }
 
@@ -127,7 +174,7 @@ public class TetrisChecker
             int by = Mathf.RoundToInt(blockPosition.y);
             int bz = Mathf.RoundToInt(blockPosition.z);
 
-            if (Level8PushWall.Active && !Level8PushWall.IsInsideWall(bx, bz))
+            if (Level8PushWall.Active && !Level8PushWall.IsInsideClearField(bx, bz))
                 continue;
 
             bool onClearLine = false;
@@ -151,6 +198,7 @@ public class TetrisChecker
                 }
             }
             if (!onClearLine) continue;
+            if (!InQualifyingClear(bx, by, bz)) continue;
 
             // 占格凑满，但本身不进消除列表（关卡静态障碍 / 方案3）
             if (GameUtils.IsIndestructible(block)) continue;
@@ -206,9 +254,12 @@ public class TetrisChecker
             int px = Mathf.RoundToInt(p.x);
             int py = Mathf.RoundToInt(p.y);
             int pz = Mathf.RoundToInt(p.z);
-            if (Level8PushWall.Active && !Level8PushWall.IsInsideWall(px, pz))
+            if (Level8PushWall.Active && !Level8PushWall.IsInsideClearField(px, pz))
                 continue;
-            if (px == x && py == y)
+            if (px == x && py == y
+                && xyQualifying != null
+                && xyQualifying.TryGetValue((x, y), out HashSet<int> qz)
+                && qz.Contains(pz))
                 return true;
         }
         return false;
@@ -224,9 +275,12 @@ public class TetrisChecker
             int px = Mathf.RoundToInt(p.x);
             int py = Mathf.RoundToInt(p.y);
             int pz = Mathf.RoundToInt(p.z);
-            if (Level8PushWall.Active && !Level8PushWall.IsInsideWall(px, pz))
+            if (Level8PushWall.Active && !Level8PushWall.IsInsideClearField(px, pz))
                 continue;
-            if (pz == z && py == y)
+            if (pz == z && py == y
+                && zyQualifying != null
+                && zyQualifying.TryGetValue((z, y), out HashSet<int> qx)
+                && qx.Contains(px))
                 return true;
         }
         return false;

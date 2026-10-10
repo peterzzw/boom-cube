@@ -4,7 +4,7 @@ using UnityEngine.Rendering;
 
 /// <summary>
 /// 回收三角：中间实心三角，外面空心辉光三角。
-/// 第二章第一节是落位，落到格子上才盖回收贴图。
+/// 第二章开局盖一块预设回收方块；其它关仍是落位。
 /// </summary>
 public static class GoldRecycleFace
 {
@@ -143,6 +143,8 @@ public static class GoldRecycleFace
                     continue;
                 if (HouseSupplyPad.OccupiesCell(x, z))
                     continue;
+                if (GameUtils.IsLevel7OmniStampCell(x, z))
+                    continue;
                 pool.Add((x, z));
             }
         }
@@ -222,9 +224,7 @@ public static class GoldRecycleFace
                 GameObject b = hits[i];
                 if (b == null) continue;
                 if (!MatchesPad(b.transform.position)) continue;
-                if (PassiveRangeBlastFace.IsStamped(b) || PassiveOmniClearFace.IsStamped(b)
-                    || PassiveBlockMergeFace.IsStamped(b) || PassiveRangeMergeFace.IsStamped(b)
-                    || PassiveSmartFillFace.IsStamped(b)) continue;
+                if (PassiveRangeBlastFace.IsStamped(b) || PassiveOmniClearFace.IsStamped(b)) continue;
                 ApplyToBlock(b.GetComponent<Cube>());
             }
         });

@@ -173,6 +173,7 @@ public static class ChapterUtil
     public const int TeachRotateLevelId = 4;
     public const int TeachFlatLevelId = 5;
     public const int PushWallLevelId = 8;
+    public const int SidePileLevelId = 9;
 
     /// <summary>Demo 第 1 关：全屏高手演示视频。</summary>
     public static bool IsDemoVideoLevel =>
@@ -194,9 +195,41 @@ public static class ChapterUtil
     public static bool IsChapter1Level4 =>
         !EndlessMode.Active && StatusContant.levelIndex == TeachFlatLevelId;
 
-    /// <summary>第一章第 8 关：15×15 平台 + 可推 10×10 墙。</summary>
+    /// <summary>第一章第 7 关。</summary>
+    public static bool IsChapter1Level7 =>
+        !EndlessMode.Active && StatusContant.levelIndex == 7;
+
+    /// <summary>第一章第 8 关。</summary>
     public static bool IsChapter1Level8 =>
         !EndlessMode.Active && StatusContant.levelIndex == PushWallLevelId;
+
+    /// <summary>第一章第 9 关。</summary>
+    public static bool IsChapter1Level9 =>
+        !EndlessMode.Active && StatusContant.levelIndex == SidePileLevelId;
+
+    /// <summary>第 8 / 9 关与第二章：隐藏墙、右堆回收、超高飞回、连消不变色。</summary>
+    public static bool UsesSidePilePlay =>
+        IsChapter1Level8 || IsChapter1Level9 || IsRoguelikeEncounter;
+
+    /// <summary>第 7 关与第二章同款方块色：灰绿底、满 5 连变色；下落件不跟 5 连色，连消不整场换色。</summary>
+    public static bool UsesChapter2BlockColors =>
+        UsesSidePilePlay || IsChapter1Level7;
+
+    /// <summary>已落块达到该高度（含）收到右边回收堆。第 8 关 / 第二章 10，第 9 关 15。</summary>
+    public static int SidePileOverflowY =>
+        IsChapter1Level9 ? 15 : 10;
+
+    /// <summary>第 8 / 9 关：16×16 开局铺块、外圈金币堆、房子落位。</summary>
+    public static bool UsesLevel8BoardExtras =>
+        IsChapter1Level8 || IsChapter1Level9;
+
+    /// <summary>第二章平台升过级：10×10 以外按第 8 关外圈（白圈、推平台、外圈加速）。</summary>
+    public static bool UsesExpandedPlatform =>
+        IsRoguelikeEncounter && Chapter2RunUpgrades.PlatformSize > 10;
+
+    /// <summary>宽平台：第 8 / 9 关 16×16，或第二章升级后的 12 / 14 / 16。</summary>
+    public static bool UsesWidePlatform =>
+        UsesLevel8BoardExtras || UsesExpandedPlatform;
 
     /// <summary>第一章开局关：自定义键位条，关掉原来的按键说明面板。</summary>
     public static bool UsesOpeningKeyDock =>
@@ -228,9 +261,8 @@ public static class ChapterUtil
     public static bool IsChapter2Section3 =>
         IsRoguelikeEncounter && RoguelikeMap.IsEncounterSection(2);
 
-    /// <summary>第一节到第三节用落位，不单独盖回收/补给块。</summary>
-    public static bool UsesChapter2EncounterPads =>
-        IsChapter2Section1 || IsChapter2Section2 || IsChapter2Section3;
+    /// <summary>第二章不再用地板落位，改开局盖房子/回收预设块。</summary>
+    public static bool UsesChapter2EncounterPads => false;
 
     public static int Chapter2HousePadCount
     {
@@ -264,10 +296,12 @@ public static class ChapterUtil
     }
 
     public static int HousePadCount =>
-        IsEarlyChapter34SpecialLevel() ? 1 : Chapter2HousePadCount;
+        IsRoguelikeEncounter ? 0
+        : (IsEarlyChapter34SpecialLevel() ? 1 : Chapter2HousePadCount);
 
     public static int RecyclePadCount =>
-        IsEarlyChapter34SpecialLevel() ? 1 : Chapter2RecyclePadCount;
+        IsRoguelikeEncounter ? 0
+        : (IsEarlyChapter34SpecialLevel() ? 1 : Chapter2RecyclePadCount);
 
     public static int BoardIndestructibleCount =>
         IsEarlyChapter34SpecialLevel() ? 1 : Chapter2IndestructibleCount;
@@ -275,9 +309,9 @@ public static class ChapterUtil
     /// <summary>第二章已改为纯黑背景，不再启用能量林地。</summary>
     public static bool UsesEnergyGroveAtmosphere => false;
 
-    /// <summary>纯黑相机背景：仅第一章第 8 关。其它关不走这套。</summary>
+    /// <summary>纯黑相机背景：第一章第 8、9 关。</summary>
     public static bool UsesBlackVoidBackdrop =>
-        IsChapter1Level8;
+        IsChapter1Level8 || IsChapter1Level9;
 
     /// <summary>
     /// 第二章已改跟第三章：Cube1 +「普通」。不再保留 Cube0 预制体材质。

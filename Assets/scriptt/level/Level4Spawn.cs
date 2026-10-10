@@ -1,25 +1,20 @@
 // SPDX-License-Identifier: MIT
+using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
-/// 第 4 关：空场；前 10 块平躺，之后竖板/侧墙各连出 3–5 个循环。
+/// 第 5 关：空场。空地超过 50% 全出躺地型；空地 ≤50% 用第 4 关类型比例（竖板 0.3 / 侧墙 0.7）。
 /// </summary>
 public static class Level4Spawn
 {
-    const int FlatCount = 10;
     const int AxisFlat = 1;
-    const int AxisPlate = 2;
-    const int AxisWall = 3;
-
-    static int spawned;
-    static int streakAxis;
-    static int streakLeft;
+    const int BoardMin = -4;
+    const int BoardMax = 5;
+    const int BoardCells = (BoardMax - BoardMin + 1) * (BoardMax - BoardMin + 1);
+    static readonly float[] Level4Weights = { 0f, 0.3f, 0.7f };
 
     public static void Reset()
     {
-        spawned = 0;
-        streakAxis = 0;
-        streakLeft = 0;
     }
 
     public static bool TryGetSpawn(out int forcedAxis, out float[] weights)
@@ -29,20 +24,40 @@ public static class Level4Spawn
         if (EndlessMode.Active || StatusContant.levelIndex != ChapterUtil.TeachFlatLevelId)
             return false;
 
-        spawned++;
-        if (spawned <= FlatCount)
+        if (EmptyRatio() > 0.5f)
         {
             forcedAxis = AxisFlat;
             return true;
         }
 
-        if (streakLeft <= 0)
-        {
-            streakAxis = streakAxis == AxisPlate ? AxisWall : AxisPlate;
-            streakLeft = Random.Range(3, 6);
-        }
-        forcedAxis = streakAxis;
-        streakLeft--;
+        weights = Level4Weights;
         return true;
+    }
+
+    static float EmptyRatio()
+    {
+        return 1f - OccupiedColumns() / (float)BoardCells;
+    }
+
+    static int OccupiedColumns()
+    {
+        PlayerController pc = PlayerController.Instance;
+        if (pc == null || pc.blocks == null)
+            return 0;
+        var cols = new HashSet<(int x, int z)>();
+        for (int i = 0; i < pc.blocks.Count; i++)
+        {
+            GameObject b = pc.blocks[i];
+            if (b == null) continue;
+            if (pc.clones != null && pc.clones.Contains(b)) continue;
+            if (pc.clonesFront != null && pc.clonesFront.Contains(b)) continue;
+            Vector3 p = b.transform.position;
+            int x = Mathf.RoundToInt(p.x);
+            int z = Mathf.RoundToInt(p.z);
+            if (x < BoardMin || x > BoardMax || z < BoardMin || z > BoardMax)
+                continue;
+            cols.Add((x, z));
+        }
+        return cols.Count;
     }
 }

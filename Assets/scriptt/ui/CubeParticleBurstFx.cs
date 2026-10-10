@@ -45,6 +45,18 @@ public class CubeParticleBurstFx : MonoBehaviour
     /// <summary>本局是否已经走过通关爆炸（即使场上 0 块）。</summary>
     public static bool DidVictoryBurst { get; private set; }
 
+    static bool worldPaused;
+
+    public static void PauseWorld()
+    {
+        worldPaused = true;
+    }
+
+    public static void ResumeWorld()
+    {
+        worldPaused = false;
+    }
+
     public static void ResetVictoryBurst()
     {
         LastVictoryBurstBonus = 0;
@@ -309,6 +321,7 @@ public class CubeParticleBurstFx : MonoBehaviour
     void LateUpdate()
     {
         if (ps == null || bursts.Count == 0) return;
+        if (worldPaused) return;
 
         DetachFromCameraRig();
         var main = ps.main;
@@ -565,7 +578,7 @@ public class CubeParticleBurstFx : MonoBehaviour
         if (points == null || points.Count == 0) return;
 
         instance.BeginBloom();
-        if (Camera.main != null)
+        if (Camera.main != null && !HoldZoomCamera.IsHeld)
             Camera.main.transform.DOShakePosition(0.14f, 0.1f, 16, 90f, false, true)
                 .SetUpdate(true);
         for (int i = 0; i < points.Count; i++)
@@ -587,7 +600,7 @@ public class CubeParticleBurstFx : MonoBehaviour
 
         instance.BeginBloom();
 
-        if (Camera.main != null)
+        if (Camera.main != null && !HoldZoomCamera.IsHeld)
             Camera.main.transform.DOShakePosition(0.12f, 0.08f, 14, 90f, false, true)
                 .SetUpdate(true);
 

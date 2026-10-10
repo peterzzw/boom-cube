@@ -11,8 +11,10 @@ public static class GoldLaneRound
 {
     public const string FaceRootName = "GoldCoinFace";
     public const string GlowRootName = "GoldCoinFaceGlow";
-    public const int MinCoord = -4;
-    public const int MaxCoord = 5;
+    const int BaseMinCoord = -4;
+    const int BaseMaxCoord = 5;
+    public static int MinCoord => BaseMinCoord;
+    public static int MaxCoord => BaseMaxCoord;
 
     const string FloorRootName = "GoldLaneFloor";
     /// <summary>逻辑格是整数，方块外观在 xz 上偏 -0.5，金币贴在格子中心。</summary>
@@ -57,7 +59,7 @@ public static class GoldLaneRound
             return;
         if (ChapterUtil.IsChapter1Level2 || ChapterUtil.IsChapter1Level3)
             return;
-        if (ChapterUtil.IsChapter1Level8)
+        if (ChapterUtil.UsesLevel8BoardExtras)
         {
             Active = true;
             PickLevel8GoldPads();
@@ -67,8 +69,8 @@ public static class GoldLaneRound
         }
 
         Active = true;
-        if (ChapterUtil.IsChapter2Section1)
-            PickLinkedChains(2, 5);
+        if (ChapterUtil.IsRoguelikeEncounter)
+            PickLinkedChains(Chapter2RunUpgrades.GoldZoneChains, Chapter2RunUpgrades.GoldZoneLength);
         else if (StatusContant.levelIndex == 7)
             PickScatteredCells(20);
         else if (StatusContant.levelIndex == ChapterUtil.TeachRotateLevelId)
@@ -152,6 +154,7 @@ public static class GoldLaneRound
             if (HouseSupplyPad.MatchesPad(clone.transform.position)) continue;
             if (!MatchesLane(clone.transform.position)) continue;
             Cube cube = clone.GetComponent<Cube>();
+            if (cube != null && cube.houseStamped) continue;
             if (cube != null && cube.HasPassiveSkillStamp) continue;
             if (cube != null && cube.goldRecycleStamped) continue;
             if (cube != null && cube.goldCoinStamped)
@@ -174,6 +177,7 @@ public static class GoldLaneRound
                 if (HouseSupplyPad.MatchesPad(b.transform.position)) continue;
                 if (!MatchesLane(b.transform.position)) continue;
                 Cube stamped = b.GetComponent<Cube>();
+                if (stamped != null && stamped.houseStamped) continue;
                 if (stamped != null && stamped.HasPassiveSkillStamp) continue;
                 ApplyCoinFaces(b);
             }
@@ -277,10 +281,17 @@ public static class GoldLaneRound
         return any;
     }
 
+    static float FloorDecalY()
+    {
+        if (Level8PushWall.Active)
+            return Level8PushWall.FloorWorldY + FloorY;
+        return FloorY;
+    }
+
     static void EncapsulateCell(ref Bounds bounds, ref bool any, float x, float z)
     {
         var cell = new Bounds(
-            new Vector3(x, FloorY, z),
+            new Vector3(x, FloorDecalY(), z),
             new Vector3(PlateSize, 0.4f, PlateSize));
         if (!any)
         {
@@ -501,25 +512,110 @@ public static class GoldLaneRound
         }
     }
 
+    /// <summary>
+    /// 第 8 关：不铺最外圈。随机 3 堆，每堆 5–10 格四向相连。
+    /// </summary>
     static void PickLevel8GoldPads()
     {
         CellMode = true;
         IsColumnMode = false;
         selected.Clear();
         selectedCells.Clear();
-        int min = Level8PushWall.PlatformMin;
-        int max = Level8PushWall.PlatformMax;
-        for (int x = min; x <= max; x++)
+
+        int pmin = Level8PushWall.PlatformMin;
+        int pmax = Level8PushWall.PlatformMax;
+        var pool = new List<(int x, int z)>(169);
+        for (int x = pmin + 1; x <= pmax - 1; x++)
         {
-            for (int z = min; z <= max; z++)
+            for (int z = pmin + 1; z <= pmax - 1; z++)
             {
-                if (x != min && x != max && z != min && z != max)
-                    continue;
                 if (HouseSupplyPad.OccupiesCell(x, z) || GoldRecycleFace.OccupiesCell(x, z))
                     continue;
-                selectedCells.Add((x, z));
+                pool.Add((x, z));
             }
         }
+
+        for (int n = 0; n < 3; n++)
+        {
+            int want = Random.Range(5, 11);
+            if (!TryPlaceLevel8Cluster(want, pool))
+                TryPlaceLevel8Cluster(Mathf.Min(5, pool.Count), pool);
+        }
+    }
+
+    static bool TryPlaceLevel8Cluster(int want, List<(int x, int z)> pool)
+    {
+        if (want <= 0 || pool.Count == 0)
+            return false;
+
+        var seeds = new List<(int x, int z)>(pool.Count);
+        for (int i = 0; i < pool.Count; i++)
+        {
+            var p = pool[i];
+            if (CellTouchesSelected(p.x, p.z))
+                continue;
+            seeds.Add(p);
+        }
+        if (seeds.Count == 0)
+        {
+            seeds.AddRange(pool);
+        }
+        ShuffleInPlace(seeds);
+
+        var poolSet = new HashSet<(int x, int z)>(pool);
+        for (int s = 0; s < seeds.Count; s++)
+        {
+            var blob = GrowLevel8Cluster(seeds[s], want, poolSet);
+            if (blob.Count < Mathf.Min(want, 5))
+                continue;
+            for (int i = 0; i < blob.Count; i++)
+            {
+                selectedCells.Add(blob[i]);
+                pool.Remove(blob[i]);
+            }
+            return true;
+        }
+        return false;
+    }
+
+    static List<(int x, int z)> GrowLevel8Cluster(
+        (int x, int z) seed, int want, HashSet<(int x, int z)> poolSet)
+    {
+        var blob = new List<(int x, int z)>(want) { seed };
+        var inBlob = new HashSet<(int x, int z)> { seed };
+        while (blob.Count < want)
+        {
+            var cand = new List<(int x, int z)>();
+            for (int i = 0; i < blob.Count; i++)
+            {
+                CollectLevel8Neighbor(blob[i].x + 1, blob[i].z, inBlob, poolSet, cand);
+                CollectLevel8Neighbor(blob[i].x - 1, blob[i].z, inBlob, poolSet, cand);
+                CollectLevel8Neighbor(blob[i].x, blob[i].z + 1, inBlob, poolSet, cand);
+                CollectLevel8Neighbor(blob[i].x, blob[i].z - 1, inBlob, poolSet, cand);
+            }
+            if (cand.Count == 0)
+                break;
+            var pick = cand[Random.Range(0, cand.Count)];
+            blob.Add(pick);
+            inBlob.Add(pick);
+        }
+        return blob;
+    }
+
+    static void CollectLevel8Neighbor(
+        int x, int z,
+        HashSet<(int x, int z)> inBlob,
+        HashSet<(int x, int z)> poolSet,
+        List<(int x, int z)> cand)
+    {
+        var cell = (x, z);
+        if (inBlob.Contains(cell) || !poolSet.Contains(cell))
+            return;
+        if (selectedCells.Contains(cell) || CellTouchesSelected(x, z))
+            return;
+        if (cand.Contains(cell))
+            return;
+        cand.Add(cell);
     }
 
     static void PickScatteredCells(int count)
@@ -534,6 +630,8 @@ public static class GoldLaneRound
             for (int z = MinCoord; z <= MaxCoord; z++)
             {
                 if (HouseSupplyPad.OccupiesCell(x, z) || GoldRecycleFace.OccupiesCell(x, z))
+                    continue;
+                if (GameUtils.IsLevel7OmniStampCell(x, z))
                     continue;
                 pool.Add((x, z));
             }
@@ -572,7 +670,7 @@ public static class GoldLaneRound
                     continue;
                 float x = cell.x + CellCenterOffset;
                 float z = cell.z + CellCenterOffset;
-                CreateFloorCell(s_floorRoot, new Vector3(x, FloorY, z), layer);
+                CreateFloorCell(s_floorRoot, new Vector3(x, FloorDecalY(), z), layer);
             }
             return;
         }
@@ -587,7 +685,7 @@ public static class GoldLaneRound
                     continue;
                 float x = gx + CellCenterOffset;
                 float z = gz + CellCenterOffset;
-                CreateFloorCell(s_floorRoot, new Vector3(x, FloorY, z), layer);
+                CreateFloorCell(s_floorRoot, new Vector3(x, FloorDecalY(), z), layer);
             }
         }
     }
