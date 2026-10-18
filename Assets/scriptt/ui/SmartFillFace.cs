@@ -138,7 +138,7 @@ public static class SmartFillFace
             if (cubes[i] != null)
                 pulsed.Add(cubes[i]);
         }
-        GameUtils.StartClearHighlightBlink(pulsed, PulseId);
+        GameUtils.StartSmartFillBlink(pulsed, PulseId);
         SmartFillSfx.StartPulse();
     }
 
@@ -275,7 +275,7 @@ public static class SmartFillFace
 
     static void Highlight(List<GameObject> falling)
     {
-        GameUtils.HoldClearHighlight(falling);
+        GameUtils.HoldSmartFillBlinkPeak(falling);
     }
 
     static List<Assign> Plan(PlayerController pc, List<GameObject> falling)

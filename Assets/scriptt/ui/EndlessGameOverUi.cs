@@ -56,6 +56,7 @@ public class EndlessGameOverUi : MonoBehaviour
     public static void Show(int totalScore, float durationSeconds)
     {
         Ensure().ShowInternal(totalScore, durationSeconds);
+        HighlightOfferUi.TryPresent();
     }
 
     public static void Hide()

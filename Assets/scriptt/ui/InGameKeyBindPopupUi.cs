@@ -31,19 +31,11 @@ public class InGameKeyBindPopupUi : MonoBehaviour
 
     static readonly (string action, string locKey, string fallback)[] Actions =
     {
-        ("moveforward", "Info_MoveForward", "向前"),
-        ("movebackward", "Info_MoveBackward", "向后"),
-        ("moveleft", "Info_MoveLeft", "左移动"),
-        ("moveright", "Info_MoveRight", "右移动"),
-        ("roteleft", "Info_RotateLeft", "左旋转"),
-        ("roteright", "Info_RotateRight", "右旋转"),
-        ("lookup", "Info_LookUp", "仰视"),
-        ("lookdown", "Info_LookDown", "俯视"),
-        ("fastdrop", "Info_FastDrop", "极速下落"),
-        ("fastdrop_enter", "Info_AccelDrop", "加速下落"),
-        ("shapeswitch", "Info_ShapeSwitch", "形状切换"),
-        ("shapeswitchback", "Info_ShapeSwitchBack", "逆向切换"),
-        ("holdzoom", "Info_HoldZoom", "放大镜头"),
+        ("move", "PadLegend_Move", "移动"),
+        ("look", "PadLegend_Look", "转动视角"),
+        ("shape", "PadLegend_Shape", "切换形状"),
+        ("drop", "PadLegend_Drop", "拖尾下落"),
+        ("skill", "PadLegend_Skill", "技能"),
     };
 
     Canvas canvas;
@@ -118,6 +110,8 @@ public class InGameKeyBindPopupUi : MonoBehaviour
     {
         if (!open || canvas == null || !canvas.gameObject.activeInHierarchy)
             return;
+        if (PadInput.ConsumeChanged())
+            RefreshLabels();
 
         if (waitingIndex >= 0 && waitingIndex < rows.Count)
         {
@@ -265,18 +259,15 @@ public class InGameKeyBindPopupUi : MonoBehaviour
         if (titleTmp != null)
         {
             LocalizationManager.ApplyFont(titleTmp, font);
-            titleTmp.text = Loc("Button_KeySettings", "按键设置");
+            titleTmp.text = Loc("Button_KeySettings", "按键说明");
         }
         if (hintTmp != null)
         {
             LocalizationManager.ApplyFont(hintTmp, font);
-            hintTmp.text = Loc("Info_KeyBinding", "点击按键可修改设置");
+            hintTmp.text = Loc("Info_KeyLegend", "当前设备的操作说明，不能改键");
         }
         if (resetTmp != null)
-        {
-            LocalizationManager.ApplyFont(resetTmp, font);
-            resetTmp.text = Loc("Button_Reset", "重置");
-        }
+            resetTmp.transform.parent.gameObject.SetActive(false);
         if (okTmp != null)
         {
             LocalizationManager.ApplyFont(okTmp, font);
@@ -293,7 +284,7 @@ public class InGameKeyBindPopupUi : MonoBehaviour
             if (r.keyTmp != null && i != waitingIndex)
             {
                 LocalizationManager.ApplyFont(r.keyTmp, font);
-                r.keyTmp.text = KeyBindButton.ToSymbol(GameUtils.GetKeyForAction(r.action));
+                r.keyTmp.text = PadInput.Legend(r.action);
                 r.keyTmp.alpha = 1f;
             }
         }
@@ -462,17 +453,11 @@ public class InGameKeyBindPopupUi : MonoBehaviour
         var keyT = Tmp(go.transform, "Key", 20f, Cyan, true);
         keyT.alignment = TextAlignmentOptions.Right;
         Place(keyT.rectTransform, 1f, 0.5f, 1f, 0.5f, -18f, 0f, 220f, 36f);
-        keyT.text = KeyBindButton.ToSymbol(GameUtils.GetKeyForAction(action));
+        keyT.text = PadInput.Legend(action);
 
-        int captured = index;
         var btn = go.GetComponent<Button>();
         btn.targetGraphic = bg;
         btn.transition = Selectable.Transition.None;
-        btn.onClick.AddListener(() =>
-        {
-            UiButtonClickSfx.PlayClick();
-            BeginWait(captured);
-        });
 
         return new BindRow
         {

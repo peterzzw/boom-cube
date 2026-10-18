@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: MIT
 using System.Collections.Generic;
+using DG.Tweening;
 using UnityEngine;
 using UnityEngine.Rendering;
 
 /// <summary>
 /// 第 8 / 9 关：16×16 底座（10×10 内场 + 外白 3 圈），墙不显示。
-/// 第二章平台升级后同样走外圈：白圈、推平台、外圈加速；内场仍是 10×10。
+/// 第二章同样藏墙，平台做成半格厚的台面，并随升级放大。
+/// 平台升级后同样走外圈：白圈、推平台、外圈加速。
 /// 下落件与平台相对走位，平台自己平移，让下落件留在屏幕中间；整组不能离开平台。
 /// </summary>
 public static class Level8PushWall
@@ -15,9 +17,11 @@ public static class Level8PushWall
     public const int BasePlayMin = -4;
     public const int BasePlayMax = 5;
     public static int PlatformMin =>
-        ChapterUtil.UsesExpandedPlatform ? Chapter2RunUpgrades.BoardMin : WidePlatformMin;
+        ChapterUtil.IsChapter1Level9 ? BasePlayMin
+        : ChapterUtil.UsesExpandedPlatform ? Chapter2RunUpgrades.BoardMin : WidePlatformMin;
     public static int PlatformMax =>
-        ChapterUtil.UsesExpandedPlatform ? Chapter2RunUpgrades.BoardMax : WidePlatformMax;
+        ChapterUtil.IsChapter1Level9 ? BasePlayMax
+        : ChapterUtil.UsesExpandedPlatform ? Chapter2RunUpgrades.BoardMax : WidePlatformMax;
     /// <summary>镜头窗口始终 10×10；外圈按第 8 关推平台。</summary>
     public static int DefaultWallMin => BasePlayMin;
     public static int DefaultWallMax => BasePlayMax;
@@ -31,9 +35,15 @@ public static class Level8PushWall
     const string LeftoverMadePrefix = "L8W_";
     const string RingFillName = "Level8RingFill";
     const string GridRootName = "Level8Grid";
+    const string GroundSheetName = "Chapter2GroundSheet";
+    const string Chapter2BaseName = "Chapter2Base";
     const float RingFillLift = 0.08f;
-    const float GridLift = 0.11f;
+    const float GridLift = RingFillLift + 0.03f;
     const float GridLineWidth = 0.06f;
+    /// <summary>第二章台面厚度：半个方块高。Unity Cube 本地高 1。</summary>
+    const float Chapter2PlatformThickness = 0.5f;
+    /// <summary>底座略下沉，避免盖住地面。</summary>
+    const float Chapter2PlatformDrop = 0.2f;
 
     static bool active;
     static int ox;
@@ -41,15 +51,34 @@ public static class Level8PushWall
     static Transform g1;
     static Transform tai;
     static Transform qiang;
+    static Transform cubeHeight;
+    static Transform cubeHeightWrap;
+    static readonly string[] OuterWallNames = { "Plane", "Plane (2)", "Plane (3)", "Plane (4)" };
+    static readonly Transform[] outerWalls = new Transform[4];
+    static readonly Vector3[] outerWallBasePos = new Vector3[4];
+    static readonly Vector3[] outerWallBaseScale = new Vector3[4];
+    static readonly bool[] outerWallCaptured = new bool[4];
     static Transform ringFill;
     static Transform l8Grid;
+    static Transform groundSheet;
+    static Material groundSheetMat;
+    static Transform chapter2Base;
+    static Material chapter2BaseMat;
+    static Mesh chapter2BaseMesh;
     static readonly List<Renderer> taiRenderers = new List<Renderer>();
     static Vector3 taiBaseScale = Vector3.one;
     static Vector3 taiBasePos;
     static Vector3 taiPlayPos;
     static bool taiCaptured;
     static Vector3 qiangRestPos;
+    static Vector3 qiangBaseScale = Vector3.one;
     static bool qiangRestCaptured;
+    static Vector3 cubeHeightBasePos;
+    static Vector3 cubeHeightBaseScale = Vector3.one;
+    static bool cubeHeightCaptured;
+    static Vector3 cubeHeightWrapBasePos;
+    static Vector3 cubeHeightWrapBaseScale = Vector3.one;
+    static bool cubeHeightWrapCaptured;
     static GridLineRenderer grid;
     static int gridBaseSize = 10;
     static Vector3 gridBaseOffset;
@@ -113,14 +142,67 @@ public static class Level8PushWall
     public static bool Active =>
         active && !EndlessMode.Active && ChapterUtil.UsesWidePlatform;
 
-    /// <summary>墙可隐藏，推平台从开局就开：下落件留在屏幕中间。</summary>
-    public static bool HasPushWall => Active;
+    /// <summary>墙可隐藏，推平台从开局就开：下落件留在屏幕中间。第七关和升过级的第二章底座不推移。</summary>
+    public static bool HasPushWall => Active && !MatchesLevel7Platform;
 
-    /// <summary>第 8 / 9 关都不显示墙。</summary>
+    /// <summary>围墙一律不显示；第二章用加厚平台代替。</summary>
     public static bool ShowsPushWall => false;
 
+    public static bool UsesChapter2PlatformSlab =>
+        ChapterUtil.IsRoguelikeEncounter
+        && RoguelikeMap.Campaign == RoguelikeMap.CampaignChapter2;
+
+    /// <summary>第七关，以及第二章平台升过 10×10：不推底座、不外圈加速、原格子铺满、消除不拉近。</summary>
+    public static bool MatchesLevel7Platform =>
+        ChapterUtil.IsChapter1Level8
+        || (UsesChapter2PlatformSlab && ChapterUtil.UsesExpandedPlatform);
+
+    /// <summary>第二章平台还是 10×10：开落高度和下落速度跟第 6 关。</summary>
+    public static bool UsesChapter2TenBoard =>
+        UsesChapter2PlatformSlab && !ChapterUtil.UsesExpandedPlatform;
+
+    static readonly Color[] Chapter2GroundColors =
+    {
+        new Color(0.10f, 0.16f, 0.32f, 1f),
+        new Color(0.08f, 0.26f, 0.28f, 1f),
+        new Color(0.22f, 0.10f, 0.32f, 1f),
+        new Color(0.32f, 0.10f, 0.14f, 1f),
+        new Color(0.08f, 0.24f, 0.14f, 1f),
+        new Color(0.32f, 0.20f, 0.08f, 1f),
+        new Color(0.10f, 0.18f, 0.38f, 1f),
+        new Color(0.28f, 0.08f, 0.22f, 1f)
+    };
+    static readonly Color[] Chapter2BaseGlowColors =
+    {
+        new Color(0.35f, 0.62f, 1.00f, 1f),
+        new Color(0.22f, 0.92f, 0.95f, 1f),
+        new Color(0.78f, 0.42f, 1.00f, 1f),
+        new Color(1.00f, 0.42f, 0.48f, 1f),
+        new Color(0.38f, 0.95f, 0.52f, 1f),
+        new Color(1.00f, 0.76f, 0.28f, 1f),
+        new Color(0.45f, 0.75f, 1.00f, 1f),
+        new Color(1.00f, 0.42f, 0.85f, 1f)
+    };
+    static int taiColorIndex;
+    static Tween taiColorTween;
+    static readonly List<Renderer> taiPainted = new List<Renderer>();
+    static readonly List<Material> taiSharedMats = new List<Material>();
+
+    /// <summary>方块落地：第二章加厚平台换一色。</summary>
+    public static void OnBlockLanded()
+    {
+        if (!UsesChapter2PlatformSlab)
+            return;
+        if (tai == null)
+            BindScene();
+        if (tai == null)
+            return;
+        taiColorIndex = (taiColorIndex + 1) % Chapter2GroundColors.Length;
+        PaintChapter2Tai(true);
+    }
+
     /// <summary>
-    /// 消除 / 技能时藏你圈的那两组墙：cubeHeight 下的 Plane，以及 mainPanel 下 Plane / Plane(2–4)。
+    /// 消除 / 技能时藏外墙（mainPanel 下 Plane / Plane(2–4)）和内墙 cubeHeight。
     /// </summary>
     public static void HideWallForFx()
     {
@@ -171,6 +253,7 @@ public static class Level8PushWall
         wallFxObjs.Clear();
         wallFxWasActive.Clear();
         wallFxHidden = false;
+        ApplyWallEnclosure();
         if (Active)
             ApplyWallVisual();
     }
@@ -295,8 +378,29 @@ public static class Level8PushWall
         return IsOnPlatform(bx, bz);
     }
 
-    /// <summary>墙内 1 倍；任一格超出 10×10 则整件 5 倍。</summary>
+    /// <summary>墙内 1 倍。第七关外圈不加速；其它宽台超出 10×10 则整件加速。</summary>
     const float OutsideFallMul = 10f;
+
+    /// <summary>下落件是否有任意一格超出镜头那块 10×10。</summary>
+    public static bool AnyOutsideInnerTen(IList<GameObject> clones)
+    {
+        if (clones == null || clones.Count == 0)
+            return false;
+        if (Active)
+            return MaxOutsideRing(clones) > 0;
+        for (int i = 0; i < clones.Count; i++)
+        {
+            GameObject c = clones[i];
+            if (c == null)
+                continue;
+            Vector3 p = c.transform.position;
+            int x = Mathf.RoundToInt(p.x);
+            int z = Mathf.RoundToInt(p.z);
+            if (x < DefaultWallMin || x > DefaultWallMax || z < DefaultWallMin || z > DefaultWallMax)
+                return true;
+        }
+        return false;
+    }
 
     public static int MaxOutsideRing(IList<GameObject> clones)
     {
@@ -319,6 +423,8 @@ public static class Level8PushWall
 
     public static float FallSpeedMul(IList<GameObject> clones)
     {
+        if (MatchesLevel7Platform)
+            return 1f;
         return MaxOutsideRing(clones) > 0 ? OutsideFallMul : 1f;
     }
 
@@ -346,6 +452,8 @@ public static class Level8PushWall
                 BeginPhotoCampaignWarehouse();
             else if (ChapterUtil.UsesSidePilePlay)
                 BeginTenBoardSidePile();
+            else if (ChapterUtil.UsesLevel4Warehouse || ChapterUtil.IsChapter1Level7)
+                Level9RightPile.Begin();
             else
                 Clear();
             return;
@@ -363,24 +471,20 @@ public static class Level8PushWall
         oz = 0;
         active = true;
         openingSpawned = false;
+        if (UsesChapter2PlatformSlab)
+            taiColorIndex = 0;
 
-        if (qiang != null)
-            qiang.gameObject.SetActive(ShowsPushWall);
-        HideLooseWallPlanes(true);
-        if (ShowsPushWall)
-        {
-            HideQiangFloors(true);
-            HideWellMeshes(false);
-        }
+        ApplyWallVisibility();
+        ScalePlatform();
+        if (!UsesChapter2PlatformSlab)
+            BuildRingFills();
+        if (MatchesLevel7Platform)
+            ApplyLevel7PlatformLook();
         else
         {
-            HideQiangFloors(false);
-            HideWellMeshes(true);
+            MakeTaiClear(!UsesChapter2PlatformSlab);
+            HideDefaultGridLines(true);
         }
-        ScalePlatform();
-        BuildRingFills();
-        MakeTaiClear(true);
-        HideDefaultGridLines(true);
         ApplyWallVisual();
         if (ChapterUtil.UsesSidePilePlay)
         {
@@ -392,6 +496,43 @@ public static class Level8PushWall
             Level9RightPile.Clear();
             Level9LinePressure.Clear();
         }
+    }
+
+    /// <summary>跟第七关一样：藏掉原台面，用原来的居中格子铺满当前平台。第二章扩大后保留整块不透明底座。</summary>
+    static void ApplyLevel7PlatformLook()
+    {
+        MakeTaiClear(true);
+        if (UsesChapter2PlatformSlab)
+        {
+            EnsureChapter2GroundSheet();
+            EnsureChapter2Base();
+            PublishChapter2FloorTop();
+            GoldLaneRound.SyncFloorHeight();
+        }
+        else
+        {
+            if (groundSheet != null)
+            {
+                DestroyGo(groundSheet.gameObject);
+                groundSheet = null;
+            }
+            DestroyChapter2Base();
+        }
+        HideDefaultGridLines(false);
+        ApplyLevel7SourceGrid();
+        GameUtils.ApplyLevelDownSpeed(0f, PlayerController.Instance);
+    }
+
+    /// <summary>第七关，以及升过 10×10 的第二章：沿用场景里原来的格子铺满平台，中心不变。</summary>
+    static void ApplyLevel7SourceGrid()
+    {
+        if (grid == null)
+            return;
+        int size = Mathf.Max(1, PlatformMax - PlatformMin + 1);
+        if (grid.gridSize != size)
+            grid.Rebuild(size);
+        grid.yOffset = gridBaseYOffset;
+        grid.SetOffset(gridBaseOffset);
     }
 
     /// <summary>第三章静图肉鸽：跟第二章一样藏井壁/围墙，只留静图 house 气氛和右侧仓库。</summary>
@@ -425,7 +566,7 @@ public static class Level8PushWall
         Level9LinePressure.Begin();
     }
 
-    /// <summary>第二章未升级平台：10×10，只藏墙、开右侧回收堆。</summary>
+    /// <summary>第二章未升级平台：10×10 半格厚台面，开右侧回收堆。</summary>
     static void BeginTenBoardSidePile()
     {
         GameUtils.ApplyPlayColorForCurrentLevel();
@@ -440,6 +581,7 @@ public static class Level8PushWall
         active = false;
         openingSpawned = false;
         DestroyRingFills();
+        taiColorIndex = 0;
         if (tai != null && taiCaptured)
         {
             tai.localScale = taiBaseScale;
@@ -447,32 +589,35 @@ public static class Level8PushWall
         }
         ApplyTenBoardVisual();
         HideDefaultGridLines(false);
-        MakeTaiClear(false);
-        HideLooseWallPlanes(true);
-        HideQiangFloors(false);
-        HideWellMeshes(true);
+        EnsureChapter2Base();
+        MakeTaiClear(true);
+        ApplyWallVisibility();
+        EnsureChapter2GroundSheet();
         Level9RightPile.Begin();
         Level9LinePressure.Begin();
+        GameUtils.ApplyLevelDownSpeed(0f, PlayerController.Instance);
     }
 
     static void ApplyTenBoardVisual()
     {
         int size = ChapterUtil.IsRoguelikeEncounter ? Chapter2RunUpgrades.PlatformSize : 10;
         int bMin = ChapterUtil.IsRoguelikeEncounter ? Chapter2RunUpgrades.BoardMin : BasePlayMin;
-        float shift = CellLo(bMin) - CellLo(BasePlayMin);
-        if (tai != null && taiCaptured)
-        {
-            float s = size / 10f;
-            tai.localScale = new Vector3(taiBaseScale.x * s, taiBaseScale.y, taiBaseScale.z * s);
-            tai.localPosition = taiBasePos + new Vector3(shift, 0f, shift);
-        }
+        int bMax = bMin + size - 1;
+        float shift = TaiCenterShift(bMin, bMax);
+        ApplyTaiBoard(size / 10f, shift);
         if (grid != null && gridCaptured)
         {
             if (grid.gridSize != size)
                 grid.Rebuild(size);
             grid.yOffset = gridBaseYOffset;
-            grid.SetOffset(gridBaseOffset + new Vector3(shift, 0f, shift));
+            Vector3 off = gridBaseOffset;
+            if (!grid.centerGrid)
+                off += new Vector3(CellLo(bMin) - CellLo(BasePlayMin), 0f, CellLo(bMin) - CellLo(BasePlayMin));
+            grid.SetOffset(off);
         }
+        PaintChapter2Tai(false);
+        if (UsesChapter2PlatformSlab)
+            EnsureChapter2Base();
     }
 
     public static void Clear()
@@ -490,11 +635,30 @@ public static class Level8PushWall
         HideWellMeshes(false);
         HideDefaultGridLines(false);
         MakeTaiClear(false);
+        RestoreChapter2TaiColor();
+        DestroyGroundSheet();
+        DestroyChapter2Base();
         if (tai != null && taiCaptured)
         {
             tai.localScale = taiBaseScale;
             tai.localPosition = taiBasePos;
         }
+        if (qiang != null && qiangRestCaptured)
+        {
+            qiang.localScale = qiangBaseScale;
+            qiang.localPosition = qiangRestPos;
+        }
+        if (cubeHeight != null && cubeHeightCaptured)
+        {
+            cubeHeight.localScale = cubeHeightBaseScale;
+            cubeHeight.localPosition = cubeHeightBasePos;
+        }
+        if (cubeHeightWrap != null && cubeHeightWrapCaptured)
+        {
+            cubeHeightWrap.localScale = cubeHeightWrapBaseScale;
+            cubeHeightWrap.localPosition = cubeHeightWrapBasePos;
+        }
+        RestoreOuterWalls();
         if (grid != null && gridCaptured)
         {
             if (grid.gridSize != gridBaseSize)
@@ -505,6 +669,8 @@ public static class Level8PushWall
         active = false;
         openingSpawned = false;
         qiang = null;
+        cubeHeight = null;
+        cubeHeightWrap = null;
         l8Grid = null;
         Level9RightPile.Clear();
         Level9LinePressure.Clear();
@@ -529,6 +695,8 @@ public static class Level8PushWall
             int x = OpeningStacks[i, 0];
             int z = OpeningStacks[i, 1];
             int h = OpeningStacks[i, 2];
+            if (ChapterUtil.IsChapter1Level9 && !IsOnPlatform(x, z))
+                continue;
             if (GameUtils.IsOpeningOmniStampCell(x, z))
                 h = 1;
             if (HouseSupplyPad.OccupiesCell(x, z) || GoldLaneRound.OccupiesCell(x, z))
@@ -544,6 +712,8 @@ public static class Level8PushWall
             {
                 int x = omni[i].x;
                 int z = omni[i].y;
+                if (ChapterUtil.IsChapter1Level9 && !IsOnPlatform(x, z))
+                    continue;
                 if (placed.Contains((x, z)))
                     continue;
                 if (HouseSupplyPad.OccupiesCell(x, z) || GoldLaneRound.OccupiesCell(x, z))
@@ -769,6 +939,8 @@ public static class Level8PushWall
         g1 = null;
         tai = null;
         qiang = null;
+        cubeHeight = null;
+        cubeHeightWrap = null;
         grid = null;
         GameObject ground = GameObject.FindWithTag("ground");
         if (ground == null)
@@ -800,6 +972,9 @@ public static class Level8PushWall
             qiang = FindNamed(g1, WallRootName);
         if (qiang == null)
             qiang = FindNamed(g1, "kuang");
+        cubeHeight = FindNamed(g1, "cubeHeight");
+        if (cubeHeight == null && g1.parent != null)
+            cubeHeight = FindNamed(g1.parent, "cubeHeight");
         if (!taiCaptured && tai != null)
         {
             taiBaseScale = tai.localScale;
@@ -809,7 +984,22 @@ public static class Level8PushWall
         if (!qiangRestCaptured && qiang != null)
         {
             qiangRestPos = qiang.localPosition;
+            qiangBaseScale = qiang.localScale;
             qiangRestCaptured = true;
+        }
+        if (cubeHeight != null && cubeHeight.childCount > 0)
+            cubeHeightWrap = cubeHeight.GetChild(0);
+        if (!cubeHeightCaptured && cubeHeight != null)
+        {
+            cubeHeightBasePos = cubeHeight.localPosition;
+            cubeHeightBaseScale = cubeHeight.localScale;
+            cubeHeightCaptured = true;
+        }
+        if (!cubeHeightWrapCaptured && cubeHeightWrap != null)
+        {
+            cubeHeightWrapBasePos = cubeHeightWrap.localPosition;
+            cubeHeightWrapBaseScale = cubeHeightWrap.localScale;
+            cubeHeightWrapCaptured = true;
         }
         if (!gridCaptured && grid != null)
         {
@@ -817,6 +1007,58 @@ public static class Level8PushWall
             gridBaseOffset = grid.offset;
             gridBaseYOffset = grid.yOffset;
             gridCaptured = true;
+        }
+        BindOuterWalls();
+    }
+
+    static Transform MainPanelRoot()
+    {
+        Transform groundRoot = g1 != null ? g1.parent : null;
+        if (groundRoot == null)
+        {
+            GameObject groundGo = GameObject.FindWithTag("ground");
+            if (groundGo != null)
+                groundRoot = groundGo.transform;
+        }
+        return groundRoot != null ? groundRoot.parent : null;
+    }
+
+    static void BindOuterWalls()
+    {
+        for (int i = 0; i < outerWalls.Length; i++)
+            outerWalls[i] = null;
+        Transform panel = MainPanelRoot();
+        if (panel == null)
+            return;
+        for (int i = 0; i < panel.childCount; i++)
+        {
+            Transform child = panel.GetChild(i);
+            if (child == null)
+                continue;
+            for (int w = 0; w < OuterWallNames.Length; w++)
+            {
+                if (child.name != OuterWallNames[w])
+                    continue;
+                outerWalls[w] = child;
+                if (!outerWallCaptured[w])
+                {
+                    outerWallBasePos[w] = child.localPosition;
+                    outerWallBaseScale[w] = child.localScale;
+                    outerWallCaptured[w] = true;
+                }
+                break;
+            }
+        }
+    }
+
+    static void RestoreOuterWalls()
+    {
+        for (int i = 0; i < outerWalls.Length; i++)
+        {
+            if (outerWalls[i] == null || !outerWallCaptured[i])
+                continue;
+            outerWalls[i].localPosition = outerWallBasePos[i];
+            outerWalls[i].localScale = outerWallBaseScale[i];
         }
     }
 
@@ -948,23 +1190,496 @@ public static class Level8PushWall
         return b.size.y < 0.55f && b.size.x > 4f && b.size.z > 4f;
     }
 
+    public static void RefreshPlatformScale()
+    {
+        BindScene();
+        if (ChapterUtil.UsesWidePlatform && !active && ChapterUtil.IsRoguelikeEncounter)
+            PromoteToWidePlatform();
+        if (active)
+            ScalePlatform();
+        else
+            ApplyTenBoardVisual();
+        ApplyWallEnclosure();
+        if (active)
+        {
+            if (!UsesChapter2PlatformSlab)
+                BuildRingFills();
+            if (MatchesLevel7Platform)
+                ApplyLevel7PlatformLook();
+            ApplyWallVisual();
+        }
+    }
+
+    static void PromoteToWidePlatform()
+    {
+        ox = 0;
+        oz = 0;
+        active = true;
+        ApplyWallVisibility();
+        MakeTaiClear(!UsesChapter2PlatformSlab);
+        HideDefaultGridLines(true);
+    }
+
+    /// <summary>tai 是中心锚点的 Cube。扩大后仍以台面中心为原点，不能用格子左下角差去平移。</summary>
+    static float TaiCenterShift(int bMin, int bMax)
+    {
+        float center = (CellLo(bMin) + CellHi(bMax)) * 0.5f;
+        float rest = (CellLo(BasePlayMin) + CellHi(BasePlayMax)) * 0.5f;
+        return center - rest;
+    }
+
+    static void ApplyTaiBoard(float xzMul, float shift)
+    {
+        if (tai == null || !taiCaptured)
+            return;
+        float yScale = taiBaseScale.y;
+        float y = taiBasePos.y;
+        if (UsesChapter2PlatformSlab)
+        {
+            yScale = Chapter2PlatformThickness;
+            y = taiBasePos.y + taiBaseScale.y * 0.5f - Chapter2PlatformThickness * 0.5f
+                - Chapter2PlatformDrop;
+        }
+        tai.localScale = new Vector3(taiBaseScale.x * xzMul, yScale, taiBaseScale.z * xzMul);
+        Vector3 p = taiBasePos + new Vector3(shift, 0f, shift);
+        p.y = y;
+        tai.localPosition = p;
+        taiPlayPos = p;
+        EnsureChapter2GroundSheet();
+        PaintChapter2Tai(false);
+    }
+
+    static int ColorSlot =>
+        Mathf.Clamp(taiColorIndex, 0, Chapter2GroundColors.Length - 1);
+
+    static Color ActiveGroundColor => Chapter2GroundColors[ColorSlot];
+
+    static Color ActiveBaseColor => Chapter2BaseGlowColors[ColorSlot];
+
+    static Color ActiveBaseEmission
+    {
+        get
+        {
+            Color c = ActiveBaseColor;
+            return new Color(c.r * 1.85f, c.g * 1.85f, c.b * 1.85f, 1f);
+        }
+    }
+
+    static void PaintChapter2Tai(bool tween)
+    {
+        if (!UsesChapter2PlatformSlab || tai == null)
+            return;
+        if (taiPainted.Count == 0)
+        {
+            Renderer[] rs = tai.GetComponentsInChildren<Renderer>(true);
+            for (int i = 0; i < rs.Length; i++)
+            {
+                Renderer r = rs[i];
+                if (r == null || r is LineRenderer || r is ParticleSystemRenderer)
+                    continue;
+                if (r.transform.name == GroundSheetName)
+                    continue;
+                taiPainted.Add(r);
+                taiSharedMats.Add(r.sharedMaterial);
+            }
+        }
+        Color ground = ActiveGroundColor;
+        Color baseCol = ActiveBaseColor;
+        Color emis = ActiveBaseEmission;
+        if (taiColorTween != null && taiColorTween.IsActive())
+            taiColorTween.Kill();
+        Sequence seq = tween ? DOTween.Sequence() : null;
+        for (int i = 0; i < taiPainted.Count; i++)
+        {
+            Renderer r = taiPainted[i];
+            if (r == null)
+                continue;
+            Material mat = r.material;
+            if (mat.HasProperty("_Surface"))
+                mat.SetFloat("_Surface", 0f);
+            if (mat.HasProperty("_SrcBlend"))
+                mat.SetFloat("_SrcBlend", (float)BlendMode.One);
+            if (mat.HasProperty("_DstBlend"))
+                mat.SetFloat("_DstBlend", (float)BlendMode.Zero);
+            if (mat.HasProperty("_ZWrite"))
+                mat.SetFloat("_ZWrite", 1f);
+            mat.DisableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            mat.renderQueue = (int)RenderQueue.Geometry;
+            mat.SetOverrideTag("RenderType", "Opaque");
+            if (mat.HasProperty("_EmissionColor"))
+            {
+                mat.EnableKeyword("_EMISSION");
+                mat.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
+            }
+            if (tween && seq != null)
+            {
+                if (mat.HasProperty("_BaseColor"))
+                    seq.Join(mat.DOColor(baseCol, "_BaseColor", 0.22f).SetEase(Ease.OutSine));
+                if (mat.HasProperty("_Color"))
+                    seq.Join(mat.DOColor(baseCol, "_Color", 0.22f).SetEase(Ease.OutSine));
+                if (mat.HasProperty("_EmissionColor"))
+                    seq.Join(mat.DOColor(emis, "_EmissionColor", 0.22f).SetEase(Ease.OutSine));
+            }
+            else
+            {
+                if (mat.HasProperty("_BaseColor"))
+                    mat.SetColor("_BaseColor", baseCol);
+                if (mat.HasProperty("_Color"))
+                    mat.SetColor("_Color", baseCol);
+                if (mat.HasProperty("_EmissionColor"))
+                    mat.SetColor("_EmissionColor", emis);
+            }
+        }
+        if (groundSheetMat != null)
+        {
+            if (groundSheetMat.HasProperty("_EmissionColor"))
+            {
+                groundSheetMat.SetColor("_EmissionColor", Color.black);
+                groundSheetMat.DisableKeyword("_EMISSION");
+            }
+            if (tween && seq != null)
+            {
+                if (groundSheetMat.HasProperty("_BaseColor"))
+                    seq.Join(groundSheetMat.DOColor(ground, "_BaseColor", 0.22f).SetEase(Ease.OutSine));
+                if (groundSheetMat.HasProperty("_Color"))
+                    seq.Join(groundSheetMat.DOColor(ground, "_Color", 0.22f).SetEase(Ease.OutSine));
+            }
+            else
+            {
+                if (groundSheetMat.HasProperty("_BaseColor"))
+                    groundSheetMat.SetColor("_BaseColor", ground);
+                if (groundSheetMat.HasProperty("_Color"))
+                    groundSheetMat.SetColor("_Color", ground);
+            }
+        }
+        TintChapter2Base(ActiveBaseColor);
+        if (seq != null)
+        {
+            seq.SetUpdate(true);
+            taiColorTween = seq;
+        }
+    }
+
+    static void RestoreChapter2TaiColor()
+    {
+        if (taiColorTween != null && taiColorTween.IsActive())
+            taiColorTween.Kill();
+        taiColorTween = null;
+        taiColorIndex = 0;
+        for (int i = 0; i < taiPainted.Count; i++)
+        {
+            if (taiPainted[i] != null)
+                taiPainted[i].sharedMaterial = taiSharedMats[i];
+        }
+        taiPainted.Clear();
+        taiSharedMats.Clear();
+    }
+
+    static void EnsureChapter2GroundSheet()
+    {
+        if (!UsesChapter2PlatformSlab || tai == null)
+        {
+            DestroyGroundSheet();
+            return;
+        }
+
+        if (groundSheet == null)
+        {
+            Transform existing = tai.Find(GroundSheetName);
+            if (existing == null && g1 != null)
+                existing = g1.Find(GroundSheetName);
+            if (existing != null)
+                groundSheet = existing;
+            else
+            {
+                var go = new GameObject(GroundSheetName);
+                groundSheet = go.transform;
+                go.AddComponent<MeshFilter>();
+                go.AddComponent<MeshRenderer>();
+            }
+        }
+
+        groundSheet.SetParent(tai, false);
+        groundSheet.gameObject.layer = tai.gameObject.layer;
+        float yLocal = 0.08f / Mathf.Max(0.05f, tai.localScale.y);
+        float coverCells = ChapterUtil.UsesExpandedPlatform
+            ? Mathf.Max(1, PlatformMax - PlatformMin + 1)
+            : DefaultWallMax - DefaultWallMin + 1f;
+        float xz = coverCells / Mathf.Max(0.01f, tai.localScale.x);
+        groundSheet.localRotation = Quaternion.identity;
+        groundSheet.localScale = new Vector3(xz, yLocal, xz);
+        groundSheet.localPosition = new Vector3(0f, 0.5f + yLocal * 0.5f, 0f);
+
+        var mf = groundSheet.GetComponent<MeshFilter>();
+        var taiMf = tai.GetComponent<MeshFilter>();
+        if (mf != null && taiMf != null && taiMf.sharedMesh != null)
+            mf.sharedMesh = taiMf.sharedMesh;
+
+        var mr = groundSheet.GetComponent<MeshRenderer>();
+        if (mr != null)
+        {
+            mr.shadowCastingMode = ShadowCastingMode.Off;
+            mr.receiveShadows = false;
+            mr.lightProbeUsage = LightProbeUsage.Off;
+            mr.reflectionProbeUsage = ReflectionProbeUsage.Off;
+            mr.allowOcclusionWhenDynamic = false;
+            if (groundSheetMat == null)
+                groundSheetMat = MakeGroundSheetMat(ActiveGroundColor);
+            if (groundSheetMat != null)
+                mr.sharedMaterial = groundSheetMat;
+        }
+
+        if (grid != null && gridCaptured && !active)
+        {
+            int want = Mathf.Max(1, gridBaseSize);
+            if (grid.gridSize != want)
+                grid.Rebuild(want);
+            grid.SetOffset(gridBaseOffset);
+            grid.yOffset = gridBaseYOffset;
+        }
+    }
+
+    static Material MakeGroundSheetMat(Color col)
+    {
+        Material mat = null;
+        Renderer taiR = tai != null ? tai.GetComponent<Renderer>() : null;
+        if (taiR != null && taiR.sharedMaterial != null)
+            mat = new Material(taiR.sharedMaterial);
+        if (mat == null)
+            mat = PlayerShaderUtil.NewUnlitColorMat(col, GroundSheetName);
+        if (mat == null)
+            return null;
+        mat.name = GroundSheetName;
+        if (mat.HasProperty("_MainTex"))
+            mat.SetTexture("_MainTex", Texture2D.whiteTexture);
+        if (mat.HasProperty("_BaseMap"))
+            mat.SetTexture("_BaseMap", Texture2D.whiteTexture);
+        if (mat.HasProperty("_BaseColor"))
+            mat.SetColor("_BaseColor", col);
+        if (mat.HasProperty("_Color"))
+            mat.SetColor("_Color", col);
+        if (mat.HasProperty("_EmissionColor"))
+        {
+            mat.SetColor("_EmissionColor", Color.black);
+            mat.DisableKeyword("_EMISSION");
+        }
+        if (mat.HasProperty("_Surface"))
+            mat.SetFloat("_Surface", 0f);
+        if (mat.HasProperty("_ZWrite"))
+            mat.SetFloat("_ZWrite", 1f);
+        mat.DisableKeyword("_SURFACE_TYPE_TRANSPARENT");
+        mat.SetOverrideTag("RenderType", "Opaque");
+        mat.renderQueue = 2450;
+        return mat;
+    }
+
+    static void DestroyGo(GameObject go)
+    {
+        if (go == null)
+            return;
+        if (Application.isPlaying)
+            Object.Destroy(go);
+        else
+            Object.DestroyImmediate(go);
+    }
+
+    static void DestroyGroundSheet()
+    {
+        if (groundSheet != null)
+        {
+            DestroyGo(groundSheet.gameObject);
+            groundSheet = null;
+        }
+        if (tai != null)
+        {
+            Transform leftover = tai.Find(GroundSheetName);
+            if (leftover != null)
+                DestroyGo(leftover.gameObject);
+        }
+        if (g1 != null)
+        {
+            Transform leftover = g1.Find(GroundSheetName);
+            if (leftover != null)
+                DestroyGo(leftover.gameObject);
+        }
+    }
+
+    /// <summary>第二章整块平台下的实心底座，从台面往下半个方块，避免地面透出背景。</summary>
+    static void EnsureChapter2Base()
+    {
+        if (!UsesChapter2PlatformSlab || g1 == null)
+        {
+            DestroyChapter2Base();
+            return;
+        }
+
+        int bMin = ChapterUtil.UsesExpandedPlatform ? PlatformMin : Chapter2RunUpgrades.BoardMin;
+        int size = ChapterUtil.UsesExpandedPlatform
+            ? PlatformMax - PlatformMin + 1
+            : Chapter2RunUpgrades.PlatformSize;
+        int bMax = bMin + Mathf.Max(1, size) - 1;
+        float top = SamplePlatformTopY();
+        float yTop = g1.InverseTransformPoint(new Vector3(0f, top, 0f)).y;
+        float yBot = g1.InverseTransformPoint(new Vector3(0f, top - Chapter2PlatformThickness, 0f)).y;
+        float x0 = CellLo(bMin);
+        float x1 = CellHi(bMax);
+        float z0 = CellLo(bMin);
+        float z1 = CellHi(bMax);
+
+        if (chapter2Base == null)
+        {
+            var go = new GameObject(Chapter2BaseName);
+            chapter2Base = go.transform;
+            go.AddComponent<MeshFilter>();
+            go.AddComponent<MeshRenderer>();
+        }
+
+        chapter2Base.SetParent(g1, false);
+        chapter2Base.gameObject.layer = g1.gameObject.layer;
+        chapter2Base.localRotation = Quaternion.identity;
+        chapter2Base.localScale = Vector3.one;
+        chapter2Base.localPosition = new Vector3(-ox, 0f, -oz);
+
+        if (chapter2BaseMesh == null)
+            chapter2BaseMesh = new Mesh { name = Chapter2BaseName };
+        FillBoxMesh(chapter2BaseMesh, x0, x1, yBot, yTop, z0, z1);
+        var mf = chapter2Base.GetComponent<MeshFilter>();
+        if (mf != null)
+            mf.sharedMesh = chapter2BaseMesh;
+
+        if (chapter2BaseMat == null)
+            chapter2BaseMat = PlayerShaderUtil.NewUnlitColorMat(ActiveBaseColor, Chapter2BaseName);
+        TintChapter2Base(ActiveBaseColor);
+        var mr = chapter2Base.GetComponent<MeshRenderer>();
+        if (mr != null && chapter2BaseMat != null)
+        {
+            mr.sharedMaterial = chapter2BaseMat;
+            mr.shadowCastingMode = ShadowCastingMode.Off;
+            mr.receiveShadows = false;
+            mr.lightProbeUsage = LightProbeUsage.Off;
+            mr.reflectionProbeUsage = ReflectionProbeUsage.Off;
+        }
+    }
+
+    /// <summary>金币贴图跟这块台面的顶，不沿用没铺环面时留下的 -2。</summary>
+    static void PublishChapter2FloorTop()
+    {
+        float top = SamplePlatformTopY();
+        if (top <= -1.9f && tai != null)
+            top = tai.position.y + Mathf.Abs(tai.lossyScale.y) * 0.5f;
+        if (top > -1.9f)
+            floorTopY = top;
+    }
+
+    static float SamplePlatformTopY()
+    {
+        if (tai != null)
+        {
+            Renderer[] rs = tai.GetComponentsInChildren<Renderer>(true);
+            float maxY = float.NegativeInfinity;
+            for (int i = 0; i < rs.Length; i++)
+            {
+                if (rs[i] == null || rs[i] is LineRenderer || rs[i] is ParticleSystemRenderer)
+                    continue;
+                string n = rs[i].transform.name;
+                if (n == GroundSheetName || n == Chapter2BaseName)
+                    continue;
+                float y = rs[i].bounds.max.y;
+                if (y > maxY)
+                    maxY = y;
+            }
+            if (maxY > float.NegativeInfinity / 2f)
+                return maxY;
+        }
+        return floorTopY;
+    }
+
+    static void FillBoxMesh(Mesh mesh, float x0, float x1, float y0, float y1, float z0, float z1)
+    {
+        var v = new Vector3[24];
+        var t = new int[36];
+        int vi = 0;
+        int ti = 0;
+        AddFace(v, t, ref vi, ref ti, new Vector3(x0, y0, z0), new Vector3(x1, y0, z0), new Vector3(x1, y1, z0), new Vector3(x0, y1, z0));
+        AddFace(v, t, ref vi, ref ti, new Vector3(x1, y0, z1), new Vector3(x0, y0, z1), new Vector3(x0, y1, z1), new Vector3(x1, y1, z1));
+        AddFace(v, t, ref vi, ref ti, new Vector3(x0, y0, z1), new Vector3(x0, y0, z0), new Vector3(x0, y1, z0), new Vector3(x0, y1, z1));
+        AddFace(v, t, ref vi, ref ti, new Vector3(x1, y0, z0), new Vector3(x1, y0, z1), new Vector3(x1, y1, z1), new Vector3(x1, y1, z0));
+        AddFace(v, t, ref vi, ref ti, new Vector3(x0, y1, z0), new Vector3(x1, y1, z0), new Vector3(x1, y1, z1), new Vector3(x0, y1, z1));
+        AddFace(v, t, ref vi, ref ti, new Vector3(x0, y0, z1), new Vector3(x1, y0, z1), new Vector3(x1, y0, z0), new Vector3(x0, y0, z0));
+        mesh.Clear();
+        mesh.vertices = v;
+        mesh.triangles = t;
+        mesh.RecalculateNormals();
+        mesh.RecalculateBounds();
+    }
+
+    static void AddFace(Vector3[] v, int[] tris, ref int vi, ref int ti, Vector3 a, Vector3 b, Vector3 c, Vector3 d)
+    {
+        v[vi] = a;
+        v[vi + 1] = b;
+        v[vi + 2] = c;
+        v[vi + 3] = d;
+        tris[ti] = vi;
+        tris[ti + 1] = vi + 1;
+        tris[ti + 2] = vi + 2;
+        tris[ti + 3] = vi;
+        tris[ti + 4] = vi + 2;
+        tris[ti + 5] = vi + 3;
+        vi += 4;
+        ti += 6;
+    }
+
+    static void TintChapter2Base(Color col)
+    {
+        if (chapter2BaseMat == null)
+            return;
+        col.a = 1f;
+        if (chapter2BaseMat.HasProperty("_BaseColor"))
+            chapter2BaseMat.SetColor("_BaseColor", col);
+        if (chapter2BaseMat.HasProperty("_Color"))
+            chapter2BaseMat.SetColor("_Color", col);
+    }
+
+    static void DestroyChapter2Base()
+    {
+        if (chapter2Base != null)
+        {
+            DestroyGo(chapter2Base.gameObject);
+            chapter2Base = null;
+        }
+        if (chapter2BaseMesh != null)
+        {
+            DestroyGoMesh(chapter2BaseMesh);
+            chapter2BaseMesh = null;
+        }
+        if (g1 != null)
+        {
+            Transform leftover = g1.Find(Chapter2BaseName);
+            if (leftover != null)
+                DestroyGo(leftover.gameObject);
+        }
+    }
+
+    static void DestroyGoMesh(Mesh mesh)
+    {
+        if (mesh == null)
+            return;
+        if (Application.isPlaying)
+            Object.Destroy(mesh);
+        else
+            Object.DestroyImmediate(mesh);
+    }
+
     static void ScalePlatform()
     {
         if (tai == null)
             return;
-        Vector3 s = tai.localScale;
         if (ChapterUtil.UsesExpandedPlatform && taiCaptured)
         {
-            float mul = PlatformScale / 10f;
-            s.x = taiBaseScale.x * mul;
-            s.z = taiBaseScale.z * mul;
-            tai.localScale = s;
-            float shift = CellLo(PlatformMin) - CellLo(BasePlayMin);
-            Vector3 p = taiBasePos + new Vector3(shift, 0f, shift);
-            tai.localPosition = p;
-            taiPlayPos = p;
+            ApplyTaiBoard(PlatformScale / 10f, TaiCenterShift(PlatformMin, PlatformMax));
             return;
         }
+        Vector3 s = tai.localScale;
         s.x = PlatformScale;
         s.z = PlatformScale;
         tai.localScale = s;
@@ -1027,7 +1742,9 @@ public static class Level8PushWall
             float maxY = float.NegativeInfinity;
             for (int i = 0; i < rs.Length; i++)
             {
-                if (rs[i] == null || rs[i] is LineRenderer)
+                if (rs[i] == null || rs[i] is LineRenderer || rs[i] is ParticleSystemRenderer)
+                    continue;
+                if (rs[i].transform.name == GroundSheetName)
                     continue;
                 float y = rs[i].bounds.max.y;
                 if (y > maxY)
@@ -1052,6 +1769,8 @@ public static class Level8PushWall
             for (int x = PlatformMin; x <= PlatformMax; x++)
             {
                 int si = Mathf.Clamp(CellRing(x, z), 0, MatCount - 1);
+                if (UsesChapter2PlatformSlab && !MatchesLevel7Platform && si <= 0)
+                    continue;
                 int i = verts.Count;
                 verts.Add(AtLocal(CellLo(x), CellLo(z), worldY));
                 verts.Add(AtLocal(CellHi(x), CellLo(z), worldY));
@@ -1110,25 +1829,14 @@ public static class Level8PushWall
 
     static Material MakeRingFillMat(Color col)
     {
-        Shader sh = Shader.Find("Universal Render Pipeline/Unlit");
-        if (sh == null)
-            sh = Shader.Find("Unlit/Color");
-        if (sh == null)
-            sh = Shader.Find("Sprites/Default");
-        var mat = new Material(sh != null ? sh : Shader.Find("Sprites/Default"));
-        mat.name = "Level8RingFillMat";
-        if (mat.HasProperty("_Color"))
-            mat.SetColor("_Color", col);
-        if (mat.HasProperty("_BaseColor"))
-            mat.SetColor("_BaseColor", col);
-        if (mat.HasProperty("_Cull"))
-            mat.SetFloat("_Cull", 0f);
+        var mat = PlayerShaderUtil.NewUnlitColorMat(col, "Level8RingFillMat");
+        if (mat == null)
+            return null;
         if (mat.HasProperty("_Surface"))
             mat.SetFloat("_Surface", 0f);
         if (mat.HasProperty("_ZWrite"))
             mat.SetFloat("_ZWrite", 1f);
         mat.DisableKeyword("_SURFACE_TYPE_TRANSPARENT");
-        mat.renderQueue = 2000;
         return mat;
     }
 
@@ -1147,10 +1855,89 @@ public static class Level8PushWall
         }
     }
 
+    static void ApplyWallVisibility()
+    {
+        HideLooseWallPlanes(true);
+        if (!ShowsPushWall)
+        {
+            if (qiang != null)
+                qiang.gameObject.SetActive(false);
+            HideQiangFloors(false);
+            HideWellMeshes(true);
+            return;
+        }
+
+        HideWellMeshes(false);
+        if (qiang != null)
+            qiang.gameObject.SetActive(false);
+        ApplyWallEnclosure();
+    }
+
+    static int EnclosureSize =>
+        ChapterUtil.IsRoguelikeEncounter
+            ? Chapter2RunUpgrades.PlatformSize
+            : Mathf.RoundToInt(PlatformScale);
+
+    static void ApplyWallEnclosure()
+    {
+        if (!ShowsPushWall)
+            return;
+        BindOuterWalls();
+        float mul = EnclosureSize / 10f;
+        for (int i = 0; i < outerWalls.Length; i++)
+            FitOuterWall(i, mul);
+        FitInnerHeightWallXZ(mul);
+    }
+
+    static void FitInnerHeightWallXZ(float mul)
+    {
+        if (cubeHeight == null || !cubeHeightCaptured)
+            return;
+        Vector3 p = cubeHeight.localPosition;
+        p.x = cubeHeightBasePos.x;
+        p.z = cubeHeightBasePos.z;
+        if (active)
+        {
+            p.x -= ox;
+            p.z -= oz;
+        }
+        cubeHeight.localPosition = p;
+        Vector3 s = cubeHeight.localScale;
+        cubeHeight.localScale = new Vector3(
+            cubeHeightBaseScale.x * mul,
+            s.y,
+            cubeHeightBaseScale.z * mul);
+    }
+
+    static void FitOuterWall(int i, float mul)
+    {
+        Transform t = outerWalls[i];
+        if (t == null || !outerWallCaptured[i])
+            return;
+        t.gameObject.SetActive(true);
+        Vector3 p = outerWallBasePos[i];
+        p.x *= mul;
+        p.z *= mul;
+        if (active)
+        {
+            p.x -= ox;
+            p.z -= oz;
+        }
+        t.localPosition = p;
+
+        Vector3 s = outerWallBaseScale[i];
+        Vector3 rx = t.TransformDirection(Vector3.right);
+        Vector3 rz = t.TransformDirection(Vector3.forward);
+        if (Mathf.Abs(rx.y) >= Mathf.Abs(rz.y))
+            s.z *= mul;
+        else
+            s.x *= mul;
+        t.localScale = s;
+    }
+
     static void ApplyWallVisual()
     {
-        if (qiang != null)
-            qiang.localPosition = qiangRestPos;
+        ApplyWallEnclosure();
         if (tai != null && taiCaptured)
         {
             Vector3 p = taiPlayPos;
@@ -1160,10 +1947,22 @@ public static class Level8PushWall
         }
         if (ringFill != null)
             ringFill.localPosition = new Vector3(-ox, 0f, -oz);
-        if (active && l8Grid == null)
-            RefreshLevel8Grid();
+        if (chapter2Base != null)
+            chapter2Base.localPosition = new Vector3(-ox, 0f, -oz);
+        if (UsesChapter2PlatformSlab && !MatchesLevel7Platform)
+            EnsureChapter2GroundSheet();
+        if (active && !MatchesLevel7Platform)
+        {
+            if (l8Grid == null)
+                RefreshLevel8Grid();
+            else
+                l8Grid.localPosition = new Vector3(-ox, 0f, -oz);
+        }
         else if (l8Grid != null)
-            l8Grid.localPosition = new Vector3(-ox, 0f, -oz);
+        {
+            DestroyGo(l8Grid.gameObject);
+            l8Grid = null;
+        }
     }
 
     static readonly List<LineRenderer> hiddenDefaultLines = new List<LineRenderer>();
@@ -1224,6 +2023,8 @@ public static class Level8PushWall
                 Renderer r = rs[i];
                 if (r == null || r is LineRenderer || r is ParticleSystemRenderer)
                     continue;
+                if (r.transform.name == GroundSheetName)
+                    continue;
                 taiRenderers.Add(r);
             }
         }
@@ -1234,20 +2035,47 @@ public static class Level8PushWall
         }
     }
 
-    static Material l8LineMat;
+    static Material gridLineMat;
 
-    static Material GetGridLineMat()
+    static Material GridLineMat()
     {
-        if (l8LineMat != null)
-            return l8LineMat;
+        if (gridLineMat != null)
+            return gridLineMat;
         Shader sh = Shader.Find("Sprites/Default");
         if (sh == null)
-            sh = Shader.Find("Unlit/Color");
-        l8LineMat = new Material(sh != null ? sh : Shader.Find("Sprites/Default"));
-        l8LineMat.name = "Level8GridLineMat";
-        if (l8LineMat.HasProperty("_Color"))
-            l8LineMat.SetColor("_Color", Color.white);
-        return l8LineMat;
+            sh = Shader.Find("Universal Render Pipeline/Unlit");
+        if (sh == null)
+            return null;
+        gridLineMat = new Material(sh) { name = "Level8GridLineMat" };
+        return gridLineMat;
+    }
+
+    static void EmitSpan(float gx0, float gz0, float gx1, float gz1, Color col, float worldY, float width)
+    {
+        if (Mathf.Abs(gx1 - gx0) < 0.0001f && Mathf.Abs(gz1 - gz0) < 0.0001f)
+            return;
+        if (l8Grid == null || g1 == null)
+            return;
+        Material mat = GridLineMat();
+        if (mat == null)
+            return;
+
+        var child = new GameObject("L8Line");
+        child.transform.SetParent(l8Grid, false);
+        child.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
+        var lr = child.AddComponent<LineRenderer>();
+        lr.sharedMaterial = mat;
+        lr.alignment = LineAlignment.TransformZ;
+        lr.startColor = lr.endColor = col;
+        lr.startWidth = lr.endWidth = width;
+        lr.positionCount = 2;
+        lr.useWorldSpace = true;
+        lr.numCapVertices = 0;
+        lr.numCornerVertices = 0;
+        lr.shadowCastingMode = ShadowCastingMode.Off;
+        lr.receiveShadows = false;
+        lr.SetPosition(0, l8Grid.TransformPoint(AtLocal(gx0, gz0, worldY)));
+        lr.SetPosition(1, l8Grid.TransformPoint(AtLocal(gx1, gz1, worldY)));
     }
 
     static void RefreshLevel8Grid()
@@ -1256,7 +2084,15 @@ public static class Level8PushWall
             return;
 
         if (l8Grid != null)
+        {
+            MeshFilter[] old = l8Grid.GetComponentsInChildren<MeshFilter>(true);
+            for (int i = 0; i < old.Length; i++)
+            {
+                if (old[i] != null && old[i].sharedMesh != null)
+                    Object.DestroyImmediate(old[i].sharedMesh);
+            }
             Object.DestroyImmediate(l8Grid.gameObject);
+        }
         l8Grid = null;
 
         float worldY = floorTopY + GridLift;
@@ -1292,76 +2128,61 @@ public static class Level8PushWall
 
     static void EmitHLine(float gz, float gmin, float gmax, float lo, float hi, float worldY, float width)
     {
+        bool level7 = ChapterUtil.IsChapter1Level8;
+        Color outer = level7 ? GridWhite : GridBlack;
         if (gz < lo || gz > hi)
         {
-            EmitSpan(gmin, gz, gmax, gz, GridBlack, worldY, width);
+            EmitSpan(gmin, gz, gmax, gz, outer, worldY, width);
             return;
         }
-        EmitSplitSpan(gmin, gmax, lo, hi, gz, true, worldY, width);
+        EmitSplitSpan(gmin, gmax, lo, hi, gz, true, worldY, width, outer, level7);
     }
 
     static void EmitVLine(float gx, float gmin, float gmax, float lo, float hi, float worldY, float width)
     {
+        bool level7 = ChapterUtil.IsChapter1Level8;
+        Color outer = level7 ? GridWhite : GridBlack;
         if (gx < lo || gx > hi)
         {
-            EmitSpan(gx, gmin, gx, gmax, GridBlack, worldY, width);
+            EmitSpan(gx, gmin, gx, gmax, outer, worldY, width);
             return;
         }
-        EmitSplitSpan(gmin, gmax, lo, hi, gx, false, worldY, width);
+        EmitSplitSpan(gmin, gmax, lo, hi, gx, false, worldY, width, outer, level7);
     }
 
-    static void EmitSplitSpan(float gmin, float gmax, float whiteLo, float whiteHi, float fixedAxis, bool horizontal, float worldY, float width)
+    static void EmitSplitSpan(float gmin, float gmax, float whiteLo, float whiteHi, float fixedAxis, bool horizontal, float worldY, float width, Color outerCol, bool hideInner)
     {
         float a = Mathf.Max(gmin, whiteLo);
         float b = Mathf.Min(gmax, whiteHi);
         if (a >= b)
         {
             if (horizontal)
-                EmitSpan(gmin, fixedAxis, gmax, fixedAxis, GridBlack, worldY, width);
+                EmitSpan(gmin, fixedAxis, gmax, fixedAxis, outerCol, worldY, width);
             else
-                EmitSpan(fixedAxis, gmin, fixedAxis, gmax, GridBlack, worldY, width);
+                EmitSpan(fixedAxis, gmin, fixedAxis, gmax, outerCol, worldY, width);
             return;
         }
         if (gmin < a - 0.0001f)
         {
             if (horizontal)
-                EmitSpan(gmin, fixedAxis, a, fixedAxis, GridBlack, worldY, width);
+                EmitSpan(gmin, fixedAxis, a, fixedAxis, outerCol, worldY, width);
             else
-                EmitSpan(fixedAxis, gmin, fixedAxis, a, GridBlack, worldY, width);
+                EmitSpan(fixedAxis, gmin, fixedAxis, a, outerCol, worldY, width);
         }
-        if (horizontal)
-            EmitSpan(a, fixedAxis, b, fixedAxis, GridWhite, worldY, width);
-        else
-            EmitSpan(fixedAxis, a, fixedAxis, b, GridWhite, worldY, width);
+        if (!hideInner)
+        {
+            if (horizontal)
+                EmitSpan(a, fixedAxis, b, fixedAxis, GridWhite, worldY, width);
+            else
+                EmitSpan(fixedAxis, a, fixedAxis, b, GridWhite, worldY, width);
+        }
         if (gmax > b + 0.0001f)
         {
             if (horizontal)
-                EmitSpan(b, fixedAxis, gmax, fixedAxis, GridBlack, worldY, width);
+                EmitSpan(b, fixedAxis, gmax, fixedAxis, outerCol, worldY, width);
             else
-                EmitSpan(fixedAxis, b, fixedAxis, gmax, GridBlack, worldY, width);
+                EmitSpan(fixedAxis, b, fixedAxis, gmax, outerCol, worldY, width);
         }
-    }
-
-    static void EmitSpan(float gx0, float gz0, float gx1, float gz1, Color col, float worldY, float width)
-    {
-        if (Mathf.Abs(gx1 - gx0) < 0.0001f && Mathf.Abs(gz1 - gz0) < 0.0001f)
-            return;
-        if (l8Grid == null || g1 == null)
-            return;
-        var child = new GameObject("L8Line");
-        child.transform.SetParent(l8Grid, false);
-        var lr = child.AddComponent<LineRenderer>();
-        lr.sharedMaterial = GetGridLineMat();
-        lr.startColor = lr.endColor = col;
-        lr.startWidth = lr.endWidth = width;
-        lr.positionCount = 2;
-        lr.useWorldSpace = false;
-        lr.shadowCastingMode = ShadowCastingMode.Off;
-        lr.receiveShadows = false;
-        lr.numCapVertices = 2;
-        lr.sortingOrder = 10;
-        lr.SetPosition(0, AtLocal(gx0, gz0, worldY));
-        lr.SetPosition(1, AtLocal(gx1, gz1, worldY));
     }
 
     static float CellLo(int n) => n + CellVisual - 0.5f;

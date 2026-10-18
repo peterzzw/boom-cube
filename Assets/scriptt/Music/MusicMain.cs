@@ -690,11 +690,17 @@ public class MusicMain : MonoBehaviour,MusicInterface
         lastClearCombo = 0;
     }
     public void PlayMoveMusic(){
+        PlayMoveMusic(false);
+    }
+
+    /// <summary>横向移动。inner=10×10 内 NO.2；outer=圈外 NO.10。</summary>
+    public void PlayMoveMusic(bool outsideInnerTen){
         MitBitSfxRuntime.EnsureLoaded();
-        if (MitBitSfxRuntime.Move != null)
+        AudioClip clip = outsideInnerTen ? MitBitSfxRuntime.MoveOuter : MitBitSfxRuntime.Move;
+        if (clip != null)
         {
             float pitch = 0.97f + UnityEngine.Random.value * 0.06f;
-            PlaySfxPitched(MitBitSfxRuntime.Move, pitch, 0.34f);
+            PlaySfxPitched(clip, pitch, outsideInnerTen ? 0.38f : 0.34f);
             return;
         }
         if (audioSources != null && audioSources.Length > 3 && audioSources[3] != null)

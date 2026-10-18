@@ -178,6 +178,9 @@ public class Score2Manager : MonoBehaviour
         finally
         {
             NotifyScoreDeduct(before);
+            int gained = targetScore - before;
+            if (gained > 0)
+                HighlightRecorder.NoteScore(gained);
         }
     }
 

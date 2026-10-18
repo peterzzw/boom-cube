@@ -16,9 +16,9 @@ public static class ScoreDeductFloatFx
     static RectTransform layerRt;
     static Canvas hudCanvas;
 
-    public static void PlayAtWorlds(IList<Vector3> worlds, int lost)
+    public static void PlayAtWorlds(IList<Vector3> worlds, int amountEach)
     {
-        if (lost <= 0 || worlds == null || worlds.Count == 0)
+        if (amountEach <= 0 || worlds == null || worlds.Count == 0)
             return;
         if (!EnsureLayer())
             return;
@@ -29,9 +29,29 @@ public static class ScoreDeductFloatFx
         if (worldCam == null)
             return;
 
-        int n = Mathf.Min(lost, worlds.Count);
+        for (int i = 0; i < worlds.Count; i++)
+            SpawnOne(worlds[i], amountEach, worldCam, i);
+    }
+
+    public static void PlayAtWorlds(IList<Vector3> worlds, IList<int> amounts)
+    {
+        if (worlds == null || amounts == null || worlds.Count == 0)
+            return;
+        if (!EnsureLayer())
+            return;
+
+        Camera worldCam = Camera.main;
+        if (worldCam == null)
+            worldCam = Object.FindObjectOfType<Camera>();
+        if (worldCam == null)
+            return;
+
+        int n = Mathf.Min(worlds.Count, amounts.Count);
         for (int i = 0; i < n; i++)
-            SpawnOne(worlds[i], 1, worldCam, i);
+        {
+            if (amounts[i] > 0)
+                SpawnOne(worlds[i], amounts[i], worldCam, i);
+        }
     }
 
     static void SpawnOne(Vector3 world, int amount, Camera worldCam, int index)

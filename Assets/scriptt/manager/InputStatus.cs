@@ -49,12 +49,28 @@ public static class InputStatus
         if (flag)
         {
             ApplyChapter1Level2Mask();
+            ApplyLevel3WasdOnly();
             if (ChapterUtil.IsChapter1Level3 && !Level3RotateUnlock.Unlocked)
             {
                 SetKey("roteleft", false);
                 SetKey("roteright", false);
             }
         }
+    }
+
+    /// <summary>第 3 关起只保留 WASD 移动，其它按键功能关掉。第 5 关及之后同样。</summary>
+    public static void ApplyLevel3WasdOnly()
+    {
+        if (!ChapterUtil.UsesLevel5PointerPlay)
+            return;
+        SetKey("shapeswitch", false);
+        SetKey("shapeswitchback", false);
+        SetKey("roteleft", false);
+        SetKey("roteright", false);
+        SetKey("lookdown", false);
+        SetKey("lookup", false);
+        SetKey("fastdrop", false);
+        SetKey("holdzoom", false);
     }
 
     /// <summary>第 2 关只保留左右移动、变形、下落。</summary>

@@ -5,12 +5,13 @@ using UnityEngine;
 
 /// <summary>
 /// 第 1 关：开局只露前排；达到 30 分且消除/连消结束后，第二排墙高亮再砸落，然后弹窗教前后移动。
-/// 第 2 关：每消除一次解锁一排；第三排打开时俯仰到 30° 并弹窗教俯视/仰视。
+/// 第 3 关：每消除 10 个方块解锁一排（连消累计）；第三排打开时俯仰到 30° 并弹窗教俯视/仰视。
 /// </summary>
 public static class Level2StageReveal
 {
     public const int UnlockScore = 30;
     public const int AllRowsScoreCap = 100;
+    public const int CubesPerWall = 10;
     public const float ThirdRowPitch = 30f;
     const float DepthPad = 0.55f;
     const int BoardMin = -4;
@@ -69,6 +70,7 @@ public static class Level2StageReveal
     static bool rowDropBusy;
     static bool unlockedThisChain;
     static int pendingUnlocks;
+    static int pendingCubes;
     static int lastClearRowFromFront;
     static bool hasClearRow;
 
@@ -88,6 +90,7 @@ public static class Level2StageReveal
         rowDropBusy = false;
         unlockedThisChain = false;
         pendingUnlocks = 0;
+        pendingCubes = 0;
         lastClearRowFromFront = 0;
         hasClearRow = false;
         VisibleRowsAnim = 1f;
@@ -123,9 +126,25 @@ public static class Level2StageReveal
     {
         if (!ChapterUtil.IsChapter1Level2Only)
             return;
-        if (StatusContant.FLAG == 2 || StatusContant.UPDATEFLAG == 2)
+        if (StatusContant.UPDATEFLAG == 2)
             return;
-        pendingUnlocks++;
+        if (StatusContant.FLAG == 2 && !ShouldHoldVictory)
+            return;
+
+        int n = 0;
+        if (blocks != null)
+        {
+            for (int i = 0; i < blocks.Count; i++)
+            {
+                if (blocks[i] != null)
+                    n++;
+            }
+        }
+        pendingCubes += n;
+        int add = pendingCubes / CubesPerWall;
+        pendingCubes %= CubesPerWall;
+        pendingUnlocks += add;
+
         int row = RowFromBlocks(blocks);
         if (row >= 0)
         {
@@ -134,7 +153,7 @@ public static class Level2StageReveal
         }
     }
 
-    /// <summary>消除链（含连消）结束后：第一关砸第二排墙；第二关按消除次数解锁。</summary>
+    /// <summary>消除链（含连消）结束后：第一关砸第二排墙；第三关按每 10 块解锁。</summary>
     public static void OnClearChainEnded()
     {
         if (ChapterUtil.IsChapter1Level2Only)
@@ -193,14 +212,22 @@ public static class Level2StageReveal
 
     static void BeginLevel2UnlockQueue()
     {
-        if (IsBlocking)
+        if (rowDropBusy || lookUnlockBusy)
+            return;
+        if (Level2ClearHintUi.IsVisible)
             return;
         if (StatusContant.UPDATEFLAG == 2)
             return;
         if (ScoreReachedGoal())
             pendingUnlocks = Mathf.Max(pendingUnlocks, RemainingWallCount());
         if (pendingUnlocks <= 0)
+        {
+            if (IsBlocking)
+                FinishLevel2Queue();
+            else
+                TryFlushHeldVictory();
             return;
+        }
         if (StatusContant.FLAG == 2 && !ScoreReachedGoal())
             return;
         unlockedThisChain = false;
@@ -208,7 +235,7 @@ public static class Level2StageReveal
         if (nextWall >= MaxPlayRows || !Level2RowWalls.HasRow(nextWall))
         {
             pendingUnlocks = 0;
-            TryFlushHeldVictory();
+            FinishLevel2Queue();
             return;
         }
         PausePlay();
@@ -291,6 +318,8 @@ public static class Level2StageReveal
     {
         if (unlockedThisChain)
             ApplyClearedSpawnRow();
+        if (Level2ClearHintUi.IsVisible || lookUnlockBusy)
+            return;
         ResumePlay();
         TryFlushHeldVictory();
     }

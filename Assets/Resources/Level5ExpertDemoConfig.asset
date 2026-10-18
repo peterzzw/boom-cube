@@ -16,50 +16,11 @@ MonoBehaviour:
   endHoldSeconds: 1.5
   cues:
   - time: 0
-    text: 先观察落点
-    duration: 4.2
+    text: 横纵摆满10个就消除
+    duration: 5
   - time: 5
-    text: 调整位置
-    duration: 4.2
-  - time: 10
-    text: 改变方向
-    duration: 4.2
-  - time: 15
-    text: 寻找空位
-    duration: 4.2
+    text: 通过使用技能还有更加有趣的玩法
+    duration: 15
   - time: 20
-    text: 精准落下
-    duration: 4.2
-  - time: 25
-    text: 填满一排
-    duration: 4.2
-  - time: 30
-    text: 消除！
-    duration: 4.2
-  - time: 35
-    text: 连续消除，获得更高分
-    duration: 4.2
-  - time: 40
-    text: 开始布局……
-    duration: 4.2
-  - time: 45
-    text: 准备引爆
-    duration: 4.2
-  - time: 50
-    text: 技能触发！
-    duration: 4.2
-  - time: 55
-    text: 范围消除
-    duration: 4.2
-  - time: 60
-    text: 连锁 ×2
-    duration: 4.2
-  - time: 65
-    text: 连锁 ×3
-    duration: 4.2
-  - time: 70
-    text: 一次布局，打出连锁
-    duration: 4.2
-  - time: 75
-    text: 现在，轮到你了
-    duration: 4.2
+    text: 更多技能联动打出更炸裂的玩法
+    duration: 99

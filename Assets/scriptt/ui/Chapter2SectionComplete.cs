@@ -124,6 +124,7 @@ public class Chapter2SectionComplete : MonoBehaviour
 
     void Trigger()
     {
+        HighlightRecorder.Finish();
         latch = true;
         pendingSectionScore = Score2Manager.Instance != null ? Score2Manager.Instance.LogicalScore : 0;
         pendingNodeId = RoguelikeMap.PendingId;
@@ -357,7 +358,10 @@ public class Chapter2SectionComplete : MonoBehaviour
     {
         if (!open) return;
         if (!debugPreview)
+        {
             LevelScorePanel.Instance?.Refresh();
+            HighlightOfferUi.TryPresent();
+        }
         SetContinueReady(true);
     }
 
@@ -390,6 +394,7 @@ public class Chapter2SectionComplete : MonoBehaviour
     void OnContinue()
     {
         if (!open || !goldSettled) return;
+        if (HighlightOfferUi.BlocksProgress) return;
         UiButtonClickSfx.PlayClick();
         if (debugPreview)
         {
@@ -421,6 +426,7 @@ public class Chapter2SectionComplete : MonoBehaviour
     void OnBack()
     {
         if (!open || !goldSettled) return;
+        if (HighlightOfferUi.BlocksProgress) return;
         UiButtonClickSfx.PlayClick();
         if (debugPreview)
         {

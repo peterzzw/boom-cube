@@ -204,7 +204,7 @@ public class TetrisChecker
             if (GameUtils.IsIndestructible(block)) continue;
             if (EndlessSpecialBlocks.IsActiveScheme3Obstacle(block)) continue;
 
-            if (EndlessSpecialBlocks.IsActiveHpBlock(block))
+            if (GameUtils.IsClearHpBlock(block))
             {
                 digitSet.Add(block);
                 continue;

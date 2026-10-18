@@ -404,6 +404,46 @@ async function roguelike(req, res) {
   });
 }
 
+async function demo(req, res) {
+  const { start, end } = parseDateRange(req.query);
+  let sql = `
+    SELECT
+      COALESCE(SUM(event_name = 'demo_open'), 0) AS opens,
+      COALESCE(SUM(event_name = 'demo_start'), 0) AS starts,
+      COALESCE(SUM(event_name = 'demo_skip'), 0) AS skips,
+      COALESCE(SUM(event_name = 'demo_end'), 0) AS ends,
+      COALESCE(SUM(event_name = 'demo_end' AND JSON_UNQUOTE(JSON_EXTRACT(data, '$.reason')) = 'complete'), 0) AS watch_completes,
+      COALESCE(SUM(event_name = 'demo_end' AND JSON_UNQUOTE(JSON_EXTRACT(data, '$.reason')) = 'skip'), 0) AS skip_ends,
+      COALESCE(SUM(event_name = 'demo_end' AND JSON_UNQUOTE(JSON_EXTRACT(data, '$.reason')) = 'fail'), 0) AS fails,
+      COALESCE(SUM(event_name = 'demo_confirm'), 0) AS confirms,
+      AVG(CASE WHEN event_name = 'demo_skip'
+        THEN CAST(JSON_UNQUOTE(JSON_EXTRACT(data, '$.progress')) AS DECIMAL(8,4))
+        ELSE NULL END) AS avg_skip_progress
+    FROM events
+    WHERE event_name IN ('demo_open', 'demo_start', 'demo_skip', 'demo_end', 'demo_confirm')
+  `;
+  const params = [];
+  sql = appendDateRange(sql, params, "server_time", start, end);
+
+  const rows = await query(sql, params);
+  const row = rows[0] || {};
+  const starts = toNumber(row.starts);
+  const opens = toNumber(row.opens);
+  return ok(res, {
+    opens,
+    starts,
+    skips: toNumber(row.skips),
+    ends: toNumber(row.ends),
+    watch_completes: toNumber(row.watch_completes),
+    skip_ends: toNumber(row.skip_ends),
+    fails: toNumber(row.fails),
+    confirms: toNumber(row.confirms),
+    skip_rate: rate(row.skips, starts),
+    confirm_rate: rate(row.confirms, opens),
+    average_skip_progress: round(toNumber(row.avg_skip_progress), 3),
+  });
+}
+
 async function versions(req, res) {
   const { start, end } = parseDateRange(req.query);
 
@@ -530,5 +570,6 @@ module.exports = {
   coins,
   roguelike,
   versions,
+  demo,
   recent,
 };

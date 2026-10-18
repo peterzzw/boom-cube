@@ -11,6 +11,7 @@ public static class PlayerShaderUtil
     static Shader stampAlpha;
     static Shader hdrAdditive;
     static Shader tmpSdf;
+    static Shader unlitNoFog;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterAssembliesLoaded)]
     static void Warmup()
@@ -21,6 +22,7 @@ public static class PlayerShaderUtil
         GetStampAlpha();
         GetHdrAdditive();
         GetTmpSdf();
+        GetUnlitNoFog();
     }
 
     /// <summary>4K + 8x MSAA 会 E_OUTOFMEMORY；高分辨率把抗锯齿压到 2x。</summary>
@@ -90,6 +92,22 @@ public static class PlayerShaderUtil
         return hdrAdditive;
     }
 
+    /// <summary>不透明 Unlit。打包后不能靠 Shader.Find，从 Resources 材质带进包。</summary>
+    public static Shader GetUnlitNoFog()
+    {
+        if (unlitNoFog != null) return unlitNoFog;
+        var src = Resources.Load<Material>("Shaders/UnlitTextureNoFog");
+        if (src != null && src.shader != null)
+            unlitNoFog = src.shader;
+        if (unlitNoFog == null)
+            unlitNoFog = Shader.Find("Custom/UnlitTextureNoFog");
+        if (unlitNoFog == null)
+            unlitNoFog = GetStampAlpha();
+        if (unlitNoFog == null)
+            Debug.LogError("[PlayerShaderUtil] 找不到 UnlitTextureNoFog");
+        return unlitNoFog;
+    }
+
     /// <summary>TMP Distance Field（含 GLOW_ON 变体）。飞分数字打包后缺这个会糊成方块。</summary>
     public static Shader GetTmpSdf()
     {
@@ -114,6 +132,31 @@ public static class PlayerShaderUtil
         if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", color);
         if (mat.HasProperty("_Color")) mat.SetColor("_Color", color);
         if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", Texture2D.whiteTexture);
+        return mat;
+    }
+
+    /// <summary>不受光照的纯色 Unlit。打包后从 Resources 材质带 shader，并铺白贴图避免采样成黑。</summary>
+    public static Material NewUnlitColorMat(Color color, string name)
+    {
+        Material mat = null;
+        var src = Resources.Load<Material>("Shaders/UnlitTextureNoFog");
+        if (src != null)
+            mat = new Material(src);
+        if (mat == null)
+        {
+            var sh = GetUnlitNoFog();
+            if (sh != null)
+                mat = new Material(sh);
+        }
+        if (mat == null)
+            return NewColorMat(color, name);
+        mat.name = name;
+        if (mat.HasProperty("_MainTex")) mat.SetTexture("_MainTex", Texture2D.whiteTexture);
+        if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", Texture2D.whiteTexture);
+        if (mat.HasProperty("_Color")) mat.SetColor("_Color", color);
+        if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", color);
+        if (mat.HasProperty("_Cull")) mat.SetFloat("_Cull", 0f);
+        mat.renderQueue = 2100;
         return mat;
     }
 

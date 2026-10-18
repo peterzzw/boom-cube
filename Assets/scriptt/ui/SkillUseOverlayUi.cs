@@ -12,6 +12,7 @@ using System.Collections.Generic;
 /// 左右先在可见卡之间高亮；选到视口外才整排挪一格，把藏着的卡滑出来。
 /// 无剩余技能时不蒙层，只在屏幕中间偏上弹出「无技能可用」并在 1 秒内渐隐。
 /// 左右选择、Enter 或点击卡片用掉一个；蒙层打开后再按 Tab / 点空白关闭且不消耗。
+/// 下落件已经带着技能时再按 Tab：该技能回到选择栏并默认选中，可改选别的，再按 Tab 则不用任何技能。
 /// </summary>
 public class SkillUseOverlayUi : MonoBehaviour
 {
@@ -133,6 +134,12 @@ public class SkillUseOverlayUi : MonoBehaviour
         TryOpen();
     }
 
+    public static void ForceClose()
+    {
+        if (Instance != null && Instance.open)
+            Instance.Close();
+    }
+
     /// <summary>左下技能数量点击：与 Tab 同一套打开逻辑。</summary>
     public static void TryOpenFromHud()
     {
@@ -147,6 +154,15 @@ public class SkillUseOverlayUi : MonoBehaviour
             return;
         if (SkillLoadout.MaxPicks <= 0)
             return;
+        if (!CanInteract())
+            return;
+        int prefer = -1;
+        if (PlayerController.Instance != null
+            && PlayerController.Instance.TryReleaseArmedSkill(out int armed))
+        {
+            SkillLoadout.ReturnConsumed(armed);
+            prefer = armed;
+        }
         if (SkillLoadout.RemainingCount <= 0)
         {
             if (LevelScorePanel.Instance != null && LevelScorePanel.Instance.gameObject.activeInHierarchy)
@@ -155,22 +171,14 @@ public class SkillUseOverlayUi : MonoBehaviour
                 ShowToast("SkillUse_NoneLeft", "无技能可用");
             return;
         }
-        if (!CanInteract())
-            return;
-        if (PlayerController.Instance != null && PlayerController.Instance.CurrentFallingHasSkill())
-        {
-            if (LevelScorePanel.Instance != null && LevelScorePanel.Instance.gameObject.activeInHierarchy)
-                LevelScorePanel.PingSkillBusy();
-            else
-                ShowToast("SkillUse_AlreadyOnPiece", "当前方块正在使用技能");
-            return;
-        }
-        Open();
+        Open(prefer);
     }
 
     static bool PressedTab()
     {
         if (Input.GetKeyDown(KeyCode.Tab))
+            return true;
+        if (PadInput.SkillPressed)
             return true;
         Keyboard kb = Keyboard.current;
         return kb != null && kb.tabKey.wasPressedThisFrame;
@@ -244,7 +252,7 @@ public class SkillUseOverlayUi : MonoBehaviour
         return p != null && p.activeInHierarchy;
     }
 
-    void Open()
+    void Open(int preferSkill = -1)
     {
         int n = SkillLoadout.RemainingCount;
         if (n <= 0) return;
@@ -267,6 +275,17 @@ public class SkillUseOverlayUi : MonoBehaviour
 
         selected = 0;
         windowStart = 0;
+        if (preferSkill >= 0)
+        {
+            SkillLoadout.FillStacked(SkillLoadout.Remaining, 0, stackedRemaining);
+            for (int i = 0; i < stackedRemaining.Count; i++)
+            {
+                if (stackedRemaining[i].skill != preferSkill)
+                    continue;
+                selected = i;
+                break;
+            }
+        }
         overlayRoot.SetActive(true);
         Canvas.ForceUpdateCanvases();
         RebuildCards();

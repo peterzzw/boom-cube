@@ -61,7 +61,6 @@ public class SkillPickPageUi : MonoBehaviour
 
     static Sprite s_shield;
     static Sprite s_forbid;
-    static Sprite s_helpCircle;
 
     Canvas canvas;
     CanvasGroup group;
@@ -125,6 +124,24 @@ public class SkillPickPageUi : MonoBehaviour
     Button buyHintBtn;
     Button iconHelpBtn;
     Button iconHelpOkBtn;
+    GameObject skillTip;
+    RectTransform skillTipRt;
+    Text skillTipTitle;
+    Text skillTipBody;
+    RectTransform skillTipRule;
+    static Sprite skillTipRound;
+    static Sprite skillTipWhite;
+    static Sprite skillTipBlur;
+    RectTransform skillTipAnchor;
+    int skillTipSkill = -1;
+    bool skillTipPinned;
+    bool skillTipFromKey;
+    float skillTipHideAt;
+    Vector2 skillTipStillPos;
+    float skillTipStillSince;
+    bool skillTipStillValid;
+    PointerEventData skillTipPointer;
+    readonly List<RaycastResult> skillTipHits = new List<RaycastResult>();
 
     enum NavZone { Grid, Slots, Footer }
 
@@ -173,6 +190,13 @@ public class SkillPickPageUi : MonoBehaviour
         DontDestroyOnLoad(go);
         Instance = go.AddComponent<SkillPickPageUi>();
         return Instance;
+    }
+
+    public static void DismissPayDialog()
+    {
+        if (Instance == null)
+            return;
+        Instance.HidePayDlg();
     }
 
     public static void Show(Action confirm, Action cancel) => Ensure().ShowInternal(confirm, cancel, false);
@@ -239,12 +263,21 @@ public class SkillPickPageUi : MonoBehaviour
                 HideIconHelpDlg();
                 return;
             }
+            if (skillTipPinned && skillTip != null && skillTip.activeSelf)
+            {
+                HideSkillTip();
+                return;
+            }
             Cancel();
             return;
         }
         if (DialogOpen())
+        {
+            HideSkillTip();
             return;
+        }
         HandlePageKeys();
+        FollowSkillTip();
     }
 
     void HandlePageKeys()
@@ -303,6 +336,7 @@ public class SkillPickPageUi : MonoBehaviour
             group = null;
         }
         Build();
+        skillTipStillValid = false;
         RefreshTexts();
         SetVisible(true);
         if (!supply)
@@ -362,6 +396,11 @@ public class SkillPickPageUi : MonoBehaviour
         RefreshLeft();
         RefreshRight();
         RefreshPreview();
+        if (skillTip != null && skillTip.activeSelf && skillTipSkill >= 0)
+        {
+            FillSkillTip(skillTipSkill);
+            PlaceSkillTip();
+        }
     }
 
     void RefreshLeft()
@@ -683,6 +722,8 @@ public class SkillPickPageUi : MonoBehaviour
         }
         RefreshLeft();
         RefreshRight();
+        if (!skillTipPinned)
+            HideSkillTip();
     }
 
     void ActivateFocus()
@@ -864,7 +905,7 @@ public class SkillPickPageUi : MonoBehaviour
     {
         if (EndlessMode.Active)
             return;
-        if (StatusContant.levelIndex == 5 || ChapterUtil.IsChapter1Level8)
+        if (StatusContant.levelIndex == ChapterUtil.TeachFlatLevelId || ChapterUtil.IsChapter1Level8)
             ShowBuyHintDlg();
     }
 
@@ -890,8 +931,397 @@ public class SkillPickPageUi : MonoBehaviour
     {
         if (index < 0 || index >= SkillCatalog.Count || SkillCatalog.IsRetired(index))
             return;
-        skillHelpIndex = index;
-        ShowIconHelpDlg();
+        RectTransform anchor = index < leftCells.Length && leftCells[index].bg != null
+            ? leftCells[index].bg.rectTransform
+            : null;
+        ShowSkillTip(index, anchor, true, false);
+    }
+
+    const float SkillTipW = 320f;
+    const float SkillTipPad = 16f;
+    const float SkillTipStillSec = 0.5f;
+    const float SkillTipMovePx = 2f;
+
+    void BuildSkillTip(Transform parent)
+    {
+        skillTip = new GameObject("SkillTip", typeof(RectTransform));
+        skillTip.transform.SetParent(parent, false);
+        skillTipRt = skillTip.GetComponent<RectTransform>();
+        skillTipRt.anchorMin = skillTipRt.anchorMax = new Vector2(0.5f, 0.5f);
+        skillTipRt.pivot = new Vector2(0f, 1f);
+        skillTipRt.sizeDelta = new Vector2(SkillTipW, 120f);
+
+        MakeSkillTipBlurShadow(skillTip.transform);
+
+        var stroke = MakeSkillTipPlate(skillTip.transform, "Stroke", new Color(Boom.r, Boom.g, Boom.b, 0.72f), true);
+        Stretch(stroke.rectTransform);
+        stroke.rectTransform.offsetMin = new Vector2(-1.5f, -1.5f);
+        stroke.rectTransform.offsetMax = new Vector2(1.5f, 1.5f);
+
+        var card = MakeSkillTipPlate(skillTip.transform, "Card", new Color(0.02f, 0.045f, 0.082f, 0.98f), true);
+        Stretch(card.rectTransform);
+
+        var accent = MakeSkillTipPlate(card.transform, "Accent", Boom, false);
+        accent.sprite = SkillTipWhiteSprite();
+        accent.type = Image.Type.Simple;
+        var accentRt = accent.rectTransform;
+        accentRt.anchorMin = new Vector2(0f, 0f);
+        accentRt.anchorMax = new Vector2(0f, 1f);
+        accentRt.pivot = new Vector2(0f, 0.5f);
+        accentRt.sizeDelta = new Vector2(3f, -44f);
+        accentRt.anchoredPosition = new Vector2(12f, 0f);
+        accent.raycastTarget = false;
+
+        skillTipTitle = UiText(card.transform, "Title", 18, Hot, TextAnchor.UpperLeft);
+        skillTipTitle.fontStyle = FontStyle.Bold;
+        skillTipTitle.horizontalOverflow = HorizontalWrapMode.Wrap;
+        skillTipTitle.verticalOverflow = VerticalWrapMode.Overflow;
+
+        var rule = MakeSkillTipPlate(card.transform, "Rule", new Color(Boom.r, Boom.g, Boom.b, 0.28f), false);
+        rule.sprite = SkillTipWhiteSprite();
+        rule.type = Image.Type.Simple;
+        skillTipRule = rule.rectTransform;
+
+        skillTipBody = UiText(card.transform, "Body", 15, new Color(0.86f, 0.93f, 1f, 0.92f), TextAnchor.UpperLeft);
+        skillTipBody.horizontalOverflow = HorizontalWrapMode.Wrap;
+        skillTipBody.verticalOverflow = VerticalWrapMode.Overflow;
+        skillTipBody.lineSpacing = 1.16f;
+        skillTip.SetActive(false);
+    }
+
+    const float SkillTipBlur = 36f;
+
+    static void MakeSkillTipBlurShadow(Transform parent)
+    {
+        var go = new GameObject("Shadow", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        go.transform.SetParent(parent, false);
+        var rt = go.GetComponent<RectTransform>();
+        rt.anchorMin = Vector2.zero;
+        rt.anchorMax = Vector2.one;
+        rt.offsetMin = new Vector2(-SkillTipBlur, -SkillTipBlur - 10f);
+        rt.offsetMax = new Vector2(SkillTipBlur, SkillTipBlur - 6f);
+        var img = go.GetComponent<Image>();
+        img.sprite = SkillTipBlurSprite();
+        img.type = Image.Type.Sliced;
+        img.color = new Color(0f, 0f, 0f, 0.62f);
+        img.raycastTarget = false;
+    }
+
+    static Image MakeSkillTipPlate(Transform parent, string name, Color color, bool raycast)
+    {
+        var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        go.transform.SetParent(parent, false);
+        var img = go.GetComponent<Image>();
+        img.sprite = SkillTipRoundSprite();
+        img.type = Image.Type.Sliced;
+        img.color = color;
+        img.raycastTarget = raycast;
+        return img;
+    }
+
+    static Sprite SkillTipRoundSprite()
+    {
+        if (skillTipRound != null)
+            return skillTipRound;
+        const int size = 64;
+        const int radius = 18;
+        var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+        tex.wrapMode = TextureWrapMode.Clamp;
+        tex.filterMode = FilterMode.Bilinear;
+        var px = new Color32[size * size];
+        float r = radius;
+        float max = size - 1f;
+        for (int y = 0; y < size; y++)
+        {
+            for (int x = 0; x < size; x++)
+            {
+                float dx = 0f;
+                float dy = 0f;
+                if (x < r && y < r)
+                {
+                    dx = r - x;
+                    dy = r - y;
+                }
+                else if (x > max - r && y < r)
+                {
+                    dx = x - (max - r);
+                    dy = r - y;
+                }
+                else if (x < r && y > max - r)
+                {
+                    dx = r - x;
+                    dy = y - (max - r);
+                }
+                else if (x > max - r && y > max - r)
+                {
+                    dx = x - (max - r);
+                    dy = y - (max - r);
+                }
+                byte a = 255;
+                if (dx != 0f || dy != 0f)
+                {
+                    float d = Mathf.Sqrt(dx * dx + dy * dy);
+                    a = d <= r - 0.6f ? (byte)255 : d >= r + 0.6f ? (byte)0
+                        : (byte)Mathf.Clamp(Mathf.RoundToInt((r + 0.6f - d) / 1.2f * 255f), 0, 255);
+                }
+                px[y * size + x] = new Color32(255, 255, 255, a);
+            }
+        }
+        tex.SetPixels32(px);
+        tex.Apply(false, true);
+        skillTipRound = Sprite.Create(
+            tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f, 0,
+            SpriteMeshType.FullRect, new Vector4(radius, radius, radius, radius));
+        return skillTipRound;
+    }
+
+    static Sprite SkillTipBlurSprite()
+    {
+        if (skillTipBlur != null)
+            return skillTipBlur;
+        const int size = 128;
+        int blur = Mathf.RoundToInt(SkillTipBlur);
+        float radius = 18f;
+        float cx = (size - 1) * 0.5f;
+        float half = size * 0.5f - blur;
+        float sigma = blur * 0.36f;
+        var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+        tex.wrapMode = TextureWrapMode.Clamp;
+        tex.filterMode = FilterMode.Bilinear;
+        var px = new Color32[size * size];
+        for (int y = 0; y < size; y++)
+        {
+            for (int x = 0; x < size; x++)
+            {
+                float dist = SkillTipRoundDist(x + 0.5f, y + 0.5f, cx, cx, half, half, radius);
+                float a = dist <= 0f
+                    ? 1f
+                    : Mathf.Exp(-(dist * dist) / (2f * sigma * sigma));
+                px[y * size + x] = new Color32(0, 0, 0, (byte)Mathf.Clamp(Mathf.RoundToInt(a * 255f), 0, 255));
+            }
+        }
+        tex.SetPixels32(px);
+        tex.Apply(false, true);
+        skillTipBlur = Sprite.Create(
+            tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f, 0,
+            SpriteMeshType.FullRect, new Vector4(blur, blur, blur, blur));
+        return skillTipBlur;
+    }
+
+    static float SkillTipRoundDist(float px, float py, float cx, float cy, float hw, float hh, float radius)
+    {
+        float dx = Mathf.Abs(px - cx) - (hw - radius);
+        float dy = Mathf.Abs(py - cy) - (hh - radius);
+        float ox = Mathf.Max(dx, 0f);
+        float oy = Mathf.Max(dy, 0f);
+        return Mathf.Sqrt(ox * ox + oy * oy) + Mathf.Min(Mathf.Max(dx, dy), 0f) - radius;
+    }
+
+    static Sprite SkillTipWhiteSprite()
+    {
+        if (skillTipWhite != null)
+            return skillTipWhite;
+        skillTipWhite = Sprite.Create(
+            Texture2D.whiteTexture, new Rect(0f, 0f, 4f, 4f), new Vector2(0.5f, 0.5f), 100f);
+        return skillTipWhite;
+    }
+
+    void ShowSkillTip(int index, RectTransform anchor, bool pin, bool fromKey)
+    {
+        if (skillTip == null || anchor == null || index < 0 || index >= SkillCatalog.Count || SkillCatalog.IsRetired(index))
+        {
+            if (!pin)
+                HideSkillTip();
+            return;
+        }
+        skillTipSkill = index;
+        skillTipAnchor = anchor;
+        skillTipPinned = pin;
+        skillTipFromKey = fromKey && !pin;
+        skillTipHideAt = 0f;
+        skillTipStillPos = Input.mousePosition;
+        skillTipStillSince = Time.unscaledTime;
+        skillTipStillValid = true;
+        FillSkillTip(index);
+        skillTip.SetActive(true);
+        skillTip.transform.SetAsLastSibling();
+        PlaceSkillTip();
+    }
+
+    void FillSkillTip(int index)
+    {
+        Font titleFont = LocalizationManager.GetCurrentOsFont(18);
+        Font bodyFont = LocalizationManager.GetCurrentOsFont(16);
+        if (skillTipTitle != null)
+        {
+            if (titleFont != null) skillTipTitle.font = titleFont;
+            skillTipTitle.text = SkillCatalog.GetName(index);
+            skillTipTitle.color = Hot;
+        }
+        if (skillTipBody != null)
+        {
+            if (bodyFont != null) skillTipBody.font = bodyFont;
+            string desc = SkillCatalog.GetDesc(index);
+            skillTipBody.text = string.IsNullOrEmpty(desc)
+                ? Loc("SkillList_LockedOverlay", "未解锁")
+                : desc;
+            skillTipBody.color = new Color(0.86f, 0.93f, 1f, 0.92f);
+        }
+    }
+
+    void PlaceSkillTip()
+    {
+        if (skillTipRt == null || skillTipAnchor == null || canvas == null)
+            return;
+        const float textLeft = 26f;
+        const float textRight = 18f;
+        float bodyW = SkillTipW - textLeft - textRight;
+        var bodyRt = skillTipBody.rectTransform;
+        bodyRt.sizeDelta = new Vector2(bodyW, 40f);
+        float bodyH = 40f;
+        if (skillTipBody != null)
+        {
+            bodyH = skillTipBody.preferredHeight;
+            if (bodyH < 8f)
+            {
+                var settings = skillTipBody.GetGenerationSettings(new Vector2(bodyW, 0f));
+                bodyH = skillTipBody.cachedTextGeneratorForLayout.GetPreferredHeight(skillTipBody.text, settings)
+                    / Mathf.Max(0.01f, skillTipBody.pixelsPerUnit);
+            }
+        }
+        bodyH = Mathf.Clamp(bodyH, 22f, 220f);
+        const float titleH = 26f;
+        float h = SkillTipPad + titleH + 8f + 1f + 10f + bodyH + SkillTipPad;
+        skillTipRt.sizeDelta = new Vector2(SkillTipW, h);
+        Place(skillTipTitle.rectTransform, 0f, 1f, 0f, 1f, textLeft, -SkillTipPad, bodyW, titleH);
+        if (skillTipRule != null)
+            Place(skillTipRule, 0f, 1f, 0f, 1f, textLeft, -(SkillTipPad + titleH + 8f), bodyW, 1f);
+        Place(skillTipBody.rectTransform, 0f, 1f, 0f, 1f, textLeft, -(SkillTipPad + titleH + 19f), bodyW, bodyH);
+
+        var canvasRt = canvas.transform as RectTransform;
+        if (canvasRt == null)
+            return;
+        Vector3[] corners = new Vector3[4];
+        skillTipAnchor.GetWorldCorners(corners);
+        RectTransformUtility.ScreenPointToLocalPointInRectangle(
+            canvasRt, RectTransformUtility.WorldToScreenPoint(null, corners[2]), null, out Vector2 rightTop);
+        RectTransformUtility.ScreenPointToLocalPointInRectangle(
+            canvasRt, RectTransformUtility.WorldToScreenPoint(null, corners[1]), null, out Vector2 leftTop);
+        float halfW = canvasRt.rect.width * 0.5f;
+        float halfH = canvasRt.rect.height * 0.5f;
+        const float gap = 12f;
+        float x = rightTop.x + gap;
+        float y = rightTop.y;
+        if (x + SkillTipW > halfW - 16f)
+            x = leftTop.x - gap - SkillTipW;
+        x = Mathf.Clamp(x, -halfW + 16f, halfW - SkillTipW - 16f);
+        y = Mathf.Clamp(y, -halfH + h + 16f, halfH - 16f);
+        skillTipRt.anchorMin = skillTipRt.anchorMax = new Vector2(0.5f, 0.5f);
+        skillTipRt.pivot = new Vector2(0f, 1f);
+        skillTipRt.anchoredPosition = new Vector2(x, y);
+    }
+
+    void FollowSkillTip()
+    {
+        if (skillTip == null)
+            return;
+        Vector2 pos = Input.mousePosition;
+        if (!skillTipStillValid)
+        {
+            skillTipStillPos = pos;
+            skillTipStillSince = Time.unscaledTime;
+            skillTipStillValid = true;
+            return;
+        }
+        if ((pos - skillTipStillPos).sqrMagnitude > SkillTipMovePx * SkillTipMovePx)
+        {
+            skillTipStillPos = pos;
+            skillTipStillSince = Time.unscaledTime;
+            HideSkillTip();
+            return;
+        }
+        if (skillTip.activeSelf)
+        {
+            PlaceSkillTip();
+            return;
+        }
+        if (Time.unscaledTime - skillTipStillSince < SkillTipStillSec)
+            return;
+        if (TrySkillUnderPointer(out int skill, out RectTransform anchor))
+            ShowSkillTip(skill, anchor, false, false);
+    }
+
+    bool TrySkillUnderPointer(out int skill, out RectTransform anchor)
+    {
+        skill = -1;
+        anchor = null;
+        if (EventSystem.current == null)
+            return false;
+        if (skillTipPointer == null)
+            skillTipPointer = new PointerEventData(EventSystem.current);
+        skillTipPointer.position = Input.mousePosition;
+        skillTipHits.Clear();
+        EventSystem.current.RaycastAll(skillTipPointer, skillTipHits);
+        for (int h = 0; h < skillTipHits.Count; h++)
+        {
+            Transform hit = skillTipHits[h].gameObject.transform;
+            for (int i = 0; i < leftCells.Length; i++)
+            {
+                if (leftCells[i].bg == null || !leftCells[i].bg.gameObject.activeInHierarchy)
+                    continue;
+                if (SkillCatalog.IsRetired(i))
+                    continue;
+                Transform cell = leftCells[i].bg.transform;
+                if (hit != cell && !hit.IsChildOf(cell))
+                    continue;
+                skill = i;
+                anchor = leftCells[i].bg.rectTransform;
+                return true;
+            }
+            for (int i = 0; i < rightSlots.Count; i++)
+            {
+                if (rightSlots[i].bg == null || !rightSlots[i].bg.gameObject.activeInHierarchy)
+                    continue;
+                if (i >= stackedPicks.Count || stackedPicks[i].skill < 0)
+                    continue;
+                Transform cell = rightSlots[i].bg.transform;
+                if (hit != cell && !hit.IsChildOf(cell))
+                    continue;
+                skill = stackedPicks[i].skill;
+                anchor = rightSlots[i].bg.rectTransform;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    bool PointerOverRect(RectTransform rt)
+    {
+        if (rt == null || !rt.gameObject.activeInHierarchy || EventSystem.current == null)
+            return false;
+        if (skillTipPointer == null || skillTipPointer.position != (Vector2)Input.mousePosition)
+            skillTipPointer = new PointerEventData(EventSystem.current);
+        skillTipPointer.position = Input.mousePosition;
+        skillTipHits.Clear();
+        EventSystem.current.RaycastAll(skillTipPointer, skillTipHits);
+        for (int i = 0; i < skillTipHits.Count; i++)
+        {
+            Transform t = skillTipHits[i].gameObject.transform;
+            if (t == rt.transform || t.IsChildOf(rt))
+                return true;
+        }
+        return false;
+    }
+
+    void HideSkillTip()
+    {
+        skillTipPinned = false;
+        skillTipFromKey = false;
+        skillTipHideAt = 0f;
+        skillTipSkill = -1;
+        skillTipAnchor = null;
+        if (skillTip != null)
+            skillTip.SetActive(false);
     }
 
     void ShowIconHelpDlg()
@@ -921,7 +1351,7 @@ public class SkillPickPageUi : MonoBehaviour
         int cost = PayCost();
         if (!GoldWallet.TrySpend(cost, "skill_buy", null))
         {
-            Ping(Loc("SkillPick_ToastNoGold", "金币不足"));
+            GoldShortfallUi.Show();
             return;
         }
         if (supplyMode)
@@ -976,7 +1406,7 @@ public class SkillPickPageUi : MonoBehaviour
         if (payTotalValue != null)
         {
             UiNumberFont.Apply(payTotalValue);
-            payTotalValue.text = total.ToString();
+            payTotalValue.text = GameUtils.FormatHudK(total);
         }
         if (payDeductCaption != null)
         {
@@ -1264,6 +1694,8 @@ public class SkillPickPageUi : MonoBehaviour
         toastText = UiText(card.transform, "T", 22, Ink, TextAnchor.MiddleCenter);
         Stretch(toastText.rectTransform);
         toastText.horizontalOverflow = HorizontalWrapMode.Wrap;
+
+        BuildSkillTip(root.transform);
     }
 
     void BuildPayDlg(Transform parent)
@@ -1407,12 +1839,12 @@ public class SkillPickPageUi : MonoBehaviour
         var go = new GameObject("IconHelp", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button), typeof(LayoutElement));
         go.transform.SetParent(parent, false);
         var le = go.GetComponent<LayoutElement>();
-        le.minWidth = le.preferredWidth = 26f;
-        le.minHeight = le.preferredHeight = 26f;
+        le.minWidth = le.preferredWidth = 32f;
+        le.minHeight = le.preferredHeight = 32f;
         le.flexibleWidth = 0f;
         le.flexibleHeight = 0f;
         var img = go.GetComponent<Image>();
-        img.sprite = GetHelpCircleSprite();
+        img.sprite = Chapter2UpgradeIcons.HelpMark();
         img.color = Boom;
         img.raycastTarget = true;
         img.preserveAspect = true;
@@ -1425,18 +1857,13 @@ public class SkillPickPageUi : MonoBehaviour
             skillHelpIndex = -1;
             ShowIconHelpDlg();
         });
-        var mark = UiText(go.transform, "Q", 16, Ink, TextAnchor.MiddleCenter);
-        mark.fontStyle = FontStyle.Bold;
-        Stretch(mark.rectTransform);
-        mark.raycastTarget = false;
-        mark.text = "?";
     }
 
     Button MakeSkillInfoBtn(Transform parent, int skillIndex)
     {
         var go = new GameObject("Info", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
         go.transform.SetParent(parent, false);
-        Place(go.GetComponent<RectTransform>(), 1f, 1f, 1f, 1f, -6f, -6f, 26f, 26f);
+        Place(go.GetComponent<RectTransform>(), 1f, 1f, 1f, 1f, -6f, -6f, 32f, 32f);
         var img = go.GetComponent<Image>();
         img.sprite = Chapter2UpgradeIcons.Bang();
         img.color = Hot;
@@ -1959,6 +2386,7 @@ public class SkillPickPageUi : MonoBehaviour
             HideEmptyDlg();
             HideBuyHintDlg();
             HideIconHelpDlg();
+            HideSkillTip();
             ButtonTabNavigator.Clear();
         }
     }
@@ -1966,8 +2394,9 @@ public class SkillPickPageUi : MonoBehaviour
     static Sprite GetShieldSprite()
     {
         if (s_shield != null) return s_shield;
-        s_shield = MakeIconSprite(64, (px, py, n) =>
+        s_shield = MakeIconSprite(256, (px, py, n) =>
         {
+            float t = n * (1.15f / 64f);
             var pts = new[]
             {
                 new Vector2(0.50f * n, 0.875f * n),
@@ -1977,10 +2406,10 @@ public class SkillPickPageUi : MonoBehaviour
                 new Vector2(0.8125f * n, 0.521f * n),
                 new Vector2(0.8125f * n, 0.742f * n)
             };
-            float outline = Ring(PolySd(px, py, pts), 1.15f);
+            float outline = Ring(PolySd(px, py, pts), t);
             float chk = Mathf.Max(
-                Seg(px, py, 0.342f * n, 0.496f * n, 0.442f * n, 0.396f * n, 1.15f),
-                Seg(px, py, 0.442f * n, 0.396f * n, 0.658f * n, 0.621f * n, 1.15f));
+                Seg(px, py, 0.342f * n, 0.496f * n, 0.442f * n, 0.396f * n, t),
+                Seg(px, py, 0.442f * n, 0.396f * n, 0.658f * n, 0.621f * n, t));
             return Mathf.Clamp01(outline + chk);
         }, Boom);
         return s_shield;
@@ -1989,8 +2418,9 @@ public class SkillPickPageUi : MonoBehaviour
     static Sprite GetForbidSprite()
     {
         if (s_forbid != null) return s_forbid;
-        s_forbid = MakeIconSprite(64, (px, py, n) =>
+        s_forbid = MakeIconSprite(256, (px, py, n) =>
         {
+            float t = n * (1.1f / 64f);
             var pts = new[]
             {
                 new Vector2(0.292f * n, 0.688f * n),
@@ -1999,44 +2429,13 @@ public class SkillPickPageUi : MonoBehaviour
                 new Vector2(0.708f * n, 0.208f * n),
                 new Vector2(0.292f * n, 0.208f * n)
             };
-            float outline = Ring(PolySd(px, py, pts), 1.1f);
+            float outline = Ring(PolySd(px, py, pts), t);
             float cx = 0.5f * n, cy = 0.433f * n, r = 0.129f * n;
-            float ring = Ring(Mathf.Sqrt((px - cx) * (px - cx) + (py - cy) * (py - cy)) - r, 1.1f);
-            float slash = Seg(px, py, 0.417f * n, 0.517f * n, 0.583f * n, 0.350f * n, 1.1f);
+            float ring = Ring(Mathf.Sqrt((px - cx) * (px - cx) + (py - cy) * (py - cy)) - r, t);
+            float slash = Seg(px, py, 0.417f * n, 0.517f * n, 0.583f * n, 0.350f * n, t);
             return Mathf.Clamp01(outline + ring + slash);
         }, ForbidInk);
         return s_forbid;
-    }
-
-    static Sprite GetHelpCircleSprite()
-    {
-        if (s_helpCircle != null) return s_helpCircle;
-        int n = 64;
-        var tex = new Texture2D(n, n, TextureFormat.ARGB32, false);
-        tex.wrapMode = TextureWrapMode.Clamp;
-        tex.filterMode = FilterMode.Bilinear;
-        float cx = n * 0.5f;
-        float cy = n * 0.5f;
-        float outer = n * 0.46f;
-        float inner = n * 0.34f;
-        for (int y = 0; y < n; y++)
-        {
-            for (int x = 0; x < n; x++)
-            {
-                float dx = x + 0.5f - cx;
-                float dy = y + 0.5f - cy;
-                float d = Mathf.Sqrt(dx * dx + dy * dy);
-                float ring = Mathf.Clamp01(1.2f - Mathf.Abs(d - (outer + inner) * 0.5f) / 1.35f);
-                float fill = Mathf.Clamp01(inner + 0.8f - d) * 0.18f;
-                float a = Mathf.Max(ring * 0.92f, fill);
-                if (d > outer + 1.2f) a = 0f;
-                tex.SetPixel(x, y, new Color(1f, 1f, 1f, a));
-            }
-        }
-        tex.Apply(false, false);
-        s_helpCircle = Sprite.Create(tex, new Rect(0f, 0f, n, n), new Vector2(0.5f, 0.5f), 100f);
-        s_helpCircle.name = "SkillPickHelpCircle";
-        return s_helpCircle;
     }
 
     static float PolySd(float px, float py, Vector2[] p)
@@ -2079,17 +2478,17 @@ public class SkillPickPageUi : MonoBehaviour
 
     static Sprite MakeIconSprite(int size, Func<float, float, float, float> aAt, Color rgb)
     {
-        var tex = new Texture2D(size, size, TextureFormat.ARGB32, false);
+        var tex = new Texture2D(size, size, TextureFormat.ARGB32, true);
         tex.wrapMode = TextureWrapMode.Clamp;
-        tex.filterMode = FilterMode.Bilinear;
+        tex.filterMode = FilterMode.Trilinear;
         for (int y = 0; y < size; y++)
             for (int x = 0; x < size; x++)
             {
                 float a = aAt(x + 0.5f, y + 0.5f, size);
                 tex.SetPixel(x, y, new Color(rgb.r, rgb.g, rgb.b, a));
             }
-        tex.Apply(false, false);
-        return Sprite.Create(tex, new Rect(0f, 0f, size, size), new Vector2(0.5f, 0.5f), 100f);
+        tex.Apply(true, true);
+        return Sprite.Create(tex, new Rect(0f, 0f, size, size), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect);
     }
 
     static Image Img(Transform parent, string name, Color c)

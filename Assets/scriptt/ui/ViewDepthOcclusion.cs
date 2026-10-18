@@ -25,6 +25,8 @@ public class ViewDepthOcclusion : MonoBehaviour
     static readonly MaterialPropertyBlock Mpb = new MaterialPropertyBlock();
     static readonly HashSet<GameObject> Skip = new HashSet<GameObject>();
     static readonly HashSet<GameObject> Applied = new HashSet<GameObject>();
+    static readonly HashSet<GameObject> MergeOver10Keep = new HashSet<GameObject>();
+    static bool mergeOver10Hold;
     static readonly HashSet<GameObject> Clearing = new HashSet<GameObject>();
     static readonly HashSet<int> ClearingDepthCoords = new HashSet<int>();
     static bool clearAlongZ = true;
@@ -58,6 +60,44 @@ public class ViewDepthOcclusion : MonoBehaviour
         state.current = 1f;
         state.Apply(1f, forceOpaque: true, glowT: 0f);
         RestoreHiddenRenderers(blockRoot);
+    }
+
+    public static void BeginMergeOver10Hold(IList<GameObject> keep)
+    {
+        mergeOver10Hold = true;
+        MergeOver10Keep.Clear();
+        if (keep == null)
+            return;
+        for (int i = 0; i < keep.Count; i++)
+        {
+            if (keep[i] != null)
+                MergeOver10Keep.Add(keep[i]);
+        }
+    }
+
+    public static void EndMergeOver10Hold()
+    {
+        mergeOver10Hold = false;
+        MergeOver10Keep.Clear();
+        PlayerController pc = PlayerController.Instance;
+        if (pc == null)
+            return;
+        SnapListOpaque(pc.blocks);
+        SnapListOpaque(pc.clones);
+        SnapListOpaque(pc.clonesFront);
+        if (PlayerController.AllBlocks != null)
+        {
+            foreach (GameObject b in PlayerController.AllBlocks)
+                SnapOpaque(b);
+        }
+    }
+
+    static void SnapListOpaque(IList<GameObject> list)
+    {
+        if (list == null)
+            return;
+        for (int i = 0; i < list.Count; i++)
+            SnapOpaque(list[i]);
     }
 
     public static void InvalidateFade(Transform blockRoot)
@@ -230,6 +270,21 @@ public class ViewDepthOcclusion : MonoBehaviour
         if (block == null || !block.activeInHierarchy) return;
         if (!Applied.Add(block))
             return;
+        if (mergeOver10Hold && MergeOver10Keep.Contains(block))
+        {
+            SnapOpaque(block, fadeOn);
+            SyncFaceDecalsForPitch(block, fadeOn);
+            return;
+        }
+        if (mergeOver10Hold)
+        {
+            ViewDepthFadeState hold = block.GetComponent<ViewDepthFadeState>();
+            if (hold == null)
+                hold = block.AddComponent<ViewDepthFadeState>();
+            hold.SetFrontHidden(true);
+            hold.current = 0f;
+            return;
+        }
         if (Skip.Contains(block))
         {
             SnapOpaque(block, fadeOn);
@@ -513,6 +568,15 @@ public class ViewDepthOcclusion : MonoBehaviour
                 Renderer r = rs[i];
                 if (r == null || r is ParticleSystemRenderer || r is TrailRenderer)
                     continue;
+                if (GameUtils.IsHouseOrRecycleDecalRenderer(r))
+                {
+                    PlayerController pc = PlayerController.Instance;
+                    if (pc != null && pc.IsFlatViewPitch())
+                    {
+                        r.forceRenderingOff = false;
+                        continue;
+                    }
+                }
                 if (GameUtils.IsFaceDecalRenderer(r))
                 {
                     r.forceRenderingOff = hide;

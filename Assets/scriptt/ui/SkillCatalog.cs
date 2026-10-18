@@ -26,13 +26,13 @@ public static class SkillCatalog
         "UI/skill_range_blast",
         "UI/skill_block_merge",
         "UI/skill_omni_clear",
-        "UI/skill_block_merge",
+        "UI/skill_range_merge",
         "UI/skill_global_collapse",
         "",
         "UI/skill_range_blast",
         "UI/skill_omni_clear",
         "UI/skill_block_merge",
-        "UI/skill_block_merge",
+        "UI/skill_range_merge",
         "",
         ""
     };
@@ -100,28 +100,29 @@ public static class SkillCatalog
     public static bool IsCatalogUnlocked(int index) =>
         IsOwned(index);
 
-    /// <summary>进关携带费用。范围爆炸 500、方位爆炸 200；崩塌 500；其余仍为 50 / 150 / 200。</summary>
+    /// <summary>进关携带 / 补给购买费用。被动方位/范围消除 50；合并 30；范围爆炸与崩塌 500；方位爆炸 200。</summary>
     public static int GetUseCost(int index)
     {
         if (index < 0 || index >= UnlockedCount || IsRetired(index)) return 0;
         if (ChapterUtil.IsChapter1Level8) return 0;
-        if (index == 1 || index == 5 || index == 7)
-            return 500;
-        if (index == 3 || index == 8)
-            return 200;
+        if (index == 2 || index == 4) return 30;
+        if (index == 7 || index == 8) return 50;
         if (index == 0) return 50;
-        if (index == 2 || index == 12) return 150;
-        if (index == 4 || index == 6) return 200;
+        if (index == 1 || index == 5) return 500;
+        if (index == 3) return 200;
+        if (index == 12) return 150;
+        if (index == 6) return 200;
         return 0;
     }
 
-    /// <summary>技能随关卡开放：L6 前两个，L7 四个（第 3、4 个为新解锁），L8 起其余已实装技能。下架格仍锁。</summary>
+    /// <summary>前两个第 4 关，第 3、4 个第 5 关，被动技能第 6 关，其余推墙关。</summary>
     public static int GetUnlockLevel(int index)
     {
         if (index < 0 || index >= UnlockedCount || IsRetired(index)) return int.MaxValue;
-        if (index <= 1) return 6;
-        if (index <= 3) return 7;
-        return 8;
+        if (index <= 1) return ChapterUtil.OpenBoard6LevelId;
+        if (index <= 3) return ChapterUtil.OpenBoard7LevelId;
+        if (IsPassive(index)) return ChapterUtil.OpenBoard7CopyLevelId;
+        return ChapterUtil.PushWallLevelId;
     }
 
     /// <summary>进关选技能看本关编号；未在进关流程时看已通关进度。</summary>
@@ -136,8 +137,8 @@ public static class SkillCatalog
             return playing;
 
         int cleared = SaveManager.GetMaxUnlockedLevel();
-        if (cleared >= 5)
-            return Mathf.Max(6, cleared + 1);
+        if (cleared >= ChapterUtil.TeachFlatLevelId)
+            return Mathf.Max(ChapterUtil.OpenBoard6LevelId, cleared + 1);
         return 0;
     }
 

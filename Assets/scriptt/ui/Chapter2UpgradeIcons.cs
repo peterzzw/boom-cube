@@ -7,16 +7,17 @@ using UnityEngine;
 /// </summary>
 public static class Chapter2UpgradeIcons
 {
-    const int OutN = 128;
+    const int OutN = 256;
     const float Occupy = 0.74f;
     static Sprite[] kinds;
     static Sprite bang;
     static Sprite disc;
+    static Sprite helpMark;
 
     static readonly string[] ResNames =
     {
         "UI/ch2_upgrade_warehouse",
-        "UI/ch2_upgrade_recycle",
+        "",
         "UI/ch2_upgrade_platform",
         "UI/ch2_upgrade_gold",
         "UI/ch2_upgrade_gold_rate",
@@ -36,6 +37,12 @@ public static class Chapter2UpgradeIcons
         return bang;
     }
 
+    public static Sprite HelpMark()
+    {
+        Ensure();
+        return helpMark;
+    }
+
     public static Sprite Disc()
     {
         Ensure();
@@ -48,14 +55,22 @@ public static class Chapter2UpgradeIcons
             return;
         kinds = new Sprite[Chapter2RunUpgrades.KindCount];
         for (int i = 0; i < ResNames.Length && i < kinds.Length; i++)
+        {
+            if (string.IsNullOrEmpty(ResNames[i]))
+                continue;
             kinds[i] = FitGlyph(Resources.Load<Sprite>(ResNames[i]));
+        }
+        int skillSlots = (int)Chapter2RunUpgrades.Kind.Recycle;
+        if (skillSlots < kinds.Length && kinds[skillSlots] == null)
+            kinds[skillSlots] = FitCoverage(BakeSkillSlots(), OutN, "Chapter2UpgradeSkillSlots");
         int goldRate = (int)Chapter2RunUpgrades.Kind.GoldRate;
         if (goldRate < kinds.Length && kinds[goldRate] == null)
             kinds[goldRate] = FitCoverage(BakeTimes(), OutN, "Chapter2UpgradeGoldRate");
         int scoreRate = (int)Chapter2RunUpgrades.Kind.ScoreRate;
         if (scoreRate < kinds.Length && kinds[scoreRate] == null)
             kinds[scoreRate] = FitCoverage(BakeScoreBars(), OutN, "Chapter2UpgradeScoreRate");
-        bang = Resources.Load<Sprite>("UI/ch2_upgrade_bang");
+        bang = BakeBang();
+        helpMark = BakeHelpMark();
         disc = BakeDisc();
     }
 
@@ -67,6 +82,24 @@ public static class Chapter2UpgradeIcons
         float half = n * 0.055f;
         StrokeSeg(buf, n, m, m, n - m, n - m, half);
         StrokeSeg(buf, n, n - m, m, m, n - m, half);
+        return buf;
+    }
+
+    static float[] BakeSkillSlots()
+    {
+        int n = OutN;
+        var buf = new float[n * n];
+        float rad = n * 0.045f;
+        float x0 = n * 0.22f;
+        float x1 = n * 0.78f;
+        float h = n * 0.18f;
+        float gap = n * 0.07f;
+        float y0 = n * 0.22f;
+        for (int i = 0; i < 3; i++)
+        {
+            float y = y0 + i * (h + gap);
+            FillRoundRect(buf, n, x0, y, x1, y + h, rad);
+        }
         return buf;
     }
 
@@ -240,9 +273,9 @@ public static class Chapter2UpgradeIcons
 
     static Sprite CoverageToSprite(float[] cov, int w, int h, string name)
     {
-        var tex = new Texture2D(w, h, TextureFormat.RGBA32, false)
+        var tex = new Texture2D(w, h, TextureFormat.RGBA32, true)
         {
-            filterMode = FilterMode.Bilinear,
+            filterMode = FilterMode.Trilinear,
             wrapMode = TextureWrapMode.Clamp
         };
         var px = new Color32[w * h];
@@ -252,18 +285,89 @@ public static class Chapter2UpgradeIcons
             px[i] = new Color32(255, 255, 255, a);
         }
         tex.SetPixels32(px);
-        tex.Apply(false, true);
+        tex.Apply(true, true);
         var sp = Sprite.Create(tex, new Rect(0f, 0f, w, h), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect);
         sp.name = string.IsNullOrEmpty(name) ? "Chapter2UpgradeIcon" : name;
         return sp;
     }
 
+    static Sprite BakeBang()
+    {
+        int n = 512;
+        var buf = new float[n * n];
+        float cx = n * 0.5f;
+        float cy = n * 0.5f;
+        StrokeCircle(buf, n, cx, cy, n * 0.41f, n * 0.055f);
+        FillRoundRect(buf, n, cx - n * 0.048f, cy + n * 0.02f, cx + n * 0.048f, cy + n * 0.21f, n * 0.048f);
+        FillCircle(buf, n, cx, cy - n * 0.155f, n * 0.055f);
+        return CoverageToSprite(buf, n, n, "Chapter2UpgradeBang");
+    }
+
+    static Sprite BakeHelpMark()
+    {
+        int n = 512;
+        var buf = new float[n * n];
+        float cx = n * 0.5f;
+        float cy = n * 0.5f;
+        StrokeCircle(buf, n, cx, cy, n * 0.40f, n * 0.055f);
+        float qx = cx;
+        float qy = cy + n * 0.04f;
+        StrokeArc(buf, n, qx, qy + n * 0.07f, n * 0.11f, n * 0.042f, -0.55f, 3.05f);
+        StrokeSeg(buf, n, qx + n * 0.018f, qy + n * 0.02f, qx, qy - n * 0.05f, n * 0.042f);
+        FillCircle(buf, n, qx, qy - n * 0.16f, n * 0.042f);
+        return CoverageToSprite(buf, n, n, "Chapter2HelpMark");
+    }
+
     static Sprite BakeDisc()
     {
-        int n = 64;
+        int n = 256;
         var buf = new float[n * n];
-        FillCircle(buf, n, 32f, 32f, 30f);
+        FillCircle(buf, n, 128f, 128f, 120f);
         return CoverageToSprite(buf, n, n, "Chapter2UpgradeDisc");
+    }
+
+    static void StrokeCircle(float[] a, int n, float cx, float cy, float rad, float half)
+    {
+        StrokeArc(a, n, cx, cy, rad, half, 0f, Mathf.PI * 2f);
+    }
+
+    static void StrokeArc(float[] a, int n, float cx, float cy, float rad, float half, float fromRad, float toRad)
+    {
+        bool full = toRad - fromRad >= Mathf.PI * 2f - 0.001f;
+        float pad = rad + half + 2f;
+        int minx = Mathf.Clamp(Mathf.FloorToInt(cx - pad), 0, n - 1);
+        int maxx = Mathf.Clamp(Mathf.CeilToInt(cx + pad), 0, n - 1);
+        int miny = Mathf.Clamp(Mathf.FloorToInt(cy - pad), 0, n - 1);
+        int maxy = Mathf.Clamp(Mathf.CeilToInt(cy + pad), 0, n - 1);
+        for (int y = miny; y <= maxy; y++)
+        {
+            for (int x = minx; x <= maxx; x++)
+            {
+                float px = x + 0.5f;
+                float py = y + 0.5f;
+                float dx = px - cx;
+                float dy = py - cy;
+                if (!full && !AngleIn(Mathf.Atan2(dy, dx), fromRad, toRad))
+                    continue;
+                float d = Mathf.Sqrt(dx * dx + dy * dy);
+                float cov = Mathf.Clamp01(half + 0.65f - Mathf.Abs(d - rad));
+                int i = y * n + x;
+                if (cov > a[i])
+                    a[i] = cov;
+            }
+        }
+    }
+
+    static bool AngleIn(float ang, float from, float to)
+    {
+        const float Tau = Mathf.PI * 2f;
+        float t = to;
+        while (t < from)
+            t += Tau;
+        float a = ang;
+        while (a < from)
+            a += Tau;
+        return a <= t;
     }
 
     static void FillCircle(float[] a, int n, float cx, float cy, float rad)

@@ -31,9 +31,23 @@ public class HoldZoomCamera : MonoBehaviour
     Quaternion homeLocalRot = Quaternion.identity;
     bool homeRotCaptured;
     Action pendingFxReady;
+    Action pendingHomeReady;
     bool returning;
+    static float s_releaseDeferUntil;
 
-    public static bool IsHeld => instance != null && instance.held;
+    /// <summary>拉近、回位途中都算占用机位，避免震镜把回家 tween 挤掉。</summary>
+    public static bool IsHeld =>
+        instance != null && (instance.held || instance.returning || instance.fxHeld);
+
+    /// <summary>已在常位、不在拉近/收回。</summary>
+    public static bool IsAtHome =>
+        instance == null
+        || (!instance.held
+            && !instance.returning
+            && !instance.fxHeld
+            && !DOTween.IsTweening(TweenId)
+            && !DOTween.IsTweening(FxReleaseId)
+            && !IsPoseAwayFromHome());
 
     public static float Distance
     {
@@ -66,6 +80,61 @@ public class HoldZoomCamera : MonoBehaviour
         return instance;
     }
 
+    /// <summary>
+    /// 新下落件开始时：还停在近景就拉回常位。
+    /// 玩家正按着放大镜/快捷键时不抢。
+    /// </summary>
+    public static void RestoreIfAwayFromHome()
+    {
+        Ensure();
+        if (instance.keyHeld || instance.uiHeld)
+            return;
+        instance.fxHeld = false;
+        instance.pendingFxReady = null;
+        s_releaseDeferUntil = 0f;
+        DOTween.Kill(FxReleaseId);
+        if (!instance.held && !instance.returning && !IsPoseAwayFromHome())
+        {
+            Level8PushWall.ShowWallAfterFx();
+            instance.FlushPendingHomeReady();
+            return;
+        }
+        instance.EndZoom(immediate: false);
+    }
+
+    /// <summary>等消除拉近收回常位后再回调；已在常位则立刻执行。</summary>
+    public static void WaitUntilHome(Action onHome)
+    {
+        if (onHome == null) return;
+        Ensure();
+        if (IsAtHome)
+        {
+            onHome();
+            return;
+        }
+        instance.pendingHomeReady += onHome;
+        if (instance.returning || DOTween.IsTweening(TweenId))
+            return;
+        if (!instance.keyHeld && !instance.uiHeld)
+            RestoreIfAwayFromHome();
+    }
+
+    static bool IsPoseAwayFromHome()
+    {
+        Camera cam = Camera.main;
+        if (cam == null)
+            return false;
+        Vector3 home = HomeLocal(cam);
+        Quaternion rot = instance != null
+            ? instance.HomeLocalRot(cam)
+            : (PlayerController.Instance != null
+                ? PlayerController.Instance.CameraHomeLocalRot
+                : cam.transform.localRotation);
+        if ((cam.transform.localPosition - home).sqrMagnitude > 0.04f)
+            return true;
+        return Quaternion.Angle(cam.transform.localRotation, rot) > 1.5f;
+    }
+
     /// <summary>外部把相机钉回常位时，清掉按住状态，避免松开时再拉一次。</summary>
     public static void NotifyExternalSnapHome()
     {
@@ -82,7 +151,9 @@ public class HoldZoomCamera : MonoBehaviour
         instance.returning = false;
         instance.homeRotCaptured = false;
         instance.pendingFxReady = null;
+        s_releaseDeferUntil = 0f;
         Level8PushWall.ShowWallAfterFx();
+        instance.FlushPendingHomeReady();
     }
 
     void Awake()
@@ -103,6 +174,7 @@ public class HoldZoomCamera : MonoBehaviour
         DOTween.Kill(TweenId);
         DOTween.Kill(FxReleaseId);
         pendingFxReady = null;
+        pendingHomeReady = null;
     }
 
     void Update()
@@ -186,6 +258,20 @@ public class HoldZoomCamera : MonoBehaviour
             instance.FlushPendingFxReady();
     }
 
+    /// <summary>停下消除拉近，不把镜头拧回默认角度。</summary>
+    public static void DropFxLock()
+    {
+        if (instance == null)
+            return;
+        instance.fxHeld = false;
+        DOTween.Kill(FxReleaseId);
+        if (instance.keyHeld || instance.uiHeld)
+            return;
+        DOTween.Kill(TweenId);
+        instance.held = false;
+        instance.returning = false;
+    }
+
     void FlushPendingFxReady()
     {
         Action a = pendingFxReady;
@@ -193,16 +279,34 @@ public class HoldZoomCamera : MonoBehaviour
         a?.Invoke();
     }
 
+    void FlushPendingHomeReady()
+    {
+        Action a = pendingHomeReady;
+        pendingHomeReady = null;
+        a?.Invoke();
+    }
+
     public static void ReleaseFxHold()
     {
-        if (HouseSupplyUi.IsBusy)
-            return;
         if (instance == null)
         {
             Level8PushWall.ShowWallAfterFx();
             return;
         }
         DOTween.Kill(FxReleaseId);
+        if (ShouldDeferFxRelease())
+        {
+            if (s_releaseDeferUntil <= 0f)
+                s_releaseDeferUntil = Time.unscaledTime + 8f;
+            if (Time.unscaledTime < s_releaseDeferUntil)
+            {
+                DOVirtual.DelayedCall(0.08f, ReleaseFxHold)
+                    .SetId(FxReleaseId)
+                    .SetUpdate(true);
+                return;
+            }
+        }
+        s_releaseDeferUntil = 0f;
         if (!instance.fxHeld && !instance.returning)
         {
             if (!instance.held)
@@ -217,11 +321,29 @@ public class HoldZoomCamera : MonoBehaviour
                 Level8PushWall.ShowWallAfterFx();
                 return;
             }
+            if (ShouldDeferFxRelease())
+            {
+                ReleaseFxHold();
+                return;
+            }
             instance.fxHeld = false;
             instance.SyncHeld();
-            if (!instance.held && !DOTween.IsTweening(TweenId))
+            if (instance.returning && !DOTween.IsTweening(TweenId))
+                instance.EndZoom(immediate: true);
+            if (!instance.held && !instance.returning && !DOTween.IsTweening(TweenId))
                 Level8PushWall.ShowWallAfterFx();
         }).SetId(FxReleaseId).SetUpdate(true);
+    }
+
+    static bool ShouldDeferFxRelease()
+    {
+        if (HouseSupplyUi.IsOpen)
+            return true;
+        if (SkillPickPageUi.IsVisible)
+            return true;
+        if (GoldRecycleCollectFx.IsBusy)
+            return true;
+        return false;
     }
 
     void SyncHeld(bool immediate = false)
@@ -305,10 +427,12 @@ public class HoldZoomCamera : MonoBehaviour
             returning = false;
             homeRotCaptured = false;
             Level8PushWall.ShowWallAfterFx();
+            FlushPendingHomeReady();
             return;
         }
+        KillForeignCameraTweens();
         Vector3 home = HomeLocal(cam);
-        Quaternion rot = homeRotCaptured ? homeLocalRot : cam.transform.localRotation;
+        Quaternion rot = HomeLocalRot(cam);
         if (immediate)
         {
             returning = false;
@@ -317,6 +441,7 @@ public class HoldZoomCamera : MonoBehaviour
             cam.transform.localPosition = home;
             cam.transform.localRotation = rot;
             Level8PushWall.ShowWallAfterFx();
+            FlushPendingHomeReady();
             return;
         }
         returning = true;
@@ -324,7 +449,13 @@ public class HoldZoomCamera : MonoBehaviour
         {
             returning = false;
             homeRotCaptured = false;
+            if (cam != null)
+            {
+                cam.transform.localPosition = home;
+                cam.transform.localRotation = rot;
+            }
             Level8PushWall.ShowWallAfterFx();
+            FlushPendingHomeReady();
         });
     }
 
@@ -354,6 +485,15 @@ public class HoldZoomCamera : MonoBehaviour
         if (PlayerController.Instance != null)
             return PlayerController.Instance.CameraHomeLocalPos;
         return cam.transform.localPosition;
+    }
+
+    Quaternion HomeLocalRot(Camera cam)
+    {
+        if (homeRotCaptured)
+            return homeLocalRot;
+        if (PlayerController.Instance != null)
+            return PlayerController.Instance.CameraHomeLocalRot;
+        return cam.transform.localRotation;
     }
 
     /// <summary>操作台外观中心（格子 -4..5，贴面偏 -0.5）。</summary>

@@ -15,10 +15,18 @@ public class ScoreNumberBurstFx : MonoBehaviour
     const int MaxPoolSize = 72;
     const int PrewarmCount = 12;
     const int MaxCopiesPerBlock = 32;
+    const int BigBatchMinBlocks = 40;
     const float HopSec = 0.62f;
+    const float BigFlySideSec = 0.5f;
+    const float BigStaySec = 0.5f;
+    const float BigPopUpSec = 0.124f;
+    const float BigPopBackSec = 0.076f;
+    const float BigFlyHudSec = 0.48f;
     const float BankPop = 0.06f;
     const float BankFade = 0.22f;
     const float Stagger = 0.035f;
+    static readonly Color BigPurple = new Color(0.34f, 0.08f, 0.58f, 1f);
+    static readonly Color BigOutline = new Color(0.96f, 0.92f, 1f, 1f);
     static readonly Color CoreColor = new Color(1f, 0.98f, 0.86f, 1f);
     static readonly Color HaloColor = new Color(1f, 0.78f, 0.28f, 0.32f);
     static readonly Color ScoreWhite = new Color(1f, 1f, 1f, 1f);
@@ -33,6 +41,7 @@ public class ScoreNumberBurstFx : MonoBehaviour
         public Material glowMat;
         public int noteIndex;
         public bool credited;
+        public bool bigTotal;
     }
 
     static ScoreNumberBurstFx instance;
@@ -94,36 +103,67 @@ public class ScoreNumberBurstFx : MonoBehaviour
         return PlayFromBlocks(blocks, null);
     }
 
+    public static bool IsBigBatch(IList<GameObject> blocks)
+    {
+        if (blocks == null) return false;
+        int n = 0;
+        for (int i = 0; i < blocks.Count; i++)
+        {
+            if (blocks[i] != null)
+                n++;
+        }
+        return n >= BigBatchMinBlocks;
+    }
+
     public static bool PlayFromBlocks(IList<GameObject> blocks, IList<int> scoresPerBlock)
     {
         if (blocks == null || blocks.Count == 0) return false;
         var pts = new List<Vector3>(blocks.Count);
         var amounts = new List<int>(blocks.Count);
+        int blockN = 0;
+        int total = 0;
+        Vector3 sum = Vector3.zero;
+        int scored = 0;
         for (int i = 0; i < blocks.Count; i++)
         {
             GameObject b = blocks[i];
             if (b == null) continue;
+            blockN++;
             int amount = 0;
             if (scoresPerBlock != null && i < scoresPerBlock.Count)
                 amount = scoresPerBlock[i];
             else
                 amount = GameUtils.GetBlockClearScore(b);
             if (amount <= 0) continue;
+            total += amount;
+            Vector3 center = GoldLaneRound.VisualCenter(b.transform.position);
+            sum += center;
+            scored++;
             int copies = Mathf.Min(MaxCopiesPerBlock, GameUtils.GetClearValueMultiplier(b));
             int start = amounts.Count;
             GameUtils.SplitAmountByCopies(amount, copies, amounts);
-            Vector3 center = GoldLaneRound.VisualCenter(b.transform.position);
             for (int k = start; k < amounts.Count; k++)
                 pts.Add(center);
         }
+        if (blockN >= BigBatchMinBlocks && total > 0 && scored > 0)
+            return PlayBigTotal(sum / scored, total);
         return PlayFromWorldPoints(pts, amounts);
+    }
+
+    static bool PlayBigTotal(Vector3 world, int total)
+    {
+        if (total <= 0) return false;
+        if (instance == null) Bootstrap();
+        var pts = new List<Vector3>(1) { world };
+        var amounts = new List<int>(1) { total };
+        return instance.Burst(pts, amounts, bigTotal: true);
     }
 
     static bool PlayFromWorldPoints(IList<Vector3> worldPoints, IList<int> amounts)
     {
         if (worldPoints == null || worldPoints.Count == 0) return false;
         if (instance == null) Bootstrap();
-        return instance.Burst(worldPoints, amounts);
+        return instance.Burst(worldPoints, amounts, bigTotal: false);
     }
 
     public static bool IsBusy => !IsIdle();
@@ -166,7 +206,7 @@ public class ScoreNumberBurstFx : MonoBehaviour
         s_onIdle += done;
     }
 
-    bool Burst(IList<Vector3> worldPoints, IList<int> amounts)
+    bool Burst(IList<Vector3> worldPoints, IList<int> amounts, bool bigTotal)
     {
         if (!EnsureLayer())
         {
@@ -202,7 +242,7 @@ public class ScoreNumberBurstFx : MonoBehaviour
 
             float delay = origins * Stagger;
             int note = MitBitSfxRuntime.NextHudFlyNote();
-            if (!FlyOne(amount, start, target, delay, note))
+            if (!FlyOne(amount, start, target, delay, note, bigTotal))
             {
                 pending.Enqueue(new PendingFly
                 {
@@ -235,22 +275,28 @@ public class ScoreNumberBurstFx : MonoBehaviour
         return true;
     }
 
-    bool FlyOne(int amount, Vector2 start, Vector2 target, float delay, int noteIndex)
+    bool FlyOne(int amount, Vector2 start, Vector2 target, float delay, int noteIndex, bool bigTotal)
     {
         FlyItem item = Rent();
         if (item == null || item.root == null)
             return false;
 
         item.tmp.text = "+" + amount;
-        float fontSize = FontSizeForAmount(amount);
+        item.tmp.fontStyle = bigTotal ? FontStyles.Bold : FontStyles.Normal;
+        float fontSize = bigTotal ? 52f : FontSizeForAmount(amount);
         item.tmp.fontSize = fontSize;
         item.tmp.maskable = false;
         item.tmp.overflowMode = TextOverflowModes.Overflow;
-        item.root.sizeDelta = new Vector2(Mathf.Max(160f, fontSize * 8.2f), Mathf.Max(96f, fontSize * 4.6f));
+        item.root.sizeDelta = new Vector2(
+            Mathf.Max(bigTotal ? 220f : 160f, fontSize * (bigTotal ? 6.4f : 8.2f)),
+            Mathf.Max(bigTotal ? 88f : 96f, fontSize * (bigTotal ? 2.2f : 4.6f)));
         item.halo.rectTransform.sizeDelta = Vector2.one * (fontSize * 3.4f);
-        ApplyFlyTint(item, ColorForAmount(amount));
+        if (item.halo != null)
+            item.halo.enabled = !bigTotal;
+        ApplyFlyTint(item, bigTotal ? BigPurple : ColorForAmount(amount), bigTotal);
         item.halo.rectTransform.localScale = Vector3.one;
         item.credited = false;
+        item.bigTotal = bigTotal;
 
         RectTransform rt = item.root;
         rt.SetAsLastSibling();
@@ -263,18 +309,36 @@ public class ScoreNumberBurstFx : MonoBehaviour
         item.noteIndex = noteIndex;
         s_flying++;
 
-        Vector2 mid = ArcMid(start, target, 0.18f);
         Sequence seq = DOTween.Sequence().SetUpdate(true).SetId(FlyTweenId(rt)).SetTarget(rt);
-        seq.Append(rt.DOAnchorPos(mid, HopSec * 0.42f).SetEase(Ease.OutCubic));
-        if (delay > 0.001f)
-            seq.AppendInterval(delay);
-        seq.Append(rt.DOAnchorPos(target, HopSec * 0.58f).SetEase(Ease.InCubic));
-        seq.Join(rt.DOScale(0.88f, HopSec * 0.58f).SetEase(Ease.InQuad));
-        seq.AppendCallback(() => CreditIfNeeded(item));
-        seq.Append(rt.DOScale(1.08f, BankPop).SetEase(Ease.OutQuad));
-        seq.Append(rt.DOScale(0.18f, BankFade).SetEase(Ease.InBack));
-        if (item.halo != null)
-            seq.Join(item.halo.DOFade(0f, BankFade));
+        if (bigTotal)
+        {
+            Vector2 side = LeftCenterLocal();
+            seq.Append(rt.DOAnchorPos(side, BigFlySideSec).SetEase(Ease.OutCubic));
+            seq.AppendInterval(BigStaySec);
+            seq.AppendCallback(() => MitBitSfxRuntime.PlayBigClearScore(1f));
+            seq.Append(rt.DOScale(1.52f, BigPopUpSec).SetEase(Ease.OutBack));
+            seq.Append(rt.DOScale(1.16f, BigPopBackSec).SetEase(Ease.InCubic));
+            seq.Append(rt.DOAnchorPos(target, BigFlyHudSec).SetEase(Ease.InCubic));
+            seq.Join(rt.DOScale(0.22f, BigFlyHudSec).SetEase(Ease.InCubic));
+            seq.AppendCallback(() => CreditIfNeeded(item));
+            seq.Append(rt.DOScale(0.12f, 0.08f).SetEase(Ease.InQuad));
+            if (item.halo != null)
+                seq.Join(item.halo.DOFade(0f, 0.08f));
+        }
+        else
+        {
+            Vector2 mid = ArcMid(start, target, 0.18f);
+            seq.Append(rt.DOAnchorPos(mid, HopSec * 0.42f).SetEase(Ease.OutCubic));
+            if (delay > 0.001f)
+                seq.AppendInterval(delay);
+            seq.Append(rt.DOAnchorPos(target, HopSec * 0.58f).SetEase(Ease.InCubic));
+            seq.Join(rt.DOScale(0.88f, HopSec * 0.58f).SetEase(Ease.InQuad));
+            seq.AppendCallback(() => CreditIfNeeded(item));
+            seq.Append(rt.DOScale(1.08f, BankPop).SetEase(Ease.OutQuad));
+            seq.Append(rt.DOScale(0.18f, BankFade).SetEase(Ease.InBack));
+            if (item.halo != null)
+                seq.Join(item.halo.DOFade(0f, BankFade));
+        }
         seq.OnComplete(() => FinishFly(item, credit: true));
         seq.OnKill(() => FinishFly(item, credit: true));
         if (worldPaused)
@@ -315,7 +379,7 @@ public class ScoreNumberBurstFx : MonoBehaviour
         return Mathf.Lerp(34f, 48f, Mathf.InverseLerp(5f, 16f, amount));
     }
 
-    static void ApplyFlyTint(FlyItem item, Color color)
+    static void ApplyFlyTint(FlyItem item, Color color, bool bigTotal = false)
     {
         if (item == null) return;
         color.a = 1f;
@@ -328,34 +392,53 @@ public class ScoreNumberBurstFx : MonoBehaviour
         Material mat = item.glowMat;
         if (mat != null)
         {
-            ApplyGlowShape(mat);
-            Color hdr = new Color(color.r * 1.25f, color.g * 1.25f, color.b * 1.25f, 1f);
+            ApplyGlowShape(mat, bigTotal);
+            float boost = bigTotal ? 1f : 1.25f;
+            Color hdr = new Color(color.r * boost, color.g * boost, color.b * boost, 1f);
             if (mat.HasProperty(ShaderUtilities.ID_FaceColor))
                 mat.SetColor(ShaderUtilities.ID_FaceColor, hdr);
             if (mat.HasProperty(ShaderUtilities.ID_GlowColor))
-                mat.SetColor(ShaderUtilities.ID_GlowColor, new Color(color.r, color.g, color.b, 0.92f));
+                mat.SetColor(ShaderUtilities.ID_GlowColor, bigTotal
+                    ? new Color(0f, 0f, 0f, 0f)
+                    : new Color(color.r, color.g, color.b, 0.92f));
             if (mat.HasProperty(ShaderUtilities.ID_OutlineColor))
-                mat.SetColor(ShaderUtilities.ID_OutlineColor, new Color(color.r * 0.75f, color.g * 0.75f, color.b * 0.75f, 0.3f));
+                mat.SetColor(ShaderUtilities.ID_OutlineColor, bigTotal
+                    ? BigOutline
+                    : new Color(color.r * 0.75f, color.g * 0.75f, color.b * 0.75f, 0.3f));
+            if (mat.HasProperty(ShaderUtilities.ID_OutlineWidth))
+                mat.SetFloat(ShaderUtilities.ID_OutlineWidth, bigTotal ? 0.26f : 0f);
+            if (mat.HasProperty(ShaderUtilities.ID_OutlineSoftness))
+                mat.SetFloat(ShaderUtilities.ID_OutlineSoftness, bigTotal ? 0f : 0.12f);
         }
 
-        item.halo.color = new Color(color.r, color.g, color.b, 0.48f);
+        if (item.halo != null)
+            item.halo.color = new Color(color.r, color.g, color.b, bigTotal ? 0f : 0.48f);
     }
 
-    static void ApplyGlowShape(Material mat)
+    static void ApplyGlowShape(Material mat, bool bigTotal = false)
     {
         if (mat == null) return;
-        mat.EnableKeyword("GLOW_ON");
+        if (bigTotal)
+        {
+            mat.DisableKeyword("GLOW_ON");
+            mat.EnableKeyword("OUTLINE_ON");
+        }
+        else
+        {
+            mat.EnableKeyword("GLOW_ON");
+            mat.DisableKeyword("OUTLINE_ON");
+        }
         mat.DisableKeyword("UNDERLAY_ON");
         if (mat.HasProperty("_ScaleRatioB"))
             mat.SetFloat("_ScaleRatioB", 1f);
         if (mat.HasProperty(ShaderUtilities.ID_GlowPower))
-            mat.SetFloat(ShaderUtilities.ID_GlowPower, 0.28f);
+            mat.SetFloat(ShaderUtilities.ID_GlowPower, bigTotal ? 0f : 0.28f);
         if (mat.HasProperty(ShaderUtilities.ID_GlowOuter))
-            mat.SetFloat(ShaderUtilities.ID_GlowOuter, 0.48f);
+            mat.SetFloat(ShaderUtilities.ID_GlowOuter, bigTotal ? 0f : 0.48f);
         if (mat.HasProperty(ShaderUtilities.ID_GlowInner))
-            mat.SetFloat(ShaderUtilities.ID_GlowInner, 0.18f);
+            mat.SetFloat(ShaderUtilities.ID_GlowInner, bigTotal ? 0f : 0.18f);
         if (mat.HasProperty(ShaderUtilities.ID_GlowOffset))
-            mat.SetFloat(ShaderUtilities.ID_GlowOffset, 0.12f);
+            mat.SetFloat(ShaderUtilities.ID_GlowOffset, bigTotal ? 0f : 0.12f);
     }
 
     static string FlyTweenId(RectTransform rt)
@@ -387,7 +470,7 @@ public class ScoreNumberBurstFx : MonoBehaviour
         while (pending.Count > 0)
         {
             PendingFly next = pending.Peek();
-            if (!FlyOne(next.amount, next.start, next.target, 0f, next.noteIndex))
+            if (!FlyOne(next.amount, next.start, next.target, 0f, next.noteIndex, false))
                 break;
             pending.Dequeue();
         }
@@ -402,7 +485,7 @@ public class ScoreNumberBurstFx : MonoBehaviour
         cb?.Invoke();
     }
 
-    void PunchScoreHud()
+    void PunchScoreHud(bool bigTotal = false)
     {
         if (Time.unscaledTime - lastPunchTime < 0.04f)
             return;
@@ -411,7 +494,8 @@ public class ScoreNumberBurstFx : MonoBehaviour
         if (box == null) return;
         box.DOKill(false);
         box.localScale = Vector3.one;
-        box.DOPunchScale(Vector3.one * 0.22f, 0.24f, 8, 0.5f).SetUpdate(true);
+        float punch = bigTotal ? 0.42f : 0.22f;
+        box.DOPunchScale(Vector3.one * punch, bigTotal ? 0.38f : 0.24f, 8, 0.5f).SetUpdate(true);
     }
 
     void CreditIfNeeded(FlyItem item)
@@ -427,8 +511,8 @@ public class ScoreNumberBurstFx : MonoBehaviour
             return;
         }
         item.credited = true;
-        PunchScoreHud();
-        PlayLandSfx(amount);
+        PunchScoreHud(item.bigTotal);
+        PlayLandSfx(amount, item.bigTotal);
         if (Score2Manager.Instance != null)
             Score2Manager.Instance.AddScore(amount);
     }
@@ -453,6 +537,16 @@ public class ScoreNumberBurstFx : MonoBehaviour
         Camera uiCam = UiCamera();
         Vector2 screen = RectTransformUtility.WorldToScreenPoint(uiCam, mid);
         return RectTransformUtility.ScreenPointToLocalPointInRectangle(layerRt, screen, uiCam, out local);
+    }
+
+    Vector2 LeftCenterLocal()
+    {
+        Vector2 screen = new Vector2(Screen.width * 0.18f, Screen.height * 0.5f);
+        Camera uiCam = UiCamera();
+        if (layerRt != null
+            && RectTransformUtility.ScreenPointToLocalPointInRectangle(layerRt, screen, uiCam, out Vector2 local))
+            return local;
+        return new Vector2(layerRt != null ? -layerRt.rect.width * 0.32f : -420f, 0f);
     }
 
     Camera UiCamera()
@@ -549,12 +643,15 @@ public class ScoreNumberBurstFx : MonoBehaviour
         {
             DOTween.Kill(item.halo, false);
             DOTween.Kill(item.halo.rectTransform, false);
+            item.halo.enabled = true;
             item.halo.color = HaloColor;
             item.halo.rectTransform.localScale = Vector3.one;
         }
         rt.localScale = Vector3.one;
         rt.localRotation = Quaternion.identity;
         item.credited = false;
+        item.bigTotal = false;
+        item.tmp.fontStyle = FontStyles.Normal;
         item.root.gameObject.SetActive(false);
         if (layerRt != null)
             rt.SetParent(layerRt, false);
@@ -741,8 +838,11 @@ public class ScoreNumberBurstFx : MonoBehaviour
         return s_haloSprite;
     }
 
-    void PlayLandSfx(int amount)
+    void PlayLandSfx(int amount, bool bigTotal = false)
     {
-        MitBitSfxRuntime.PlayScoreHudLand();
+        if (bigTotal)
+            MitBitSfxRuntime.PlayScoreHudLand(1f);
+        else
+            MitBitSfxRuntime.PlayScoreHudLand();
     }
 }

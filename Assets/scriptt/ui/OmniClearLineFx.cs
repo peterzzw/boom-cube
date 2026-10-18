@@ -39,6 +39,15 @@ public static class OmniClearLineFx
         HashSet<(int x, int y, int z)> victimCells,
         System.Action onHidden)
     {
+        Show(origins, victimCells, onHidden, Tint);
+    }
+
+    public static void Show(
+        HashSet<(int x, int y, int z)> origins,
+        HashSet<(int x, int y, int z)> victimCells,
+        System.Action onHidden,
+        Color tint)
+    {
         Cancel();
         List<Line> lines = CollectLines(origins, victimCells);
         if (lines.Count == 0)
@@ -51,7 +60,7 @@ public static class OmniClearLineFx
         Object.DontDestroyOnLoad(s_root);
         int yMax = ResolveYMax(origins, victimCells);
         for (int i = 0; i < lines.Count; i++)
-            PlaceLine(s_root.transform, lines[i], yMax);
+            PlaceLine(s_root.transform, lines[i], yMax, tint);
         OmniClearSfx.PlayPreview();
 
         DOVirtual.DelayedCall(PreviewSec, () =>
@@ -125,7 +134,7 @@ public static class OmniClearLineFx
         return max;
     }
 
-    static void PlaceLine(Transform parent, Line line, int yMax)
+    static void PlaceLine(Transform parent, Line line, int yMax, Color tint)
     {
         Level8PushWall.GetMoveBounds(out int minX, out int maxX, out int minZ, out int maxZ);
         float spanX = maxX - minX + 1f;
@@ -160,12 +169,12 @@ public static class OmniClearLineFx
         go.transform.localScale = scale;
         Object.Destroy(go.GetComponent<Collider>());
         var mr = go.GetComponent<MeshRenderer>();
-        mr.sharedMaterial = ResolveMat();
+        mr.sharedMaterial = ResolveMat(tint);
         mr.shadowCastingMode = ShadowCastingMode.Off;
         mr.receiveShadows = false;
     }
 
-    static Material ResolveMat()
+    static Material ResolveMat(Color tint)
     {
         if (s_mat == null)
         {
@@ -186,10 +195,10 @@ public static class OmniClearLineFx
             s_mat.renderQueue = 3000;
         }
         if (s_mat.HasProperty("_Color"))
-            s_mat.SetColor("_Color", Tint);
+            s_mat.SetColor("_Color", tint);
         if (s_mat.HasProperty("_BaseColor"))
-            s_mat.SetColor("_BaseColor", Tint);
-        s_mat.color = Tint;
+            s_mat.SetColor("_BaseColor", tint);
+        s_mat.color = tint;
         return s_mat;
     }
 

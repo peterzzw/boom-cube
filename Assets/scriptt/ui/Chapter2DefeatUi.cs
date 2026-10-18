@@ -443,7 +443,7 @@ public class Chapter2DefeatUi : MonoBehaviour
     {
         if (!open) return;
         UiButtonClickSfx.PlayClick();
-        RoguelikeMap.ResetRun();
+        RoguelikeMap.ResetRun(clearSkills: false);
         Chapter2SectionComplete.ClearLatch();
         HideInternal();
         HtmlStyleLevelSelect.ShowChapter2Map();

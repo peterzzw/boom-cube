@@ -1,0 +1,14 @@
+[Unit]
+Description=Boom Cube Discord bot
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/boom-cube-discord
+EnvironmentFile=/opt/boom-cube-discord/.env
+ExecStart=/opt/boom-cube-discord/venv/bin/python /opt/boom-cube-discord/discord_bot.py
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

@@ -60,6 +60,31 @@ public class Level1ChallengeOffer : MonoBehaviour
         instance.HoldOverlayAudio();
     }
 
+    public static void Hide()
+    {
+        if (instance == null)
+            return;
+        instance.ForceHide();
+    }
+
+    void ForceHide()
+    {
+        if (safetyStart != null)
+        {
+            StopCoroutine(safetyStart);
+            safetyStart = null;
+        }
+        busy = false;
+        visible = false;
+        if (group != null)
+            group.DOKill();
+        if (cardRt != null)
+            cardRt.DOKill();
+        if (root != null)
+            root.SetActive(false);
+        ReleaseOverlayAudio();
+    }
+
     void OnEnable()
     {
         LocalizationManager.OnLanguageChanged += ApplyLocalizedTexts;
@@ -414,7 +439,7 @@ public class Level1ChallengeOffer : MonoBehaviour
 
     void BeginLevel2Load()
     {
-        if (!busy && StatusContant.levelIndex == ChapterUtil.TeachDepthLevelId && StatusContant.GAMESTATUS == 1)
+        if (!busy && StatusContant.levelIndex == ChapterUtil.TeachFlatLevelId && StatusContant.GAMESTATUS == 1)
             return; // 已开打，防重复
 
         busy = false;
@@ -429,10 +454,10 @@ public class Level1ChallengeOffer : MonoBehaviour
             Level1.MarkLevel1TutorialFlowDone();
             SaveManager.UpdateLevelData(ChapterUtil.TeachMoveLevelId, 10f, 3, 20f, recordClearTime: false);
 
-            StatusContant.levelIndex = ChapterUtil.TeachDepthLevelId;
+            StatusContant.levelIndex = ChapterUtil.TeachFlatLevelId;
             StatusContant.FILDTYPE = 1;
             LevelConfig config = LevelConfigLoader.Instance != null
-                ? LevelConfigLoader.Instance.GetLevel(ChapterUtil.TeachDepthLevelId)
+                ? LevelConfigLoader.Instance.GetLevel(ChapterUtil.TeachFlatLevelId)
                 : null;
             if (config != null)
             {
@@ -534,7 +559,7 @@ public class Level1ChallengeOffer : MonoBehaviour
             try
             {
                 if (LevelManager.Instance != null)
-                    LevelManager.Instance.LoadLevel(ChapterUtil.TeachDepthLevelId);
+                    LevelManager.Instance.LoadLevel(ChapterUtil.TeachFlatLevelId);
             }
             catch { /* ignore */ }
         }

@@ -73,7 +73,7 @@ public class Level8WindFx : MonoBehaviour
 
     void LateUpdate()
     {
-        if (!Level8PushWall.Active)
+        if (!Level8PushWall.Active || Level8PushWall.MatchesLevel7Platform)
         {
             accelLatched = false;
             Detach();

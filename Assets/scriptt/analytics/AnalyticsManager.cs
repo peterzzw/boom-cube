@@ -502,6 +502,44 @@ public class AnalyticsManager : MonoBehaviour
         Track("recovery_trigger", new Dictionary<string, object> { { "amount", Mathf.Max(0, amount) } });
     }
 
+    public void NotifyDemoOpen()
+    {
+        Track("demo_open");
+    }
+
+    public void NotifyDemoStart()
+    {
+        Track("demo_start");
+    }
+
+    public void NotifyDemoSkip(int videoTime, int videoLength, float progress)
+    {
+        Track("demo_skip", DemoWatchPayload("skip", videoTime, videoLength, progress));
+    }
+
+    public void NotifyDemoEnd(string reason, int videoTime, int videoLength, float progress)
+    {
+        string r = reason == "skip" || reason == "fail" ? reason : "complete";
+        Track("demo_end", DemoWatchPayload(r, videoTime, videoLength, progress));
+    }
+
+    public void NotifyDemoConfirm(string endReason)
+    {
+        string r = endReason == "skip" || endReason == "fail" ? endReason : "complete";
+        Track("demo_confirm", new Dictionary<string, object> { { "end_reason", r } });
+    }
+
+    static Dictionary<string, object> DemoWatchPayload(string reason, int videoTime, int videoLength, float progress)
+    {
+        return new Dictionary<string, object>
+        {
+            { "reason", reason ?? "complete" },
+            { "video_time", Mathf.Max(0, videoTime) },
+            { "video_length", Mathf.Max(0, videoLength) },
+            { "progress", Math.Round((double)Mathf.Clamp01(progress), 3) }
+        };
+    }
+
     Dictionary<string, object> BuildLevelEndData()
     {
         int score = Score2Manager.Instance != null ? Score2Manager.Instance.LogicalScore : 0;
@@ -596,6 +634,13 @@ public class AnalyticsManager : MonoBehaviour
     static string NowClientTime()
     {
         return DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ss");
+    }
+
+    public static string CurrentSteamId()
+    {
+        if (Instance != null && !string.IsNullOrEmpty(Instance.steamId))
+            return Instance.steamId;
+        return ReadSteamIdSafe();
     }
 
     static string ReadSteamIdSafe()

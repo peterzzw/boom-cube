@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes } from "react-router-dom";
 import Layout from "./components/Layout";
 import Economy from "./pages/Economy";
+import Gold from "./pages/Gold";
 import LevelDetail from "./pages/LevelDetail";
 import Levels from "./pages/Levels";
 import Overview from "./pages/Overview";
@@ -18,6 +19,7 @@ export default function App() {
         <Route path="/levels/:chapter/:level" element={<LevelDetail />} />
         <Route path="/players" element={<Players />} />
         <Route path="/players/:steamId" element={<PlayerDetail />} />
+        <Route path="/gold" element={<Gold />} />
         <Route path="/economy" element={<Economy />} />
         <Route path="/roguelike" element={<Roguelike />} />
       </Route>

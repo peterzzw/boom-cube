@@ -5,7 +5,7 @@ using UnityEngine;
 using UnityEngine.Rendering;
 
 /// <summary>
-/// 房子补给。第六/七关开局直接盖 3–4 个房子方块，不再预设落位。
+/// 房子补给。第五关开局在地面预设 3 个房子方块，没有落位。
 /// 第八关仍是落位：落到格子上才盖房子。第二章改成开局盖一块预设房子。
 /// 贴图与效果：半尺寸房子 + 绿色呼吸辉光圈。
 /// </summary>
@@ -28,10 +28,9 @@ public static class HouseSupplyPad
     const float HouseIconSize = 0.333f;
     const float HouseRingSize = 0.573f;
     static readonly List<(int x, int z)> pads = new List<(int x, int z)>();
-    const int IconVersion = 9;
+    const int IconVersion = 13;
     const string IconResource = "UI/house_supply_icon";
     const string FaceResource = "UI/house_supply_face";
-    static readonly Color HouseInk = new Color(0.14f, 0.14f, 0.14f, 1f);
 
     static Transform s_floorRoot;
     static Texture2D s_tex;
@@ -40,9 +39,9 @@ public static class HouseSupplyPad
     static Sprite s_uiSprite;
     static Sprite s_faceSprite;
     static Mesh s_quad;
-    static bool s_texFromResource;
     static readonly HashSet<GameObject> popping = new HashSet<GameObject>();
     static readonly HashSet<GameObject> readyToPool = new HashSet<GameObject>();
+    static readonly HashSet<GameObject> popFinished = new HashSet<GameObject>();
     const string ClearPopTweenId = "HouseClearPop";
     const float ClearPopScale = 2f;
     const float ClearPopDuration = 0.24f;
@@ -56,7 +55,7 @@ public static class HouseSupplyPad
     }
 
     static bool UsesOpeningHouseStamps =>
-        !EndlessMode.Active && (StatusContant.levelIndex == 6 || StatusContant.levelIndex == 7);
+        !EndlessMode.Active && StatusContant.levelIndex == ChapterUtil.OpenBoard7LevelId;
 
     public static void Begin()
     {
@@ -65,7 +64,7 @@ public static class HouseSupplyPad
             return;
         if (UsesOpeningHouseStamps)
         {
-            Active = true;
+            Active = false;
             return;
         }
         int n = ChapterUtil.HousePadCount;
@@ -76,6 +75,8 @@ public static class HouseSupplyPad
             else
                 PickScatteredPads(n);
         }
+        else if (ChapterUtil.IsChapter1Level9)
+            PickPadsInside(Level8PushWall.PlatformMin, Level8PushWall.PlatformMax, 3);
         else if (ChapterUtil.UsesLevel8BoardExtras)
             PickLevel8OuterPads();
         else
@@ -207,7 +208,7 @@ public static class HouseSupplyPad
             return false;
         if (pc.PreviewBlocks != null && pc.PreviewBlocks.Contains(b))
             return false;
-        if (GameUtils.IsIndestructible(b))
+        if (GameUtils.IsIndestructible(b) || GameUtils.IsClearHpBlock(b))
             return false;
         Cube cube = b.GetComponent<Cube>();
         if (cube != null && (cube.houseStamped || cube.goldRecycleStamped || cube.HasClearSkillStamp))
@@ -282,7 +283,7 @@ public static class HouseSupplyPad
         return pc.PlaceSettledBlock(new Vector3(x, y, z), color);
     }
 
-    /// <summary>第六/七关：在已有贴地块上盖 3–4 个房子，散开、不占方位消除格。</summary>
+    /// <summary>第五关：地面正好 3 个房子方块，散开，上面没有叠块。不占方位消除格。</summary>
     public static void StampOpeningHouses()
     {
         if (!UsesOpeningHouseStamps)
@@ -290,6 +291,16 @@ public static class HouseSupplyPad
         PlayerController pc = PlayerController.Instance;
         if (pc == null || pc.blocks == null || pc.blocks.Count == 0)
             return;
+
+        var stacked = new HashSet<(int x, int z)>();
+        for (int i = 0; i < pc.blocks.Count; i++)
+        {
+            GameObject b = pc.blocks[i];
+            if (b == null) continue;
+            Vector3 p = b.transform.position;
+            if (Mathf.RoundToInt(p.y) <= 0) continue;
+            stacked.Add((Mathf.RoundToInt(p.x), Mathf.RoundToInt(p.z)));
+        }
 
         var prefer = new List<GameObject>();
         var fallback = new List<GameObject>();
@@ -308,7 +319,7 @@ public static class HouseSupplyPad
             if (cube != null && cube.HasPassiveSkillStamp) continue;
             if (cube != null && cube.goldRecycleStamped) continue;
             if (cube != null && cube.houseStamped) continue;
-            if (cube != null && cube.goldCoinStamped)
+            if (cube != null && cube.goldCoinStamped || stacked.Contains((x, z)))
                 fallback.Add(b);
             else
                 prefer.Add(b);
@@ -317,14 +328,13 @@ public static class HouseSupplyPad
         var pool = new List<GameObject>(prefer);
         if (pool.Count < 3)
         {
-            for (int i = 0; i < fallback.Count; i++)
+            for (int i = 0; i < fallback.Count && pool.Count < 3; i++)
                 pool.Add(fallback[i]);
         }
 
-        int want = Mathf.Min(Random.Range(3, 5), pool.Count);
-        if (want <= 0)
+        if (pool.Count <= 0)
             return;
-        List<GameObject> picks = PickScatteredBlocks(pool, want);
+        List<GameObject> picks = PickScatteredBlocks(pool, Mathf.Min(3, pool.Count));
         for (int i = 0; i < picks.Count; i++)
         {
             if (picks[i] != null)
@@ -420,6 +430,28 @@ public static class HouseSupplyPad
         pads.Add((2, -7));
     }
 
+    static void PickPadsInside(int min, int max, int count)
+    {
+        pads.Clear();
+        var pool = new List<(int x, int z)>();
+        for (int x = min; x <= max; x++)
+        {
+            for (int z = min; z <= max; z++)
+            {
+                if (GoldLaneRound.OccupiesCell(x, z) || GoldRecycleFace.OccupiesCell(x, z))
+                    continue;
+                pool.Add((x, z));
+            }
+        }
+        count = Mathf.Clamp(count, 1, pool.Count);
+        for (int n = 0; n < count && pool.Count > 0; n++)
+        {
+            int pick = Random.Range(0, pool.Count);
+            pads.Add(pool[pick]);
+            pool.RemoveAt(pick);
+        }
+    }
+
     static void PickScatteredPads(int count)
     {
         pads.Clear();
@@ -500,6 +532,8 @@ public static class HouseSupplyPad
 
     public static void StampLanded(IList<GameObject> clones)
     {
+        if (UsesOpeningHouseStamps)
+            return;
         if (!Active || clones == null) return;
         var hits = new List<GameObject>();
         for (int i = 0; i < clones.Count; i++)
@@ -656,13 +690,25 @@ public static class HouseSupplyPad
                 Level9RightPile.NotifyCleared(1);
             return;
         }
+        if (popFinished.Remove(block))
+        {
+            Level9RightPile.NotifyCleared(1);
+            PoolCleared(block);
+            return;
+        }
         Level9RightPile.NotifyCleared(1);
         if (TryBeginClearPop(block))
         {
+            if (!popping.Contains(block))
+            {
+                popFinished.Remove(block);
+                PoolCleared(block);
+                return;
+            }
             readyToPool.Add(block);
             return;
         }
-        PlayBlockPool.ReturnCube(block);
+        PoolCleared(block);
     }
 
     static bool TryBeginClearPop(GameObject block)
@@ -676,35 +722,55 @@ public static class HouseSupplyPad
             .SetId(ClearPopTweenId)
             .SetUpdate(true)
             .SetTarget(block.transform)
-            .OnComplete(() => FinishClearPop(block));
+            .OnComplete(() => FinishClearPop(block))
+            .OnKill(() => FinishClearPop(block));
         return true;
     }
 
     static void FinishClearPop(GameObject block)
     {
-        popping.Remove(block);
-        if (!readyToPool.Remove(block))
+        if (block != null && !popping.Contains(block))
             return;
+        popping.Remove(block);
+        if (readyToPool.Remove(block))
+        {
+            PoolCleared(block);
+            return;
+        }
+        if (block != null)
+            popFinished.Add(block);
+    }
+
+    static void PoolCleared(GameObject block)
+    {
         if (block == null) return;
+        popping.Remove(block);
+        readyToPool.Remove(block);
+        popFinished.Remove(block);
         DOTween.Kill(block.transform, ClearPopTweenId);
         block.transform.localScale = Vector3.one;
         PlayBlockPool.ReturnCube(block);
+        if (block.activeSelf)
+            block.SetActive(false);
     }
 
     static void KillClearPops()
     {
         var list = new List<GameObject>(popping);
+        list.AddRange(popFinished);
         popping.Clear();
+        popFinished.Clear();
+        var pool = new HashSet<GameObject>(readyToPool);
+        readyToPool.Clear();
         for (int i = 0; i < list.Count; i++)
         {
             GameObject b = list[i];
             if (b == null) continue;
             DOTween.Kill(b.transform, ClearPopTweenId);
             b.transform.localScale = Vector3.one;
-            if (readyToPool.Contains(b))
+            if (pool.Contains(b))
                 PlayBlockPool.ReturnCube(b);
         }
-        readyToPool.Clear();
     }
 
     public static void ClearFromBlock(GameObject block)
@@ -815,16 +881,8 @@ public static class HouseSupplyPad
 
     public static Texture2D GetHouseTexture()
     {
-        string bakedName = "HouseSupplyFaceInk_v" + IconVersion;
-        if (s_tex != null && s_tex.name == bakedName)
+        if (s_tex != null)
             return s_tex;
-        if (s_tex != null && !s_texFromResource)
-            Object.Destroy(s_tex);
-        if (s_faceSprite != null)
-        {
-            Object.Destroy(s_faceSprite);
-            s_faceSprite = null;
-        }
 
         Texture2D src = Resources.Load<Texture2D>(FaceResource);
         if (src == null)
@@ -832,57 +890,13 @@ public static class HouseSupplyPad
         if (src == null)
         {
             Debug.LogWarning("[HouseSupplyPad] 找不到贴图 Resources/" + FaceResource);
-            s_tex = null;
-            s_texFromResource = false;
             return null;
         }
 
-        Texture2D baked = BakeHouseInk(src, bakedName);
-        if (baked == null)
-        {
-            src.wrapMode = TextureWrapMode.Clamp;
-            src.filterMode = FilterMode.Bilinear;
-            s_tex = src;
-            s_texFromResource = true;
-            return s_tex;
-        }
-
-        s_tex = baked;
-        s_texFromResource = false;
+        src.wrapMode = TextureWrapMode.Clamp;
+        src.filterMode = FilterMode.Bilinear;
+        s_tex = src;
         return s_tex;
-    }
-
-    static Texture2D BakeHouseInk(Texture2D src, string name)
-    {
-        if (src == null) return null;
-        Color32[] srcPx;
-        try
-        {
-            srcPx = src.GetPixels32();
-        }
-        catch (UnityException)
-        {
-            return null;
-        }
-
-        int w = src.width;
-        int h = src.height;
-        var tex = new Texture2D(w, h, TextureFormat.RGBA32, false)
-        {
-            name = name,
-            wrapMode = TextureWrapMode.Clamp,
-            filterMode = FilterMode.Bilinear
-        };
-        var px = new Color32[srcPx.Length];
-        byte ink = (byte)Mathf.RoundToInt(HouseInk.r * 255f);
-        for (int i = 0; i < srcPx.Length; i++)
-        {
-            byte a = srcPx[i].a;
-            px[i] = a > 8 ? new Color32(ink, ink, ink, a) : new Color32(0, 0, 0, 0);
-        }
-        tex.SetPixels32(px);
-        tex.Apply(false, false);
-        return tex;
     }
 
     static void TintHouseFaceInk(Transform blockRoot)
@@ -894,9 +908,9 @@ public static class HouseSupplyPad
         {
             Material m = mrs[i] != null ? mrs[i].sharedMaterial : null;
             if (m == null) continue;
-            if (m.HasProperty("_Color")) m.SetColor("_Color", HouseInk);
-            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", HouseInk);
-            m.color = HouseInk;
+            if (m.HasProperty("_Color")) m.SetColor("_Color", Color.white);
+            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", Color.white);
+            m.color = Color.white;
         }
     }
 
@@ -1040,7 +1054,7 @@ public static class HouseSupplyPad
             icon.transform.localScale = new Vector3(s, s, s);
             var sr = icon.AddComponent<SpriteRenderer>();
             sr.sprite = sprite;
-            sr.color = HouseInk;
+            sr.color = Color.white;
             sr.sortingOrder = 120;
             sr.shadowCastingMode = ShadowCastingMode.Off;
             sr.receiveShadows = false;

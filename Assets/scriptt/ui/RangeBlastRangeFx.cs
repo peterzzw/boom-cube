@@ -27,6 +27,14 @@ public static class RangeBlastRangeFx
 
     public static void Show(Dictionary<(int x, int y, int z), int> cellDist, System.Action onHidden)
     {
+        Show(cellDist, onHidden, Tint);
+    }
+
+    public static void Show(
+        Dictionary<(int x, int y, int z), int> cellDist,
+        System.Action onHidden,
+        Color tint)
+    {
         Cancel();
         if (cellDist == null || cellDist.Count == 0)
         {
@@ -42,7 +50,7 @@ public static class RangeBlastRangeFx
             var c = kv.Key;
             if (c.y < 0) continue;
             if (!Level8PushWall.IsInsideBlastField(c.x, c.z)) continue;
-            PlaceCell(s_root.transform, c.x, c.y, c.z);
+            PlaceCell(s_root.transform, c.x, c.y, c.z, tint);
             placed++;
         }
         if (placed == 0)
@@ -60,7 +68,7 @@ public static class RangeBlastRangeFx
         }).SetUpdate(true).SetId(TweenId);
     }
 
-    static void PlaceCell(Transform parent, int x, int y, int z)
+    static void PlaceCell(Transform parent, int x, int y, int z, Color tint)
     {
         var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
         go.name = "RangeCell";
@@ -69,12 +77,12 @@ public static class RangeBlastRangeFx
         go.transform.localScale = new Vector3(Cell, Cell, Cell);
         UnityEngine.Object.Destroy(go.GetComponent<Collider>());
         var mr = go.GetComponent<MeshRenderer>();
-        mr.sharedMaterial = ResolveMat();
+        mr.sharedMaterial = ResolveMat(tint);
         mr.shadowCastingMode = ShadowCastingMode.Off;
         mr.receiveShadows = false;
     }
 
-    static Material ResolveMat()
+    static Material ResolveMat(Color tint)
     {
         if (s_mat == null)
         {
@@ -95,10 +103,10 @@ public static class RangeBlastRangeFx
             s_mat.renderQueue = 3000;
         }
         if (s_mat.HasProperty("_Color"))
-            s_mat.SetColor("_Color", Tint);
+            s_mat.SetColor("_Color", tint);
         if (s_mat.HasProperty("_BaseColor"))
-            s_mat.SetColor("_BaseColor", Tint);
-        s_mat.color = Tint;
+            s_mat.SetColor("_BaseColor", tint);
+        s_mat.color = tint;
         return s_mat;
     }
 

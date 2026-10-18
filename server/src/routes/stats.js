@@ -13,6 +13,7 @@ router.get("/skills", asyncHandler(stats.skills));
 router.get("/coins", asyncHandler(stats.coins));
 router.get("/roguelike", asyncHandler(stats.roguelike));
 router.get("/versions", asyncHandler(stats.versions));
+router.get("/demo", asyncHandler(stats.demo));
 router.get("/recent", asyncHandler(stats.recent));
 
 module.exports = router;

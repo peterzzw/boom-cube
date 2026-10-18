@@ -60,8 +60,12 @@ public static class MainManager
             gained = Level2StageReveal.ClampPreUnlockGain(current, gained);
             if (gained > 0)
             {
-                GameUtils.ShowBlockClearScore(gained, 1, combo, lineCount);
-                LevelScorePanel.ShowClearFormula(n, 1, mult, gained);
+                bool bigBatch = ScoreNumberBurstFx.IsBigBatch(list);
+                if (!bigBatch)
+                {
+                    GameUtils.ShowBlockClearScore(gained, 1, combo, lineCount);
+                    LevelScorePanel.ShowClearFormula(n, 1, mult, gained);
+                }
                 List<int> perBlock = GameUtils.BuildPerBlockClearScores(list, gained);
                 if (!ScoreNumberBurstFx.PlayFromBlocks(list, perBlock) && Score2Manager.Instance != null)
                 {

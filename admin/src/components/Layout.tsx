@@ -8,6 +8,7 @@ const titles: Record<string, string> = {
   "/overview": "数据总览",
   "/levels": "关卡分析",
   "/players": "玩家查询",
+  "/gold": "金币",
   "/economy": "技能与经济",
   "/roguelike": "Chapter 2",
 };
@@ -73,6 +74,7 @@ export default function Layout() {
             <NavLink to="/overview">数据总览</NavLink>
             <NavLink to="/levels">关卡分析</NavLink>
             <NavLink to="/players">玩家查询</NavLink>
+            <NavLink to="/gold">金币</NavLink>
             <NavLink to="/economy">技能与经济</NavLink>
             <NavLink to="/roguelike">Chapter 2</NavLink>
           </nav>

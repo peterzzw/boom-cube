@@ -91,6 +91,20 @@ export type VersionRow = {
   level_fails: number;
 };
 
+export type DemoStats = {
+  opens: number;
+  starts: number;
+  skips: number;
+  ends: number;
+  watch_completes: number;
+  skip_ends: number;
+  fails: number;
+  confirms: number;
+  skip_rate: number;
+  confirm_rate: number;
+  average_skip_progress: number;
+};
+
 export function dateParams(start?: string | null, end?: string | null): QueryParams {
   return { start_date: start || undefined, end_date: end || undefined };
 }
@@ -121,4 +135,6 @@ export const statsApi = {
     getData<RoguelikeStats>("/api/stats/roguelike", dateParams(start, end)),
   versions: (start?: string | null, end?: string | null) =>
     getData<VersionRow[]>("/api/stats/versions", dateParams(start, end)),
+  demo: (start?: string | null, end?: string | null) =>
+    getData<DemoStats>("/api/stats/demo", dateParams(start, end)),
 };

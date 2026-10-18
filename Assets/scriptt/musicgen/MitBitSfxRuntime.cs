@@ -11,6 +11,7 @@ public static class MitBitSfxRuntime
     public static AudioClip Land { get; private set; }
     public static AudioClip Transform { get; private set; }
     public static AudioClip Move { get; private set; }
+    public static AudioClip MoveOuter { get; private set; }
     public static AudioClip Clear { get; private set; }
     public static AudioClip ClearChord { get; private set; }
     public static AudioClip ClearGain { get; private set; }
@@ -46,6 +47,7 @@ public static class MitBitSfxRuntime
     public static AudioClip ScoreDeduct { get; private set; }
     public static AudioClip CoinHudLand { get; private set; }
     public static AudioClip CoinBurstDing { get; private set; }
+    public static AudioClip BigClearScore { get; private set; }
 
     public static void EnsureCountdownClips()
     {
@@ -72,7 +74,8 @@ public static class MitBitSfxRuntime
             && ClipNamed(CoinHudLand, "sparkle_v9")
             && ClipNamed(CoinBurstDing, "ding_v1")
             && ClipNamed(Ui, "ui_soft") && ClipNamed(UiClick, "ui_soft")
-            && ClipNamed(Move, "move_soft_tick")
+            && ClipNamed(Move, "move_mid_tick")
+            && ClipNamed(MoveOuter, "move_slide")
             && ClipNamed(GuideChime, "chime") && ClipNamed(GuideChimeRise, "chime")
             && ClipNamed(RowUnlock, "unlock_v1"))
             return;
@@ -81,7 +84,8 @@ public static class MitBitSfxRuntime
         {
             Land = Gen(MitBitSfxGen.Kind.Land, "land");
             Transform = Gen(MitBitSfxGen.Kind.Transform, "transform");
-            Move = Gen(MitBitSfxGen.Kind.Move, "move_soft_tick_v1");
+            Move = Gen(MitBitSfxGen.Kind.Move, "move_mid_tick_v1");
+            MoveOuter = Gen(MitBitSfxGen.Kind.MoveOuter, "move_slide_v1");
             Clear = Gen(MitBitSfxGen.Kind.Clear, "clear");
             ClearChord = Gen(MitBitSfxGen.Kind.ClearChord, "clear_chord");
             ClearGain = Gen(MitBitSfxGen.Kind.ClearGain, "clear_gain");
@@ -101,8 +105,10 @@ public static class MitBitSfxRuntime
             GuideChimeRise = Gen(MitBitSfxGen.Kind.GuideChimeRise, "guide_chime_rise_v1");
         if (RowUnlock == null || !ClipNamed(RowUnlock, "unlock_v1"))
             RowUnlock = Gen(MitBitSfxGen.Kind.RowUnlock, "row_unlock_v1");
-        if (Move == null || !ClipNamed(Move, "move_soft_tick"))
-            Move = Gen(MitBitSfxGen.Kind.Move, "move_soft_tick_v1");
+        if (Move == null || !ClipNamed(Move, "move_mid_tick"))
+            Move = Gen(MitBitSfxGen.Kind.Move, "move_mid_tick_v1");
+        if (MoveOuter == null || !ClipNamed(MoveOuter, "move_slide"))
+            MoveOuter = Gen(MitBitSfxGen.Kind.MoveOuter, "move_slide_v1");
 
         if (CountdownTick == null)
             CountdownTick = Gen(MitBitSfxGen.Kind.CountdownTick, "countdown_tick");
@@ -150,6 +156,8 @@ public static class MitBitSfxRuntime
             CoinHudLand = Gen(MitBitSfxGen.Kind.CoinHudLand, "coin_sparkle_v9");
         if (CoinBurstDing == null || !ClipNamed(CoinBurstDing, "ding_v1"))
             CoinBurstDing = Gen(MitBitSfxGen.Kind.CoinBurstDing, "gold_burst_ding_v1");
+        if (BigClearScore == null || !ClipNamed(BigClearScore, "punch_v1"))
+            BigClearScore = Gen(MitBitSfxGen.Kind.BigClearScore, "big_clear_score_punch_v1");
         ready = true;
     }
 
@@ -180,6 +188,7 @@ public static class MitBitSfxRuntime
         ScoreDeduct = null;
         CoinHudLand = null;
         CoinBurstDing = null;
+        BigClearScore = null;
         GuideChime = null;
         GuideChimeRise = null;
         RowUnlock = null;
@@ -309,6 +318,14 @@ public static class MitBitSfxRuntime
     {
         EnsureLoaded();
         PlayScoreHudLandClip(CoinBurstDing != null ? CoinBurstDing : ScoreHudLand, volume);
+    }
+
+    public static void PlayBigClearScore(float volume = 1f)
+    {
+        EnsureLoaded();
+        if (BigClearScore == null) return;
+        if (AudioListener.pause) return;
+        PlayHudFlyOneShot(BigClearScore, 1f, volume);
     }
 
     /// <summary>飞分落地：金币三角叮，固定音高。</summary>

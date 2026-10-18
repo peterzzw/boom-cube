@@ -10,6 +10,7 @@ public static class ChainClearFace
 {
     public const string RootName = "ChainClearFace";
     public const string GlowName = "ChainClearGlow";
+    public const string RouteFrameName = "ChainClearRouteFrame";
     public const string PulseTweenId = "ChainClearPulse";
     public const string HighlightTweenId = "ChainClearHighlight";
 
@@ -43,6 +44,7 @@ public static class ChainClearFace
     public static void StopPulseAndReset(IList<GameObject> blocks)
     {
         DOTween.Kill(PulseTweenId);
+        GameUtils.KillClearHighlightBlink(HighlightTweenId, restore: true);
         if (blocks == null) return;
         for (int i = 0; i < blocks.Count; i++)
         {
@@ -129,19 +131,21 @@ public static class ChainClearFace
         return best[Random.Range(0, best.Count)];
     }
 
-    public static void ShowRouteHighlight(IList<GameObject> route)
+    public static void ShowRouteHighlight(IList<GameObject> route, bool blink = true)
     {
         if (route == null)
             return;
-        Material mat = GlowMat(RandomBrightGlow());
-        if (mat == null)
-            return;
+        if (blink)
+            GameUtils.StartClearHighlightBlink(route, HighlightTweenId, 0.45f, 0.08f);
         for (int i = 0; i < route.Count; i++)
-            AttachGlow(route[i], mat);
+            AttachGlowShell(route[i]);
+        PulseGlowMat();
     }
 
     public static void HideRouteHighlight(IList<GameObject> list)
     {
+        GameUtils.KillClearHighlightBlink(HighlightTweenId, restore: true);
+        DOTween.Kill(PulseTweenId);
         if (list == null)
             return;
         for (int i = 0; i < list.Count; i++)
@@ -152,9 +156,9 @@ public static class ChainClearFace
     {
         if (block == null)
             return;
-        Transform glow = FindGlow(block.transform);
-        if (glow != null)
-            Object.Destroy(glow.gameObject);
+        DOTween.Kill(block.transform);
+        DestroyNamed(block.transform, RouteFrameName);
+        DestroyNamed(block.transform, GlowName);
         Transform visual = GameUtils.GetBlockVisualRoot(block.transform);
         if (visual != null)
             visual.gameObject.SetActive(true);
@@ -167,26 +171,31 @@ public static class ChainClearFace
         block.transform.localScale = Vector3.one;
     }
 
-    static Transform FindGlow(Transform blockRoot)
+    static void DestroyNamed(Transform blockRoot, string name)
     {
         if (blockRoot == null)
-            return null;
-        Transform direct = GameUtils.FindDirectChild(blockRoot, GlowName);
-        if (direct != null)
-            return direct;
-        Transform visual = GameUtils.GetBlockVisualRoot(blockRoot);
-        if (visual != null)
-            return GameUtils.FindDirectChild(visual, GlowName);
-        return null;
+            return;
+        Transform t = GameUtils.FindDirectChild(blockRoot, name);
+        if (t == null)
+        {
+            Transform visual = GameUtils.GetBlockVisualRoot(blockRoot);
+            if (visual != null)
+                t = GameUtils.FindDirectChild(visual, name);
+        }
+        if (t != null)
+            Object.Destroy(t.gameObject);
     }
 
-    static void AttachGlow(GameObject block, Material mat)
+    static void AttachGlowShell(GameObject block)
     {
-        if (block == null || mat == null)
+        if (block == null)
             return;
-        HideGlow(block);
+        DestroyNamed(block.transform, RouteFrameName);
+        DestroyNamed(block.transform, GlowName);
+        Material mat = GlowMat();
+        if (mat == null)
+            return;
         Transform visual = GameUtils.GetBlockVisualRoot(block.transform);
-
         var root = new GameObject(GlowName);
         root.layer = block.layer;
         root.transform.SetParent(block.transform, false);
@@ -194,13 +203,13 @@ public static class ChainClearFace
         {
             root.transform.localPosition = visual.localPosition;
             root.transform.localRotation = visual.localRotation;
-            root.transform.localScale = visual.localScale;
+            root.transform.localScale = visual.localScale * 1.008f;
         }
         else
         {
             root.transform.localPosition = Vector3.zero;
             root.transform.localRotation = Quaternion.identity;
-            root.transform.localScale = Vector3.one;
+            root.transform.localScale = Vector3.one * 1.008f;
         }
 
         MeshFilter body = null;
@@ -225,23 +234,9 @@ public static class ChainClearFace
             var go = new GameObject("GlowMesh");
             go.layer = block.layer;
             go.transform.SetParent(root.transform, false);
-            if (visual != null && body.transform != visual)
-            {
-                go.transform.localPosition = visual.InverseTransformPoint(body.transform.position);
-                go.transform.localRotation = Quaternion.Inverse(visual.rotation) * body.transform.rotation;
-                Vector3 vs = visual.lossyScale;
-                Vector3 bs = body.transform.lossyScale;
-                go.transform.localScale = new Vector3(
-                    vs.x > 0.0001f ? bs.x / vs.x : 1f,
-                    vs.y > 0.0001f ? bs.y / vs.y : 1f,
-                    vs.z > 0.0001f ? bs.z / vs.z : 1f);
-            }
-            else
-            {
-                go.transform.localPosition = Vector3.zero;
-                go.transform.localRotation = Quaternion.identity;
-                go.transform.localScale = Vector3.one;
-            }
+            go.transform.localPosition = Vector3.zero;
+            go.transform.localRotation = Quaternion.identity;
+            go.transform.localScale = Vector3.one;
             go.AddComponent<MeshFilter>().sharedMesh = body.sharedMesh;
             SetupGlowRenderer(go.AddComponent<MeshRenderer>(), mat);
         }
@@ -257,10 +252,6 @@ public static class ChainClearFace
             cube.transform.localScale = Vector3.one;
             SetupGlowRenderer(cube.GetComponent<MeshRenderer>(), mat);
         }
-
-        if (visual != null)
-            visual.gameObject.SetActive(false);
-        GameUtils.HideFaceDecals(block.transform);
     }
 
     static void SetupGlowRenderer(MeshRenderer mr, Material mat)
@@ -281,7 +272,7 @@ public static class ChainClearFace
         while (t != null)
         {
             string n = t.name;
-            if (n == GlowName || n == RootName || n == BlockFaceDigit.RootName
+            if (n == GlowName || n == RootName || n == RouteFrameName || n == BlockFaceDigit.RootName
                 || n == SkillMarkArt.FrameRootName || n == SkillMarkArt.GlowRootName
                 || n == GoldLaneRound.FaceRootName || n == GoldLaneRound.GlowRootName
                 || n == HouseSupplyPad.FaceRootName || n == HouseSupplyPad.GlowRootName)
@@ -291,14 +282,7 @@ public static class ChainClearFace
         return false;
     }
 
-    static Color RandomBrightGlow()
-    {
-        Color c = Color.HSVToRGB(Random.value, Random.Range(0.82f, 1f), 1f);
-        const float hdr = 2.1f;
-        return new Color(c.r * hdr, c.g * hdr, c.b * hdr, 1f);
-    }
-
-    static Material GlowMat(Color glow)
+    static Material GlowMat()
     {
         if (s_glowMat == null)
         {
@@ -310,8 +294,30 @@ public static class ChainClearFace
             s_glowMat.mainTexture = Texture2D.whiteTexture;
             s_glowMat.renderQueue = 3000;
         }
-        s_glowMat.SetColor("_Color", glow);
+        SetGlowLum(0.08f);
         return s_glowMat;
+    }
+
+    static void PulseGlowMat()
+    {
+        DOTween.Kill(PulseTweenId);
+        if (s_glowMat == null)
+            return;
+        DOTween.To(() => 0.03f, SetGlowLum, 0.08f, 0.45f)
+            .SetEase(Ease.InOutSine)
+            .SetLoops(-1, LoopType.Yoyo)
+            .SetUpdate(true)
+            .SetId(PulseTweenId);
+    }
+
+    static void SetGlowLum(float u)
+    {
+        if (s_glowMat == null)
+            return;
+        Color c = new Color(0.05f * u, 0.12f * u, 0.16f * u, 1f);
+        if (s_glowMat.HasProperty("_Color"))
+            s_glowMat.SetColor("_Color", c);
+        s_glowMat.color = c;
     }
 
     static void AddOccupants(IList<GameObject> list, Dictionary<(int x, int y, int z), GameObject> occ)

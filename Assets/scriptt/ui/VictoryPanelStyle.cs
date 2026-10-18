@@ -1071,7 +1071,7 @@ public static class VictoryPanelStyle
             stats,
             "BalanceRow",
             Loc("Victory_GoldBalance", "金币余额"),
-            GoldWallet.Get().ToString(),
+            GameUtils.FormatHudK(GoldWallet.Get()),
             null);
 
         Transform rowT = stats.Find("DockRow");
@@ -1458,7 +1458,7 @@ public static class VictoryPanelStyle
     {
         if (s_balanceValue == null)
             return;
-        s_balanceValue.text = Mathf.Max(0, amount).ToString();
+        s_balanceValue.text = GameUtils.FormatHudK(Mathf.Max(0, amount));
         s_balanceValue.transform.DOKill();
         s_balanceValue.transform.localScale = Vector3.one;
         s_balanceValue.transform.DOPunchScale(Vector3.one * 0.12f, 0.35f, 6, 0.6f).SetUpdate(true);

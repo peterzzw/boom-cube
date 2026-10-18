@@ -5,6 +5,8 @@ const { ok, fail, HttpError } = require("./utils/response");
 const statsRoutes = require("./routes/stats");
 const queryRoutes = require("./routes/query");
 const eventsRoutes = require("./routes/events");
+const goldRoutes = require("./routes/gold");
+const redeemRoutes = require("./routes/redeem");
 
 const app = express();
 
@@ -32,6 +34,8 @@ app.get("/api/health", async (_req, res) => {
 app.use("/api/stats", statsRoutes);
 app.use("/api/query", queryRoutes);
 app.use("/api/events", eventsRoutes);
+app.use("/api/gold", goldRoutes);
+app.use("/api/redeem", redeemRoutes);
 
 app.use((req, res) => {
   return fail(res, "Not found", 404);

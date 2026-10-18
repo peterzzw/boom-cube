@@ -243,7 +243,7 @@ public static class RoguelikeMap
             SelectedId = FirstReachableId();
     }
 
-    public static void ResetRun()
+    public static void ResetRun(bool clearSkills = true)
     {
         Chapter2RunUpgrades.Reset();
         PlayerPrefs.DeleteKey(PrefKey("Seed"));
@@ -259,7 +259,10 @@ public static class RoguelikeMap
         cleared.Clear();
         RunScore = 0;
         SectionStartGold = 0;
-        SkillLoadout.Clear();
+        if (clearSkills)
+            SkillLoadout.Clear();
+        else
+            SkillLoadout.KeepPicksOnNextStart();
         AnalyticsManager.Instance?.ClearRoguelikeRun();
         Ensure();
     }
@@ -285,7 +288,7 @@ public static class RoguelikeMap
     /// <summary>失败后整次征途作废，从第一节战斗重新开始。</summary>
     public static bool TryRestartFromFirst(out int levelId)
     {
-        ResetRun();
+        ResetRun(clearSkills: false);
         return TryBeginNextEncounter(out levelId);
     }
 
@@ -517,21 +520,50 @@ public static class RoguelikeMap
     }
 
     /// <summary>
-    /// 个数倍率封顶 4、范围炸约 30 分/20 块之后，比「一次炸一两百」低一截。
-    /// 前十节约 1–2 分钟，后面跟着拉开。
+    /// 每两节一档：档内 +50，换档约 +300。
+    /// 150 200 · 500 550 · 800 850 · 1100 1150 · …
     /// </summary>
     static readonly int[] SectionTargetScores =
     {
-        120, 140, 180, 210, 250,
-        290, 340, 400, 450, 520,
-        600, 680, 760, 850, 950,
-        1050, 1160, 1280, 1400, 1550
+        150, 200, 500, 550, 800,
+        850, 1100, 1150, 1400, 1450,
+        1700, 1750, 2000, 2050, 2300,
+        2350, 2600, 2650, 2900, 2950
+    };
+
+    /// <summary>
+    /// 第二章前十节朝向：躺地越多越难。Y躺地 / X竖板 / Z侧墙。精英、首领跟小节走。
+    /// </summary>
+    static readonly float[][] Chapter2SectionShape =
+    {
+        new[] { 0.00f, 0.50f, 0.50f },
+        new[] { 0.00f, 0.45f, 0.55f },
+        new[] { 0.10f, 0.45f, 0.45f },
+        new[] { 0.15f, 0.42f, 0.43f },
+        new[] { 0.20f, 0.40f, 0.40f },
+        new[] { 0.25f, 0.38f, 0.37f },
+        new[] { 0.30f, 0.35f, 0.35f },
+        new[] { 0.35f, 0.32f, 0.33f },
+        new[] { 0.40f, 0.30f, 0.30f },
+        new[] { 0.45f, 0.28f, 0.27f }
     };
 
     public static int TargetScoreForSection(int nodeId)
     {
         int i = Mathf.Clamp(nodeId, 0, SectionTargetScores.Length - 1);
         return SectionTargetScores[i];
+    }
+
+    static bool TryGetChapter2Shape(int nodeId, out float[] weights)
+    {
+        weights = null;
+        if (Campaign != CampaignChapter2)
+            return false;
+        if (nodeId < 0 || nodeId >= Chapter2SectionShape.Length)
+            return false;
+        float[] src = Chapter2SectionShape[nodeId];
+        weights = new[] { src[0], src[1], src[2] };
+        return true;
     }
 
     public static int NodeIdForLevel(int levelId)
@@ -574,8 +606,8 @@ public static class RoguelikeMap
             copy.difficultyObject.paramsData.timeLimitSeconds = Campaign == CampaignChapter4
                 ? Chapter3TimedClearMode.PeekTimeLimitForLevel(levelId)
                 : 0f;
-            if (nodeId == 0)
-                copy.difficultyObject.paramsData.shapeProbability = new float[] { 0.30f, 0.35f, 0.35f };
+            if (TryGetChapter2Shape(nodeId, out float[] shape))
+                copy.difficultyObject.paramsData.shapeProbability = shape;
         }
         LevelConfigLoader.Instance.PutEncounterOverride(copy);
     }

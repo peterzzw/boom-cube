@@ -5,16 +5,17 @@ using UnityEngine;
 using UnityEngine.UI;
 
 /// <summary>
-/// 第六关房子补给。弹窗挂在和左上角分数同一块 Canvas 上，
-/// 只有窗口真正显示时才拦住操作，避免“没窗却卡住”。
+/// 房子补给。消除房子只排队；等本轮连锁结束、镜头收回常位、下一块已生成尚未下落时再暂停弹出。
+/// 弹窗挂在和左上角分数同一块 Canvas 上。
 /// </summary>
 public class HouseSupplyUi : MonoBehaviour
 {
     public static HouseSupplyUi Instance { get; private set; }
 
     public static bool IsOpen => Instance != null && Instance.sessionOpen;
-    /// <summary>已排队或窗口已开（含房子飞入），技能补给还没关完。</summary>
+    /// <summary>已记下房子消除、等连锁结束再弹；或窗口已开。</summary>
     public static bool IsBusy => Instance != null && (Instance.queued || Instance.sessionOpen);
+    public static bool IsPending => Instance != null && Instance.queued && !Instance.sessionOpen;
 
     const float CardW = 520f;
     const float CardH = 372f;
@@ -155,15 +156,34 @@ public class HouseSupplyUi : MonoBehaviour
         if (!hit) return;
         HouseSupplyPad.ConsumeStamped(blocks);
         queued = true;
+        pendingFlyMapped = false;
+        CancelHouseWait();
+    }
+
+    /// <summary>下一块已生成、尚未下落时调用：暂停并弹出购买。</summary>
+    public static bool TryPresentAfterSpawn()
+    {
+        HouseSupplyUi ui = Instance;
+        if (ui == null || !ui.queued || ui.sessionOpen)
+            return false;
+        if (StatusContant.FLAG == 2 || StatusContant.UPDATEFLAG == 2 || Score2Manager.WouldReachGoal(0))
+        {
+            ui.CancelQueuedInternal();
+            return false;
+        }
+        ui.PresentAfterSpawn();
+        return true;
+    }
+
+    void PresentAfterSpawn()
+    {
         HoldOverlayAudio();
         GoldCoinBurstFx.ResumeWorld();
         ScoreNumberBurstFx.ResumeWorld();
         GoldRecycleCollectFx.ResumeWorld();
-        pendingFlyMapped = false;
         EnsureUi();
         Canvas.ForceUpdateCanvases();
         pendingFlyMapped = TryWorldToHudLocal(pendingFlyWorld, out pendingFlyLocal);
-        HoldZoomCamera.HoldForFx();
         CancelHouseWait();
         DOVirtual.DelayedCall(0.06f, WaitFliesThenShow)
             .SetUpdate(true)
@@ -197,25 +217,27 @@ public class HouseSupplyUi : MonoBehaviour
         ScoreNumberBurstFx.ResumeWorld();
         GoldRecycleCollectFx.ResumeWorld();
 
-        if (!GoldCoinBurstFx.IsBusy && !ScoreNumberBurstFx.IsBusy)
-        {
-            PlayHouseArriveThenOffer();
-            return;
-        }
-
+        bool camDone = HoldZoomCamera.IsAtHome;
         bool goldDone = !GoldCoinBurstFx.IsBusy;
         bool scoreDone = !ScoreNumberBurstFx.IsBusy;
         void tryShow()
         {
             if (!queued || sessionOpen) return;
-            if (!goldDone || !scoreDone) return;
+            if (!camDone || !goldDone || !scoreDone) return;
             PlayHouseArriveThenOffer();
         }
+        if (!camDone)
+            HoldZoomCamera.WaitUntilHome(() => { camDone = true; tryShow(); });
         if (!goldDone)
             GoldCoinBurstFx.WaitUntilIdle(() => { goldDone = true; tryShow(); });
         if (!scoreDone)
             ScoreNumberBurstFx.WaitUntilIdle(() => { scoreDone = true; tryShow(); });
-        DOVirtual.DelayedCall(0.85f, () =>
+        if (camDone && goldDone && scoreDone)
+        {
+            PlayHouseArriveThenOffer();
+            return;
+        }
+        DOVirtual.DelayedCall(1.2f, () =>
         {
             if (!queued || sessionOpen) return;
             PlayHouseArriveThenOffer();
@@ -270,6 +292,7 @@ public class HouseSupplyUi : MonoBehaviour
             flySeq.Kill();
         flyIconRt.gameObject.SetActive(true);
         flyIconRt.SetAsLastSibling();
+        pendingFlyMapped = TryWorldToHudLocal(pendingFlyWorld, out pendingFlyLocal);
         Vector2 from = pendingFlyMapped ? pendingFlyLocal : WorldToHudLocal(pendingFlyWorld);
         flyIconRt.anchoredPosition = from;
         flyIconRt.localRotation = Quaternion.identity;
@@ -368,6 +391,7 @@ public class HouseSupplyUi : MonoBehaviour
         if (!EnsureUi())
         {
             Debug.LogWarning("[HouseSupplyUi] 找不到游戏 Canvas，无法弹出技能补给");
+            CancelQueuedInternal();
             return;
         }
         RefreshTexts();
@@ -466,7 +490,7 @@ public class HouseSupplyUi : MonoBehaviour
         int cost = SkillCatalog.GetUseCost(skill);
         if (!GoldWallet.TrySpend(cost, "skill_buy", AnalyticsManager.SkillId(skill)))
         {
-            Ping(Loc("HouseSupply_NoGold", "金币不足"));
+            GoldShortfallUi.Show();
             return;
         }
         if (!SkillLoadout.TryAddRemaining(skill))
@@ -528,6 +552,16 @@ public class HouseSupplyUi : MonoBehaviour
         if (SkillLoadout.IsSupplyEdit)
             SkillLoadout.CancelSupplyEdit();
         HoldZoomCamera.ReleaseFxHold();
+        ResumeFallingAfterSupply();
+    }
+
+    static void ResumeFallingAfterSupply()
+    {
+        if (StatusContant.FLAG == 2 || StatusContant.UPDATEFLAG == 2)
+            return;
+        StatusContant.GAMESTATUS = 1;
+        if (PlayerController.Instance != null)
+            PlayerController.Instance.SuppressDropUntilKeyRelease();
     }
 
     void Ping(string msg, bool denied = false)
@@ -849,12 +883,12 @@ public class HouseSupplyUi : MonoBehaviour
         if (offerTitle != null) offerTitle.text = Loc("HouseSupply_Title", "技能补给");
         if (offerBody != null) offerBody.text = Loc("HouseSupply_Body", "消除了房子方块，可以打开技能补给购买技能。");
         if (offerYes != null) offerYes.text = Loc("HouseSupply_Yes", "打开");
-        if (offerNo != null) offerNo.text = Loc("HouseSupply_No", "稍后再说");
+        if (offerNo != null) offerNo.text = Loc("HouseSupply_No", "放弃购买");
         if (shopTitle != null) shopTitle.text = Loc("HouseSupply_ShopTitle", "技能补给");
         if (shopHint != null) shopHint.text = Loc("HouseSupply_ShopHint", "点一项技能，花费金币加入本关技能槽");
         if (shopGold != null)
         {
-            try { shopGold.text = GoldWallet.Get().ToString(); }
+            try { shopGold.text = GameUtils.FormatHudK(GoldWallet.Get()); }
             catch { shopGold.text = ""; }
         }
         if (shopGo != null)

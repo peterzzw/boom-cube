@@ -70,6 +70,16 @@ public class HtmlStyleHomeMenu : MonoBehaviour
         Instance = this;
     }
 
+    void OnEnable()
+    {
+        GoldWallet.OnChanged += RefreshGoldHeader;
+    }
+
+    void OnDisable()
+    {
+        GoldWallet.OnChanged -= RefreshGoldHeader;
+    }
+
     void Start()
     {
         ApplyInitStyle();
@@ -115,6 +125,7 @@ public class HtmlStyleHomeMenu : MonoBehaviour
         if (EventSystem.current != null)
             EventSystem.current.sendNavigationEvents = false;
         ShowMainMenuButtons();
+        GoldSync.PullOnHome(this);
     }
 
     public void ShowMainMenuButtons()
@@ -243,6 +254,7 @@ public class HtmlStyleHomeMenu : MonoBehaviour
         }
         EnsureExtraMenuButtons();
         LayoutMainMenuColumn();
+        GoldSync.PullOnHome(this);
         if (layoutRoutine != null)
             StopCoroutine(layoutRoutine);
         layoutRoutine = StartCoroutine(LayoutMainMenuNextFrame());
@@ -1030,7 +1042,7 @@ public class HtmlStyleHomeMenu : MonoBehaviour
             main.transform,
             "KeySettingsButton",
             "Button_KeySettings",
-            Loc("Button_KeySettings", "按键设置"),
+            Loc("Button_KeySettings", "按键说明"),
             OpenKeyBindSettingsPage);
 
         BindHomeStartButton(main.transform);
@@ -1240,7 +1252,7 @@ public class HtmlStyleHomeMenu : MonoBehaviour
         LocalizationManager.SafeSetText(
             goldTmp,
             "<space=" + GoldIconSlot.ToString("0.##") + ">"
-                + label + "：<color=#" + hex + ">" + GoldWallet.Get() + "</color>",
+                + label + "：<color=#" + hex + ">" + GameUtils.FormatHudK(GoldWallet.Get()) + "</color>",
             LocalizationManager.GetCurrentFont());
         goldTmp.richText = true;
         if (goldIcon != null)
@@ -1249,6 +1261,8 @@ public class HtmlStyleHomeMenu : MonoBehaviour
             goldIcon.color = Color.white;
             goldIcon.preserveAspect = true;
         }
+        if (goldHeader != null && goldHeader.gameObject.activeInHierarchy)
+            LayoutGoldIcon();
     }
 
     void LayoutGoldIcon()

@@ -218,7 +218,7 @@ public static class Level2RowWalls
         Renderer rend = wall.GetComponent<Renderer>();
         Color lit = Color.Lerp(rest, Color.white, 0.78f);
 
-        Sequence seq = DOTween.Sequence().SetUpdate(true);
+        Sequence seq = DOTween.Sequence().SetUpdate(true).SetId(TweenId);
         seq.AppendCallback(() =>
         {
             try { MitBitSfxRuntime.PlayRowUnlock(); }

@@ -56,6 +56,7 @@ public class LevelScorePanel : MonoBehaviour
     const float LevelChipMaxW = 168f;
     const float LevelChipGap = 8f;
     const int ChipFont = 24;
+    const int ChipFontMin = 11;
     const int LevelChipFont = 16;
     static readonly Color ChipFill = new Color(0.055f, 0.075f, 0.145f, 0.92f);
     static readonly Color GoldInk = new Color(1f, 0.86f, 0.34f, 1f);
@@ -87,6 +88,10 @@ public class LevelScorePanel : MonoBehaviour
     Image goldBalanceCoin;
     Text goldBalanceLabel;
     Text goldBalancePlus;
+    GameObject goldSyncBubble;
+    CanvasGroup goldSyncBubbleGroup;
+    Text goldSyncBubbleLabel;
+    static Sprite goldSyncTailSprite;
     GameObject levelIndexRoot;
     Text levelIndexLabel;
     GameObject noSkillToastRoot;
@@ -99,6 +104,7 @@ public class LevelScorePanel : MonoBehaviour
     Text formulaLabel;
     Sequence formulaSeq;
     Tween balanceCountTween;
+    bool goldSyncBubbleCoRunning;
     Tween runGoldCountTween;
     Tween goalOverflowPulse;
     bool countingBalance;
@@ -543,6 +549,7 @@ public class LevelScorePanel : MonoBehaviour
         if (IsStyledChip(skillRemainRoot) && resourceDock != null
             && skillRemainRoot.transform.parent == resourceDock.transform)
         {
+            FitResourceChipLabel(skillRemainLabel);
             WireSkillRemainClick();
             return;
         }
@@ -577,7 +584,7 @@ public class LevelScorePanel : MonoBehaviour
             out skillRemainLabel);
         skillRemainRoot.transform.SetAsLastSibling();
         if (skillRemainLabel != null)
-            skillRemainLabel.text = "0";
+            SetChipText(skillRemainLabel, "0");
         WireSkillRemainClick();
     }
 
@@ -626,6 +633,7 @@ public class LevelScorePanel : MonoBehaviour
         if (IsStyledChip(goldHudRoot) && resourceDock != null
             && goldHudRoot.transform.parent == resourceDock.transform)
         {
+            FitResourceChipLabel(goldHudLabel);
             return;
         }
 
@@ -667,6 +675,8 @@ public class LevelScorePanel : MonoBehaviour
             return;
         }
 
+        if (goldSyncBubbleCoRunning)
+            DOTween.Kill("GoldSyncBubble");
         if (goldBalanceRoot != null)
             Destroy(goldBalanceRoot);
         goldBalanceRoot = null;
@@ -674,6 +684,9 @@ public class LevelScorePanel : MonoBehaviour
         goldBalanceCoin = null;
         goldBalanceLabel = null;
         goldBalancePlus = null;
+        goldSyncBubble = null;
+        goldSyncBubbleGroup = null;
+        goldSyncBubbleLabel = null;
 
         Transform parent = ResolveParent();
         if (parent == null)
@@ -830,6 +843,174 @@ public class LevelScorePanel : MonoBehaviour
             plusOl.effectDistance = new Vector2(1.2f, -1.2f);
         }
         plusGo.SetActive(false);
+    }
+
+    /// <summary>回收入账后，在总金币按钮下方提示资产会进正式版。</summary>
+    public static void ShowGoldSyncBubble()
+    {
+        if (Instance == null)
+            return;
+        Instance.PresentGoldSyncBubble();
+    }
+
+    void PresentGoldSyncBubble()
+    {
+        EnsureGoldBalanceHud();
+        if (goldBalanceRoot == null)
+            return;
+        EnsureGoldSyncBubble();
+        if (goldSyncBubble == null || goldSyncBubbleGroup == null || goldSyncBubbleLabel == null)
+            return;
+
+        string msg = LocalizationManager.GetText("Gold_SyncsToRelease");
+        if (string.IsNullOrEmpty(msg) || msg == "Gold_SyncsToRelease")
+            msg = "金币资产会同步到正式版本";
+        goldSyncBubbleLabel.text = msg;
+        Font font = LocalizationManager.GetCurrentOsFont(15);
+        if (font != null)
+            goldSyncBubbleLabel.font = font;
+        if (goldSyncBubbleLabel.font == null)
+            goldSyncBubbleLabel.font = Resources.GetBuiltinResource<Font>("Arial.ttf");
+        FitGoldSyncBubble();
+
+        goldSyncBubble.transform.SetAsLastSibling();
+        goldSyncBubble.SetActive(true);
+        RectTransform rt = goldSyncBubble.GetComponent<RectTransform>();
+        rt.localScale = new Vector3(0.86f, 0.86f, 1f);
+        goldSyncBubbleGroup.alpha = 0f;
+        DOTween.Kill("GoldSyncBubble");
+        goldSyncBubbleCoRunning = true;
+        Sequence seq = DOTween.Sequence().SetUpdate(true).SetId("GoldSyncBubble");
+        seq.Append(goldSyncBubbleGroup.DOFade(1f, 0.16f));
+        seq.Join(rt.DOScale(1f, 0.22f).SetEase(Ease.OutBack));
+        seq.AppendInterval(2.3f);
+        seq.Append(goldSyncBubbleGroup.DOFade(0f, 0.28f));
+        seq.OnComplete(() =>
+        {
+            goldSyncBubbleCoRunning = false;
+            if (goldSyncBubble != null)
+                goldSyncBubble.SetActive(false);
+        });
+        seq.OnKill(() => goldSyncBubbleCoRunning = false);
+    }
+
+    void EnsureGoldSyncBubble()
+    {
+        if (goldBalanceRoot == null)
+            return;
+        if (goldSyncBubble != null && goldSyncBubbleGroup != null && goldSyncBubbleLabel != null
+            && goldSyncBubble.transform.parent == goldBalanceRoot.transform)
+            return;
+
+        if (goldSyncBubble != null)
+            Destroy(goldSyncBubble);
+
+        goldSyncBubble = new GameObject("GoldSyncBubble", typeof(RectTransform), typeof(CanvasGroup));
+        goldSyncBubble.transform.SetParent(goldBalanceRoot.transform, false);
+        goldSyncBubbleGroup = goldSyncBubble.GetComponent<CanvasGroup>();
+        goldSyncBubbleGroup.blocksRaycasts = false;
+        goldSyncBubbleGroup.interactable = false;
+
+        RectTransform rt = goldSyncBubble.GetComponent<RectTransform>();
+        rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(1f, 0f);
+        rt.pivot = new Vector2(1f, 1f);
+        rt.anchoredPosition = new Vector2(0f, -8f);
+        rt.sizeDelta = new Vector2(228f, 34f);
+
+        GameObject body = CreateImageRect("Body", goldSyncBubble.transform, Vector2.zero, rt.sizeDelta);
+        RectTransform bodyRt = body.GetComponent<RectTransform>();
+        bodyRt.anchorMin = Vector2.zero;
+        bodyRt.anchorMax = Vector2.one;
+        bodyRt.offsetMin = Vector2.zero;
+        bodyRt.offsetMax = Vector2.zero;
+        Image bodyImg = body.GetComponent<Image>();
+        bodyImg.sprite = GetChipSprite();
+        bodyImg.type = Image.Type.Sliced;
+        bodyImg.color = ChipFill;
+        Outline bodyOl = body.AddComponent<Outline>();
+        bodyOl.effectColor = GoldEdge;
+        bodyOl.effectDistance = new Vector2(1f, -1f);
+
+        GameObject tail = CreateImageRect("Tail", goldSyncBubble.transform, Vector2.zero, new Vector2(14f, 10f));
+        RectTransform tailRt = tail.GetComponent<RectTransform>();
+        tailRt.anchorMin = tailRt.anchorMax = new Vector2(1f, 1f);
+        tailRt.pivot = new Vector2(0.5f, 0f);
+        tailRt.anchoredPosition = new Vector2(-46f, -2f);
+        tailRt.sizeDelta = new Vector2(14f, 10f);
+        Image tailImg = tail.GetComponent<Image>();
+        tailImg.sprite = GetGoldSyncTailSprite();
+        tailImg.color = ChipFill;
+
+        GameObject textGo = new GameObject("Text", typeof(RectTransform));
+        textGo.transform.SetParent(goldSyncBubble.transform, false);
+        RectTransform textRt = textGo.GetComponent<RectTransform>();
+        textRt.anchorMin = Vector2.zero;
+        textRt.anchorMax = Vector2.one;
+        textRt.offsetMin = new Vector2(10f, 4f);
+        textRt.offsetMax = new Vector2(-10f, -4f);
+        goldSyncBubbleLabel = textGo.AddComponent<Text>();
+        goldSyncBubbleLabel.alignment = TextAnchor.MiddleCenter;
+        goldSyncBubbleLabel.fontSize = 15;
+        goldSyncBubbleLabel.fontStyle = FontStyle.Normal;
+        goldSyncBubbleLabel.color = new Color(1f, 0.96f, 0.86f, 1f);
+        goldSyncBubbleLabel.raycastTarget = false;
+        goldSyncBubbleLabel.horizontalOverflow = HorizontalWrapMode.Wrap;
+        goldSyncBubbleLabel.verticalOverflow = VerticalWrapMode.Overflow;
+        goldSyncBubbleLabel.supportRichText = false;
+        Outline textOl = textGo.AddComponent<Outline>();
+        textOl.effectColor = new Color(0f, 0f, 0f, 0.65f);
+        textOl.effectDistance = new Vector2(1f, -1f);
+        goldSyncBubble.SetActive(false);
+    }
+
+    void FitGoldSyncBubble()
+    {
+        if (goldSyncBubble == null || goldSyncBubbleLabel == null)
+            return;
+        const float padX = 12f;
+        const float padY = 8f;
+        const float maxW = 300f;
+        goldSyncBubbleLabel.horizontalOverflow = HorizontalWrapMode.Overflow;
+        float textW = Mathf.Min(goldSyncBubbleLabel.preferredWidth, maxW - padX * 2f);
+        float boxW = Mathf.Max(120f, textW + padX * 2f);
+        RectTransform rt = goldSyncBubble.GetComponent<RectTransform>();
+        rt.sizeDelta = new Vector2(boxW, 34f);
+        if (goldSyncBubbleLabel.preferredWidth > maxW - padX * 2f)
+        {
+            goldSyncBubbleLabel.horizontalOverflow = HorizontalWrapMode.Wrap;
+            float textH = Mathf.Max(18f, goldSyncBubbleLabel.preferredHeight);
+            rt.sizeDelta = new Vector2(maxW, textH + padY * 2f);
+        }
+    }
+
+    static Sprite GetGoldSyncTailSprite()
+    {
+        if (goldSyncTailSprite != null)
+            return goldSyncTailSprite;
+        const int w = 16;
+        const int h = 12;
+        var tex = new Texture2D(w, h, TextureFormat.RGBA32, false)
+        {
+            wrapMode = TextureWrapMode.Clamp,
+            filterMode = FilterMode.Bilinear
+        };
+        var px = new Color32[w * h];
+        for (int y = 0; y < h; y++)
+        {
+            float v = (y + 0.5f) / h;
+            float half = (1f - v) * 0.5f;
+            for (int x = 0; x < w; x++)
+            {
+                float u = (x + 0.5f) / w;
+                byte a = Mathf.Abs(u - 0.5f) <= half ? (byte)255 : (byte)0;
+                px[y * w + x] = new Color32(255, 255, 255, a);
+            }
+        }
+        tex.SetPixels32(px);
+        tex.Apply(false, true);
+        goldSyncTailSprite = Sprite.Create(tex, new Rect(0, 0, w, h), new Vector2(0.5f, 0f), 100f);
+        goldSyncTailSprite.name = "GoldSyncBubbleTail";
+        return goldSyncTailSprite;
     }
 
     void EnsureLevelIndexHud()
@@ -1037,14 +1218,12 @@ public class LevelScorePanel : MonoBehaviour
         RectTransform textRt = textGo.GetComponent<RectTransform>();
         textRt.anchorMin = new Vector2(0f, 0f);
         textRt.anchorMax = new Vector2(1f, 1f);
-        textRt.offsetMin = new Vector2(50f, 0f);
-        textRt.offsetMax = new Vector2(-12f, -2f);
+        textRt.offsetMin = new Vector2(48f, 0f);
+        textRt.offsetMax = new Vector2(-10f, -2f);
         label = textGo.AddComponent<Text>();
         label.alignment = TextAnchor.MiddleRight;
         label.fontSize = ChipFont;
-        label.resizeTextForBestFit = true;
-        label.resizeTextMinSize = 14;
-        label.resizeTextMaxSize = ChipFont;
+        label.resizeTextForBestFit = false;
         label.fontStyle = FontStyle.Bold;
         label.color = numberColor;
         label.raycastTarget = false;
@@ -1159,7 +1338,7 @@ public class LevelScorePanel : MonoBehaviour
         {
             if (goldHudLabel.font == null)
                 ApplyOsFont(goldHudLabel);
-            goldHudLabel.text = GoldWallet.GetRun().ToString();
+            SetChipText(goldHudLabel, GameUtils.FormatHudK(GoldWallet.GetRun()));
             if (goldHudIcon != null && goldHudIcon.sprite == null)
                 goldHudIcon.sprite = GoldWallet.GetCoinSprite();
         }
@@ -1176,7 +1355,7 @@ public class LevelScorePanel : MonoBehaviour
             return;
         if (goldBalanceLabel.font == null)
             ApplyOsFont(goldBalanceLabel);
-        goldBalanceLabel.text = GoldWallet.Get().ToString();
+        goldBalanceLabel.text = GameUtils.FormatHudK(GoldWallet.Get());
         if (goldBalanceIcon != null && goldBalanceIcon.sprite == null)
             goldBalanceIcon.sprite = GetProfileUserSprite();
         if (goldBalanceCoin != null && goldBalanceCoin.sprite == null)
@@ -1222,7 +1401,7 @@ public class LevelScorePanel : MonoBehaviour
         if (goldBalanceRoot != null)
             goldBalanceRoot.SetActive(!hiddenForVictory);
         goldBalanceLabel.DOKill(false);
-        goldBalanceLabel.text = from.ToString();
+        goldBalanceLabel.text = GameUtils.FormatHudK(from);
         goldBalanceLabel.color = Color.white;
         if (goldBalanceLabel.font == null)
             ApplyOsFont(goldBalanceLabel);
@@ -1245,7 +1424,7 @@ public class LevelScorePanel : MonoBehaviour
             v = x;
             if (goldBalanceLabel == null)
                 return;
-            goldBalanceLabel.text = Mathf.RoundToInt(v).ToString();
+            goldBalanceLabel.text = GameUtils.FormatHudK(Mathf.RoundToInt(v));
             FitGoldBalanceFont();
         }, to, dur)
             .SetEase(Ease.OutCubic)
@@ -1254,7 +1433,7 @@ public class LevelScorePanel : MonoBehaviour
             {
                 if (goldBalanceLabel != null)
                 {
-                    goldBalanceLabel.text = to.ToString();
+                    goldBalanceLabel.text = GameUtils.FormatHudK(to);
                     goldBalanceLabel.DOKill(false);
                     goldBalanceLabel.color = GoldInk;
                     goldBalanceLabel.DOColor(Color.white, 0.12f).SetLoops(2, LoopType.Yoyo).SetUpdate(true);
@@ -1280,7 +1459,7 @@ public class LevelScorePanel : MonoBehaviour
         if (goldHudRoot != null)
             goldHudRoot.SetActive(ShouldShowGoldHud());
         goldHudLabel.DOKill(false);
-        goldHudLabel.text = from.ToString();
+        SetChipText(goldHudLabel, GameUtils.FormatHudK(from));
         goldHudLabel.color = Color.white;
         if (goldHudLabel.font == null)
             ApplyOsFont(goldHudLabel);
@@ -1300,7 +1479,7 @@ public class LevelScorePanel : MonoBehaviour
                 v = x;
                 if (goldHudLabel == null)
                     return;
-                goldHudLabel.text = Mathf.RoundToInt(v).ToString();
+                SetChipText(goldHudLabel, GameUtils.FormatHudK(Mathf.RoundToInt(v)));
             }, to, dur)
             .SetEase(Ease.OutCubic)
             .SetUpdate(true)
@@ -1308,7 +1487,7 @@ public class LevelScorePanel : MonoBehaviour
             {
                 if (goldHudLabel != null)
                 {
-                    goldHudLabel.text = to.ToString();
+                    SetChipText(goldHudLabel, GameUtils.FormatHudK(to));
                     goldHudLabel.DOKill(false);
                     goldHudLabel.color = GoldInk;
                     goldHudLabel.DOColor(Color.white, 0.1f).SetLoops(2, LoopType.Yoyo).SetUpdate(true);
@@ -1358,16 +1537,34 @@ public class LevelScorePanel : MonoBehaviour
         if (boxRt != null)
             boxRt.sizeDelta = new Vector2(BalanceChipW, ChipH);
 
-        goldBalanceLabel.resizeTextForBestFit = false;
-        goldBalanceLabel.horizontalOverflow = HorizontalWrapMode.Overflow;
-        goldBalanceLabel.verticalOverflow = VerticalWrapMode.Overflow;
-        goldBalanceLabel.fontSize = ChipFont;
-        Canvas.ForceUpdateCanvases();
+        FitResourceChipLabel(goldBalanceLabel);
+    }
 
-        float avail = goldBalanceLabel.rectTransform.rect.width;
-        float preferred = goldBalanceLabel.preferredWidth;
-        if (avail > 1f && preferred > avail)
-            goldBalanceLabel.fontSize = Mathf.Clamp(Mathf.FloorToInt(ChipFont * avail / preferred), 11, ChipFont);
+    void SetChipText(Text label, string value)
+    {
+        if (label == null)
+            return;
+        if (label.font == null)
+            ApplyOsFont(label);
+        label.text = value ?? "";
+        FitResourceChipLabel(label);
+    }
+
+    void FitResourceChipLabel(Text label)
+    {
+        if (label == null)
+            return;
+        label.resizeTextForBestFit = false;
+        label.horizontalOverflow = HorizontalWrapMode.Overflow;
+        label.verticalOverflow = VerticalWrapMode.Overflow;
+        float avail = label.rectTransform.rect.width;
+        if (avail <= 1f)
+        {
+            Canvas.ForceUpdateCanvases();
+            avail = label.rectTransform.rect.width;
+        }
+        avail = Mathf.Max(8f, avail - 4f);
+        FitLegacyTextWidth(label, avail, ChipFont, ChipFontMin);
     }
 
     void RefreshResourceDockVisibility()
@@ -2107,7 +2304,7 @@ public class LevelScorePanel : MonoBehaviour
         {
             if (skillRemainLabel.font == null)
                 ApplyOsFont(skillRemainLabel);
-            skillRemainLabel.text = SkillLoadout.RemainingCount.ToString();
+            SetChipText(skillRemainLabel, SkillLoadout.RemainingCount.ToString());
         }
         RefreshResourceDockVisibility();
     }
@@ -2163,7 +2360,7 @@ public class LevelScorePanel : MonoBehaviour
             ApplyGoalSingleLayout();
             blockGoalLabel.supportRichText = false;
             blockGoalLabel.color = Color.white;
-            blockGoalLabel.text = GetEarnedScore().ToString();
+            blockGoalLabel.text = GameUtils.FormatHudK(GetEarnedScore());
             SetClearProgress(0f);
             FitBlockGoalFont();
             return;
@@ -2183,16 +2380,16 @@ public class LevelScorePanel : MonoBehaviour
         if (atCap)
         {
             ApplyGoalSplitLayout();
-            blockGoalLabel.text = cap.ToString();
-            blockGoalTargetLabel.text = "/" + goal;
+            blockGoalLabel.text = GameUtils.FormatHudK(cap);
+            blockGoalTargetLabel.text = "/" + GameUtils.FormatHudK(goal);
             blockGoalLabel.color = new Color(1f, 0.18f, 0.18f, 1f);
             blockGoalTargetLabel.color = new Color(0.18f, 0.91f, 0.35f, 1f);
         }
         else if (overGoal)
         {
             ApplyGoalSplitLayout();
-            blockGoalLabel.text = current.ToString();
-            blockGoalTargetLabel.text = "/" + goal;
+            blockGoalLabel.text = GameUtils.FormatHudK(current);
+            blockGoalTargetLabel.text = "/" + GameUtils.FormatHudK(goal);
             blockGoalLabel.color = Color.white;
             blockGoalTargetLabel.color = new Color(0.18f, 0.91f, 0.35f, 1f);
         }
@@ -2200,13 +2397,13 @@ public class LevelScorePanel : MonoBehaviour
         {
             ApplyGoalSingleLayout();
             blockGoalLabel.color = Color.white;
-            blockGoalLabel.text = current + "/" + goal;
+            blockGoalLabel.text = GameUtils.FormatHudK(current) + "/" + GameUtils.FormatHudK(goal);
         }
         else
         {
             ApplyGoalSingleLayout();
             blockGoalLabel.color = Color.white;
-            blockGoalLabel.text = current.ToString();
+            blockGoalLabel.text = GameUtils.FormatHudK(current);
         }
 
         FitBlockGoalFont();
@@ -2347,6 +2544,8 @@ public class LevelScorePanel : MonoBehaviour
             return;
         if (SkillLoadout.MaxPicks <= 0)
             return;
+        if (PlayerController.Instance != null && PlayerController.Instance.CurrentFallingHasSkill())
+            return;
         if (SkillLoadout.RemainingCount > 0)
             return;
         ShowGameplayToast("SkillUse_NoneLeft", "无技能可用");
@@ -2355,6 +2554,8 @@ public class LevelScorePanel : MonoBehaviour
     static bool PressedTab()
     {
         if (Input.GetKeyDown(KeyCode.Tab))
+            return true;
+        if (PadInput.SkillPressed)
             return true;
         Keyboard kb = Keyboard.current;
         return kb != null && kb.tabKey.wasPressedThisFrame;
@@ -2491,6 +2692,7 @@ public class LevelScorePanel : MonoBehaviour
             formulaSeq.Kill();
         if (balanceCountTween != null && balanceCountTween.IsActive())
             balanceCountTween.Kill();
+        DOTween.Kill("GoldSyncBubble");
         countingBalance = false;
         if (skillRemainRoot != null)
             Destroy(skillRemainRoot);

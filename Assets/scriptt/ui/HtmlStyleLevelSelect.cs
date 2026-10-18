@@ -2285,6 +2285,7 @@ public class HtmlStyleLevelSelect : MonoBehaviour
             return;
         }
 
+        HighlightRecorder.Abort();
         GoldWallet.BeginRun();
         SkillLoadout.ResetPrompt();
         Chapter2SectionComplete.ClearLatch();

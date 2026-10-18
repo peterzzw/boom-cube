@@ -48,4 +48,9 @@ export async function getData<T>(path: string, params?: QueryParams): Promise<T>
   return res.data.data as T;
 }
 
+export async function postData<T>(path: string, body?: unknown): Promise<T> {
+  const res = await api.post(path, body);
+  return res.data.data as T;
+}
+
 export default api;

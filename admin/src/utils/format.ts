@@ -55,11 +55,40 @@ export function lastNDays(days: number): { start: string; end: string } {
   return { start: toDateInput(start), end: toDateInput(end) };
 }
 
+const EVENT_TITLES: Record<string, string> = {
+  demo_open: "演示开屏",
+  demo_start: "演示开始播放",
+  demo_skip: "演示跳过",
+  demo_end: "演示结束",
+  demo_confirm: "演示确认挑战",
+  level_start: "关卡开始",
+  level_complete: "关卡通关",
+  level_fail: "关卡失败",
+};
+
+const SKILL_LABELS: Record<string, string> = {
+  double_drop: "二次掉落",
+  range_clear: "范围消除",
+  azimuth_merge: "方位合并",
+  azimuth_clear: "方位消除",
+  range_merge: "范围合并",
+  global_collapse: "全局崩塌",
+  smart_fill: "智能填充",
+  passive_range_clear: "被动范围消除",
+  passive_azimuth_clear: "被动方位消除",
+  chain_clear: "传递消除",
+};
+
+export function skillLabel(id: string | null | undefined): string {
+  if (!id) return "—";
+  return SKILL_LABELS[id] || id;
+}
+
 export function formatEventData(
   eventName: string,
   data: Record<string, unknown> | null | undefined
 ): { title: string; lines: string[] } {
-  const title = eventName;
+  const title = EVENT_TITLES[eventName] || eventName;
   if (!data || typeof data !== "object") return { title, lines: [] };
 
   const str = (key: string) => {
@@ -74,17 +103,32 @@ export function formatEventData(
   if (eventName === "skill_use") {
     return {
       title,
-      lines: [`技能：${str("skill_id") || "—"}`, `Slot：${str("slot") || "—"}`],
+      lines: [`技能：${skillLabel(str("skill_id"))}`, `Slot：${str("slot") || "—"}`],
     };
   }
   if (eventName === "skill_buy") {
     return {
       title,
-      lines: [`技能：${str("skill_id") || "—"}`, `价格：${num("price") || "—"}`],
+      lines: [`技能：${skillLabel(str("skill_id"))}`, `价格：${num("price") || "—"}`],
     };
   }
   if (eventName === "skill_equip" || eventName === "skill_remove") {
-    return { title, lines: [`技能：${str("skill_id") || "—"}`] };
+    return { title, lines: [`技能：${skillLabel(str("skill_id"))}`] };
+  }
+  if (
+    eventName === "demo_skip" ||
+    eventName === "demo_end" ||
+    eventName === "demo_confirm"
+  ) {
+    const progress = data.progress == null ? "" : `${Math.round(Number(data.progress) * 100)}%`;
+    return {
+      title,
+      lines: [
+        str("reason") || str("end_reason") ? `方式：${str("reason") || str("end_reason")}` : "",
+        data.video_time != null ? `看到：${formatDuration(Number(data.video_time))}` : "",
+        progress ? `进度：${progress}` : "",
+      ].filter(Boolean),
+    };
   }
   if (eventName === "coin_earn" || eventName === "coin_spend" || eventName === "coin_settle") {
     return {

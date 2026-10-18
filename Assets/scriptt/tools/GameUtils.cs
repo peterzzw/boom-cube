@@ -79,6 +79,33 @@ public static class GameUtils
         return blockRoot != null && IsIndestructible(blockRoot.gameObject);
     }
 
+    public static bool IsClearHpBlock(GameObject block)
+    {
+        if (block == null) return false;
+        if (EndlessSpecialBlocks.IsActiveHpBlock(block)) return true;
+        Cube cube = block.GetComponent<Cube>();
+        return cube != null && cube.clearHitsLeft > 1;
+    }
+
+    public static bool IsClearHpBlock(Transform blockRoot)
+    {
+        return blockRoot != null && IsClearHpBlock(blockRoot.gameObject);
+    }
+
+    /// <summary>技能/链式消除不能炸掉：永久障碍或扣血数字块。</summary>
+    public static bool ResistsClear(GameObject block)
+    {
+        return IsIndestructible(block) || IsClearHpBlock(block);
+    }
+
+    /// <summary>HUD 大数：≥1000 显示为 1.00K（两位小数）。</summary>
+    public static string FormatHudK(int n)
+    {
+        if (n < 1000)
+            return n.ToString();
+        return (n / 1000f).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) + "K";
+    }
+
     /// <summary>合并数字块消除/爆炸时，该块得分与金币按面值倍数；无数字为 1。</summary>
     public static int GetClearValueMultiplier(GameObject block)
     {
@@ -454,6 +481,887 @@ public static class GameUtils
             ShowBlockVisual(block.transform);
             ForceSetBlockVisualColor(block.transform, GetActivePlayColor(), ForceGrayBlocks ? -1f : 0f);
         }
+    }
+
+    public static void StampChapter2ClearHpPresets()
+    {
+        if (!ChapterUtil.UsesClearHpPresets)
+            return;
+        PlayerController pc = PlayerController.Instance;
+        if (pc == null)
+            return;
+        if (HasClearHpPresets(pc))
+            return;
+
+        ChapterUtil.GetClearHpPreset(out int count, out int height, out int hpMin, out int hpMax);
+        if (count <= 0)
+            return;
+
+        CollectChapter2PresetCells(out List<(int x, int z)> interior, out List<(int x, int z)> edges, out List<(int x, int z)> corners);
+        ShufflePairs(interior);
+        var used = new HashSet<(int x, int z)>();
+        PlaceChapter2Stacks(pc, interior, count, height, used, true, true, hpMin, hpMax);
+        if (used.Count < count)
+            PlaceChapter2Stacks(pc, interior, count, height, used, false, true, hpMin, hpMax);
+        if (used.Count < count)
+        {
+            var rim = new List<(int x, int z)>(edges.Count + corners.Count);
+            rim.AddRange(edges);
+            rim.AddRange(corners);
+            ShufflePairs(rim);
+            PlaceChapter2Stacks(pc, rim, count, height, used, false, true, hpMin, hpMax);
+        }
+    }
+
+    public static void StampChapter2IndestructiblePresets()
+    {
+        if (!ChapterUtil.UsesIndestructiblePresets)
+            return;
+        PlayerController pc = PlayerController.Instance;
+        if (pc == null)
+            return;
+        if (HasIndestructiblePresets(pc))
+            return;
+
+        ChapterUtil.GetIndestructiblePreset(out int count, out int height, out int landingCols);
+        if (count <= 0)
+            return;
+
+        CollectChapter2PresetCells(out List<(int x, int z)> interior, out List<(int x, int z)> edges, out List<(int x, int z)> corners);
+        ShufflePairs(interior);
+        ShufflePairs(edges);
+        ShufflePairs(corners);
+
+        var used = new HashSet<(int x, int z)>();
+        int landingWant = Mathf.Clamp(landingCols, 0, count);
+        bool preferCorner = RoguelikeMap.PendingId < 4;
+
+        if (landingWant >= 2)
+        {
+            PlaceChapter2Stacks(pc, corners, 1, height, used, true, false, 0, 0);
+            PlaceChapter2Stacks(pc, edges, used.Count + 1, height, used, true, false, 0, 0);
+            if (used.Count < landingWant)
+            {
+                var rim = new List<(int x, int z)>(corners.Count + edges.Count);
+                rim.AddRange(corners);
+                rim.AddRange(edges);
+                ShufflePairs(rim);
+                PlaceChapter2Stacks(pc, rim, landingWant, height, used, false, false, 0, 0);
+            }
+        }
+        else if (landingWant == 1)
+        {
+            var first = preferCorner ? corners : edges;
+            var second = preferCorner ? edges : corners;
+            PlaceChapter2Stacks(pc, first, 1, height, used, true, false, 0, 0);
+            if (used.Count < 1)
+                PlaceChapter2Stacks(pc, second, 1, height, used, true, false, 0, 0);
+        }
+
+        if (used.Count < count)
+            PlaceChapter2Stacks(pc, interior, count, height, used, true, false, 0, 0);
+        if (used.Count < count)
+        {
+            var leftover = new List<(int x, int z)>(interior.Count + edges.Count + corners.Count);
+            leftover.AddRange(interior);
+            leftover.AddRange(edges);
+            leftover.AddRange(corners);
+            ShufflePairs(leftover);
+            PlaceChapter2Stacks(pc, leftover, count, height, used, false, false, 0, 0);
+        }
+    }
+
+    static readonly int[] Chapter2PassiveBlastCounts = { 8, 6, 5, 4, 3 };
+
+    /// <summary>前五节：第一层多铺被动爆炸块（范围/方位），按小节递减。第一节单独铺满可串爆。</summary>
+    public static void StampChapter2PassiveBlastPresets()
+    {
+        if (!ChapterUtil.UsesClearHpPresets)
+            return;
+        int node = RoguelikeMap.PendingId;
+        if (node < 0 || node >= Chapter2PassiveBlastCounts.Length)
+            return;
+        PlayerController pc = PlayerController.Instance;
+        if (pc == null)
+            return;
+
+        if (node == 0)
+        {
+            StampChapter2Section1Passives(pc);
+            return;
+        }
+
+        int total = Chapter2PassiveBlastCounts[node];
+        int rangeWant = (total + 1) / 2;
+        int omniWant = total - rangeWant;
+        CollectChapter2PresetCells(out List<(int x, int z)> interior, out List<(int x, int z)> edges, out List<(int x, int z)> corners);
+        ShufflePairs(interior);
+        var used = new HashSet<(int x, int z)>();
+        PlaceChapter2PassiveBlasts(pc, interior, rangeWant, true, used);
+        PlaceChapter2PassiveBlasts(pc, interior, omniWant, false, used);
+        if (used.Count < total)
+        {
+            var rim = new List<(int x, int z)>(edges.Count + corners.Count);
+            rim.AddRange(edges);
+            rim.AddRange(corners);
+            ShufflePairs(rim);
+            PlaceChapter2PassiveBlasts(pc, rim, rangeWant, true, used);
+            PlaceChapter2PassiveBlasts(pc, rim, omniWant, false, used);
+        }
+    }
+
+    static void PlaceChapter2PassiveBlasts(
+        PlayerController pc,
+        List<(int x, int z)> cells,
+        int want,
+        bool rangeBlast,
+        HashSet<(int x, int z)> used)
+    {
+        if (pc == null || cells == null || used == null || want <= 0)
+            return;
+        int have = 0;
+        for (int i = 0; i < pc.blocks.Count; i++)
+        {
+            GameObject b = pc.blocks[i];
+            if (b == null)
+                continue;
+            if (rangeBlast ? PassiveRangeBlastFace.IsStamped(b) : PassiveOmniClearFace.IsStamped(b))
+                have++;
+        }
+        if (have >= want)
+            return;
+
+        var usedX = new HashSet<int>();
+        var usedZ = new HashSet<int>();
+        foreach (var cell in used)
+        {
+            usedX.Add(cell.x);
+            usedZ.Add(cell.z);
+        }
+
+        for (int i = 0; i < cells.Count && have < want; i++)
+        {
+            int x = cells[i].x;
+            int z = cells[i].z;
+            if (used.Contains((x, z)) || usedX.Contains(x) || usedZ.Contains(z))
+                continue;
+            if (IsCenterSpawnColumn(x, z))
+                continue;
+            if (IsClearHpCellBlocked(x, z, null))
+                continue;
+            if (ColumnHasReservedStamp(pc, x, z))
+                continue;
+            if (FindSettledAt(pc, x, 0, z) != null)
+                continue;
+            if (WouldFillLine(pc, x, 0, z))
+                continue;
+            GameObject b = pc.PlaceSettledBlock(new Vector3(x, 0, z), PickUnifiedStartBoardColor());
+            if (b == null)
+                continue;
+            if (rangeBlast)
+                PassiveRangeBlastFace.ApplyToBlocks(new[] { b });
+            else
+                PassiveOmniClearFace.ApplyToBlocks(new[] { b });
+            used.Add((x, z));
+            usedX.Add(x);
+            usedZ.Add(z);
+            have++;
+        }
+    }
+
+    /// <summary>第二章肉鸽：第一节贴地铺满便于一消串爆；2–5 节带缺口贴地线；其后仍只悬空 3–5 个。</summary>
+    public static void StampChapter2OrdinaryFloaters()
+    {
+        if (!ChapterUtil.UsesClearHpPresets)
+            return;
+        PlayerController pc = PlayerController.Instance;
+        if (pc == null)
+            return;
+
+        if (RoguelikeMap.PendingId == 0)
+            StampChapter2Section1Ordinary(pc);
+        else if (RoguelikeMap.PendingId < 5)
+            StampChapter2EasyOrdinary(pc);
+        else
+            StampChapter2TokenFloaters(pc);
+    }
+
+    /// <summary>第一节：每行每列至少一颗范围爆炸，开局消任意一行就能引爆。</summary>
+    static void StampChapter2Section1Passives(PlayerController pc)
+    {
+        if (pc == null)
+            return;
+        int min = Chapter2RunUpgrades.BoardMin;
+        int max = Chapter2RunUpgrades.BoardMax;
+        var used = new HashSet<(int x, int z)>();
+        var usedX = new HashSet<int>();
+        var usedZ = new HashSet<int>();
+        var xOrder = new List<int>(max - min + 1);
+        for (int x = min; x <= max; x++)
+            xOrder.Add(x);
+        xOrder.Sort(CompareSection1BlastAxis);
+        var zOrder = new List<int>(xOrder);
+
+        for (int zi = 0; zi < zOrder.Count; zi++)
+        {
+            int z = zOrder[zi];
+            for (int i = 0; i < xOrder.Count; i++)
+            {
+                int x = xOrder[i];
+                if (!TryPlaceSection1Range(pc, x, z, used))
+                    continue;
+                usedX.Add(x);
+                usedZ.Add(z);
+                break;
+            }
+        }
+        for (int i = 0; i < xOrder.Count; i++)
+        {
+            int x = xOrder[i];
+            if (usedX.Contains(x))
+                continue;
+            for (int zi = 0; zi < zOrder.Count; zi++)
+            {
+                int z = zOrder[zi];
+                if (!TryPlaceSection1Range(pc, x, z, used))
+                    continue;
+                usedX.Add(x);
+                usedZ.Add(z);
+                break;
+            }
+        }
+    }
+
+    static int CompareSection1BlastAxis(int a, int b)
+    {
+        bool ac = a == 0 || a == 1;
+        bool bc = b == 0 || b == 1;
+        if (ac != bc)
+            return ac ? 1 : -1;
+        return Mathf.Abs(a - 0.5f).CompareTo(Mathf.Abs(b - 0.5f));
+    }
+
+    static bool TryPlaceSection1Range(PlayerController pc, int x, int z, HashSet<(int x, int z)> used)
+    {
+        if (pc == null || used == null || used.Contains((x, z)))
+            return false;
+        if (IsCenterSpawnColumn(x, z))
+            return false;
+        if (IsClearHpCellBlocked(x, z, null))
+            return false;
+        if (ColumnHasReservedStamp(pc, x, z))
+            return false;
+        if (FindSettledAt(pc, x, 0, z) != null)
+            return false;
+        if (WouldFillLine(pc, x, 0, z))
+            return false;
+        GameObject b = pc.PlaceSettledBlock(new Vector3(x, 0, z), PickUnifiedStartBoardColor());
+        if (b == null)
+            return false;
+        PassiveRangeBlastFace.ApplyToBlocks(new[] { b });
+        used.Add((x, z));
+        return true;
+    }
+
+    /// <summary>第一节：在爆炸块周围把第一层尽量铺满，留缺口避免开局自消。</summary>
+    static void StampChapter2Section1Ordinary(PlayerController pc)
+    {
+        if (pc == null)
+            return;
+        CollectChapter2PresetCells(out List<(int x, int z)> interior, out List<(int x, int z)> edges, out List<(int x, int z)> corners);
+        var cells = new List<(int x, int z)>(interior.Count + edges.Count + corners.Count);
+        cells.AddRange(interior);
+        cells.AddRange(edges);
+        cells.AddRange(corners);
+        ShufflePairs(cells);
+        for (int i = 0; i < cells.Count; i++)
+            TryPlaceChapter2FlatOrdinary(pc, cells[i].x, 0, cells[i].z);
+    }
+
+    static bool TryPlaceChapter2FlatOrdinary(PlayerController pc, int x, int y, int z)
+    {
+        if (pc == null)
+            return false;
+        if (IsCenterSpawnColumn(x, z))
+            return false;
+        if (IsClearHpCellBlocked(x, z, null))
+            return false;
+        if (ColumnHasReservedStamp(pc, x, z))
+            return false;
+        if (FindSettledAt(pc, x, y, z) != null)
+            return false;
+        if (WouldCompleteLine(pc, x, y, z))
+            return false;
+        return pc.PlaceSettledBlock(new Vector3(x, y, z), PickUnifiedStartBoardColor()) != null;
+    }
+
+    static bool WouldCompleteLine(PlayerController pc, int x, int y, int z)
+    {
+        int size = Chapter2RunUpgrades.PlatformSize;
+        bool has = FindSettledAt(pc, x, y, z) != null;
+        int cx = CountLineX(pc, y, z);
+        int cz = CountLineZ(pc, x, y);
+        if (!has)
+        {
+            cx++;
+            cz++;
+        }
+        return cx >= size || cz >= size;
+    }
+
+    static void StampChapter2TokenFloaters(PlayerController pc)
+    {
+        int want = Random.Range(3, 6);
+        CollectChapter2PresetCells(out List<(int x, int z)> interior, out List<(int x, int z)> edges, out List<(int x, int z)> corners);
+        ShufflePairs(interior);
+        var used = new HashSet<(int x, int z)>();
+        PlaceChapter2OrdinaryFloaters(pc, interior, want, used);
+        if (used.Count < want)
+        {
+            var rim = new List<(int x, int z)>(edges.Count + corners.Count);
+            rim.AddRange(edges);
+            rim.AddRange(corners);
+            ShufflePairs(rim);
+            PlaceChapter2OrdinaryFloaters(pc, rim, want, used);
+        }
+    }
+
+    static void StampChapter2EasyOrdinary(PlayerController pc)
+    {
+        if (pc == null)
+            return;
+        int node = Mathf.Max(0, RoguelikeMap.PendingId);
+        int linesWant = node <= 1 ? 2 : 3;
+        int fillWant = node <= 1 ? Random.Range(5, 7) : Random.Range(6, 8);
+        bool alongX = Random.value < 0.5f;
+        int placed = PlaceChapter2EasyLines(pc, alongX, linesWant, fillWant);
+        if (placed < linesWant)
+            PlaceChapter2EasyLines(pc, !alongX, linesWant - placed, fillWant);
+    }
+
+    static int PlaceChapter2EasyLines(PlayerController pc, bool alongX, int linesWant, int fillWant)
+    {
+        int min = Chapter2RunUpgrades.BoardMin;
+        int max = Chapter2RunUpgrades.BoardMax;
+        var lanes = new List<int>(max - min + 1);
+        for (int lane = min; lane <= max; lane++)
+            lanes.Add(lane);
+        ShuffleInts(lanes);
+
+        var usedLanes = new List<int>();
+        int placedLines = 0;
+        for (int i = 0; i < lanes.Count && placedLines < linesWant; i++)
+        {
+            int lane = lanes[i];
+            bool near = false;
+            for (int u = 0; u < usedLanes.Count; u++)
+            {
+                if (Mathf.Abs(usedLanes[u] - lane) < 3)
+                {
+                    near = true;
+                    break;
+                }
+            }
+            if (near)
+                continue;
+            int n = PlaceScatteredOrdinaryLine(pc, alongX, lane, fillWant);
+            if (n < 4)
+                continue;
+            usedLanes.Add(lane);
+            placedLines++;
+        }
+        return placedLines;
+    }
+
+    static int PlaceScatteredOrdinaryLine(PlayerController pc, bool alongX, int lane, int want)
+    {
+        int min = Chapter2RunUpgrades.BoardMin;
+        int max = Chapter2RunUpgrades.BoardMax;
+        int placed = 0;
+        int i = min + Random.Range(0, 2);
+        while (i <= max && placed < want)
+        {
+            int group = Random.Range(2, 4);
+            int g = 0;
+            while (g < group && i <= max && placed < want)
+            {
+                int x = alongX ? i : lane;
+                int z = alongX ? lane : i;
+                if (TryPlaceChapter2Ordinary(pc, x, 0, z, alongX, lane, i))
+                {
+                    placed++;
+                    g++;
+                }
+                i++;
+            }
+            i += Random.Range(1, 3);
+        }
+        return placed;
+    }
+
+    static bool TryPlaceChapter2Ordinary(
+        PlayerController pc, int x, int y, int z, bool alongX, int lane, int coord)
+    {
+        if (pc == null)
+            return false;
+        if (IsCenterSpawnColumn(x, z))
+            return false;
+        if (IsClearHpCellBlocked(x, z, null))
+            return false;
+        if (ColumnHasReservedStamp(pc, x, z))
+            return false;
+        if (ColumnOccupied(pc, x, z))
+            return false;
+        if (FindSettledAt(pc, x, y, z) != null)
+            return false;
+        if (ConsecutiveIfPlace(pc, alongX, lane, coord, y) > 3)
+            return false;
+        if (WouldFillLine(pc, x, y, z))
+            return false;
+        GameObject b = pc.PlaceSettledBlock(new Vector3(x, y, z), PickUnifiedStartBoardColor());
+        return b != null;
+    }
+
+    static int ConsecutiveIfPlace(PlayerController pc, bool alongX, int lane, int coord, int y)
+    {
+        int min = Chapter2RunUpgrades.BoardMin;
+        int max = Chapter2RunUpgrades.BoardMax;
+        int n = 1;
+        for (int d = coord - 1; d >= min; d--)
+        {
+            int x = alongX ? d : lane;
+            int z = alongX ? lane : d;
+            if (FindSettledAt(pc, x, y, z) == null)
+                break;
+            n++;
+        }
+        for (int d = coord + 1; d <= max; d++)
+        {
+            int x = alongX ? d : lane;
+            int z = alongX ? lane : d;
+            if (FindSettledAt(pc, x, y, z) == null)
+                break;
+            n++;
+        }
+        return n;
+    }
+
+    static void ShuffleInts(List<int> list)
+    {
+        if (list == null || list.Count <= 1)
+            return;
+        for (int i = list.Count - 1; i > 0; i--)
+        {
+            int j = Random.Range(0, i + 1);
+            (list[i], list[j]) = (list[j], list[i]);
+        }
+    }
+
+    static void PlaceChapter2OrdinaryFloaters(
+        PlayerController pc,
+        List<(int x, int z)> cells,
+        int want,
+        HashSet<(int x, int z)> used)
+    {
+        if (pc == null || cells == null || used == null)
+            return;
+        var usedX = new HashSet<int>();
+        var usedZ = new HashSet<int>();
+        foreach (var cell in used)
+        {
+            usedX.Add(cell.x);
+            usedZ.Add(cell.z);
+        }
+
+        BlockColorType color = PickUnifiedStartBoardColor();
+        for (int i = 0; i < cells.Count && used.Count < want; i++)
+        {
+            int x = cells[i].x;
+            int z = cells[i].z;
+            if (used.Contains((x, z)) || usedX.Contains(x) || usedZ.Contains(z))
+                continue;
+            if (IsCenterSpawnColumn(x, z))
+                continue;
+            if (IsClearHpCellBlocked(x, z, null))
+                continue;
+            if (ColumnOccupied(pc, x, z))
+                continue;
+            int y = Random.Range(1, 4);
+            if (FindSettledAt(pc, x, y, z) != null)
+                continue;
+            GameObject b = pc.PlaceSettledBlock(new Vector3(x, y, z), color);
+            if (b == null)
+                continue;
+            used.Add((x, z));
+            usedX.Add(x);
+            usedZ.Add(z);
+        }
+    }
+
+    static bool ColumnOccupied(PlayerController pc, int x, int z)
+    {
+        if (pc == null || pc.blocks == null)
+            return false;
+        for (int i = 0; i < pc.blocks.Count; i++)
+        {
+            GameObject b = pc.blocks[i];
+            if (b == null)
+                continue;
+            Vector3 p = b.transform.position;
+            if (Mathf.RoundToInt(p.x) == x && Mathf.RoundToInt(p.z) == z)
+                return true;
+        }
+        return false;
+    }
+
+    public static void SetClearHp(GameObject block, int hits)
+    {
+        if (block == null) return;
+        Cube cube = block.GetComponent<Cube>();
+        if (cube == null)
+            cube = block.AddComponent<Cube>();
+        hits = Mathf.Max(2, hits);
+        cube.isIndestructible = false;
+        cube.clearHitsLeft = hits;
+        ShowBlockVisual(block.transform);
+        ForceSetSpecialBlockBodyColor(block.transform, IndestructibleBodyColor);
+        BlockFaceDigit.ApplyHpDigit(block, hits);
+    }
+
+    public static void ApplyClearHpHits(IList<GameObject> hitBlocks)
+    {
+        if (hitBlocks == null || hitBlocks.Count == 0)
+            return;
+        for (int i = 0; i < hitBlocks.Count; i++)
+            ApplyOneClearHpHit(hitBlocks[i]);
+    }
+
+    public static void ApplyOneClearHpHit(GameObject block)
+    {
+        if (block == null)
+            return;
+        if (EndlessSpecialBlocks.IsActiveHpBlock(block))
+            EndlessSpecialBlocks.ApplyDigitHits(new[] { block });
+        Cube cube = block.GetComponent<Cube>();
+        if (cube == null || cube.clearHitsLeft <= 1)
+            return;
+        cube.clearHitsLeft--;
+        if (cube.clearHitsLeft <= 1)
+            ConvertClearHpToNormal(block);
+        else
+        {
+            ForceSetSpecialBlockBodyColor(block.transform, IndestructibleBodyColor);
+            BlockFaceDigit.ApplyHpDigit(block, cube.clearHitsLeft);
+        }
+    }
+
+    /// <summary>扣血块吃掉这次爆炸/消除并留下；永久障碍也留下。true = 不要销毁。</summary>
+    public static bool TryAbsorbClearHit(GameObject block)
+    {
+        if (block == null)
+            return false;
+        if (IsClearHpBlock(block))
+        {
+            ApplyOneClearHpHit(block);
+            return true;
+        }
+        return IsIndestructible(block);
+    }
+
+    /// <summary>从销毁列表抽出扣血块并结算，避免爆炸把它们收掉。</summary>
+    public static int StripAndHitClearHp(IList<GameObject> list)
+    {
+        if (list == null)
+            return 0;
+        int n = 0;
+        for (int i = list.Count - 1; i >= 0; i--)
+        {
+            if (!IsClearHpBlock(list[i]))
+                continue;
+            ApplyOneClearHpHit(list[i]);
+            list.RemoveAt(i);
+            n++;
+        }
+        return n;
+    }
+
+    static void ConvertClearHpToNormal(GameObject block)
+    {
+        if (block == null) return;
+        Cube cube = block.GetComponent<Cube>();
+        if (cube != null)
+            cube.clearHitsLeft = 0;
+        BlockFaceDigit.Clear(block);
+        ShowBlockVisual(block.transform);
+        ForceSetBlockVisualColor(block.transform, GetActivePlayColor(), ForceGrayBlocks ? ThemeEmissionScale : BlockRimEmissionScale);
+    }
+
+    static void PlaceChapter2Stacks(
+        PlayerController pc,
+        List<(int x, int z)> cells,
+        int want,
+        int height,
+        HashSet<(int x, int z)> used,
+        bool requireSpread,
+        bool asHp,
+        int hpMin,
+        int hpMax)
+    {
+        if (pc == null || cells == null || used == null || want <= 0)
+            return;
+        var usedX = new HashSet<int>();
+        var usedZ = new HashSet<int>();
+        foreach (var cell in used)
+        {
+            usedX.Add(cell.x);
+            usedZ.Add(cell.z);
+        }
+
+        for (int i = 0; i < cells.Count && used.Count < want; i++)
+        {
+            int x = cells[i].x;
+            int z = cells[i].z;
+            if (used.Contains((x, z)))
+                continue;
+            if (requireSpread && (usedX.Contains(x) || usedZ.Contains(z)))
+                continue;
+            if (!TryPlaceChapter2Stack(pc, x, z, height, asHp, hpMin, hpMax))
+                continue;
+            used.Add((x, z));
+            usedX.Add(x);
+            usedZ.Add(z);
+        }
+    }
+
+    static bool TryPlaceChapter2Stack(
+        PlayerController pc,
+        int x,
+        int z,
+        int height,
+        bool asHp,
+        int hpMin,
+        int hpMax)
+    {
+        if (pc == null || height <= 0)
+            return false;
+        if (IsCenterSpawnColumn(x, z))
+            return false;
+        if (IsClearHpCellBlocked(x, z, null))
+            return false;
+        if (ColumnHasReservedStamp(pc, x, z))
+            return false;
+
+        for (int y = 0; y < height; y++)
+        {
+            if (WouldFillLine(pc, x, y, z))
+                return false;
+            GameObject existing = FindSettledAt(pc, x, y, z);
+            if (existing == null)
+                continue;
+            if (asHp)
+            {
+                if (!IsClearHpCandidate(existing) && !IsClearHpBlock(existing))
+                    return false;
+            }
+            else if (IsClearHpBlock(existing) || (!IsClearHpCandidate(existing) && !IsIndestructible(existing)))
+                return false;
+        }
+
+        BlockColorType color = PickUnifiedStartBoardColor();
+        for (int y = 0; y < height; y++)
+        {
+            GameObject b = FindSettledAt(pc, x, y, z);
+            if (b == null)
+                b = pc.PlaceSettledBlock(new Vector3(x, y, z), color);
+            if (b == null)
+                return false;
+            if (asHp)
+            {
+                int hp = hpMin;
+                if (hpMax > hpMin)
+                    hp = Random.Range(hpMin, hpMax + 1);
+                SetClearHp(b, hp);
+            }
+            else
+                SetIndestructible(b, true);
+        }
+        return true;
+    }
+
+    static void CollectChapter2PresetCells(
+        out List<(int x, int z)> interior,
+        out List<(int x, int z)> edges,
+        out List<(int x, int z)> corners)
+    {
+        interior = new List<(int x, int z)>();
+        edges = new List<(int x, int z)>();
+        corners = new List<(int x, int z)>();
+        int min = Chapter2RunUpgrades.BoardMin;
+        int max = Chapter2RunUpgrades.BoardMax;
+        for (int x = min; x <= max; x++)
+        {
+            for (int z = min; z <= max; z++)
+            {
+                if (IsCenterSpawnColumn(x, z))
+                    continue;
+                bool xEdge = x == min || x == max;
+                bool zEdge = z == min || z == max;
+                if (xEdge && zEdge)
+                    corners.Add((x, z));
+                else if (xEdge || zEdge)
+                    edges.Add((x, z));
+                else
+                    interior.Add((x, z));
+            }
+        }
+    }
+
+    static void ShufflePairs(List<(int x, int z)> list)
+    {
+        if (list == null || list.Count <= 1)
+            return;
+        for (int i = list.Count - 1; i > 0; i--)
+        {
+            int j = Random.Range(0, i + 1);
+            (list[i], list[j]) = (list[j], list[i]);
+        }
+    }
+
+    static bool IsCenterSpawnColumn(int x, int z) =>
+        (x == 0 || x == 1) && (z == 0 || z == 1);
+
+    static bool ColumnHasReservedStamp(PlayerController pc, int x, int z)
+    {
+        if (pc == null || pc.blocks == null)
+            return false;
+        for (int i = 0; i < pc.blocks.Count; i++)
+        {
+            GameObject b = pc.blocks[i];
+            if (b == null)
+                continue;
+            Vector3 p = b.transform.position;
+            if (Mathf.RoundToInt(p.x) != x || Mathf.RoundToInt(p.z) != z)
+                continue;
+            Cube cube = b.GetComponent<Cube>();
+            if (cube != null && (cube.houseStamped || cube.goldRecycleStamped || cube.goldCoinStamped || cube.HasClearSkillStamp))
+                return true;
+        }
+        return false;
+    }
+
+    static int CountLineX(PlayerController pc, int y, int z)
+    {
+        var seen = new HashSet<int>();
+        if (pc == null || pc.blocks == null)
+            return 0;
+        for (int i = 0; i < pc.blocks.Count; i++)
+        {
+            GameObject b = pc.blocks[i];
+            if (b == null)
+                continue;
+            Vector3 p = b.transform.position;
+            if (Mathf.RoundToInt(p.y) != y || Mathf.RoundToInt(p.z) != z)
+                continue;
+            seen.Add(Mathf.RoundToInt(p.x));
+        }
+        return seen.Count;
+    }
+
+    static int CountLineZ(PlayerController pc, int x, int y)
+    {
+        var seen = new HashSet<int>();
+        if (pc == null || pc.blocks == null)
+            return 0;
+        for (int i = 0; i < pc.blocks.Count; i++)
+        {
+            GameObject b = pc.blocks[i];
+            if (b == null)
+                continue;
+            Vector3 p = b.transform.position;
+            if (Mathf.RoundToInt(p.x) != x || Mathf.RoundToInt(p.y) != y)
+                continue;
+            seen.Add(Mathf.RoundToInt(p.z));
+        }
+        return seen.Count;
+    }
+
+    static bool WouldFillLine(PlayerController pc, int x, int y, int z)
+    {
+        int size = Chapter2RunUpgrades.PlatformSize;
+        int lim = Mathf.Max(2, size - 2);
+        bool has = FindSettledAt(pc, x, y, z) != null;
+        int cx = CountLineX(pc, y, z);
+        int cz = CountLineZ(pc, x, y);
+        if (!has)
+        {
+            cx++;
+            cz++;
+        }
+        return cx >= lim || cz >= lim;
+    }
+
+    static bool HasClearHpPresets(PlayerController pc)
+    {
+        if (pc == null || pc.blocks == null)
+            return false;
+        for (int i = 0; i < pc.blocks.Count; i++)
+        {
+            if (IsClearHpBlock(pc.blocks[i]))
+                return true;
+        }
+        return false;
+    }
+
+    static bool HasIndestructiblePresets(PlayerController pc)
+    {
+        if (pc == null || pc.blocks == null)
+            return false;
+        for (int i = 0; i < pc.blocks.Count; i++)
+        {
+            if (IsIndestructible(pc.blocks[i]))
+                return true;
+        }
+        return false;
+    }
+
+    static bool IsClearHpCandidate(GameObject b)
+    {
+        if (b == null) return false;
+        if (IsIndestructible(b) || IsClearHpBlock(b))
+            return false;
+        Cube cube = b.GetComponent<Cube>();
+        if (cube != null && (cube.houseStamped || cube.goldRecycleStamped || cube.goldCoinStamped || cube.HasClearSkillStamp))
+            return false;
+        return true;
+    }
+
+    static bool IsClearHpCellBlocked(int x, int z, HashSet<(int x, int z)> occupied)
+    {
+        if (HouseSupplyPad.OccupiesCell(x, z)
+            || GoldRecycleFace.OccupiesCell(x, z)
+            || GoldLaneRound.OccupiesCell(x, z)
+            || IsOpeningOmniStampCell(x, z))
+            return true;
+        if (occupied != null && occupied.Contains((x, z)))
+            return true;
+        return false;
+    }
+
+    static GameObject FindSettledAt(PlayerController pc, int x, int y, int z)
+    {
+        if (pc == null || pc.blocks == null)
+            return null;
+        for (int i = 0; i < pc.blocks.Count; i++)
+        {
+            GameObject b = pc.blocks[i];
+            if (b == null) continue;
+            Vector3 p = b.transform.position;
+            if (Mathf.RoundToInt(p.x) == x
+                && Mathf.RoundToInt(p.y) == y
+                && Mathf.RoundToInt(p.z) == z)
+                return b;
+        }
+        return null;
     }
 
     public static List<Vector3> points = new List<Vector3>();
@@ -1305,6 +2213,7 @@ public static class GameUtils
                 || child.name == GlobalCollapseFace.RootName
                 || child.name == ChainClearFace.RootName
                 || child.name == ChainClearFace.GlowName
+                || child.name == ChainClearFace.RouteFrameName
                 || child.name == HouseSupplyPad.FaceRootName
                 || child.name == HouseSupplyPad.GlowRootName
                 || child.name == GoldRecycleFace.RootName
@@ -1544,7 +2453,7 @@ public static class GameUtils
     {
         if (blockRoot == null)
             return;
-        if (IsIndestructible(blockRoot))
+        if (IsIndestructible(blockRoot) || IsClearHpBlock(blockRoot))
             return;
 
         // 强制主题色时不跳过：多排消除 / 统一玩法色必须可见
@@ -1618,7 +2527,7 @@ public static class GameUtils
     {
         if (blockRoot == null) return;
         // 关卡静态障碍
-        if (IsIndestructible(blockRoot)) return;
+        if (IsIndestructible(blockRoot) || IsClearHpBlock(blockRoot)) return;
         // 无限模式特色块：主题色跳过（黑身由 ForceSetSpecialBlockBodyColor 写）
         if (EndlessSpecialBlocks.IsActiveSpecialVisual(blockRoot.gameObject)) return;
 
@@ -1913,6 +2822,8 @@ public static class GameUtils
         index = Mathf.Clamp(index, 0, paramsData.downSpeed2.Length - 1);
 
         float fall = paramsData.downSpeed1[index] * Chapter3TimedClearMode.FallSpeedMultiplier;
+        if (Level8PushWall.MatchesLevel7Platform || Level8PushWall.UsesChapter2TenBoard)
+            fall = 0.005f;
         StatusContant.down1_speedTemp = fall;
         // 正在按 ↓ 快落 / Enter 加速时只改 Temp，松手/落地后再用加倍后的自然速度
         if (player == null || !player.IsFastDropAccelActive)
@@ -1925,7 +2836,7 @@ public static class GameUtils
     }
 
     /// <summary>
-    /// 落地回弹随本关得分进度切换：0–30%→1 无回弹，30–60%→3 小跳，60–100%→4 高块上跳。
+    /// 落地回弹随本关得分进度切换：0–50%→1 无回弹，>50%→4 高块上跳。
     /// </summary>
     public static void ApplyLandingBounceFromScore(PlayerController player)
     {
@@ -1935,10 +2846,8 @@ public static class GameUtils
         int score = Score2Manager.Instance != null ? Score2Manager.Instance.LogicalScore : 0;
         float ratio = goal > 0 ? (float)score / goal : 0f;
 
-        if (ratio < 0.3f)
+        if (ratio <= 0.5f)
             player.downType = 1;
-        else if (ratio < 0.6f)
-            player.downType = 3;
         else
             player.downType = 4;
     }
@@ -1949,7 +2858,7 @@ public static class GameUtils
         if (blockRoot == null) return;
         if (UsesCubewuC2Visual) return;
         if (Cube0GlossyStyle.KeepPrefabMaterial || ChapterUtil.KeepsPrefabBlockMaterial) return;
-        if (IsIndestructible(blockRoot)) return;
+        if (IsIndestructible(blockRoot) || IsClearHpBlock(blockRoot)) return;
 
         Material chapter1Mat = PlayerController.Instance != null
             ? PlayerController.Instance.staticMaterial
@@ -2466,6 +3375,63 @@ public static class GameUtils
 
     public static void StartClearHighlightBlink(IList<GameObject> blocks, string tweenId)
     {
+        StartClearHighlightBlink(blocks, tweenId, 0.36f);
+    }
+
+    public static void StartClearHighlightBlink(IList<GameObject> blocks, string tweenId, float period)
+    {
+        StartClearHighlightBlink(blocks, tweenId, period, 1f);
+    }
+
+    public static void StartClearHighlightBlink(IList<GameObject> blocks, string tweenId, float period, float intensity)
+    {
+        StartClearHighlightBlink(blocks, tweenId, period, intensity, 1f);
+    }
+
+    public static void StartClearHighlightBlink(IList<GameObject> blocks, string tweenId, float period, float intensity, float emissionMul)
+    {
+        KillClearHighlightBlink(tweenId, restore: false);
+        if (blocks == null || string.IsNullOrEmpty(tweenId))
+            return;
+        float dur = Mathf.Max(0.08f, period);
+        intensity = Mathf.Clamp01(intensity);
+        emissionMul = Mathf.Max(0f, emissionMul);
+        for (int i = 0; i < blocks.Count; i++)
+        {
+            GameObject b = blocks[i];
+            if (b == null) continue;
+            CaptureBlockRestColor(b.transform);
+            Color rest = GetBlockRestColor(b.transform);
+            ClearHighlightColors(rest, out Color restEmis, out Color fullPeak, out Color fullPeakEmis);
+            fullPeak = Color.Lerp(rest, fullPeak, emissionMul);
+            fullPeakEmis = Color.Lerp(restEmis, fullPeakEmis, emissionMul);
+            Color peak = Color.Lerp(rest, fullPeak, intensity);
+            Color peakEmis = Color.Lerp(restEmis, fullPeakEmis, intensity);
+            Renderer[] rs = GetClearStyleRenderers(b.transform);
+            if (rs == null || rs.Length == 0)
+                continue;
+
+            Sequence seq = DOTween.Sequence()
+                .SetUpdate(true)
+                .SetId(tweenId)
+                .SetTarget(b.transform)
+                .SetLoops(-1, LoopType.Yoyo);
+            seq.Append(DOVirtual.Float(0f, 1f, dur, t =>
+            {
+                if (b == null) return;
+                WriteClearStyleColors(rs, Color.Lerp(rest, peak, t), Color.Lerp(restEmis, peakEmis, t));
+            }).SetEase(Ease.InOutSine));
+            seq.OnKill(() =>
+            {
+                if (s_skipClearBlinkRestore > 0 || b == null) return;
+                RestoreAfterClearStyleFlash(b.transform, rest);
+            });
+        }
+    }
+
+    /// <summary>智能填充闪烁。每帧读 SmartFillFace 的最亮比例，拖调试条立刻生效。</summary>
+    public static void StartSmartFillBlink(IList<GameObject> blocks, string tweenId)
+    {
         KillClearHighlightBlink(tweenId, restore: false);
         if (blocks == null || string.IsNullOrEmpty(tweenId))
             return;
@@ -2475,7 +3441,8 @@ public static class GameUtils
             if (b == null) continue;
             CaptureBlockRestColor(b.transform);
             Color rest = GetBlockRestColor(b.transform);
-            ClearHighlightColors(rest, out Color restEmis, out Color peak, out Color peakEmis);
+            rest.a = 1f;
+            Color restEmis = rest * (ForceGrayBlocks ? ThemeEmissionScale : BlockRimEmissionScale);
             Renderer[] rs = GetClearStyleRenderers(b.transform);
             if (rs == null || rs.Length == 0)
                 continue;
@@ -2488,6 +3455,7 @@ public static class GameUtils
             seq.Append(DOVirtual.Float(0f, 1f, 0.36f, t =>
             {
                 if (b == null) return;
+                SmartFillPeak(rest, restEmis, out Color peak, out Color peakEmis);
                 WriteClearStyleColors(rs, Color.Lerp(rest, peak, t), Color.Lerp(restEmis, peakEmis, t));
             }).SetEase(Ease.InOutSine));
             seq.OnKill(() =>
@@ -2496,6 +3464,32 @@ public static class GameUtils
                 RestoreAfterClearStyleFlash(b.transform, rest);
             });
         }
+    }
+
+    /// <summary>飞出去时停在当前调试条的最亮档。</summary>
+    public static void HoldSmartFillBlinkPeak(IList<GameObject> blocks)
+    {
+        if (blocks == null) return;
+        for (int i = 0; i < blocks.Count; i++)
+        {
+            GameObject b = blocks[i];
+            if (b == null) continue;
+            CaptureBlockRestColor(b.transform);
+            KillBlockColorTweens(b.transform);
+            Color rest = GetBlockRestColor(b.transform);
+            rest.a = 1f;
+            Color restEmis = rest * (ForceGrayBlocks ? ThemeEmissionScale : BlockRimEmissionScale);
+            SmartFillPeak(rest, restEmis, out Color peak, out Color peakEmis);
+            WriteClearStyleColors(GetClearStyleRenderers(b.transform), peak, peakEmis);
+        }
+    }
+
+    static void SmartFillPeak(Color rest, Color restEmis, out Color peak, out Color peakEmis)
+    {
+        ClearHighlightColors(rest, out _, out Color fullPeak, out Color fullPeakEmis);
+        peak = fullPeak;
+        peak.a = 1f;
+        peakEmis = Color.Lerp(restEmis, fullPeakEmis, 0.16f);
     }
 
     public static void KillClearHighlightBlink(string tweenId, bool restore)
@@ -2514,7 +3508,14 @@ public static class GameUtils
 
     public static void HoldClearHighlight(IList<GameObject> blocks)
     {
+        HoldClearHighlight(blocks, 1f);
+    }
+
+    /// <param name="emissionMul">自发光相对消除高亮的倍率。1 为满亮。</param>
+    public static void HoldClearHighlight(IList<GameObject> blocks, float emissionMul)
+    {
         if (blocks == null) return;
+        emissionMul = Mathf.Max(0f, emissionMul);
         for (int i = 0; i < blocks.Count; i++)
         {
             GameObject b = blocks[i];
@@ -2522,10 +3523,25 @@ public static class GameUtils
             CaptureBlockRestColor(b.transform);
             KillBlockColorTweens(b.transform);
             Color rest = GetBlockRestColor(b.transform);
-            ClearHighlightColors(rest, out _, out Color peak, out Color peakEmis);
+            ClearHighlightColors(rest, out Color restEmis, out Color peak, out Color peakEmis);
+            peak = Color.Lerp(rest, peak, emissionMul);
+            peakEmis = Color.Lerp(restEmis, peakEmis, emissionMul);
             Renderer[] rs = GetClearStyleRenderers(b.transform);
             WriteClearStyleColors(rs, peak, peakEmis);
         }
+    }
+
+    /// <summary>多行消除：不拆碎块，场上原块拉到消除高亮后等回收消失。</summary>
+    public static void PlayClearHighlightVanish(IList<GameObject> blocks)
+    {
+        if (blocks == null) return;
+        for (int i = 0; i < blocks.Count; i++)
+        {
+            GameObject b = blocks[i];
+            if (b == null || HouseSupplyPad.IsHouseClearBlock(b)) continue;
+            ShowBlockVisual(b.transform);
+        }
+        HoldClearHighlight(blocks);
     }
 
     public static void RestoreClearHighlight(IList<GameObject> blocks)
@@ -2737,17 +3753,11 @@ public static class GameUtils
         if (blockRoot == null) return;
         Cube cube = blockRoot.GetComponent<Cube>();
         bool gold = cube != null && cube.goldCoinStamped;
-        bool house = cube != null && cube.houseStamped;
         bool digit = cube != null && cube.faceDigit != -1;
 
         SetDirectChildActive(blockRoot, GoldLaneRound.FaceRootName, gold);
         SetDirectChildActive(blockRoot, GoldLaneRound.GlowRootName, gold);
-        SetDirectChildActive(blockRoot, HouseSupplyPad.FaceRootName, house);
-        SetDirectChildActive(blockRoot, HouseSupplyPad.GlowRootName, house);
-        bool recycle = cube != null && cube.goldRecycleStamped;
-        SetDirectChildActive(blockRoot, GoldRecycleFace.RootName, recycle);
-        SetDirectChildActive(blockRoot, GoldRecycleFace.GlowRootName, recycle);
-        SetDirectChildActive(blockRoot, GoldRecycleFace.SpinRootName, recycle);
+        RevealHouseAndRecycleDecals(blockRoot);
         SetDirectChildActive(blockRoot, DoubleDropFace.RootName, cube != null && cube.doubleDropStamped);
         SetDirectChildActive(blockRoot, RangeBlastFace.RootName, cube != null && cube.rangeBlastStamped);
         SetDirectChildActive(blockRoot, PassiveRangeBlastFace.RootName, cube != null && cube.passiveRangeBlastStamped);
@@ -2775,11 +3785,6 @@ public static class GameUtils
         if (blockRoot == null) return;
         HideDirectChild(blockRoot, GoldLaneRound.FaceRootName);
         HideDirectChild(blockRoot, GoldLaneRound.GlowRootName);
-        HideDirectChild(blockRoot, HouseSupplyPad.FaceRootName);
-        HideDirectChild(blockRoot, HouseSupplyPad.GlowRootName);
-        HideDirectChild(blockRoot, GoldRecycleFace.RootName);
-        HideDirectChild(blockRoot, GoldRecycleFace.GlowRootName);
-        HideDirectChild(blockRoot, GoldRecycleFace.SpinRootName);
         HideDirectChild(blockRoot, DoubleDropFace.RootName);
         HideDirectChild(blockRoot, RangeBlastFace.RootName);
         HideDirectChild(blockRoot, PassiveRangeBlastFace.RootName);
@@ -2792,6 +3797,32 @@ public static class GameUtils
         HideDirectChild(blockRoot, GlobalCollapseFace.RootName);
         HideDirectChild(blockRoot, ChainClearFace.RootName);
         HideDirectChild(blockRoot, BlockFaceDigit.RootName);
+        PlayerController pc = PlayerController.Instance;
+        if (pc != null && pc.IsFlatViewPitch())
+            RevealHouseAndRecycleDecals(blockRoot);
+        else
+        {
+            HideDirectChild(blockRoot, HouseSupplyPad.FaceRootName);
+            HideDirectChild(blockRoot, HouseSupplyPad.GlowRootName);
+            HideDirectChild(blockRoot, GoldRecycleFace.RootName);
+            HideDirectChild(blockRoot, GoldRecycleFace.GlowRootName);
+            HideDirectChild(blockRoot, GoldRecycleFace.SpinRootName);
+        }
+    }
+
+    /// <summary>0° 平视也保留房子 / 回收的闪烁面贴，不换成静态框。</summary>
+    public static void RevealHouseAndRecycleDecals(Transform blockRoot)
+    {
+        if (blockRoot == null)
+            return;
+        Cube cube = blockRoot.GetComponent<Cube>();
+        bool house = cube != null && cube.houseStamped;
+        bool recycle = cube != null && cube.goldRecycleStamped;
+        EnableDecalRoot(blockRoot, HouseSupplyPad.FaceRootName, house);
+        EnableDecalRoot(blockRoot, HouseSupplyPad.GlowRootName, house);
+        EnableDecalRoot(blockRoot, GoldRecycleFace.RootName, recycle);
+        EnableDecalRoot(blockRoot, GoldRecycleFace.GlowRootName, recycle);
+        EnableDecalRoot(blockRoot, GoldRecycleFace.SpinRootName, recycle);
     }
 
     /// <summary>0° 平视：只取这块当前还有效的图标（金币/房子/数字/当前技能），不扫对象池里关掉的旧技能面。</summary>
@@ -2803,10 +3834,8 @@ public static class GameUtils
         Cube cube = blockRoot.GetComponent<Cube>();
         if (cube == null) return false;
 
-        if (cube.goldRecycleStamped && TryStampTex(blockRoot, GoldRecycleFace.RootName, out tex, out faceSize))
-            return true;
-        if (cube.houseStamped && TryStampTex(blockRoot, HouseSupplyPad.FaceRootName, out tex, out faceSize))
-            return true;
+        if (cube.goldRecycleStamped || cube.houseStamped)
+            return false;
         if (cube.goldCoinStamped && TryStampTex(blockRoot, GoldLaneRound.FaceRootName, out tex, out faceSize))
             return true;
         if (cube.faceDigit == -2 && TryStampTex(blockRoot, BlockFaceDigit.RootName, out tex, out faceSize))
@@ -2862,9 +3891,23 @@ public static class GameUtils
 
     static void SetDirectChildActive(Transform parent, string childName, bool on)
     {
+        EnableDecalRoot(parent, childName, on);
+    }
+
+    static void EnableDecalRoot(Transform parent, string childName, bool on)
+    {
         Transform t = FindDirectChild(parent, childName);
-        if (t != null)
-            t.gameObject.SetActive(on);
+        if (t == null)
+            return;
+        t.gameObject.SetActive(on);
+        if (!on)
+            return;
+        Renderer[] rs = t.GetComponentsInChildren<Renderer>(true);
+        for (int i = 0; i < rs.Length; i++)
+        {
+            if (rs[i] != null)
+                rs[i].forceRenderingOff = false;
+        }
     }
 
     public static Transform FindDirectChild(Transform parent, string name)
@@ -2886,6 +3929,21 @@ public static class GameUtils
             t.gameObject.SetActive(false);
     }
 
+    public static bool IsHouseOrRecycleDecalRenderer(Renderer r)
+    {
+        Transform t = r != null ? r.transform : null;
+        while (t != null)
+        {
+            string n = t.name;
+            if (n == HouseSupplyPad.FaceRootName || n == HouseSupplyPad.GlowRootName
+                || n == GoldRecycleFace.RootName || n == GoldRecycleFace.GlowRootName
+                || n == GoldRecycleFace.SpinRootName)
+                return true;
+            t = t.parent;
+        }
+        return false;
+    }
+
     public static bool IsFaceDecalRenderer(Renderer r)
     {
         Transform t = r != null ? r.transform : null;
@@ -2900,6 +3958,7 @@ public static class GameUtils
                 || n == GlobalCollapseFace.RootName
                 || n == ChainClearFace.RootName
                 || n == ChainClearFace.GlowName
+                || n == ChainClearFace.RouteFrameName
                 || n == GoldLaneRound.FaceRootName || n == GoldLaneRound.GlowRootName || n == BlockFaceDigit.RootName
                 || n == HouseSupplyPad.FaceRootName || n == HouseSupplyPad.GlowRootName
                 || n == GoldRecycleFace.RootName || n == GoldRecycleFace.GlowRootName
@@ -3423,7 +4482,7 @@ public static class GameUtils
                 if (pc.PreviewBlocks != null && pc.PreviewBlocks.Contains(go))
                     continue;
             }
-            if (IsIndestructible(go))
+            if (IsIndestructible(go) || IsClearHpBlock(go))
                 continue;
             int y = Mathf.RoundToInt(go.transform.position.y);
             Color c = rest;
@@ -4045,6 +5104,12 @@ public static class GameUtils
         return result;
     }
 
+    /// <summary>第二章肉鸽：普通块不走盘面 JSON，开局由 StampChapter2OrdinaryFloaters 铺。</summary>
+    public static List<BlockSpawnData> GenerateChapter2SectionBoard(int nodeId, BlockColorType color)
+    {
+        return new List<BlockSpawnData>();
+    }
+
     /// <summary>
     /// 第二章第一节：30 块，22 / 6 / 2 分层，最高 3 层，无悬空，行/列不满 10。
     /// </summary>
@@ -4623,6 +5688,68 @@ public static class GameUtils
     }
 
     /// <summary>
+    /// 第四关开局：贴地几条横排，排与排隔开。每排留一段缺口，一块就能补上消除。
+    /// </summary>
+    public static List<BlockSpawnData> GenerateLevel4GroundBlocks(BlockColorType color)
+    {
+        var result = new List<BlockSpawnData>();
+        const int min = -4;
+        const int max = 5;
+        int width = max - min + 1;
+        var rows = new List<int>();
+        for (int z = min; z <= max; z++)
+            rows.Add(z);
+        for (int i = rows.Count - 1; i > 0; i--)
+        {
+            int j = Random.Range(0, i + 1);
+            int tmp = rows[i];
+            rows[i] = rows[j];
+            rows[j] = tmp;
+        }
+
+        var picked = new List<int>();
+        for (int i = 0; i < rows.Count && picked.Count < 4; i++)
+        {
+            int z = rows[i];
+            bool close = false;
+            for (int k = 0; k < picked.Count; k++)
+            {
+                if (Mathf.Abs(picked[k] - z) < 3)
+                {
+                    close = true;
+                    break;
+                }
+            }
+            if (!close)
+                picked.Add(z);
+        }
+
+        BlockColorType[] palette =
+        {
+            BlockColorType.Blue,
+            BlockColorType.Green,
+            BlockColorType.Red,
+            BlockColorType.Yellow
+        };
+        for (int r = 0; r < picked.Count; r++)
+        {
+            int gap = Random.value < 0.5f ? 2 : 4;
+            int gapStart = Random.Range(0, width - gap + 1);
+            for (int i = 0; i < width; i++)
+            {
+                if (i >= gapStart && i < gapStart + gap)
+                    continue;
+                result.Add(new BlockSpawnData
+                {
+                    pos = new Vector3Int(min + i, 0, picked[r]),
+                    color = Random.value < 0.55f ? color : palette[Random.Range(0, palette.Length)]
+                });
+            }
+        }
+        return result;
+    }
+
+    /// <summary>
     /// 第 6 关开局：60 块，其中 55 贴地有支撑，5 块悬空。
     /// </summary>
     public static List<BlockSpawnData> GenerateLevel6StartBlocks()
@@ -4738,9 +5865,9 @@ public static class GameUtils
 
     public static Vector2Int[] OpeningOmniStampCells()
     {
-        if (StatusContant.levelIndex == 7)
+        if (ChapterUtil.IsChapter1Level7)
             return Level7OmniStampCells;
-        if (StatusContant.levelIndex == 9)
+        if (ChapterUtil.IsChapter1Level9)
             return Level8OmniStampCells;
         return null;
     }

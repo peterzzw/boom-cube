@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
-/// 本局进关前选择的技能槽。第 6、7、10+ 关 5 槽；第 9 关不设上限；第 8 关体验最多 10 个；第 1–5 关不带技能。
+/// 本局进关前选择的技能槽。第 1–4 关不带技能；第 5、6 关及推墙之后 5 槽；侧堆关不设上限；推墙关体验最多 10 个。
 /// 可以不满；完全不选时会提示确认。进关后 Remaining 为尚未使用的技能；Tab 使用会从 Remaining 里扣掉。
 /// </summary>
 public static class SkillLoadout
@@ -14,6 +14,7 @@ public static class SkillLoadout
     static readonly List<int> picks = new List<int>(MaxPicksCap);
     static readonly List<int> remaining = new List<int>(MaxPicksCap);
     static bool skipNextPrompt;
+    static bool keepPicksOnNextStart;
 
     public static event Action OnRemainingChanged;
 
@@ -21,7 +22,7 @@ public static class SkillLoadout
     {
         if (ChapterUtil.IsRoguelikeEncounter)
             return false;
-        return levelId == 9;
+        return levelId == ChapterUtil.SidePileLevelId;
     }
 
     public static bool UnlimitedSlots => HasUnlimitedSlots(StatusContant.levelIndex);
@@ -29,10 +30,10 @@ public static class SkillLoadout
     public static int GetMaxPicksForLevel(int levelId)
     {
         if (ChapterUtil.IsRoguelikeEncounter)
-            return Chapter2RunUpgrades.WarehouseSlots;
-        if (levelId <= 5)
+            return Chapter2RunUpgrades.SkillSlots;
+        if (levelId <= ChapterUtil.OpenBoard6LevelId)
             return 0;
-        if (levelId == 8)
+        if (levelId == ChapterUtil.PushWallLevelId)
             return TrialMaxPicks;
         return MaxPicksCap;
     }
@@ -44,7 +45,7 @@ public static class SkillLoadout
         get
         {
             if (ChapterUtil.IsRoguelikeEncounter)
-                return Chapter2RunUpgrades.WarehouseSlots;
+                return Chapter2RunUpgrades.SkillSlots;
             if (UnlimitedSlots)
                 return int.MaxValue / 4;
             return Mathf.Max(MaxPicksCap, MaxPicks);
@@ -252,8 +253,19 @@ public static class SkillLoadout
 
     public static void Clear()
     {
+        keepPicksOnNextStart = false;
         picks.Clear();
         remaining.Clear();
+        OnRemainingChanged?.Invoke();
+    }
+
+    /// <summary>失败重开：保留已购技能，跳过技能店，剩余槽按已选补回。</summary>
+    public static void KeepPicksOnNextStart()
+    {
+        keepPicksOnNextStart = picks.Count > 0;
+        remaining.Clear();
+        for (int i = 0; i < picks.Count; i++)
+            remaining.Add(picks[i]);
         OnRemainingChanged?.Invoke();
     }
 
@@ -265,6 +277,7 @@ public static class SkillLoadout
         /// <summary>进关时把已选技能拷到本局剩余槽；无限模式不带技能。第二章后续小节沿用剩余技能。</summary>
         public static void CommitForPlay()
         {
+            keepPicksOnNextStart = false;
             if (RoguelikeMap.ActiveEncounter && !RoguelikeMap.IsFirstEncounter)
             {
                 OnRemainingChanged?.Invoke();
@@ -310,6 +323,15 @@ public static class SkillLoadout
         return true;
     }
 
+    /// <summary>正在用的技能交回选择栏，不占新的购买。</summary>
+    public static void ReturnConsumed(int skillIndex)
+    {
+        if (skillIndex < 0 || skillIndex >= SkillCatalog.Count)
+            return;
+        remaining.Add(skillIndex);
+        OnRemainingChanged?.Invoke();
+    }
+
     /// <summary>关内补给：把技能加进本局剩余槽。</summary>
     public static bool TryAddRemaining(int skillIndex)
     {
@@ -326,6 +348,7 @@ public static class SkillLoadout
         {
             if (skipNextPrompt) return false;
             if (EndlessMode.Active) return false;
+            if (keepPicksOnNextStart && picks.Count > 0) return false;
             if (RoguelikeMap.ActiveEncounter && !RoguelikeMap.IsFirstEncounter)
                 return false;
             return MaxPicks > 0;

@@ -5,7 +5,7 @@ import Loading, { EmptyState, ErrorState } from "../components/Loading";
 import StatCard from "../components/StatCard";
 import { useDateRange } from "../hooks/dateRange";
 import { useApiData } from "../hooks/useApiData";
-import { formatNumber } from "../utils/format";
+import { formatNumber, skillLabel } from "../utils/format";
 
 export default function Economy() {
   const { start, end, refreshKey } = useDateRange();
@@ -36,7 +36,7 @@ export default function Economy() {
           error={skills.error}
           onRetry={skills.reload}
           columns={[
-            { key: "skill_id", title: "技能" },
+            { key: "skill_id", title: "技能", render: (r) => skillLabel(r.skill_id) },
             { key: "unique_buyers", title: "购买人数", numeric: true, render: (r) => formatNumber(r.unique_buyers) },
             { key: "buy_count", title: "购买次数", numeric: true, render: (r) => formatNumber(r.buy_count) },
             { key: "equip_count", title: "装备次数", numeric: true, render: (r) => formatNumber(r.equip_count) },
@@ -63,7 +63,7 @@ export default function Economy() {
               grid: { left: 36, right: 18, top: 24, bottom: 64 },
               xAxis: {
                 type: "category",
-                data: skills.data.map((s) => s.skill_id),
+                data: skills.data.map((s) => skillLabel(s.skill_id)),
                 axisLabel: { color: "#8b9db0", rotate: 30 },
                 axisLine: { lineStyle: { color: "#273341" } },
               },

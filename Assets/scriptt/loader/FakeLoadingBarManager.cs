@@ -1103,6 +1103,8 @@ public class FakeLoadingBarManager : MonoBehaviour
         bool photoLevel = LevelAtmosphereGate.UsesLevel5PhotoAtmosphere;
 
         PrepareLevelDataForStart();
+        while (Level1.BoardSpawnBusy)
+            yield return null;
         yield return WaitUnscaledHeld(0.2f);
         Coroutine warm = StartCoroutine(LevelStartCountdown.CoWarmGameplay());
 

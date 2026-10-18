@@ -25,6 +25,18 @@ public static class AnalyticsConfig
         }
     }
 
+    public static string ApiOrigin
+    {
+        get
+        {
+            string u = ApiUrl;
+            int i = u.LastIndexOf("/api/", StringComparison.OrdinalIgnoreCase);
+            if (i >= 0)
+                return u.Substring(0, i);
+            return u.TrimEnd('/');
+        }
+    }
+
     public static int BatchSize
     {
         get

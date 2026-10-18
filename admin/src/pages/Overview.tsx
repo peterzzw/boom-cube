@@ -13,6 +13,7 @@ export default function Overview() {
   const daily = useApiData(() => statsApi.daily(start, end), [start, end, refreshKey]);
   const chapters = useApiData(() => statsApi.chapters(start, end), [start, end, refreshKey]);
   const versions = useApiData(() => statsApi.versions(start, end), [start, end, refreshKey]);
+  const demo = useApiData(() => statsApi.demo(start, end), [start, end, refreshKey]);
 
   const ov = overview.data;
 
@@ -64,6 +65,19 @@ export default function Overview() {
             }}
           />
         )}
+      </section>
+
+      <section className="card panel">
+        <h3>第 1 关演示视频</h3>
+        <div className="kpis">
+          <StatCard label="进入开屏" loading={demo.loading} value={demo.data ? formatNumber(demo.data.opens) : undefined} />
+          <StatCard label="开始播放" loading={demo.loading} value={demo.data ? formatNumber(demo.data.starts) : undefined} />
+          <StatCard label="点跳过" loading={demo.loading} value={demo.data ? formatNumber(demo.data.skips) : undefined} />
+          <StatCard label="看完" loading={demo.loading} value={demo.data ? formatNumber(demo.data.watch_completes) : undefined} />
+          <StatCard label="点确认" loading={demo.loading} value={demo.data ? formatNumber(demo.data.confirms) : undefined} />
+          <StatCard label="跳过率" loading={demo.loading} value={demo.data ? formatPercent(demo.data.skip_rate) : undefined} />
+        </div>
+        {demo.error ? <ErrorState message={demo.error} onRetry={demo.reload} /> : null}
       </section>
 
       <section className="card panel">

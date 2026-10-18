@@ -36,10 +36,10 @@
             4
           ],
           "downSpeed1": [
-            0.02,
-            0.02,
-            0.02,
-            0.02
+            0.005,
+            0.005,
+            0.005,
+            0.005
           ],
           "downSpeed2": [
             40,
@@ -72,427 +72,9 @@
     {
       "levelId": 2,
       "scene": 0,
-      "music": 2,
-      "name": "Info_LevelRemark_0",
-      "num": "1",
-      "difficultyObject": {
-        "id": "D4",
-        "description": "极限节奏，挑战极大",
-        "paramsData": {
-          "targetScore": 60,
-          "clearTarget": 20,
-          "highCountdownDuration": [
-            30,
-            30,
-            30,
-            10
-          ],
-          "energyGainMultiplier": [
-            0.08,
-            0.3,
-            0.2,
-            0.2
-          ],
-          "shapeProbability": [
-            0,
-            1,
-            0
-          ],
-          "energyDecayMultiplier": [
-            0.1,
-            0.1,
-            0.1,
-            1
-          ],
-          "segmentCounts": [
-            2,
-            8,
-            10,
-            2
-          ],
-          "downSpeed1": [
-            0.02,
-            0.02,
-            0.02,
-            0.02
-          ],
-          "downSpeed2": [
-            40,
-            40,
-            40,
-            40
-          ],
-          "comboWindow": 0.7,
-          "colorTypes": [
-            "Red",
-            "Blue",
-            "Green",
-            "Yellow"
-          ],
-          "colorProbabilities": [
-            0.6,
-            0.3,
-            0.1,
-            0.01
-          ]
-        }
-      }
-    },
-    {
-      "levelId": 3,
-      "scene": 0,
-      "music": 2,
-      "name": "Info_LevelRemark_0",
-      "num": "1",
-      "difficultyObject": {
-        "id": "D4",
-        "description": "极限节奏，挑战极大",
-        "paramsData": {
-          "targetScore": 120,
-          "clearTarget": 20,
-          "highCountdownDuration": [
-            30,
-            30,
-            30,
-            10
-          ],
-          "energyGainMultiplier": [
-            0.08,
-            0.3,
-            0.2,
-            0.2
-          ],
-          "shapeProbability": [
-            0,
-            1,
-            0
-          ],
-          "segmentCounts": [
-            2,
-            8,
-            10,
-            2
-          ],
-          "downSpeed1": [
-            0.02,
-            0.02,
-            0.02,
-            0.02
-          ],
-          "downSpeed2": [
-            40,
-            40,
-            40,
-            40
-          ],
-          "energyDecayMultiplier": [
-            0.1,
-            0.1,
-            0.1,
-            1
-          ],
-          "comboWindow": 0.7,
-          "colorTypes": [
-            "Red",
-            "Blue",
-            "Green",
-            "Yellow"
-          ],
-          "colorProbabilities": [
-            0.6,
-            0.3,
-            0.1,
-            0.01
-          ]
-        }
-      }
-    },
-    {
-      "levelId": 4,
-      "scene": 0,
-      "music": 2,
-      "name": "Info_LevelRemark_0",
-      "num": "1",
-      "difficultyObject": {
-        "id": "D4",
-        "description": "极限节奏，挑战极大",
-        "paramsData": {
-          "targetScore": 60,
-          "clearTarget": 20,
-          "highCountdownDuration": [
-            30,
-            30,
-            20,
-            10
-          ],
-          "energyGainMultiplier": [
-            0.01,
-            0.3,
-            0.01,
-            0.1
-          ],
-          "shapeProbability": [
-            0,
-            0.3,
-            0.7
-          ],
-          "energyDecayMultiplier": [
-            0.1,
-            0.1,
-            1,
-            1
-          ],
-          "segmentCounts": [
-            10,
-            6,
-            2,
-            2
-          ],
-          "downSpeed1": [
-            0.01,
-            0.02,
-            0.02,
-            0.02
-          ],
-          "downSpeed2": [
-            50,
-            50,
-            10,
-            10
-          ],
-          "comboWindow": 0.7,
-          "colorTypes": [
-            "Blue",
-            "Green",
-            "Red",
-            "Yellow",
-            "Purple"
-          ],
-          "colorProbabilities": [
-            1,
-            0.5,
-            0.5,
-            0.05,
-            0.05
-          ]
-        }
-      }
-    },
-    {
-      "levelId": 5,
-      "scene": 0,
-      "music": 3,
-      "name": "Info_LevelRemark_0",
-      "num": "1",
-      "difficultyObject": {
-        "id": "D4",
-        "description": "极限节奏，挑战极大",
-        "paramsData": {
-          "targetScore": 50,
-          "clearTarget": 20,
-          "highCountdownDuration": [
-            30,
-            30,
-            20,
-            10
-          ],
-          "energyGainMultiplier": [
-            0.01,
-            0.3,
-            0.01,
-            0.1
-          ],
-          "shapeProbability": [
-            0.1,
-            0.2,
-            0.7
-          ],
-          "energyDecayMultiplier": [
-            0.1,
-            0.1,
-            1,
-            1
-          ],
-          "segmentCounts": [
-            10,
-            6,
-            2,
-            2
-          ],
-          "downSpeed1": [
-            0.01,
-            0.02,
-            0.02,
-            0.02
-          ],
-          "downSpeed2": [
-            50,
-            50,
-            10,
-            10
-          ],
-          "comboWindow": 0.7,
-          "colorTypes": [
-            "Blue",
-            "Green",
-            "Red",
-            "Yellow",
-            "Purple"
-          ],
-          "colorProbabilities": [
-            1,
-            0.5,
-            0.5,
-            0.05,
-            0.05
-          ]
-        }
-      }
-    },
-    {
-      "levelId": 6,
-      "scene": 0,
       "music": 1,
       "name": "Info_LevelRemark_0",
-      "num": "6",
-      "difficultyObject": {
-        "id": "D4",
-        "description": "极限节奏，挑战极大",
-        "paramsData": {
-          "targetScore": 300,
-          "clearTarget": 20,
-          "highCountdownDuration": [
-            10,
-            10,
-            10,
-            10
-          ],
-          "energyGainMultiplier": [
-            0.08,
-            0.3,
-            0.2,
-            0.2
-          ],
-          "shapeProbability": [
-            0.45,
-            0.45,
-            0.1
-          ],
-          "segmentCounts": [
-            3,
-            5,
-            2,
-            4
-          ],
-          "downSpeed1": [
-            0.02,
-            0.02,
-            0.02,
-            0.02
-          ],
-          "downSpeed2": [
-            40,
-            40,
-            40,
-            40
-          ],
-          "energyDecayMultiplier": [
-            5,
-            3,
-            2,
-            2
-          ],
-          "comboWindow": 0.7,
-          "colorTypes": [
-            "Red",
-            "Blue",
-            "Green",
-            "Yellow"
-          ],
-          "colorProbabilities": [
-            0.3,
-            0.3,
-            0.2,
-            0.2
-          ]
-        }
-      }
-    },
-    {
-      "levelId": 7,
-      "scene": 0,
-      "music": 1,
-      "name": "Info_LevelRemark_0",
-      "num": "7",
-      "difficultyObject": {
-        "id": "D4",
-        "description": "极限节奏，挑战极大",
-        "paramsData": {
-          "targetScore": 300,
-          "clearTarget": 20,
-          "highCountdownDuration": [
-            10,
-            10,
-            10,
-            10
-          ],
-          "energyGainMultiplier": [
-            0.08,
-            0.3,
-            0.2,
-            0.2
-          ],
-          "shapeProbability": [
-            0.45,
-            0.45,
-            0.1
-          ],
-          "segmentCounts": [
-            3,
-            5,
-            2,
-            4
-          ],
-          "downSpeed1": [
-            0.02,
-            0.02,
-            0.02,
-            0.02
-          ],
-          "downSpeed2": [
-            40,
-            40,
-            40,
-            40
-          ],
-          "energyDecayMultiplier": [
-            5,
-            3,
-            2,
-            2
-          ],
-          "comboWindow": 0.7,
-          "colorTypes": [
-            "Red",
-            "Blue",
-            "Green",
-            "Yellow"
-          ],
-          "colorProbabilities": [
-            0.3,
-            0.3,
-            0.2,
-            0.2
-          ]
-        }
-      }
-    },
-    {
-      "levelId": 8,
-      "scene": 0,
-      "music": 1,
-      "name": "Info_LevelRemark_0",
-      "num": "8",
+      "num": "1",
       "difficultyObject": {
         "id": "D4",
         "description": "极限节奏，挑战极大",
@@ -557,7 +139,356 @@
       }
     },
     {
-      "levelId": 9,
+      "levelId": 3,
+      "scene": 0,
+      "music": 3,
+      "name": "Info_LevelRemark_0",
+      "num": "1",
+      "difficultyObject": {
+        "id": "D4",
+        "description": "极限节奏，挑战极大",
+        "paramsData": {
+          "targetScore": 50,
+          "clearTarget": 20,
+          "highCountdownDuration": [
+            30,
+            30,
+            20,
+            10
+          ],
+          "energyGainMultiplier": [
+            0.01,
+            0.3,
+            0.01,
+            0.1
+          ],
+          "shapeProbability": [
+            0.1,
+            0.2,
+            0.7
+          ],
+          "energyDecayMultiplier": [
+            0.1,
+            0.1,
+            1,
+            1
+          ],
+          "segmentCounts": [
+            10,
+            6,
+            2,
+            2
+          ],
+          "downSpeed1": [
+            0.005,
+            0.005,
+            0.005,
+            0.005
+          ],
+          "downSpeed2": [
+            50,
+            50,
+            10,
+            10
+          ],
+          "comboWindow": 0.7,
+          "colorTypes": [
+            "Blue",
+            "Green",
+            "Red",
+            "Yellow",
+            "Purple"
+          ],
+          "colorProbabilities": [
+            1,
+            0.5,
+            0.5,
+            0.05,
+            0.05
+          ]
+        }
+      }
+    },
+    {
+      "levelId": 4,
+      "scene": 0,
+      "music": 3,
+      "name": "Info_LevelRemark_0",
+      "num": "4",
+      "difficultyObject": {
+        "id": "D4",
+        "description": "极限节奏，挑战极大",
+        "paramsData": {
+          "targetScore": 50,
+          "clearTarget": 20,
+          "highCountdownDuration": [
+            30,
+            30,
+            20,
+            10
+          ],
+          "energyGainMultiplier": [
+            0.01,
+            0.3,
+            0.01,
+            0.1
+          ],
+          "shapeProbability": [
+            0.1,
+            0.2,
+            0.7
+          ],
+          "energyDecayMultiplier": [
+            0.1,
+            0.1,
+            1,
+            1
+          ],
+          "segmentCounts": [
+            10,
+            6,
+            2,
+            2
+          ],
+          "downSpeed1": [
+            0.005,
+            0.005,
+            0.005,
+            0.005
+          ],
+          "downSpeed2": [
+            50,
+            50,
+            10,
+            10
+          ],
+          "comboWindow": 0.7,
+          "colorTypes": [
+            "Blue",
+            "Green",
+            "Red",
+            "Yellow",
+            "Purple"
+          ],
+          "colorProbabilities": [
+            1,
+            0.5,
+            0.5,
+            0.05,
+            0.05
+          ]
+        }
+      }
+    },
+    {
+      "levelId": 5,
+      "scene": 0,
+      "music": 1,
+      "name": "Info_LevelRemark_0",
+      "num": "7",
+      "difficultyObject": {
+        "id": "D4",
+        "description": "极限节奏，挑战极大",
+        "paramsData": {
+          "targetScore": 150,
+          "clearTarget": 20,
+          "highCountdownDuration": [
+            10,
+            10,
+            10,
+            10
+          ],
+          "energyGainMultiplier": [
+            0.08,
+            0.3,
+            0.2,
+            0.2
+          ],
+          "shapeProbability": [
+            0.45,
+            0.45,
+            0.1
+          ],
+          "segmentCounts": [
+            3,
+            5,
+            2,
+            4
+          ],
+          "downSpeed1": [
+            0.005,
+            0.005,
+            0.005,
+            0.005
+          ],
+          "downSpeed2": [
+            40,
+            40,
+            40,
+            40
+          ],
+          "energyDecayMultiplier": [
+            5,
+            3,
+            2,
+            2
+          ],
+          "comboWindow": 0.7,
+          "colorTypes": [
+            "Red",
+            "Blue",
+            "Green",
+            "Yellow"
+          ],
+          "colorProbabilities": [
+            0.3,
+            0.3,
+            0.2,
+            0.2
+          ]
+        }
+      }
+    },
+    {
+      "levelId": 6,
+      "scene": 0,
+      "music": 1,
+      "name": "Info_LevelRemark_0",
+      "num": "7",
+      "difficultyObject": {
+        "id": "D4",
+        "description": "极限节奏，挑战极大",
+        "paramsData": {
+          "targetScore": 150,
+          "clearTarget": 20,
+          "highCountdownDuration": [
+            10,
+            10,
+            10,
+            10
+          ],
+          "energyGainMultiplier": [
+            0.08,
+            0.3,
+            0.2,
+            0.2
+          ],
+          "shapeProbability": [
+            0.45,
+            0.45,
+            0.1
+          ],
+          "segmentCounts": [
+            3,
+            5,
+            2,
+            4
+          ],
+          "downSpeed1": [
+            0.005,
+            0.005,
+            0.005,
+            0.005
+          ],
+          "downSpeed2": [
+            40,
+            40,
+            40,
+            40
+          ],
+          "energyDecayMultiplier": [
+            5,
+            3,
+            2,
+            2
+          ],
+          "comboWindow": 0.7,
+          "colorTypes": [
+            "Red",
+            "Blue",
+            "Green",
+            "Yellow"
+          ],
+          "colorProbabilities": [
+            0.3,
+            0.3,
+            0.2,
+            0.2
+          ]
+        }
+      }
+    },
+    {
+      "levelId": 7,
+      "scene": 0,
+      "music": 1,
+      "name": "Info_LevelRemark_0",
+      "num": "8",
+      "difficultyObject": {
+        "id": "D4",
+        "description": "极限节奏，挑战极大",
+        "paramsData": {
+          "targetScore": 1000,
+          "clearTarget": 20,
+          "highCountdownDuration": [
+            10,
+            10,
+            10,
+            10
+          ],
+          "energyGainMultiplier": [
+            0.08,
+            0.3,
+            0.2,
+            0.2
+          ],
+          "shapeProbability": [
+            0.45,
+            0.45,
+            0.1
+          ],
+          "segmentCounts": [
+            3,
+            5,
+            2,
+            4
+          ],
+          "downSpeed1": [
+            0.005,
+            0.005,
+            0.005,
+            0.005
+          ],
+          "downSpeed2": [
+            40,
+            40,
+            40,
+            40
+          ],
+          "energyDecayMultiplier": [
+            5,
+            3,
+            2,
+            2
+          ],
+          "comboWindow": 0.7,
+          "colorTypes": [
+            "Red",
+            "Blue",
+            "Green",
+            "Yellow"
+          ],
+          "colorProbabilities": [
+            0.3,
+            0.3,
+            0.2,
+            0.2
+          ]
+        }
+      }
+    },
+    {
+      "levelId": 8,
       "scene": 0,
       "music": 1,
       "name": "Info_LevelRemark_0",
@@ -626,7 +557,7 @@
       }
     },
     {
-      "levelId": 10,
+      "levelId": 9,
       "scene": 0,
       "music": 1,
       "name": "Info_LevelRemark_0",
@@ -695,7 +626,7 @@
       }
     },
     {
-      "levelId": 11,
+      "levelId": 10,
       "scene": 0,
       "music": 1,
       "name": "Info_LevelRemark_0",
@@ -764,7 +695,7 @@
       }
     },
     {
-      "levelId": 12,
+      "levelId": 11,
       "scene": 0,
       "music": 1,
       "name": "Info_LevelRemark_0",
@@ -833,7 +764,7 @@
       }
     },
     {
-      "levelId": 13,
+      "levelId": 12,
       "scene": 0,
       "music": 1,
       "name": "Info_LevelRemark_0",
@@ -902,7 +833,7 @@
       }
     },
     {
-      "levelId": 14,
+      "levelId": 13,
       "scene": 0,
       "music": 1,
       "name": "Info_LevelRemark_0",
@@ -971,7 +902,7 @@
       }
     },
     {
-      "levelId": 15,
+      "levelId": 14,
       "scene": 0,
       "music": 1,
       "name": "Info_LevelRemark_0",
@@ -1040,7 +971,7 @@
       }
     },
     {
-      "levelId": 16,
+      "levelId": 15,
       "scene": 0,
       "music": 1,
       "name": "Info_LevelRemark_0",
@@ -1109,7 +1040,7 @@
       }
     },
     {
-      "levelId": 17,
+      "levelId": 16,
       "scene": 0,
       "music": 1,
       "name": "Info_LevelRemark_0",
@@ -1178,7 +1109,7 @@
       }
     },
     {
-      "levelId": 18,
+      "levelId": 17,
       "scene": 0,
       "music": 1,
       "name": "Info_LevelRemark_0",
@@ -1247,7 +1178,7 @@
       }
     },
     {
-      "levelId": 19,
+      "levelId": 18,
       "scene": 0,
       "music": 1,
       "name": "Info_LevelRemark_0",
@@ -1316,7 +1247,7 @@
       }
     },
     {
-      "levelId": 20,
+      "levelId": 19,
       "scene": 0,
       "music": 1,
       "name": "Info_LevelRemark_0",

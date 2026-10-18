@@ -14,11 +14,11 @@ public static class DemoGate
 
     public const int OpenChapterCount = 2;
     public const int LevelsPerOpenChapter = 3;
-    /// <summary>第一章试玩开放前几关，其余显示完整版并引导收藏。</summary>
-    public const int Chapter1DemoLevels = 8;
+    /// <summary>第一章试玩开放前几关，其余显示完整版并引导收藏。第 8 关锁住。</summary>
+    public const int Chapter1DemoLevels = 7;
     /// <summary>第二章肉鸽试玩开放前几节（21–30）。</summary>
     public const int Chapter2DemoSections = 10;
-    public const int EndlessUnlockLevelId = 7;
+    public const int EndlessUnlockLevelId = 5;
 
     public const string SteamStoreUrl =
         "https://store.steampowered.com/app/3716020/Boom_Cube/";
@@ -31,7 +31,7 @@ public static class DemoGate
 
     /// <summary>
     /// 选关 UI 蒙层：第三章起未开放，点选引导 Steam。
-    /// 第一章前 8 关、第二章肉鸽前 10 节可玩。
+    /// 第一章前 7 关、第二章肉鸽前 10 节可玩。第 8 关起锁定。
     /// </summary>
     public static bool IsChapterComingSoon(int chapterIndex0)
     {
@@ -139,7 +139,6 @@ public static class DemoGate
         if (levelId < 1) return false;
         if (LevelConfigLoader.Instance != null && !LevelConfigLoader.Instance.HasLevel(levelId))
             return false;
-
         int ch = (levelId - 1) / ChapterUtil.LevelsPerChapter;
         if (IsDemo)
         {
@@ -152,7 +151,7 @@ public static class DemoGate
         return IsLevelCleared(levelId - 1);
     }
 
-    /// <summary>无限模式：通关第 7 关后才可进。</summary>
+    /// <summary>无限模式：通关原第 7 关（现第 5 关）后才可进。</summary>
     public static bool IsEndlessUnlocked()
     {
         return IsLevelCleared(EndlessUnlockLevelId);

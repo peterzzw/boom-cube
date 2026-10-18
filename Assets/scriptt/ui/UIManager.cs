@@ -90,7 +90,7 @@ public class UIManager : MonoBehaviour
     void EnsureSettingPanelVisible()
     {
         if (settingPanel == null) return;
-        if (ChapterUtil.UsesOpeningKeyDock)
+        if (ChapterUtil.HidesSettingKeyPanel)
         {
             HideSettingKeyPanel();
             return;
@@ -133,7 +133,7 @@ public class UIManager : MonoBehaviour
     /// <summary>引导结束 / 开局：右侧「修改按键」先收起。</summary>
     public void CollapseSettingKeyPanel(bool animated = true)
     {
-        if (ChapterUtil.UsesOpeningKeyDock)
+        if (ChapterUtil.HidesSettingKeyPanel)
         {
             HideSettingKeyPanel();
             return;
@@ -147,9 +147,17 @@ public class UIManager : MonoBehaviour
     /// <summary>游戏开始后 2 秒调用 MoveRight（展开修改按键）。</summary>
     public void ScheduleSettingKeyExpandAfterStart(float delaySec = 2f)
     {
-        if (ChapterUtil.UsesOpeningKeyDock)
+        if (ChapterUtil.HidesSettingKeyPanel)
         {
             HideSettingKeyPanel();
+            return;
+        }
+        if (ChapterUtil.KeepsKeyPanelExpanded)
+        {
+            EnsureSettingPanelVisible();
+            PanelMove keep = GetSettingPanelMove();
+            if (keep != null)
+                keep.SnapCollapsed();
             return;
         }
         EnsureSettingPanelVisible();
@@ -178,7 +186,7 @@ public class UIManager : MonoBehaviour
     /// <summary>第 2 / 第 3 关额外弹齿轮提示；面板开合仍走原来的 2 秒展开。</summary>
     public void PrepareSettingPanelForGameplay()
     {
-        if (ChapterUtil.UsesOpeningKeyDock)
+        if (ChapterUtil.HidesSettingKeyPanel)
         {
             HideSettingKeyPanel();
             return;
@@ -566,15 +574,16 @@ public class UIManager : MonoBehaviour
             try { ScreenWaterRippleFx.StopAll(); } catch { /* ignore */ }
             try { AtmosphereOverlayFx.StopAll(); } catch { /* ignore */ }
             try { MistyForestAmbientBgm.NotifyGameplayEnded(); } catch { /* ignore */ }
-            try { Level2ClearHintUi.Hide(); } catch { /* ignore */ }
-            try { Level2KeysIntroUi.Hide(); } catch { /* ignore */ }
-            try { Chapter2GoldRecycleIntroUi.Hide(); } catch { /* ignore */ }
-            try { Chapter3IntroUi.Hide(); } catch { /* ignore */ }
         }
+
+        if (key == "main" || key == "level" || key == "victory" || key == "defeat")
+            DismissHintOverlays();
 
         if (key == "main" || key == "level")
         {
             EndlessMode.End();
+            if (key == "level")
+                HighlightOfferUi.TryPresent();
         }
 
         if (key != "victory" && key != "defeat")
@@ -892,6 +901,7 @@ public class UIManager : MonoBehaviour
     }
     public void OnRetryButtonClicked()
     {
+        HighlightRecorder.Abort();
         // 无限模式重试：分数归零再开一局
         if (EndlessMode.Active)
         {
@@ -928,9 +938,30 @@ public class UIManager : MonoBehaviour
         LeaveToMainMenu("button");
     }
 
+    /// <summary>回首页 / 选关 / 结算：关掉引导与提示弹窗，避免 Esc 离开后还挡在菜单上。</summary>
+    public static void DismissHintOverlays()
+    {
+        try { Level1.AbortGuidesForLeave(); } catch { /* ignore */ }
+        try { Level2ClearHintUi.Hide(); } catch { /* ignore */ }
+        try { Level2KeysIntroUi.Hide(); } catch { /* ignore */ }
+        try { Level1ChallengeOffer.Hide(); } catch { /* ignore */ }
+        try { Chapter2GoldRecycleIntroUi.Hide(); } catch { /* ignore */ }
+        try { Chapter3IntroUi.Hide(); } catch { /* ignore */ }
+        try { InGameKeyBindPopupUi.Hide(); } catch { /* ignore */ }
+        try { SkillPickPageUi.Hide(); } catch { /* ignore */ }
+        try { SkillUseOverlayUi.ForceClose(); } catch { /* ignore */ }
+        try { HouseSupplyUi.CancelForVictory(); } catch { /* ignore */ }
+        try { MergeOver10Focus.Abort(); } catch { /* ignore */ }
+        try { Chapter2UpgradeUi.AbortInRun(); } catch { /* ignore */ }
+        try { SettingsGearExpandHint.HideIfShowing(); } catch { /* ignore */ }
+        try { Chapter2WarehouseLowSfx.Stop(); } catch { /* ignore */ }
+    }
+
     public void LeaveToMainMenu(string source)
     {
+        HighlightRecorder.Abort();
         AnalyticsManager.Instance?.NotifyReturnHome(source);
+        DismissHintOverlays();
         HintOverlayAudio.ClearSilent();
         MainManager.StopAll();
         AudioListener.pause = false;

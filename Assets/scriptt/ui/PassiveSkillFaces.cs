@@ -176,5 +176,85 @@ public static class PassiveSkillUtil
         PassiveRangeBlastFace.StopPulseAndReset(blocks);
         PassiveOmniClearFace.StopPulseAndReset(blocks);
     }
+
+    /// <summary>第六关：地面散开预设 5 个被动技能，范围消除和方位消除交替。</summary>
+    public static void StampLevel6Opening(IList<GameObject> blocks)
+    {
+        if (EndlessMode.Active || StatusContant.levelIndex != ChapterUtil.OpenBoard7CopyLevelId)
+            return;
+        if (blocks == null)
+            return;
+
+        var stacked = new HashSet<(int x, int z)>();
+        for (int i = 0; i < blocks.Count; i++)
+        {
+            GameObject b = blocks[i];
+            if (b == null) continue;
+            Vector3 p = b.transform.position;
+            if (Mathf.RoundToInt(p.y) <= 0) continue;
+            stacked.Add((Mathf.RoundToInt(p.x), Mathf.RoundToInt(p.z)));
+        }
+
+        var pool = new List<GameObject>();
+        var seen = new HashSet<(int x, int z)>();
+        for (int i = 0; i < blocks.Count; i++)
+        {
+            GameObject b = blocks[i];
+            if (b == null) continue;
+            Vector3 p = b.transform.position;
+            if (Mathf.RoundToInt(p.y) != 0) continue;
+            int x = Mathf.RoundToInt(p.x);
+            int z = Mathf.RoundToInt(p.z);
+            if (!seen.Add((x, z))) continue;
+            if (stacked.Contains((x, z))) continue;
+            Cube cube = b.GetComponent<Cube>();
+            if (cube != null && (cube.HasPassiveSkillStamp || cube.goldCoinStamped || cube.houseStamped || cube.goldRecycleStamped))
+                continue;
+            pool.Add(b);
+        }
+
+        for (int i = pool.Count - 1; i > 0; i--)
+        {
+            int j = Random.Range(0, i + 1);
+            GameObject t = pool[i];
+            pool[i] = pool[j];
+            pool[j] = t;
+        }
+
+        var picks = new List<GameObject>(5);
+        for (int minDist = 4; minDist >= 2 && picks.Count < 5; minDist--)
+        {
+            for (int i = 0; i < pool.Count && picks.Count < 5; i++)
+            {
+                GameObject b = pool[i];
+                if (b == null || picks.Contains(b)) continue;
+                Vector3 p = b.transform.position;
+                int x = Mathf.RoundToInt(p.x);
+                int z = Mathf.RoundToInt(p.z);
+                bool far = true;
+                for (int k = 0; k < picks.Count; k++)
+                {
+                    Vector3 q = picks[k].transform.position;
+                    int dx = Mathf.Abs(x - Mathf.RoundToInt(q.x));
+                    int dz = Mathf.Abs(z - Mathf.RoundToInt(q.z));
+                    if (Mathf.Max(dx, dz) < minDist)
+                    {
+                        far = false;
+                        break;
+                    }
+                }
+                if (far)
+                    picks.Add(b);
+            }
+        }
+
+        for (int i = 0; i < picks.Count; i++)
+        {
+            if (i % 2 == 0)
+                PassiveRangeBlastFace.ApplyToBlocks(new[] { picks[i] });
+            else
+                PassiveOmniClearFace.ApplyToBlocks(new[] { picks[i] });
+        }
+    }
 }
 

@@ -41,8 +41,8 @@ Shader "Custom/UnlitTextureNoFog"
 
             CBUFFER_START(UnityPerMaterial)
                 float4 _MainTex_ST;
-                float4 _BaseMap_ST;
                 half4 _Color;
+                float4 _BaseMap_ST;
                 half4 _BaseColor;
             CBUFFER_END
 

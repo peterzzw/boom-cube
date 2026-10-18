@@ -18,25 +18,12 @@ public class Level5ExpertDemoConfig : ScriptableObject
     [Tooltip("结束后停留「现在，轮到你了」的秒数")]
     public float endHoldSeconds = 1.5f;
 
-    [Tooltip("文案按顺序每 5 秒出现一条；Time 字段已忽略。")]
+    [Tooltip("按 Time 分段常驻显示，切段时换气泡底色。")]
     public Cue[] cues =
     {
-        new Cue { text = "先观察落点" },
-        new Cue { text = "调整位置" },
-        new Cue { text = "改变方向" },
-        new Cue { text = "寻找空位" },
-        new Cue { text = "精准落下" },
-        new Cue { text = "填满一排" },
-        new Cue { text = "消除！" },
-        new Cue { text = "连续消除，获得更高分" },
-        new Cue { text = "开始布局……" },
-        new Cue { text = "准备引爆" },
-        new Cue { text = "技能触发！" },
-        new Cue { text = "范围消除" },
-        new Cue { text = "连锁 ×2" },
-        new Cue { text = "连锁 ×3" },
-        new Cue { text = "一次布局，打出连锁" },
-        new Cue { text = "现在，轮到你了" },
+        new Cue { time = 0f, text = "横纵摆满10个就消除", duration = 5f },
+        new Cue { time = 5f, text = "通过使用技能还有更加有趣的玩法", duration = 15f },
+        new Cue { time = 20f, text = "更多技能联动打出更炸裂的玩法", duration = 99f },
     };
 
     [Serializable]

@@ -21,6 +21,8 @@ public class Level2ClearHintUi : MonoBehaviour
     const float ToastHeightMax = 480f;
     const float TextPadX = 24f;
     const float TextPadY = 16f;
+    const float IconSize = 96f;
+    const float IconGap = 18f;
 
     static Level2ClearHintUi instance;
     static Sprite whiteSprite;
@@ -37,6 +39,8 @@ public class Level2ClearHintUi : MonoBehaviour
     string bodyLocKey = "Info_yindi_Level2Clear";
     string bodyFallback = "像经典俄罗斯方块一样，把相同的方块凑成一排就能消除，推进过关进度";
     string[] bodyKeyActions;
+    Sprite bodyIcon;
+    Image bodyIconImage;
     bool dimBackdrop = true;
     float progressDur = DefaultProgressDur;
     bool visible;
@@ -81,9 +85,20 @@ public class Level2ClearHintUi : MonoBehaviour
         instance.bodyLocKey = string.IsNullOrEmpty(locKey) ? "Info_yindi_Level2Clear" : locKey;
         instance.bodyFallback = fallback;
         instance.bodyKeyActions = keyActions;
+        instance.bodyIcon = pendingIcon;
+        pendingIcon = null;
         instance.dimBackdrop = dimBackdrop;
         instance.progressDur = Mathf.Max(0.05f, progressSeconds);
         instance.ShowInternal(onContinue);
+    }
+
+    static Sprite pendingIcon;
+
+    /// <summary>带一张贴图的进度条强提示。其它提示不受影响。</summary>
+    public static void ShowWithIcon(Action onContinue, string locKey, string fallback, Sprite icon)
+    {
+        pendingIcon = icon;
+        Show(onContinue, locKey, fallback);
     }
 
     public static void Hide()
@@ -262,6 +277,19 @@ public class Level2ClearHintUi : MonoBehaviour
             toastGo.transform, "Text", 28, Vector2.zero, Vector2.zero,
             Vector2.zero, Vector2.one, Color.white, FontStyle.Bold, stretch: true, wrap: true);
 
+        var iconGo = new GameObject("Icon", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        iconGo.transform.SetParent(toastGo.transform, false);
+        var iconRt = iconGo.GetComponent<RectTransform>();
+        iconRt.anchorMin = new Vector2(0f, 0.5f);
+        iconRt.anchorMax = new Vector2(0f, 0.5f);
+        iconRt.pivot = new Vector2(0f, 0.5f);
+        iconRt.anchoredPosition = new Vector2(TextPadX, ProgressHeight * 0.5f);
+        iconRt.sizeDelta = new Vector2(IconSize, IconSize);
+        bodyIconImage = iconGo.GetComponent<Image>();
+        bodyIconImage.preserveAspect = true;
+        bodyIconImage.raycastTarget = false;
+        iconGo.SetActive(false);
+
         var trackGo = new GameObject("ProgressTrack", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
         trackGo.transform.SetParent(toastGo.transform, false);
         var trackRt = trackGo.GetComponent<RectTransform>();
@@ -306,6 +334,7 @@ public class Level2ClearHintUi : MonoBehaviour
         {
             toastLabel.font = font;
             toastLabel.text = FormatBody(Loc(bodyLocKey, bodyFallback));
+            ApplyBodyIcon();
             FitToastToText();
         }
         if (continueBtn != null)
@@ -317,10 +346,17 @@ public class Level2ClearHintUi : MonoBehaviour
         if (toastRt == null || toastLabel == null)
             return;
 
+        bool hasIcon = bodyIconImage != null && bodyIconImage.gameObject.activeSelf;
+        float iconSpace = hasIcon ? IconSize + IconGap : 0f;
+        var labelRt = toastLabel.rectTransform;
+        labelRt.offsetMin = new Vector2(TextPadX + iconSpace, TextPadY);
+        labelRt.offsetMax = new Vector2(-TextPadX, -TextPadY);
+        toastLabel.alignment = hasIcon ? TextAnchor.MiddleLeft : TextAnchor.MiddleCenter;
+
         toastRt.sizeDelta = new Vector2(ToastWidth, ToastHeightMin);
         Canvas.ForceUpdateCanvases();
 
-        float textWidth = Mathf.Max(1f, ToastWidth - TextPadX * 2f);
+        float textWidth = Mathf.Max(1f, ToastWidth - TextPadX * 2f - iconSpace);
         float preferred = toastLabel.preferredHeight;
         if (preferred <= 0.01f)
         {
@@ -330,6 +366,8 @@ public class Level2ClearHintUi : MonoBehaviour
         }
 
         float needed = preferred + TextPadY * 2f + ProgressHeight;
+        if (hasIcon)
+            needed = Mathf.Max(needed, IconSize + TextPadY * 2f + ProgressHeight);
         float h = Mathf.Clamp(needed, ToastHeightMin, ToastHeightMax);
         toastRt.sizeDelta = new Vector2(ToastWidth, h);
     }
@@ -563,6 +601,18 @@ public class Level2ClearHintUi : MonoBehaviour
         label.verticalOverflow = VerticalWrapMode.Overflow;
         label.supportRichText = false;
         return label;
+    }
+
+    void ApplyBodyIcon()
+    {
+        if (bodyIconImage == null)
+            return;
+        bool on = bodyIcon != null;
+        bodyIconImage.gameObject.SetActive(on);
+        if (!on)
+            return;
+        bodyIconImage.sprite = bodyIcon;
+        bodyIconImage.color = Color.white;
     }
 }
 

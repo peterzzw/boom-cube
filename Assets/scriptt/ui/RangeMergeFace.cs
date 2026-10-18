@@ -3,13 +3,13 @@ using DG.Tweening;
 using UnityEngine;
 
 /// <summary>
-/// 范围合并：下落件贴磁铁图；落地后把 3 格范围内的方块吸过来重合。
+/// 范围合并：下落件贴范围磁铁图；落地后把 3 格范围内的方块吸过来重合。
 /// </summary>
 public static class RangeMergeFace
 {
     public const string RootName = "RangeMergeFace";
     public const int Radius = 3;
-    const string TexResource = "UI/skill_block_merge";
+    const string TexResource = "UI/skill_range_merge";
     const string PulseTweenId = "RangeMergePulse";
 
     /// <summary>本件已发动范围合并，落地后吸合 3 格内方块。</summary>

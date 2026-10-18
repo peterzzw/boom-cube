@@ -6,7 +6,7 @@ using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 /// <summary>
-/// 主菜单设置入口：语言设置 / 按键设置。
+/// 主菜单设置入口：语言设置 / 按键设置 / 高光录制。
 /// </summary>
 public class SettingsHubPageUi : MonoBehaviour
 {
@@ -27,6 +27,7 @@ public class SettingsHubPageUi : MonoBehaviour
     TextMeshProUGUI backLabelTmp;
     TextMeshProUGUI langLabelTmp;
     TextMeshProUGUI keyLabelTmp;
+    TextMeshProUGUI highlightLabelTmp;
 
     public static SettingsHubPageUi Ensure()
     {
@@ -62,6 +63,7 @@ public class SettingsHubPageUi : MonoBehaviour
             backLabelTmp = null;
             langLabelTmp = null;
             keyLabelTmp = null;
+            highlightLabelTmp = null;
             group = null;
         }
 
@@ -102,7 +104,15 @@ public class SettingsHubPageUi : MonoBehaviour
         if (keyLabelTmp != null)
         {
             LocalizationManager.ApplyFont(keyLabelTmp, font);
-            keyLabelTmp.text = Loc("Button_KeySettings", "按键设置");
+            keyLabelTmp.text = Loc("Button_KeySettings", "按键说明");
+        }
+        if (highlightLabelTmp != null)
+        {
+            LocalizationManager.ApplyFont(highlightLabelTmp, font);
+            string state = HighlightRecorder.RecordingEnabled
+                ? Loc("Settings_On", "开")
+                : Loc("Settings_Off", "关");
+            highlightLabelTmp.text = Loc("Settings_Highlight", "高光录制") + "    " + state;
         }
         if (backLabelTmp != null)
         {
@@ -141,7 +151,7 @@ public class SettingsHubPageUi : MonoBehaviour
         var pageRt = page.GetComponent<RectTransform>();
         pageRt.anchorMin = pageRt.anchorMax = new Vector2(0.5f, 1f);
         pageRt.pivot = new Vector2(0.5f, 1f);
-        pageRt.sizeDelta = new Vector2(720f, 720f);
+        pageRt.sizeDelta = new Vector2(720f, 820f);
         pageRt.anchoredPosition = new Vector2(0f, -24f);
 
         var boomCyan = Tmp(page.transform, "BoomCyan", 64f, Cyan, true);
@@ -162,7 +172,7 @@ public class SettingsHubPageUi : MonoBehaviour
 
         var board = new GameObject("Board", typeof(RectTransform));
         board.transform.SetParent(page.transform, false);
-        Place(board.GetComponent<RectTransform>(), 0.5f, 1f, 0.5f, 1f, 0f, -128f, 720f, 280f);
+        Place(board.GetComponent<RectTransform>(), 0.5f, 1f, 0.5f, 1f, 0f, -128f, 720f, 372f);
         Stretch(Img(board.transform, "BoardBg", new Color(0.02f, 0.03f, 0.05f, 0.82f)).rectTransform);
         Edge(board.transform, true);
         Edge(board.transform, false);
@@ -183,9 +193,16 @@ public class SettingsHubPageUi : MonoBehaviour
             KeyBindSettingsPageUi.Show();
         });
 
+        highlightLabelTmp = CreateHubButton(board.transform, "HighlightBtn", -232f, () =>
+        {
+            UiButtonClickSfx.PlayClick();
+            HighlightRecorder.RecordingEnabled = !HighlightRecorder.RecordingEnabled;
+            RefreshLabels();
+        });
+
         var back = new GameObject("Back", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
         back.transform.SetParent(page.transform, false);
-        Place(back.GetComponent<RectTransform>(), 0.5f, 1f, 0.5f, 1f, 0f, -460f, 200f, 46f);
+        Place(back.GetComponent<RectTransform>(), 0.5f, 1f, 0.5f, 1f, 0f, -560f, 200f, 46f);
         var bImg = back.GetComponent<Image>();
         bImg.color = new Color(0f, 0.941f, 1f, 0.08f);
         var ol = back.AddComponent<Outline>();

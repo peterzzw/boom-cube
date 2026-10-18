@@ -169,6 +169,7 @@ public class LevelManager : MonoBehaviour
             Score2Manager.Instance.SnapDisplayToLogical();
             StatusContant.score += Score2Manager.Instance.LogicalScore;
         }
+        HighlightRecorder.Finish();
         
         StatusContant.UPDATEFLAG=2;
         StatusContant.FLAG=2;
@@ -185,6 +186,7 @@ public class LevelManager : MonoBehaviour
         Debug.Log("时间结束，游戏失败！");
     }
     public void Defeat(){
+        HighlightRecorder.Finish();
         Chapter3TimedClearMode.End();
         AnalyticsManager.Instance?.NotifyLevelFail(null);
         LevelPlayTimer.Reset();
@@ -216,6 +218,7 @@ public class LevelManager : MonoBehaviour
 
         if (ChapterUtil.IsRoguelikeEncounter)
         {
+            Chapter2RunUpgrades.Reset();
             UIManager.Instance?.HideAllRegisteredPanels();
             Chapter2DefeatUi.Show(lostRunGold);
             Debug.Log("[LevelManager] 第二章征途失败 → 独立失败页");

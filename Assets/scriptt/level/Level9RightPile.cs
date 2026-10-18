@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+using System.Collections;
 using System.Collections.Generic;
 using DG.Tweening;
 using UnityEngine;
@@ -27,10 +28,22 @@ public static class Level9RightPile
     const int StartCount = Width * Height * Depth;
     const int MaxCount = Width * 20 * Depth;
     const int VisualCap = 500;
+    const int Level4StartCount = 150;
+    const int Level56StartCount = 200;
+    static int visualToken;
     static int RecycleStartCount =>
-        ChapterUtil.IsRoguelikeEncounter ? Chapter2RunUpgrades.WarehouseStock : StartCount;
+        ChapterUtil.IsChapter1Level7 ? Level56StartCount
+        : ChapterUtil.UsesLevel4Warehouse ? Level4StartCount
+        : ChapterUtil.IsRoguelikeEncounter ? Chapter2RunUpgrades.WarehouseStock
+        : StartCount;
     static int StockCap =>
-        ChapterUtil.IsRoguelikeEncounter ? Chapter2RunUpgrades.WarehouseStock : MaxCount;
+        ChapterUtil.IsChapter1Level7 ? Level56StartCount
+        : ChapterUtil.UsesLevel4Warehouse ? Level4StartCount
+        : ChapterUtil.IsRoguelikeEncounter ? Chapter2RunUpgrades.WarehouseStock
+        : MaxCount;
+
+    static bool WarehouseActive =>
+        ChapterUtil.UsesSidePilePlay || ChapterUtil.UsesLevel4Warehouse || ChapterUtil.IsChapter1Level7;
 
     static GameObject root;
     static Material mat;
@@ -48,7 +61,7 @@ public static class Level9RightPile
 
     static void Ensure(bool rebuild)
     {
-        if (!ChapterUtil.UsesSidePilePlay)
+        if (!WarehouseActive)
         {
             Clear();
             return;
@@ -68,11 +81,11 @@ public static class Level9RightPile
 
     /// <summary>右边库存用尽：下一件下落块生成时判失败。</summary>
     public static bool IsDepleted =>
-        ChapterUtil.UsesSidePilePlay && root != null && stock <= 0;
+        WarehouseActive && root != null && stock <= 0;
 
     public static void NotifyFallingPiece()
     {
-        if (!ChapterUtil.UsesSidePilePlay)
+        if (!WarehouseActive)
             return;
         Ensure(false);
         ConsumeForFall(4);
@@ -80,7 +93,7 @@ public static class Level9RightPile
 
     public static void NotifyCleared(int count)
     {
-        if (!ChapterUtil.UsesSidePilePlay || count <= 0)
+        if (!WarehouseActive || count <= 0)
             return;
         if (ChapterUtil.IsRoguelikeEncounter)
         {
@@ -132,8 +145,34 @@ public static class Level9RightPile
         return cam.ViewportToWorldPoint(new Vector3(ViewportX, ViewportY, dist));
     }
 
+    public static bool TryGetWorldBounds(out Bounds bounds)
+    {
+        bounds = default;
+        if (root == null)
+            return false;
+        bool any = false;
+        for (int i = 0; i < live && i < cubes.Count; i++)
+        {
+            GameObject go = cubes[i];
+            if (go == null || !go.activeInHierarchy)
+                continue;
+            Renderer r = go.GetComponent<Renderer>();
+            if (r == null)
+                continue;
+            if (!any)
+            {
+                bounds = r.bounds;
+                any = true;
+            }
+            else
+                bounds.Encapsulate(r.bounds);
+        }
+        return any;
+    }
+
     public static void Clear()
     {
+        CancelVisualSpread();
         cubes.Clear();
         live = 0;
         stock = 0;
@@ -155,16 +194,44 @@ public static class Level9RightPile
             root = null;
         }
 
+        CancelVisualSpread();
+        int token = visualToken;
         cubes.Clear();
         live = 0;
         stock = RecycleStartCount;
         root = new GameObject(RootName);
         root.transform.SetParent(cam.transform, false);
         int n = Mathf.Min(stock, VisualCap);
-        for (int i = 0; i < n; i++)
-            SpawnAt(i);
-        live = n;
+        bool spread = ChapterUtil.IsChapter1Level7 && n > 16
+            && Level9RightPileHost.TryRun(CoSpawnVisuals(token, n));
+        if (!spread)
+        {
+            for (int i = 0; i < n; i++)
+                SpawnAt(i);
+            live = n;
+        }
         TickPose(cam);
+    }
+
+    static void CancelVisualSpread()
+    {
+        visualToken++;
+        Level9RightPileHost.StopSpread();
+    }
+
+    static IEnumerator CoSpawnVisuals(int token, int n)
+    {
+        const int batch = 16;
+        for (int i = 0; i < n; i++)
+        {
+            if (token != visualToken || root == null)
+                yield break;
+            SpawnAt(i);
+            if ((i + 1) % batch == 0)
+                yield return null;
+        }
+        if (token == visualToken)
+            live = Mathf.Min(n, cubes.Count);
     }
 
     static void SetStock(int n)
@@ -305,7 +372,10 @@ public static class Level9RightPile
         int x = index % Width;
         int z = (index / Width) % Depth;
         int y = index / LayerCells;
-        cubes.Add(PlaceCube(root.transform, ResolveMat(), CubeMesh(), x, y, z));
+        Material shared = ResolveMat();
+        if (shared == null)
+            return;
+        cubes.Add(PlaceCube(root.transform, shared, CubeMesh(), x, y, z));
     }
 
     static void FlashNew(int from, int to)
@@ -419,16 +489,25 @@ public static class Level9RightPile
     {
         if (mat != null)
             return mat;
-        Shader sh = Shader.Find("Universal Render Pipeline/Unlit");
-        if (sh == null) sh = Shader.Find("Universal Render Pipeline/Simple Lit");
-        if (sh == null) sh = Shader.Find("Sprites/Default");
-        if (sh == null) sh = Shader.Find("Unlit/Color");
-        mat = new Material(sh != null ? sh : Shader.Find("Sprites/Default"));
-        mat.name = "Level9EdgeCubeMat";
         Texture2D t = EdgeTex();
-        if (mat.HasProperty("_BaseMap"))
-            mat.SetTexture("_BaseMap", t);
-        mat.mainTexture = t;
+        mat = PlayerShaderUtil.NewTextureMat(t, "Level9EdgeCubeMat");
+        if (mat == null)
+        {
+            Shader sh = PlayerShaderUtil.GetUrpLit();
+            if (sh != null)
+                mat = new Material(sh) { name = "Level9EdgeCubeMat" };
+        }
+        if (mat == null)
+        {
+            Debug.LogError("[Level9RightPile] 仓库方块材质找不到 shader，打包后会看不见");
+            return null;
+        }
+        if (t != null)
+        {
+            if (mat.HasProperty("_BaseMap"))
+                mat.SetTexture("_BaseMap", t);
+            mat.mainTexture = t;
+        }
         if (mat.HasProperty("_BaseColor"))
             mat.SetColor("_BaseColor", Color.white);
         if (mat.HasProperty("_Color"))
@@ -603,10 +682,15 @@ public sealed class Level9PileFlash : MonoBehaviour
     {
         if (haloTemplate != null)
             return haloTemplate;
-        Shader sh = Shader.Find("Custom/UnlitTransparentDoubleSided");
-        if (sh == null) sh = Shader.Find("Sprites/Default");
-        if (sh == null) sh = Shader.Find("Universal Render Pipeline/Unlit");
-        haloTemplate = new Material(sh != null ? sh : Shader.Find("Sprites/Default"));
+        Shader sh = PlayerShaderUtil.GetStampAlpha();
+        if (sh == null) sh = PlayerShaderUtil.GetHdrAdditive();
+        if (sh == null) sh = PlayerShaderUtil.GetUrpLit();
+        if (sh == null)
+        {
+            Debug.LogError("[Level9RightPile] 仓库辉光材质找不到 shader");
+            return null;
+        }
+        haloTemplate = new Material(sh);
         haloTemplate.name = "Level9RecycleHaloTemplate";
         if (haloTemplate.HasProperty("_Surface"))
             haloTemplate.SetFloat("_Surface", 1f);
@@ -667,11 +751,37 @@ public sealed class Level9RightPileHost : MonoBehaviour
 
     void LateUpdate()
     {
-        if (!ChapterUtil.UsesSidePilePlay)
+        if (!ChapterUtil.UsesSidePilePlay && !ChapterUtil.UsesLevel4Warehouse && !ChapterUtil.IsChapter1Level7)
         {
             Level9RightPile.Clear();
             return;
         }
         Level9RightPile.Ensure();
+    }
+
+    Coroutine spreadCo;
+
+    public static bool TryRun(IEnumerator routine)
+    {
+        if (instance == null || routine == null)
+            return false;
+        instance.StopSpreadLocal();
+        instance.spreadCo = instance.StartCoroutine(routine);
+        return true;
+    }
+
+    public static void StopSpread()
+    {
+        if (instance == null)
+            return;
+        instance.StopSpreadLocal();
+    }
+
+    void StopSpreadLocal()
+    {
+        if (spreadCo == null)
+            return;
+        StopCoroutine(spreadCo);
+        spreadCo = null;
     }
 }

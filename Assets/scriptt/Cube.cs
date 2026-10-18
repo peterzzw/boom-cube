@@ -12,6 +12,9 @@ public class Cube : MonoBehaviour
     /// <summary>不可消除、不下落的静态障碍块（仍占格，可凑满行/列）。</summary>
     public bool isIndestructible;
 
+    /// <summary>扣血障碍：&gt;1 时不可消，满行每卷入一次 -1；到 1 变普通块且不显示数字。</summary>
+    public int clearHitsLeft;
+
     /// <summary>标成障碍前缓存的 sharedMaterial，回池时还原。</summary>
     public Material indestructibleRestoreMat;
 
@@ -20,6 +23,9 @@ public class Cube : MonoBehaviour
 
     /// <summary>表面数字贴花：≥0 为数字；-1 表示无；-2 为禁止符。</summary>
     public int faceDigit = -1;
+
+    /// <summary>合并大于 50 已升过级：绿框，不再被吸走合并。</summary>
+    public bool mergeLocked;
 
     /// <summary>本局金币列/排落地后已贴金币。</summary>
     public bool goldCoinStamped;
@@ -68,8 +74,10 @@ public class Cube : MonoBehaviour
     public void ClearStampFlags()
     {
         goldCoinStamped = false;
+        mergeLocked = false;
         goldRecycleStamped = false;
         houseStamped = false;
+        clearHitsLeft = 0;
         doubleDropStamped = false;
         rangeBlastStamped = false;
         passiveRangeBlastStamped = false;

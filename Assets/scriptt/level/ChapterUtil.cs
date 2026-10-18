@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 boom-cube contributors
 
+using UnityEngine;
+
 /// <summary>
 /// 章节约定：每章 20 关。1–20 第一章；21–40 给第二/三章肉鸽共用玩法关卡。
 /// 选关第二章：曲线肉鸽。选关第三章：静图 + 30 秒新消除压力肉鸽，显示 41–60。
@@ -191,49 +193,89 @@ public static class ChapterUtil
 
     public const int DemoVideoLevelId = 1;
     public const int TeachMoveLevelId = 2;
-    public const int TeachDepthLevelId = 3;
-    public const int TeachRotateLevelId = 4;
-    public const int TeachFlatLevelId = 5;
-    public const int PushWallLevelId = 8;
-    public const int SidePileLevelId = 9;
+    /// <summary>深度教学已删除，不再对应任何关。</summary>
+    public const int TeachDepthLevelId = 0;
+    /// <summary>旋转教学已删除，不再对应任何关。</summary>
+    public const int TeachRotateLevelId = 0;
+    /// <summary>平躺教学：原第 5 关，现第 3 关。</summary>
+    public const int TeachFlatLevelId = 3;
+    /// <summary>原第 6 关开局铺块，现第 4 关。</summary>
+    public const int OpenBoard6LevelId = 4;
+    /// <summary>原第 7 关散点金币与开局铺块，现第 5 关。第 6 关是它的复制。</summary>
+    public const int OpenBoard7LevelId = 5;
+    /// <summary>第 6 关：整关复制第 5 关。</summary>
+    public const int OpenBoard7CopyLevelId = 6;
+    /// <summary>推墙宽台：原第 8 关，现第 7 关。</summary>
+    public const int PushWallLevelId = 7;
+    /// <summary>10×10 侧堆：原第 9 关，现第 8 关。第 2 关共用这套玩法。</summary>
+    public const int SidePileLevelId = 8;
 
     /// <summary>Demo 第 1 关：全屏高手演示视频。</summary>
     public static bool IsDemoVideoLevel =>
         !EndlessMode.Active && StatusContant.levelIndex == DemoVideoLevelId;
 
-    /// <summary>第一章教学「消排」（现第 2 关，原第 1 关）：30 分解锁第二排、开场按键弹窗。</summary>
-    public static bool IsChapter1Level1 =>
-        !EndlessMode.Active && StatusContant.levelIndex == TeachMoveLevelId;
+    /// <summary>原教学「消排」。第 2 关已改成第 9 关玩法，不再走这套。</summary>
+    public static bool IsChapter1Level1 => false;
 
-    /// <summary>第一章教学「深度」（现第 3 关，原第 2 关）：每消除解锁一排、第三排俯仰。</summary>
+    /// <summary>深度教学已删除。</summary>
     public static bool IsChapter1Level2Only =>
         !EndlessMode.Active && StatusContant.levelIndex == TeachDepthLevelId;
 
-    /// <summary>第一章教学「旋转」（现第 4 关，原第 3 关）：首次消除后解锁左右旋转。</summary>
+    /// <summary>旋转教学已删除。</summary>
     public static bool IsChapter1Level3 =>
         !EndlessMode.Active && StatusContant.levelIndex == TeachRotateLevelId;
 
-    /// <summary>第一章教学「平躺」（现第 5 关，原第 4 关）。</summary>
+    /// <summary>平躺教学：第 3 关。第 4 关整关复制这一套，另外带右侧仓库。</summary>
     public static bool IsChapter1Level4 =>
-        !EndlessMode.Active && StatusContant.levelIndex == TeachFlatLevelId;
+        !EndlessMode.Active
+        && (StatusContant.levelIndex == TeachFlatLevelId
+            || StatusContant.levelIndex == OpenBoard6LevelId);
 
-    /// <summary>第一章第 7 关。</summary>
+    /// <summary>第 4 关：右侧仓库开局 150，下落消耗，消除回收，到顶按第二章扣分。用尽则失败。</summary>
+    public static bool UsesLevel4Warehouse =>
+        !EndlessMode.Active && StatusContant.levelIndex == OpenBoard6LevelId;
+
+    /// <summary>堆到顶不直接失败：块收走并扣分，连续到顶扣分翻倍。第二章、第四关、第五关和它的复制关。高度与第四关相同。</summary>
+    public static bool UsesOverflowRecycle =>
+        UsesSidePilePlay || UsesLevel4Warehouse || IsChapter1Level7;
+
+    /// <summary>第 5 关，以及复制它的第 6 关。右侧仓库开局 200，用尽失败，消除回收。</summary>
     public static bool IsChapter1Level7 =>
-        !EndlessMode.Active && StatusContant.levelIndex == 7;
+        !EndlessMode.Active
+        && (StatusContant.levelIndex == OpenBoard7LevelId
+            || StatusContant.levelIndex == OpenBoard7CopyLevelId);
 
-    /// <summary>第一章第 8 关。</summary>
+    /// <summary>推墙宽台：原第 8 关，现第 7 关。</summary>
     public static bool IsChapter1Level8 =>
         !EndlessMode.Active && StatusContant.levelIndex == PushWallLevelId;
 
-    /// <summary>第一章第 9 关。</summary>
+    /// <summary>10×10 侧堆玩法。现第 8 关，第 2 关使用同一套。</summary>
     public static bool IsChapter1Level9 =>
-        !EndlessMode.Active && StatusContant.levelIndex == SidePileLevelId;
+        !EndlessMode.Active
+        && (StatusContant.levelIndex == SidePileLevelId
+            || StatusContant.levelIndex == TeachMoveLevelId);
+
+    /// <summary>第 3 关起的指针操作：鼠标、影子立柱、只留 WASD。第 5 关及之后同样。不含无尽。</summary>
+    public static bool UsesLevel4PointerPlay =>
+        !EndlessMode.Active && StatusContant.levelIndex >= TeachFlatLevelId;
+
+    /// <summary>第五关键鼠：WASD、按住左键看、右键换形、左键拖尾落。无限模式同样。不含影子立柱。</summary>
+    public static bool UsesLevel5PointerPlay =>
+        EndlessMode.Active || UsesLevel4PointerPlay;
+
+    /// <summary>按住左键拖视角、右键换形、左键单击拖尾下落。第 2 关、第 3 关起、侧堆关、无限模式。</summary>
+    public static bool UsesLevel9Mouse =>
+        IsChapter1Level9 || UsesLevel5PointerPlay;
+
+    /// <summary>影子换格 100 毫秒滑过去，并带下落半透明立柱。第 2 关、第 3 关起、侧堆关。</summary>
+    public static bool UsesLevel9Ghost =>
+        IsChapter1Level9 || UsesLevel4PointerPlay;
 
     /// <summary>第 8 / 9 关与肉鸽征途：右堆回收、超高飞回、连消不变色。静图关不藏四周 house 墙。</summary>
     public static bool UsesSidePilePlay =>
         IsChapter1Level8 || IsChapter1Level9 || IsRoguelikeEncounter;
 
-    /// <summary>第 7 关与第二章同款方块色：灰绿底、满 5 连变色；下落件不跟 5 连色，连消不整场换色。</summary>
+    /// <summary>第 5、6 关与侧堆关、第二章同款方块色：灰绿底、满 5 连变色；下落件不跟 5 连色，连消不整场换色。</summary>
     public static bool UsesChapter2BlockColors =>
         UsesSidePilePlay || IsChapter1Level7;
 
@@ -241,7 +283,7 @@ public static class ChapterUtil
     public static int SidePileOverflowY =>
         IsChapter1Level9 ? 15 : 10;
 
-    /// <summary>第 8 / 9 关：16×16 开局铺块、外圈金币堆、房子落位。</summary>
+    /// <summary>第 8 关 16×16 开局铺块、外圈金币堆、房子落位。第 9 关平台是 10×10。</summary>
     public static bool UsesLevel8BoardExtras =>
         IsChapter1Level8 || IsChapter1Level9;
 
@@ -249,13 +291,24 @@ public static class ChapterUtil
     public static bool UsesExpandedPlatform =>
         IsRoguelikeEncounter && Chapter2RunUpgrades.PlatformSize > 10;
 
-    /// <summary>宽平台：第 8 / 9 关 16×16，或第二章升级后的 12 / 14 / 16。</summary>
+    /// <summary>宽平台：第 8 关 16×16，第 9 关仍走同一套但不放大台面，或第二章升级后的 12 / 14 / 16。</summary>
     public static bool UsesWidePlatform =>
         UsesLevel8BoardExtras || UsesExpandedPlatform;
 
     /// <summary>第一章开局关：自定义键位条，关掉原来的按键说明面板。</summary>
     public static bool UsesOpeningKeyDock =>
         IsChapter1Level2 || IsChapter1Level3;
+
+    /// <summary>按键说明保持展开。第 3 关起面板已关掉，这里不再落到后面的关。</summary>
+    public static bool KeepsKeyPanelExpanded =>
+        !EndlessMode.Active
+        && !HidesSettingKeyPanel
+        && StatusContant.levelIndex >= OpenBoard7LevelId
+        && StatusContant.levelIndex <= PushWallLevelId;
+
+    /// <summary>不开按键说明面板。第 3 关起，含第 5 关及之后。无限模式不在这里。</summary>
+    public static bool HidesSettingKeyPanel =>
+        UsesOpeningKeyDock || UsesLevel4PointerPlay;
 
     /// <summary>第一章第 1、2 关共用：0°、墙、自定义键位条、空场开局。</summary>
     public static bool IsChapter1Level2 =>
@@ -306,15 +359,95 @@ public static class ChapterUtil
         }
     }
 
-    /// <summary>第二节 1 块、第三节 2 块；第一节不放障碍。</summary>
-    public static int Chapter2IndestructibleCount
+    /// <summary>第三章/四前三关仍走盘面挑障碍；第二章肉鸽改由 StampChapter2IndestructiblePresets 按档铺柱。</summary>
+    public static int Chapter2IndestructibleCount => 0;
+
+    /// <summary>第二章肉鸽：按小节难度在开局铺扣血数字块。</summary>
+    public static bool UsesClearHpPresets =>
+        IsRoguelikeEncounter && RoguelikeMap.Campaign == RoguelikeMap.CampaignChapter2;
+
+    public static bool UsesIndestructiblePresets => UsesClearHpPresets;
+
+    /// <summary>count / 层高 / 最低血 / 最高血。每两节一档。</summary>
+    static readonly int[][] Chapter2ClearHpPreset =
     {
-        get
-        {
-            if (IsChapter2Section2) return 1;
-            if (IsChapter2Section3) return 2;
-            return 0;
-        }
+        new[] { 2, 1, 2, 2 },
+        new[] { 2, 1, 2, 2 },
+        new[] { 3, 1, 2, 2 },
+        new[] { 3, 1, 2, 2 },
+        new[] { 3, 2, 2, 2 },
+        new[] { 3, 2, 2, 2 },
+        new[] { 4, 2, 2, 3 },
+        new[] { 4, 2, 2, 3 },
+        new[] { 4, 2, 3, 3 },
+        new[] { 4, 2, 3, 3 },
+        new[] { 5, 3, 3, 3 },
+        new[] { 5, 3, 3, 3 },
+        new[] { 5, 3, 3, 4 },
+        new[] { 5, 3, 3, 4 },
+        new[] { 6, 3, 4, 4 },
+        new[] { 6, 3, 4, 4 },
+        new[] { 6, 4, 4, 4 },
+        new[] { 6, 4, 4, 4 },
+        new[] { 7, 4, 4, 5 },
+        new[] { 7, 4, 4, 5 }
+    };
+
+    /// <summary>count / 层高 / 可占落位柱数（最多 2，不含中心出生柱）。</summary>
+    static readonly int[][] Chapter2IndestructiblePreset =
+    {
+        new[] { 0, 1, 0 },
+        new[] { 0, 1, 0 },
+        new[] { 1, 1, 1 },
+        new[] { 1, 1, 1 },
+        new[] { 1, 2, 1 },
+        new[] { 1, 2, 1 },
+        new[] { 2, 2, 2 },
+        new[] { 2, 2, 2 },
+        new[] { 2, 3, 1 },
+        new[] { 2, 3, 1 },
+        new[] { 2, 3, 1 },
+        new[] { 2, 3, 1 },
+        new[] { 3, 3, 2 },
+        new[] { 3, 3, 2 },
+        new[] { 3, 4, 2 },
+        new[] { 3, 4, 2 },
+        new[] { 3, 4, 2 },
+        new[] { 3, 4, 2 },
+        new[] { 4, 4, 2 },
+        new[] { 4, 4, 2 }
+    };
+
+    public static void GetClearHpPreset(out int count, out int height, out int hpMin, out int hpMax)
+    {
+        count = 0;
+        height = 1;
+        hpMin = 2;
+        hpMax = 2;
+        if (!UsesClearHpPresets)
+            return;
+        int node = Mathf.Clamp(RoguelikeMap.PendingId, 0, Chapter2ClearHpPreset.Length - 1);
+        int[] row = Chapter2ClearHpPreset[node];
+        count = row[0];
+        height = Mathf.Max(1, row[1]);
+        hpMin = row[2];
+        hpMax = row[3];
+    }
+
+    public static void GetIndestructiblePreset(out int count, out int height, out int landingCols)
+    {
+        count = 0;
+        height = 1;
+        landingCols = 0;
+        if (!UsesIndestructiblePresets)
+            return;
+        int node = Mathf.Clamp(RoguelikeMap.PendingId, 0, Chapter2IndestructiblePreset.Length - 1);
+        int[] row = Chapter2IndestructiblePreset[node];
+        count = row[0];
+        height = Mathf.Max(1, row[1]);
+        landingCols = Mathf.Clamp(row[2], 0, 2);
+        if (landingCols > count)
+            landingCols = count;
     }
 
     public static int HousePadCount =>

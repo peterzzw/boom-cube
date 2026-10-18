@@ -297,11 +297,11 @@ public class ClearFogScatterVideo : MonoBehaviour
             peakLooping = false;
             if (player != null && player.isPlaying) player.Pause();
             if (playerB != null && playerB.isPlaying) playerB.Pause();
-            // 无限模式要看实体场景壳，不能刷成引导同款纯黑底
-            if (EndlessMode.Active)
+            // 无限模式 / 曲线关要看 Quad3 画线，不能刷成纯黑盖住
+            if (EndlessMode.Active || ChapterUtil.UsesChapter3Scene)
             {
                 FindQuad();
-                if (quadMr != null)
+                if (quadMr != null && quadMr.gameObject.name != "Quad3")
                     quadMr.enabled = false;
                 return;
             }
@@ -336,9 +336,11 @@ public class ClearFogScatterVideo : MonoBehaviour
 
     void ApplyBlackBackdropInternal()
     {
-        // 第 3 / 5 关自管背景时禁止刷黑
+        // 曲线关自管 Quad3，禁止刷黑盖住消除画线
         if (LevelAtmosphereGate.UsesRainGlassAtmosphere
-            || LevelAtmosphereGate.UsesLevel5PhotoAtmosphere)
+            || LevelAtmosphereGate.UsesLevel5PhotoAtmosphere
+            || ChapterUtil.UsesChapter3Scene
+            || EndlessMode.Active)
             return;
 
         FindQuad();

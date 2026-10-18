@@ -17,8 +17,12 @@ public static class GoldWallet
     const string Start10kKey = "BoomCube.Gold.Start10k.20261005";
     const string Grant20kPlayKey = "BoomCube.Gold.Grant20k.20261006";
     const string Grant20000WanKey = "BoomCube.Gold.Grant20000wan.20261007";
+    const string Grant200kKey = "BoomCube.Gold.Grant200k.20261012";
+    const string ServerSyncedKey = "BoomCube.Gold.ServerSynced";
+    const string AckedKey = "BoomCube.Gold.Acked";
     const int StartGold = 10000;
     const int Grant20000WanAmount = 200000000;
+    const int Grant200kAmount = 200000;
 
     static int s_runGold;
     static bool s_runCommitted;
@@ -27,6 +31,9 @@ public static class GoldWallet
 
     public static int Get()
     {
+        if (PlayerPrefs.GetInt(ServerSyncedKey, 0) == 1)
+            return Mathf.Max(0, PlayerPrefs.GetInt(PrefKey, StartGold));
+
         if (PlayerPrefs.GetInt(Start10kKey, 0) == 0)
         {
             ResetAsNewPlayer();
@@ -53,12 +60,24 @@ public static class GoldWallet
             return n;
         }
 
+        if (PlayerPrefs.GetInt(Grant200kKey, 0) == 0)
+        {
+            PlayerPrefs.SetInt(Grant200kKey, 1);
+            int n = Mathf.Max(0, PlayerPrefs.GetInt(PrefKey, StartGold)) + Grant200kAmount;
+            PlayerPrefs.SetInt(PrefKey, n);
+            PlayerPrefs.Save();
+            OnChanged?.Invoke();
+            return n;
+        }
+
         return Mathf.Max(0, PlayerPrefs.GetInt(PrefKey, StartGold));
     }
 
     /// <summary>新号：总余额固定为一万，旧的加金币标记全部作废。</summary>
     public static void ResetAsNewPlayer()
     {
+        PlayerPrefs.DeleteKey(ServerSyncedKey);
+        PlayerPrefs.DeleteKey(AckedKey);
         PlayerPrefs.SetInt(ClearedZeroKey, 1);
         PlayerPrefs.SetInt(Seeded20kKey, 1);
         PlayerPrefs.SetInt(LocalForceKey, 1);
@@ -67,11 +86,39 @@ public static class GoldWallet
         PlayerPrefs.SetInt(Start10kKey, 1);
         PlayerPrefs.SetInt(Grant20kPlayKey, 1);
         PlayerPrefs.SetInt(Grant20000WanKey, 1);
+        PlayerPrefs.SetInt(Grant200kKey, 1);
         s_runGold = 0;
         s_runCommitted = false;
         PlayerPrefs.SetInt(PrefKey, StartGold);
         PlayerPrefs.Save();
         OnChanged?.Invoke();
+    }
+
+    /// <summary>服务器金币为准，覆盖本地，并停掉旧的本地加币标记。</summary>
+    public static void ApplyServerBalance(int gold)
+    {
+        PlayerPrefs.SetInt(ServerSyncedKey, 1);
+        PlayerPrefs.SetInt(ClearedZeroKey, 1);
+        PlayerPrefs.SetInt(Seeded20kKey, 1);
+        PlayerPrefs.SetInt(LocalForceKey, 1);
+        PlayerPrefs.SetInt(Grant20kNowKey, 1);
+        PlayerPrefs.SetInt(Grant30kNowKey, 1);
+        PlayerPrefs.SetInt(Start10kKey, 1);
+        PlayerPrefs.SetInt(Grant20kPlayKey, 1);
+        PlayerPrefs.SetInt(Grant20000WanKey, 1);
+        PlayerPrefs.SetInt(Grant200kKey, 1);
+        PlayerPrefs.SetInt(AckedKey, Mathf.Max(0, gold));
+        Set(gold);
+    }
+
+    public static bool HasAckedBalance()
+    {
+        return PlayerPrefs.HasKey(AckedKey);
+    }
+
+    public static int GetAcked()
+    {
+        return Mathf.Max(0, PlayerPrefs.GetInt(AckedKey, 0));
     }
 
     /// <summary>本局已飞到的金币（未过关不进总额）。</summary>

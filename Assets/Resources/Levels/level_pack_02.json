@@ -10,7 +10,7 @@
         "id": "D4",
         "description": "极限节奏，挑战极大",
         "paramsData": {
-          "targetScore": 220,
+          "targetScore": 150,
           "clearTarget": 20,
           "highCountdownDuration": [
             30,
@@ -26,8 +26,8 @@
           ],
           "shapeProbability": [
             0,
-            1,
-            1
+            0.5,
+            0.5
           ],
           "segmentCounts": [
             2,
@@ -73,7 +73,7 @@
         "id": "D4",
         "description": "极限节奏，挑战极大",
         "paramsData": {
-          "targetScore": 400,
+          "targetScore": 200,
           "clearTarget": 20,
           "highCountdownDuration": [
             30,
@@ -89,8 +89,8 @@
           ],
           "shapeProbability": [
             0,
-            1,
-            1
+            0.45,
+            0.55
           ],
           "segmentCounts": [
             2,
@@ -136,7 +136,7 @@
         "id": "D4",
         "description": "极限节奏，挑战极大",
         "paramsData": {
-          "targetScore": 600,
+          "targetScore": 500,
           "clearTarget": 20,
           "highCountdownDuration": [
             30,
@@ -151,9 +151,9 @@
             0.2
           ],
           "shapeProbability": [
-            0.2,
-            0.4,
-            0.4
+            0.1,
+            0.45,
+            0.45
           ],
           "segmentCounts": [
             2,

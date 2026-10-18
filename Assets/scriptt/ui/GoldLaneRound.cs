@@ -1,11 +1,12 @@
+using System.Collections;
 using System.Collections.Generic;
 using DG.Tweening;
 using UnityEngine;
 using UnityEngine.Rendering;
 
 /// <summary>
-/// 每局在平台最底层随机铺 1–2 列或 1–2 排金币。
-/// 开局已在金币区的方块、以及之后落到该列/排的方块，表面贴金币。
+/// 每局在平台最底层铺金币区：肉鸽按平台百分比随机 5–7 格连片，其它关列/排或散点。
+/// 开局已在金币区的方块、以及之后落到该区的方块，表面贴金币。
 /// </summary>
 public static class GoldLaneRound
 {
@@ -13,8 +14,10 @@ public static class GoldLaneRound
     public const string GlowRootName = "GoldCoinFaceGlow";
     const int BaseMinCoord = -4;
     const int BaseMaxCoord = 5;
-    public static int MinCoord => BaseMinCoord;
-    public static int MaxCoord => BaseMaxCoord;
+    public static int MinCoord =>
+        ChapterUtil.IsRoguelikeEncounter ? Chapter2RunUpgrades.BoardMin : BaseMinCoord;
+    public static int MaxCoord =>
+        ChapterUtil.IsRoguelikeEncounter ? Chapter2RunUpgrades.BoardMax : BaseMaxCoord;
 
     const string FloorRootName = "GoldLaneFloor";
     /// <summary>逻辑格是整数，方块外观在 xz 上偏 -0.5，金币贴在格子中心。</summary>
@@ -70,8 +73,8 @@ public static class GoldLaneRound
 
         Active = true;
         if (ChapterUtil.IsRoguelikeEncounter)
-            PickLinkedChains(Chapter2RunUpgrades.GoldZoneChains, Chapter2RunUpgrades.GoldZoneLength);
-        else if (StatusContant.levelIndex == 7)
+            PickPercentClusters(Chapter2RunUpgrades.GoldZoneCells);
+        else if (ChapterUtil.IsChapter1Level7)
             PickScatteredCells(20);
         else if (StatusContant.levelIndex == ChapterUtil.TeachRotateLevelId)
             PickLevel3GoldZone();
@@ -88,6 +91,65 @@ public static class GoldLaneRound
         else
             Debug.Log("[GoldLaneRound] " + (IsColumnMode ? "列" : "排")
                       + " n=" + selected.Count + " ids=" + string.Join(",", selected));
+    }
+
+    /// <summary>
+    /// 第五、六关：金币格立刻定好，地板和贴图分帧铺，避免和开局方块挤在同一帧。
+    /// </summary>
+    public static IEnumerator CoPrepareOpeningSpread()
+    {
+        Clear();
+        if (EndlessMode.Active)
+            yield break;
+
+        Active = true;
+        PickScatteredCells(20);
+
+        var go = new GameObject(FloorRootName);
+        s_floorRoot = go.transform;
+
+        int layer = 0;
+        PlayerController pc = PlayerController.Instance;
+        if (pc != null && pc.blocks != null)
+        {
+            for (int i = 0; i < pc.blocks.Count; i++)
+            {
+                if (pc.blocks[i] == null) continue;
+                layer = pc.blocks[i].layer;
+                break;
+            }
+        }
+
+        int made = 0;
+        foreach (var cell in selectedCells)
+        {
+            if (HouseSupplyPad.OccupiesCell(cell.x, cell.z))
+                continue;
+            float x = cell.x + CellCenterOffset;
+            float z = cell.z + CellCenterOffset;
+            CreateFloorCell(s_floorRoot, new Vector3(x, FloorDecalY(), z), layer);
+            if (++made % 4 == 0)
+                yield return null;
+        }
+
+        if (pc == null || pc.blocks == null)
+            yield break;
+
+        int stamped = 0;
+        for (int i = 0; i < pc.blocks.Count; i++)
+        {
+            GameObject b = pc.blocks[i];
+            if (b == null) continue;
+            if (HouseSupplyPad.MatchesPad(b.transform.position)) continue;
+            if (!MatchesLane(b.transform.position)) continue;
+            Cube cube = b.GetComponent<Cube>();
+            if (cube != null && (cube.houseStamped || cube.HasPassiveSkillStamp
+                || cube.goldRecycleStamped || cube.goldCoinStamped))
+                continue;
+            ApplyCoinFaces(b);
+            if (++stamped % 2 == 0)
+                yield return null;
+        }
     }
 
     public static void Clear()
@@ -288,6 +350,28 @@ public static class GoldLaneRound
         return FloorY;
     }
 
+    /// <summary>平台升高后，把已经铺好的地面金币抬到当前台面上。</summary>
+    public static void SyncFloorHeight()
+    {
+        if (s_floorRoot == null)
+            return;
+        float y = FloorDecalY();
+        for (int i = 0; i < s_floorRoot.childCount; i++)
+        {
+            Transform child = s_floorRoot.GetChild(i);
+            if (child == null)
+                continue;
+            Vector3 p = child.position;
+            if (child.name == "GoldStar")
+                p.y = y + CoinLift;
+            else if (child.name == "GoldStarGlow")
+                p.y = y + CoinLift - 0.004f;
+            else
+                p.y = y;
+            child.position = p;
+        }
+    }
+
     static void EncapsulateCell(ref Bounds bounds, ref bool any, float x, float z)
     {
         var cell = new Bounds(
@@ -368,97 +452,42 @@ public static class GoldLaneRound
     }
 
     /// <summary>
-    /// 若干条直线落位，每条 length 格沿墙边相连。第二章第一节：两串各 5 格，分别贴在对面墙上。
+    /// 按当前平台格子百分比铺金币区：随机 5–7 格四向相连的小片，不贴墙。
     /// </summary>
-    static void PickLinkedChains(int chains, int length)
+    static void PickPercentClusters(int target)
     {
         CellMode = true;
         IsColumnMode = false;
         selected.Clear();
         selectedCells.Clear();
-        chains = Mathf.Max(1, chains);
-        length = Mathf.Clamp(length, 1, MaxCoord - MinCoord + 1);
 
-        var pairs = new[]
+        var pool = new List<(int x, int z)>(256);
+        for (int x = MinCoord; x <= MaxCoord; x++)
         {
-            new[] { 0, 1 },
-            new[] { 2, 3 }
-        };
-        ShuffleInPlace(pairs);
-        int placed = 0;
-        var usedWall = new HashSet<int>();
-        for (int p = 0; p < pairs.Length && placed < chains; p++)
-        {
-            var pair = pairs[p];
-            ShuffleInPlace(pair);
-            for (int i = 0; i < pair.Length && placed < chains; i++)
+            for (int z = MinCoord; z <= MaxCoord; z++)
             {
-                int wall = pair[i];
-                if (usedWall.Contains(wall))
+                if (HouseSupplyPad.OccupiesCell(x, z) || GoldRecycleFace.OccupiesCell(x, z))
                     continue;
-                if (!TryPlaceWallRun(wall, length))
-                    continue;
-                usedWall.Add(wall);
-                placed++;
+                pool.Add((x, z));
             }
         }
-        if (placed < chains)
+        target = Mathf.Clamp(target, 1, pool.Count);
+
+        const int blobMin = 5;
+        const int blobMax = 7;
+        int guard = 0;
+        while (selectedCells.Count < target && pool.Count > 0 && guard++ < 80)
         {
-            var leftovers = new[] { 0, 1, 2, 3 };
-            ShuffleInPlace(leftovers);
-            for (int i = 0; i < leftovers.Length && placed < chains; i++)
+            int remaining = target - selectedCells.Count;
+            int want = remaining < blobMin
+                ? remaining
+                : Mathf.Min(remaining, Random.Range(blobMin, blobMax + 1));
+            if (!TryPlaceLevel8Cluster(want, pool))
             {
-                if (usedWall.Contains(leftovers[i]))
-                    continue;
-                if (!TryPlaceWallRun(leftovers[i], length))
-                    continue;
-                usedWall.Add(leftovers[i]);
-                placed++;
+                FillScattered(remaining);
+                break;
             }
         }
-
-        if (placed < chains)
-            FillScattered(chains * length - selectedCells.Count);
-    }
-
-    /// <summary>0 左墙 x=Min，1 右墙 x=Max，2 近墙 z=Min，3 远墙 z=Max。</summary>
-    static bool TryPlaceWallRun(int wall, int length)
-    {
-        bool alongX = wall == 2 || wall == 3;
-        int fixedCoord = wall == 0 ? MinCoord
-            : wall == 1 ? MaxCoord
-            : wall == 2 ? MinCoord
-            : MaxCoord;
-        var starts = new List<int>(MaxCoord - MinCoord + 1);
-        for (int s = MinCoord; s <= MaxCoord - length + 1; s++)
-            starts.Add(s);
-        ShuffleInPlace(starts);
-
-        for (int n = 0; n < starts.Count; n++)
-        {
-            int start = starts[n];
-            bool ok = true;
-            for (int i = 0; i < length; i++)
-            {
-                int x = alongX ? start + i : fixedCoord;
-                int z = alongX ? fixedCoord : start + i;
-                if (CellReserved(x, z) || CellTouchesSelected(x, z))
-                {
-                    ok = false;
-                    break;
-                }
-            }
-            if (!ok)
-                continue;
-            for (int i = 0; i < length; i++)
-            {
-                int x = alongX ? start + i : fixedCoord;
-                int z = alongX ? fixedCoord : start + i;
-                selectedCells.Add((x, z));
-            }
-            return true;
-        }
-        return false;
     }
 
     static void ShuffleInPlace<T>(IList<T> list)

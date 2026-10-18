@@ -3,13 +3,13 @@ using DG.Tweening;
 using UnityEngine;
 
 /// <summary>
-/// 第 3 关：第一次消除结束后右转视角，再弹窗解锁左右旋转。
-/// 解锁前只出竖板；解锁后 3–5 个竖板、再 3–5 个侧墙，循环。
+/// 第 4 关（旋转教学）：第一次消除结束后右转视角，再弹窗解锁左右旋转。
+/// 解锁前只出竖板（X）。旋转结束后下一块立刻改成侧墙（Z），
+/// 之后每次消除链结束再在 X / Z 之间换一次。
 /// </summary>
 public static class Level3RotateUnlock
 {
     const string TweenId = "Level3RotateUnlock";
-    static readonly float[] BeforeUnlockWeights = { 0f, 1f, 0f };
     const int AxisPlate = 2;
     const int AxisWall = 3;
 
@@ -18,8 +18,7 @@ public static class Level3RotateUnlock
 
     static bool sawClear;
     static bool started;
-    static int streakAxis;
-    static int streakLeft;
+    static int spawnAxis;
 
     public static void Reset()
     {
@@ -28,8 +27,15 @@ public static class Level3RotateUnlock
         IsBlocking = false;
         sawClear = false;
         started = false;
-        streakAxis = 0;
-        streakLeft = 0;
+        spawnAxis = 0;
+    }
+
+    /// <summary>已解锁后，一次消除链结束就切换下一块的朝向。</summary>
+    public static void AdvanceAxisAfterClear()
+    {
+        if (!ChapterUtil.IsChapter1Level3 || !Unlocked)
+            return;
+        spawnAxis = spawnAxis == AxisWall ? AxisPlate : AxisWall;
     }
 
     public static void NotifyLineClear()
@@ -65,18 +71,9 @@ public static class Level3RotateUnlock
         weights = null;
         if (!ChapterUtil.IsChapter1Level3)
             return false;
-        if (!Unlocked)
-        {
-            weights = BeforeUnlockWeights;
-            return true;
-        }
-        if (streakLeft <= 0)
-        {
-            streakAxis = streakAxis == AxisPlate ? AxisWall : AxisPlate;
-            streakLeft = Random.Range(3, 6);
-        }
-        forcedAxis = streakAxis;
-        streakLeft--;
+        forcedAxis = Unlocked ? spawnAxis : AxisPlate;
+        if (forcedAxis != AxisPlate && forcedAxis != AxisWall)
+            forcedAxis = AxisPlate;
         return true;
     }
 
@@ -106,8 +103,7 @@ public static class Level3RotateUnlock
         if (Unlocked)
             return;
         Unlocked = true;
-        streakAxis = 0;
-        streakLeft = 0;
+        spawnAxis = AxisWall;
         IsBlocking = false;
         InputStatus.SetAll(true);
         Level2KeysIntroUi.ShowSettingsGear();

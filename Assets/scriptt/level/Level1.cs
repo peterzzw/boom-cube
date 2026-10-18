@@ -7,6 +7,16 @@ using TMPro;
 using DG.Tweening;
 using System.Threading.Tasks;
 public class Level1:MonoBehaviour,LevelInterface{
+    /// <summary>第五、六关开局方块还在分帧生成，加载条要等它结束。</summary>
+    public static bool BoardSpawnBusy { get; private set; }
+    /// <summary>第五、六关金币和开局印章已在加载时铺好，go() 不要再铺一遍。</summary>
+    public static bool SpreadOpeningReady { get; private set; }
+    public static bool ConsumeSpreadOpening()
+    {
+        bool ready = SpreadOpeningReady;
+        SpreadOpeningReady = false;
+        return ready;
+    }
     public static bool IsClearTutorialRunning { get; private set; }
     public static bool IsMoveKeyGuideRunning { get; private set; }
     /// <summary>第 1 关整段引导（开场蒙层→消除教学→形态→分数）进行中；此间不计分、不因能量空/堆高判失败。</summary>
@@ -82,6 +92,9 @@ public class Level1:MonoBehaviour,LevelInterface{
     bool level3GoldClearHintShown;
     bool level4YHintArmed;
     bool level4YHintShown;
+    bool level4WarehouseGuideRunning;
+    GameObject level4WarehouseRuleList;
+    bool level4RecycleHintShown;
     bool level4SkillTabHintShown;
     bool level5GoldClearHintArmed;
     bool level5GoldClearHintShown;
@@ -95,6 +108,9 @@ public class Level1:MonoBehaviour,LevelInterface{
     const string Level2GoldBalanceHintKey = "Info_yindi_Level2GoldBalance";
     const float Level2GoldBalanceMaskAlpha = 0.86f;
     const string GoldLaneGuideProxyName = "GoldLaneGuideProxy";
+    const string Level4WarehouseGuideProxyName = "Level4WarehouseGuideProxy";
+    const string Level4WarehouseHintKey = "Info_yindi_Level4Warehouse";
+    const string Level4RecycleHintKey = "Info_yindi_Level4Recycle";
     private PostClearKeyGuidePhase postClearKeyGuidePhase = PostClearKeyGuidePhase.None;
     private int hiobeindex = 0;
     const int KeyGuideRequiredPresses = 3;
@@ -254,6 +270,12 @@ public class Level1:MonoBehaviour,LevelInterface{
                 randomPoints = new List<BlockSpawnData>();
                 StatusContant.moveType = 1;
             }
+            else if (ChapterUtil.UsesClearHpPresets)
+            {
+                randomPoints = GameUtils.GenerateChapter2SectionBoard(
+                    Mathf.Max(0, RoguelikeMap.PendingId), boardColor);
+                StatusContant.moveType = 1;
+            }
             else if (ChapterUtil.IsChapter2Section1)
             {
                 randomPoints = GameUtils.GenerateChapter2Section1Blocks(boardColor);
@@ -291,12 +313,17 @@ public class Level1:MonoBehaviour,LevelInterface{
                 );
                 StatusContant.moveType = 1;
             }
-            else if (StatusContant.levelIndex == 6)
+            else if (StatusContant.levelIndex == ChapterUtil.OpenBoard6LevelId)
             {
-                randomPoints = GameUtils.GenerateLevel6StartBlocks(boardColor);
+                randomPoints = GameUtils.GenerateLevel4GroundBlocks(boardColor);
                 StatusContant.moveType = 1;
             }
-            else if (StatusContant.levelIndex == 7)
+            else if (StatusContant.levelIndex == ChapterUtil.TeachFlatLevelId)
+            {
+                randomPoints = new List<BlockSpawnData>();
+                StatusContant.moveType = 1;
+            }
+            else if (ChapterUtil.IsChapter1Level7)
             {
                 randomPoints = GameUtils.GenerateLevel7StartBlocks(boardColor);
                 StatusContant.moveType = 1;
@@ -305,11 +332,6 @@ public class Level1:MonoBehaviour,LevelInterface{
             {
                 randomPoints = GameUtils.GenerateLevel4StartBlocks(boardColor);
                 StatusContant.moveType = 2;
-            }
-            else if (StatusContant.levelIndex == ChapterUtil.TeachFlatLevelId)
-            {
-                randomPoints = new List<BlockSpawnData>();
-                StatusContant.moveType = 1;
             }
         }
         // List<GameObject> cutList = MoreCube.Instance.getCutCubes();
@@ -324,6 +346,15 @@ public class Level1:MonoBehaviour,LevelInterface{
         // return;
         if(randomPoints.Count>=10){
             MainManager.FlyMusic();
+        }
+        if (ChapterUtil.IsChapter1Level7 && randomPoints.Count > 0)
+        {
+            if (spreadOpeningCo != null)
+                StopCoroutine(spreadOpeningCo);
+            BoardSpawnBusy = true;
+            SpreadOpeningReady = false;
+            spreadOpeningCo = StartCoroutine(CoSpreadLevel7Opening(randomPoints, sequence));
+            return;
         }
         foreach (var datas in randomPoints)
         {   
@@ -437,6 +468,61 @@ public class Level1:MonoBehaviour,LevelInterface{
         BeginPlayAfterReady();
     }
 
+    Coroutine spreadOpeningCo;
+
+    void OnDisable()
+    {
+        BoardSpawnBusy = false;
+        if (spreadOpeningCo != null)
+        {
+            StopCoroutine(spreadOpeningCo);
+            spreadOpeningCo = null;
+        }
+    }
+
+    /// <summary>第五、六关开局约 30 个方块加金币贴图，拆成多帧，避免卡住加载动画。</summary>
+    IEnumerator CoSpreadLevel7Opening(List<BlockSpawnData> randomPoints, Sequence sequence)
+    {
+        const int batch = 3;
+        int n = 0;
+        for (int i = 0; i < randomPoints.Count; i++)
+        {
+            BlockSpawnData datas = randomPoints[i];
+            Vector3 point = datas.pos;
+            GameObject clone = PlayBlockPool.GetCube(new Vector3(point.x, -1f, point.z), Quaternion.identity);
+            PlayerController.AllBlocks.Add(clone);
+            playerController.blocks.Add(clone);
+            clone.transform.localScale = Vector3.one;
+            GameUtils.InitializeBlockVisual(clone, datas.color, true);
+            clone.transform.position = point;
+            if (++n >= batch)
+            {
+                n = 0;
+                yield return null;
+            }
+        }
+
+        yield return GoldLaneRound.CoPrepareOpeningSpread();
+        yield return null;
+
+        if (StatusContant.levelIndex == ChapterUtil.OpenBoard7CopyLevelId)
+            PassiveSkillUtil.StampLevel6Opening(playerController != null ? playerController.blocks : null);
+        else if (StatusContant.levelIndex == ChapterUtil.OpenBoard7LevelId)
+        {
+            yield return null;
+            HouseSupplyPad.GetHouseFaceSprite();
+            HouseSupplyPad.StampOpeningHouses();
+        }
+
+        Level8PushWall.Begin();
+        if (sequence != null)
+            sequence.Kill(false);
+        SpreadOpeningReady = true;
+        BoardSpawnBusy = false;
+        spreadOpeningCo = null;
+        BeginPlayAfterReady();
+    }
+
     void BeginPlayAfterReady()
     {
         Time.timeScale = 1f;
@@ -500,6 +586,18 @@ public class Level1:MonoBehaviour,LevelInterface{
             Level2KeysIntroUi.ShowDockReady(() => playerController.go());
         else if (ChapterUtil.IsChapter1Level2)
             Level2KeysIntroUi.Show(() => playerController.go());
+        else if (StatusContant.levelIndex == ChapterUtil.TeachMoveLevelId)
+        {
+            playerController.go();
+            playerController.clearTutorialPauseAutoFall = true;
+            Level2PlayGuide.Begin();
+        }
+        else if (ChapterUtil.UsesLevel4Warehouse)
+            StartCoroutine(CoStartLevel4WarehouseGuide());
+        else if (StatusContant.levelIndex == ChapterUtil.OpenBoard7CopyLevelId)
+            StartCoroutine(CoStartLevel6PassiveHint());
+        else if (ChapterUtil.IsChapter1Level7)
+            StartCoroutine(CoStartLevel5HouseHint());
         else if (!TryShowLevel5CollapseHint() && !TryShowLevel8WideHint())
             playerController.go();
         if (ChapterUtil.IsChapter2Section1)
@@ -724,6 +822,9 @@ public class Level1:MonoBehaviour,LevelInterface{
         level3GoldHudGuideRunning = false;
         level4YHintArmed = false;
         level4YHintShown = false;
+        level4WarehouseGuideRunning = false;
+        DestroyLevel4WarehouseRuleList();
+        level4RecycleHintShown = false;
         level4SkillTabHintShown = false;
         level5GoldClearHintArmed = false;
         level5GoldClearHintShown = false;
@@ -733,6 +834,7 @@ public class Level1:MonoBehaviour,LevelInterface{
         GameUtils.StopClearPreviewBlink();
         Level2ClearHintUi.Hide();
         Level2KeysIntroUi.Hide();
+        Level2PlayGuide.Hide();
         DestroyGoldLaneGuideProxy();
         Chapter3TimedClearMode.SetFrozenForGuide(false);
         Chapter3TimerBar.RestoreAfterGuide();
@@ -1118,6 +1220,12 @@ public class Level1:MonoBehaviour,LevelInterface{
             return;
         }
 
+        if (level4WarehouseGuideRunning)
+        {
+            FinishLevel4WarehouseGuide();
+            return;
+        }
+
         yindao.SetActive(false);
         SetGuideOverlayVisible(false);
         StartPostClearMoveKeyGuide();
@@ -1355,12 +1463,19 @@ public class Level1:MonoBehaviour,LevelInterface{
 
             if (texts.Count > 0 && texts[0] != null)
             {
-                if (tipAnchorPanel != null)
-                    ApplyScoreFillTipLayout(texts[0], tipAnchorPanel);
+                if (hintKey == Level4WarehouseHintKey)
+                {
+                    ShowLevel4WarehouseRuleList(texts[0]);
+                }
                 else
-                    ApplyClearTutorialTipLayout(texts[0], GetGuideNextButtonRect());
-                texts[0].text = LocalizationManager.GetText(hintKey);
-                SafeForceMeshUpdate(texts[0]);
+                {
+                    if (tipAnchorPanel != null)
+                        ApplyScoreFillTipLayout(texts[0], tipAnchorPanel);
+                    else
+                        ApplyClearTutorialTipLayout(texts[0], GetGuideNextButtonRect());
+                    texts[0].text = LocalizationManager.GetText(hintKey);
+                    SafeForceMeshUpdate(texts[0]);
+                }
             }
         }
 
@@ -1832,7 +1947,7 @@ public class Level1:MonoBehaviour,LevelInterface{
         Level2ClearHintUi.Show(
             ResumeAfterLevel5GoldClearHint,
             "Info_yindi_Level5GoldClear",
-            "消除金币方块将获得金币用于购买技能，但金币方块不增加分数");
+            "消除金币方块会得到金币，留到后面的关卡购买技能。金币方块不加分数。");
     }
 
     void ResumeAfterLevel5GoldClearHint()
@@ -2738,6 +2853,362 @@ public class Level1:MonoBehaviour,LevelInterface{
             playerController.go();
     }
 
+    const string Level6PassiveHintKey = "Info_yindi_Level6Passive";
+
+    IEnumerator CoStartLevel6PassiveHint()
+    {
+        if (playerController != null)
+            playerController.clearTutorialPauseAutoFall = true;
+        InputStatus.SetAll(false);
+        yield return null;
+        Level2ClearHintUi.Show(
+            FinishLevel6PassiveHint,
+            Level6PassiveHintKey,
+            "带矩形边框的是被动技能。消除后才会触发，并且会连锁。");
+    }
+
+    void FinishLevel6PassiveHint()
+    {
+        if (playerController != null)
+            playerController.clearTutorialPauseAutoFall = false;
+        InputStatus.SetAll(true);
+        if (playerController != null
+            && StatusContant.FLAG == 1
+            && StatusContant.UPDATEFLAG == 1
+            && (playerController.clones == null || playerController.clones.Count == 0))
+            playerController.go();
+    }
+
+    const string Level5HouseHintKey = "Info_yindi_Level5House";
+
+    IEnumerator CoStartLevel5HouseHint()
+    {
+        if (playerController != null)
+            playerController.clearTutorialPauseAutoFall = true;
+        InputStatus.SetAll(false);
+        yield return null;
+        Level2ClearHintUi.ShowWithIcon(
+            FinishLevel5HouseHint,
+            Level5HouseHintKey,
+            "消除这种房子方块，会打开局内购买技能。",
+            HouseSupplyPad.GetHouseFaceSprite());
+    }
+
+    void FinishLevel5HouseHint()
+    {
+        if (playerController != null)
+            playerController.clearTutorialPauseAutoFall = false;
+        InputStatus.SetAll(true);
+        if (playerController != null
+            && StatusContant.FLAG == 1
+            && StatusContant.UPDATEFLAG == 1
+            && (playerController.clones == null || playerController.clones.Count == 0))
+            playerController.go();
+    }
+
+    IEnumerator CoStartLevel4WarehouseGuide()
+    {
+        if (playerController != null)
+            playerController.clearTutorialPauseAutoFall = true;
+        InputStatus.SetAll(false);
+        Level9RightPile.Begin();
+        yield return null;
+        yield return null;
+        StartLevel4WarehouseGuide();
+    }
+
+    void StartLevel4WarehouseGuide()
+    {
+        if (!ChapterUtil.UsesLevel4Warehouse)
+        {
+            FinishLevel4WarehouseGuide();
+            return;
+        }
+        if (yindao == null || !Level9RightPile.TryGetWorldBounds(out Bounds world))
+        {
+            AbortLevel4WarehouseGuide();
+            return;
+        }
+
+        if (guideHighlight == null)
+            guideHighlight = yindao.GetComponent<GuideHighlight>();
+        if (guideHighlight == null)
+        {
+            AbortLevel4WarehouseGuide();
+            return;
+        }
+
+        RectTransform proxy = EnsureLevel4WarehouseGuideProxy();
+        if (!PlaceWorldGuideProxy(proxy, world))
+        {
+            AbortLevel4WarehouseGuide();
+            return;
+        }
+
+        if (playerController != null)
+            playerController.clearTutorialPauseAutoFall = true;
+        InputStatus.SetAll(false);
+        SetupMaskGuideIntro(proxy, Level4WarehouseHintKey);
+        level4WarehouseGuideRunning = true;
+        StartCoroutine(RefreshLevel4WarehouseGuideNextFrame(proxy));
+    }
+
+    IEnumerator RefreshLevel4WarehouseGuideNextFrame(RectTransform proxy)
+    {
+        yield return null;
+        if (!level4WarehouseGuideRunning || proxy == null)
+            yield break;
+        ReflowLevel4WarehouseRuleList();
+        if (!Level9RightPile.TryGetWorldBounds(out Bounds world))
+            yield break;
+        PlaceWorldGuideProxy(proxy, world);
+        if (guideHighlight != null)
+            guideHighlight.FocusTargetRect(proxy);
+    }
+
+    void FinishLevel4WarehouseGuide()
+    {
+        level4WarehouseGuideRunning = false;
+        if (yindao != null)
+            yindao.SetActive(false);
+        SetGuideOverlayVisible(false);
+        DestroyLevel4WarehouseGuideProxy();
+        if (playerController != null)
+            playerController.clearTutorialPauseAutoFall = false;
+        InputStatus.SetAll(true);
+        if (playerController != null
+            && StatusContant.FLAG == 1
+            && StatusContant.UPDATEFLAG == 1
+            && (playerController.clones == null || playerController.clones.Count == 0))
+            playerController.go();
+    }
+
+    void AbortLevel4WarehouseGuide()
+    {
+        level4WarehouseGuideRunning = false;
+        if (yindao != null)
+            yindao.SetActive(false);
+        SetGuideOverlayVisible(false);
+        DestroyLevel4WarehouseGuideProxy();
+        if (playerController != null)
+            playerController.clearTutorialPauseAutoFall = false;
+        InputStatus.SetAll(true);
+        if (playerController != null
+            && StatusContant.FLAG == 1
+            && StatusContant.UPDATEFLAG == 1)
+            playerController.go();
+    }
+
+    RectTransform EnsureLevel4WarehouseGuideProxy()
+    {
+        Transform existing = yindao != null ? yindao.transform.Find(Level4WarehouseGuideProxyName) : null;
+        if (existing is RectTransform found)
+            return found;
+        var go = new GameObject(Level4WarehouseGuideProxyName, typeof(RectTransform));
+        go.transform.SetParent(yindao.transform, false);
+        return go.GetComponent<RectTransform>();
+    }
+
+    const float Level4RuleListWidth = 1280f;
+    const float Level4RuleNumWidth = 36f;
+    const float Level4RuleNumGap = 16f;
+    const float Level4RuleRowGap = 18f;
+    static readonly Color Level4RuleNumColor = new Color(0.45f, 0.92f, 1f, 1f);
+
+    void ShowLevel4WarehouseRuleList(TextMeshProUGUI tip)
+    {
+        DestroyLevel4WarehouseRuleList();
+        if (tip == null)
+            return;
+        tip.gameObject.SetActive(false);
+
+        string raw = LocalizationManager.GetText(Level4WarehouseHintKey);
+        string[] lines = raw.Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries);
+        if (lines.Length == 0)
+            return;
+
+        var rootGo = new GameObject("Level4WarehouseRuleList", typeof(RectTransform));
+        rootGo.transform.SetParent(tip.transform.parent, false);
+        rootGo.transform.SetAsLastSibling();
+        var root = rootGo.GetComponent<RectTransform>();
+        root.anchorMin = new Vector2(0.5f, 1f);
+        root.anchorMax = new Vector2(0.5f, 1f);
+        root.pivot = new Vector2(0.5f, 1f);
+        root.anchoredPosition = new Vector2(0f, -KeyGuideTipTopOffset);
+        root.localScale = Vector3.one;
+
+        float bodyWidth = Level4RuleListWidth - Level4RuleNumWidth - Level4RuleNumGap;
+        float y = 0f;
+        float totalH = 0f;
+        for (int i = 0; i < lines.Length; i++)
+        {
+            string line = lines[i].Trim();
+            if (line.Length == 0)
+                continue;
+            float rowH = AddLevel4WarehouseRuleRow(root, i + 1, line, y, bodyWidth);
+            y -= rowH + Level4RuleRowGap;
+            totalH += rowH + Level4RuleRowGap;
+        }
+        if (totalH > Level4RuleRowGap)
+            totalH -= Level4RuleRowGap;
+        root.sizeDelta = new Vector2(Level4RuleListWidth, Mathf.Max(40f, totalH));
+        level4WarehouseRuleList = rootGo;
+    }
+
+    float AddLevel4WarehouseRuleRow(RectTransform root, int index, string body, float y, float bodyWidth)
+    {
+        var rowGo = new GameObject("Rule" + index, typeof(RectTransform));
+        rowGo.transform.SetParent(root, false);
+        var row = rowGo.GetComponent<RectTransform>();
+        row.anchorMin = new Vector2(0.5f, 1f);
+        row.anchorMax = new Vector2(0.5f, 1f);
+        row.pivot = new Vector2(0.5f, 1f);
+        row.anchoredPosition = new Vector2(0f, y);
+        row.sizeDelta = new Vector2(Level4RuleListWidth, 40f);
+
+        TextMeshProUGUI num = CreateLevel4RuleLabel(row, "Num", index.ToString(), 28f, Level4RuleNumColor, false);
+        var numRt = num.rectTransform;
+        numRt.anchorMin = new Vector2(0f, 1f);
+        numRt.anchorMax = new Vector2(0f, 1f);
+        numRt.pivot = new Vector2(0f, 1f);
+        numRt.anchoredPosition = Vector2.zero;
+        numRt.sizeDelta = new Vector2(Level4RuleNumWidth, 36f);
+        num.alignment = TextAlignmentOptions.Top;
+        num.horizontalAlignment = HorizontalAlignmentOptions.Center;
+
+        TextMeshProUGUI text = CreateLevel4RuleLabel(row, "Body", body, 26f, Color.white, true);
+        var textRt = text.rectTransform;
+        textRt.anchorMin = new Vector2(0f, 1f);
+        textRt.anchorMax = new Vector2(0f, 1f);
+        textRt.pivot = new Vector2(0f, 1f);
+        textRt.anchoredPosition = new Vector2(Level4RuleNumWidth + Level4RuleNumGap, 0f);
+        textRt.sizeDelta = new Vector2(bodyWidth, 80f);
+        text.alignment = TextAlignmentOptions.TopLeft;
+        SafeForceMeshUpdate(text);
+        float h = Mathf.Max(34f, text.preferredHeight);
+        numRt.sizeDelta = new Vector2(Level4RuleNumWidth, h);
+        textRt.sizeDelta = new Vector2(bodyWidth, h);
+        row.sizeDelta = new Vector2(Level4RuleListWidth, h);
+        return h;
+    }
+
+    static TextMeshProUGUI CreateLevel4RuleLabel(
+        RectTransform parent, string name, string value, float size, Color color, bool wrap)
+    {
+        var go = new GameObject(name, typeof(RectTransform));
+        go.transform.SetParent(parent, false);
+        var tmp = go.AddComponent<TextMeshProUGUI>();
+        ApplyTipFont(tmp, GetClearTutorialTipFont());
+        tmp.text = value;
+        tmp.fontSize = size;
+        tmp.color = color;
+        tmp.richText = false;
+        tmp.raycastTarget = false;
+        tmp.enableWordWrapping = wrap;
+        tmp.overflowMode = TextOverflowModes.Overflow;
+        tmp.margin = Vector4.zero;
+        return tmp;
+    }
+
+    void ReflowLevel4WarehouseRuleList()
+    {
+        if (level4WarehouseRuleList == null)
+            return;
+        var root = level4WarehouseRuleList.GetComponent<RectTransform>();
+        if (root == null)
+            return;
+
+        float bodyWidth = Level4RuleListWidth - Level4RuleNumWidth - Level4RuleNumGap;
+        float y = 0f;
+        float totalH = 0f;
+        for (int i = 0; i < root.childCount; i++)
+        {
+            var row = root.GetChild(i) as RectTransform;
+            if (row == null)
+                continue;
+            var body = row.Find("Body") as RectTransform;
+            var num = row.Find("Num") as RectTransform;
+            var tmp = body != null ? body.GetComponent<TextMeshProUGUI>() : null;
+            if (tmp != null)
+            {
+                var bodySize = body.sizeDelta;
+                bodySize.x = bodyWidth;
+                body.sizeDelta = bodySize;
+                SafeForceMeshUpdate(tmp);
+            }
+            float h = Mathf.Max(34f, tmp != null ? tmp.preferredHeight : 34f);
+            if (num != null)
+                num.sizeDelta = new Vector2(Level4RuleNumWidth, h);
+            if (body != null)
+                body.sizeDelta = new Vector2(bodyWidth, h);
+            row.sizeDelta = new Vector2(Level4RuleListWidth, h);
+            row.anchoredPosition = new Vector2(0f, y);
+            y -= h + Level4RuleRowGap;
+            totalH += h + Level4RuleRowGap;
+        }
+        if (totalH > Level4RuleRowGap)
+            totalH -= Level4RuleRowGap;
+        root.sizeDelta = new Vector2(Level4RuleListWidth, Mathf.Max(40f, totalH));
+    }
+
+    void DestroyLevel4WarehouseRuleList()
+    {
+        if (level4WarehouseRuleList == null)
+            return;
+        Destroy(level4WarehouseRuleList);
+        level4WarehouseRuleList = null;
+    }
+
+    void DestroyLevel4WarehouseGuideProxy()
+    {
+        DestroyLevel4WarehouseRuleList();
+        if (yindao == null)
+            return;
+        Transform t = yindao.transform.Find(Level4WarehouseGuideProxyName);
+        if (t == null && guideHighlight != null && guideHighlight.hole != null && guideHighlight.hole.parent != null)
+            t = guideHighlight.hole.parent.Find(Level4WarehouseGuideProxyName);
+        if (t != null)
+            Destroy(t.gameObject);
+    }
+
+    public static bool TryHoldLevel4RecycleHint()
+    {
+        if (!(MainManager.ile is Level1 level))
+            return false;
+        return level.HoldLevel4RecycleHint();
+    }
+
+    bool HoldLevel4RecycleHint()
+    {
+        if (level4RecycleHintShown || !ChapterUtil.UsesLevel4Warehouse)
+            return false;
+        if (Level2ClearHintUi.IsVisible || level4WarehouseGuideRunning)
+            return false;
+        level4RecycleHintShown = true;
+        if (playerController != null)
+            playerController.clearTutorialPauseAutoFall = true;
+        InputStatus.SetAll(false);
+        Level2ClearHintUi.Show(
+            ResumeAfterLevel4RecycleHint,
+            Level4RecycleHintKey,
+            "消除掉的方块会回到右侧仓库，库存会增加。多消除，仓库才不会见底。");
+        return true;
+    }
+
+    void ResumeAfterLevel4RecycleHint()
+    {
+        if (playerController != null)
+        {
+            playerController.clearTutorialPauseAutoFall = false;
+            playerController.SuppressDropUntilKeyRelease();
+        }
+        InputStatus.SetAll(true);
+        if (playerController != null
+            && StatusContant.FLAG == 1
+            && StatusContant.UPDATEFLAG == 1)
+            playerController.SpawnNextFallingGroup();
+    }
+
     void ArmLevel2ClearHint()
     {
         Level2ClearHintUi.Hide();
@@ -3055,6 +3526,8 @@ public class Level1:MonoBehaviour,LevelInterface{
     {
         if (!level4YHintArmed || level4YHintShown)
             return;
+        if (Level3ZIntro.BlocksOtherHints)
+            return;
         if (EndlessMode.Active || !ChapterUtil.IsChapter1Level4)
             return;
         if (axisId != 1)
@@ -3211,6 +3684,7 @@ public class Level1:MonoBehaviour,LevelInterface{
 
     void ResumeLevel2AfterHint()
     {
+        Level2StageReveal.OnClearChainEnded();
         if (playerController != null)
             playerController.clearTutorialPauseAutoFall = false;
         InputStatus.SetAll(true);
@@ -3226,10 +3700,26 @@ public class Level1:MonoBehaviour,LevelInterface{
         }
     }
 
-    void gameGo()
+    /// <summary>Esc 回首页：关掉引导蒙层 / 提示弹窗，不重开关卡。</summary>
+    public static void AbortGuidesForLeave()
     {
         Level2ClearHintUi.Hide();
         Level2KeysIntroUi.Hide();
+        Level2PlayGuide.Hide();
+        Level1ChallengeOffer.Hide();
+        if (MainManager.ile is Level1 level)
+            level.AbortGuidesInternal();
+    }
+
+    void AbortGuidesInternal()
+    {
+        if (yindao != null)
+            yindao.SetActive(false);
+        SetGuideOverlayVisible(false);
+        DestroyGoldLaneGuideProxy();
+        DestroyLevel4WarehouseGuideProxy();
+        StopClearTutorialArrowBlink();
+        GameUtils.StopClearPreviewBlink();
         level2ClearHintArmed = false;
         level2HeightHintArmed = false;
         level2HeightHintShown = false;
@@ -3240,6 +3730,68 @@ public class Level1:MonoBehaviour,LevelInterface{
         level3GoldClearHintShown = false;
         level4YHintArmed = false;
         level4YHintShown = false;
+        level4WarehouseGuideRunning = false;
+        DestroyLevel4WarehouseRuleList();
+        level4RecycleHintShown = false;
+        level4SkillTabHintShown = false;
+        level5GoldClearHintArmed = false;
+        level5GoldClearHintShown = false;
+        level5CollapseHintShown = false;
+        level5CollapseDemoRunning = false;
+        level8WideHintShown = false;
+        IsClearTutorialRunning = false;
+        IsMoveKeyGuideRunning = false;
+        IsTutorialFlowActive = false;
+        shapeGuideRunning = false;
+        scoreFillGuideRunning = false;
+        goldScoreGuideRunning = false;
+        UsesShortGuideAdvanceClick = false;
+        chapter2PressureGuideRunning = false;
+        chapter3TimerGuideRunning = false;
+        level3GoldLaneGuideRunning = false;
+        level3GoldHudGuideRunning = false;
+        level2GoldBalanceGuideRunning = false;
+        Chapter3TimedClearMode.SetFrozenForGuide(false);
+        Chapter3TimerBar.RestoreAfterGuide();
+        shapeGuidePhase = ShapeGuidePhase.None;
+        postClearKeyGuidePhase = PostClearKeyGuidePhase.None;
+        keyGuideRunning = false;
+        AwaitingColLineClear = false;
+        ColLineClearDone = false;
+        LocalizationManager.OnLanguageChanged -= OnClearTutorialLanguageChanged;
+        clearTutorialHintKey = null;
+        LevelScorePanel.Instance?.RestoreAfterGuide();
+        LevelScorePanel.Instance?.RestoreGoldHudAfterGuide();
+        LevelScorePanel.Instance?.RestoreGoldBalanceAfterGuide();
+        if (guideHighlight != null)
+            guideHighlight.ResetMaskColor();
+        if (playerController != null)
+        {
+            playerController.EndShapeGuide();
+            playerController.clearTutorialPauseAutoFall = false;
+            playerController.InterceptBoomChainFinish = null;
+        }
+        InputStatus.SetAll(true);
+    }
+
+    void gameGo()
+    {
+        Level2ClearHintUi.Hide();
+        Level2KeysIntroUi.Hide();
+        Level2PlayGuide.Hide();
+        level2ClearHintArmed = false;
+        level2HeightHintArmed = false;
+        level2HeightHintShown = false;
+        ResetLevel2ScoreShapeUnlock();
+        level3ZHintArmed = false;
+        level3ZHintShown = false;
+        level3GoldClearHintArmed = false;
+        level3GoldClearHintShown = false;
+        level4YHintArmed = false;
+        level4YHintShown = false;
+        level4WarehouseGuideRunning = false;
+        DestroyLevel4WarehouseRuleList();
+        level4RecycleHintShown = false;
         level4SkillTabHintShown = false;
         level5GoldClearHintArmed = false;
         level5GoldClearHintShown = false;
@@ -3272,7 +3824,7 @@ public class Level1:MonoBehaviour,LevelInterface{
         if (UIManager.Instance != null)
         {
             UIManager.Instance.ShowOnly("no");
-            if (ChapterUtil.UsesOpeningKeyDock)
+            if (ChapterUtil.HidesSettingKeyPanel)
                 UIManager.Instance.HideSettingKeyPanel();
             else
                 UIManager.Instance.ScheduleSettingKeyExpandAfterStart(2f);

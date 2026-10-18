@@ -41,7 +41,7 @@ public static class LevelClearPass
         int levelId = StatusContant.levelConfig != null
             ? StatusContant.levelConfig.levelId
             : StatusContant.levelIndex;
-        if (levelId == 10)
+        if (levelId == 9)
             return 20;
 
         return DefaultTarget;

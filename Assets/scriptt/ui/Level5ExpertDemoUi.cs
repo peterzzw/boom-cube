@@ -20,9 +20,27 @@ public class Level5ExpertDemoUi : MonoBehaviour
     const float MasterAspect = 16f / 9f;
     const float FadeIn = 0.22f;
     const float FadeOut = 0.22f;
-    const float CueInterval = 5f;
     const float CueRightPad = 50f;
     const float CueRestX = -50f;
+    const float CuePadX = 40f;
+    const float CuePadY = 26f;
+    const float ProgressBarBottom = 25f;
+    const float ProgressBarHeight = 3.5f;
+    const float ProgressBgAbove = 100f;
+    const float SkipBtnW = 180f;
+    const float SkipBtnH = 40f;
+    static readonly Color[] CueFillColors =
+    {
+        new Color(0.04f, 0.18f, 0.24f, 0.92f),
+        new Color(0.20f, 0.07f, 0.30f, 0.92f),
+        new Color(0.30f, 0.12f, 0.04f, 0.92f)
+    };
+    static readonly Color[] CueBorderColors =
+    {
+        new Color(0.35f, 0.98f, 1f, 0.95f),
+        new Color(0.94f, 0.52f, 1f, 0.95f),
+        new Color(1f, 0.72f, 0.28f, 0.95f)
+    };
 
     Canvas canvas;
     CanvasGroup group;
@@ -45,10 +63,18 @@ public class Level5ExpertDemoUi : MonoBehaviour
     Image cueBorder;
     Image cueFill;
     Image cueTail;
+    Image cueTailInner;
     CanvasGroup progressGroup;
     RectTransform progressRt;
     Image progressFill;
     RectTransform progressDotRt;
+    CanvasGroup skipBtnGroup;
+    Button skipBtn;
+    TextMeshProUGUI skipTmp;
+    CanvasGroup endGroup;
+    TextMeshProUGUI endTmp;
+    CanvasGroup endBtnGroup;
+    Button endBtn;
     static Sprite cueRoundSprite;
     static Sprite cueTailSprite;
     static Sprite progressDotSprite;
@@ -60,9 +86,12 @@ public class Level5ExpertDemoUi : MonoBehaviour
     bool frozen;
     bool welcoming;
     bool startArmed;
+    bool endArmed;
     bool startingPlayback;
     bool videoPrepared;
     bool videoFailed;
+    bool skipped;
+    bool demoEndSent;
     int cueIndex;
     int savedUpdateFlag = 1;
     bool savedListenerPause;
@@ -112,8 +141,17 @@ public class Level5ExpertDemoUi : MonoBehaviour
 
     void Update()
     {
-        if (!open || ending)
+        if (!open)
             return;
+        if (ending)
+        {
+            if (endArmed
+                && (Input.GetKeyDown(KeyCode.Return)
+                    || Input.GetKeyDown(KeyCode.KeypadEnter)
+                    || Input.GetKeyDown(KeyCode.Space)))
+                OnEndConfirmClicked();
+            return;
+        }
         if (welcoming && !startingPlayback)
         {
             TickWelcome();
@@ -161,13 +199,16 @@ public class Level5ExpertDemoUi : MonoBehaviour
         config = Level5ExpertDemoConfig.LoadOrDefault();
         if (canvas == null)
             Build();
-        cueIndex = 0;
+        cueIndex = -1;
         ending = false;
         welcoming = true;
         startArmed = false;
+        endArmed = false;
         startingPlayback = false;
         videoPrepared = false;
         videoFailed = false;
+        skipped = false;
+        demoEndSent = false;
         welcomeClock = 0f;
         if (cueGroup != null)
         {
@@ -177,6 +218,7 @@ public class Level5ExpertDemoUi : MonoBehaviour
         if (cueTmp != null)
             cueTmp.text = "";
         HideProgress(instant: true);
+        HideEndPrompt(instant: true);
         ResetWelcomeVisuals();
 
         canvas.gameObject.SetActive(true);
@@ -197,6 +239,8 @@ public class Level5ExpertDemoUi : MonoBehaviour
         }
         LevelScorePanel.HideForVictoryOverlay();
         Cursor.visible = true;
+        AnalyticsManager.Instance?.NotifyLevelStart();
+        AnalyticsManager.Instance?.NotifyDemoOpen();
         if (prepareCo != null)
             StopCoroutine(prepareCo);
         if (playCo != null)
@@ -320,6 +364,7 @@ public class Level5ExpertDemoUi : MonoBehaviour
         startingPlayback = true;
         startArmed = false;
         welcoming = false;
+        AnalyticsManager.Instance?.NotifyDemoStart();
         if (startBtnGroup != null)
         {
             startBtnGroup.interactable = false;
@@ -354,13 +399,13 @@ public class Level5ExpertDemoUi : MonoBehaviour
         if (videoFailed || player == null || !player.isPrepared)
         {
             Debug.LogError("[Level5ExpertDemo] 找不到或无法播放演示视频，直接进入第 2 关");
+            TrackDemoEnd("fail");
             GoToLevel2();
             yield break;
         }
 
         videoImage.texture = player.texture;
         ApplyAspect();
-        Cursor.visible = false;
         if (videoGroup != null)
         {
             DOTween.Kill(videoGroup);
@@ -369,6 +414,7 @@ public class Level5ExpertDemoUi : MonoBehaviour
         AudioListener.pause = false;
         BindVideoAudio();
         player.Play();
+        Cursor.visible = true;
         ShowProgress();
         startingPlayback = false;
         playCo = null;
@@ -389,19 +435,26 @@ public class Level5ExpertDemoUi : MonoBehaviour
     {
         if (ending || config == null || config.cues == null)
             return;
-        if (videoTime < 0.35)
-            return;
-        int index = Mathf.FloorToInt((float)(videoTime / CueInterval));
-        if (index < cueIndex || index >= config.cues.Length)
+        int index = -1;
+        for (int i = 0; i < config.cues.Length; i++)
+        {
+            var c = config.cues[i];
+            if (c == null)
+                continue;
+            if (videoTime + 0.001 >= c.time)
+                index = i;
+        }
+        if (index < 0 || index == cueIndex)
             return;
         var cue = config.cues[index];
-        cueIndex = index + 1;
         if (cue == null || string.IsNullOrEmpty(cue.text))
             return;
-        PlayCue(cue.text, hold: false);
+        cueIndex = index;
+        string key = "Level5_Demo_CueStage" + (index + 1);
+        PlayCue(Loc(key, cue.text), hold: true, colorIndex: index);
     }
 
-    void PlayCue(string text, bool hold)
+    void PlayCue(string text, bool hold, int colorIndex = 0)
     {
         if (cueTmp == null)
             return;
@@ -423,39 +476,81 @@ public class Level5ExpertDemoUi : MonoBehaviour
 
         if (cueGroup == null)
             return;
-        cueGroup.alpha = 0f;
+
+        bool first = cueGroup.alpha < 0.4f;
+        ApplyCueColors(colorIndex, first);
         if (cueRt != null)
-        {
             cueRt.anchoredPosition = new Vector2(CueRestX, 0f);
-            cueRt.localScale = new Vector3(0.18f, 0.18f, 1f);
-        }
 
         Sequence seq = DOTween.Sequence().SetUpdate(true).SetId("Level5DemoCue");
-        seq.Append(cueGroup.DOFade(1f, 0.16f).SetEase(Ease.OutCubic));
-        if (cueRt != null)
-            seq.Join(cueRt.DOScale(1.12f, 0.34f).SetEase(Ease.OutBack));
-        seq.Append(cueRt != null
-            ? cueRt.DOScale(1f, 0.12f).SetEase(Ease.InOutSine)
-            : cueGroup.DOFade(1f, 0.01f));
+        if (first)
+        {
+            cueGroup.alpha = 0f;
+            if (cueRt != null)
+                cueRt.localScale = new Vector3(0.18f, 0.18f, 1f);
+            seq.Append(cueGroup.DOFade(1f, 0.16f).SetEase(Ease.OutCubic));
+            if (cueRt != null)
+                seq.Join(cueRt.DOScale(1.12f, 0.34f).SetEase(Ease.OutBack));
+            seq.Append(cueRt != null
+                ? cueRt.DOScale(1f, 0.12f).SetEase(Ease.InOutSine)
+                : cueGroup.DOFade(1f, 0.01f));
+        }
+        else
+        {
+            cueGroup.alpha = 1f;
+            if (cueRt != null)
+            {
+                cueRt.localScale = Vector3.one;
+                seq.Append(cueRt.DOScale(1.08f, 0.14f).SetEase(Ease.OutBack));
+                seq.Append(cueRt.DOScale(1f, 0.12f).SetEase(Ease.InOutSine));
+            }
+        }
         if (!hold)
         {
-            float stay = Mathf.Max(0.8f, CueInterval - 0.95f);
-            seq.AppendInterval(stay);
+            seq.AppendInterval(1.6f);
             seq.Append(cueGroup.DOFade(0f, 0.22f).SetEase(Ease.InCubic));
             if (cueRt != null)
                 seq.Join(cueRt.DOScale(0.2f, 0.22f).SetEase(Ease.InBack));
         }
     }
 
+    void ApplyCueColors(int colorIndex, bool instant)
+    {
+        int i = Mathf.Clamp(colorIndex, 0, CueFillColors.Length - 1);
+        Color fill = CueFillColors[i];
+        Color border = CueBorderColors[i];
+        const float d = 0.22f;
+        TweenColor(cueFill, fill, instant, d);
+        TweenColor(cueBorder, border, instant, d);
+        TweenColor(cueTail, border, instant, d);
+        TweenColor(cueTailInner, fill, instant, d);
+    }
+
+    static void TweenColor(Image img, Color col, bool instant, float dur)
+    {
+        if (img == null)
+            return;
+        DOTween.Kill(img);
+        if (instant)
+            img.color = col;
+        else
+            img.DOColor(col, dur).SetEase(Ease.OutSine).SetUpdate(true);
+    }
+
     void FitCueBubble()
     {
         if (cueRt == null || cueTmp == null)
             return;
-        const float maxW = 520f;
-        Vector2 pref = cueTmp.GetPreferredValues(maxW, 220f);
-        float w = Mathf.Clamp(pref.x + 56f, 168f, 620f);
-        float h = Mathf.Clamp(pref.y + 44f, 76f, 188f);
+        const float maxBubbleW = 720f;
+        float maxTextW = maxBubbleW - CuePadX * 2f;
+        Vector2 pref = cueTmp.GetPreferredValues(maxTextW, 240f);
+        float w = Mathf.Clamp(pref.x + CuePadX * 2f, 200f, maxBubbleW);
+        float h = Mathf.Clamp(pref.y + CuePadY * 2f, 92f, 240f);
         cueRt.sizeDelta = new Vector2(w, h);
+        var textRt = cueTmp.rectTransform;
+        Stretch(textRt);
+        textRt.offsetMin = new Vector2(CuePadX, CuePadY);
+        textRt.offsetMax = new Vector2(-CuePadX, -CuePadY);
     }
 
     void OnLoopPoint(VideoPlayer vp)
@@ -468,14 +563,106 @@ public class Level5ExpertDemoUi : MonoBehaviour
         if (!open || ending)
             return;
         ending = true;
+        TrackDemoEnd(skipped ? "skip" : "complete");
+        if (player != null && player.isPlaying)
+            player.Pause();
         HideProgress(instant: false);
-        PlayCue(Loc("Level5_Demo_YourTurn", "现在，轮到你了"), hold: true);
-        float hold = config != null ? Mathf.Max(0.6f, config.endHoldSeconds) : 1.5f;
-        DOVirtual.DelayedCall(hold, GoToLevel2, false).SetUpdate(true).SetId("Level5DemoEnd");
+        ShowEndPrompt();
+    }
+
+    void ShowEndPrompt()
+    {
+        Cursor.visible = true;
+        if (endGroup == null)
+        {
+            GoToLevel2();
+            return;
+        }
+        if (endTmp != null)
+            SetLine(null, endTmp, "Level5_Demo_ReadyChallenge", "准备好开始挑战 Boom Cube 吧", 1f);
+        if (endBtn != null)
+            GuideContinueButtonStyle.RefreshTexts(
+                endBtn.transform as RectTransform,
+                "Level5_Demo_Confirm",
+                "确认");
+        endGroup.gameObject.SetActive(true);
+        endGroup.transform.SetAsLastSibling();
+        DOTween.Kill(endGroup);
+        endGroup.alpha = 0f;
+        endGroup.blocksRaycasts = true;
+        endGroup.interactable = true;
+        if (endBtnGroup != null)
+        {
+            DOTween.Kill(endBtnGroup);
+            endBtnGroup.alpha = 0f;
+            endBtnGroup.interactable = false;
+            endBtnGroup.blocksRaycasts = false;
+        }
+        endArmed = false;
+        Sequence seq = DOTween.Sequence().SetUpdate(true).SetId("Level5DemoEnd");
+        seq.Append(endGroup.DOFade(1f, 0.28f).SetEase(Ease.OutSine));
+        if (endTmp != null)
+            endTmp.color = new Color(endTmp.color.r, endTmp.color.g, endTmp.color.b, 1f);
+        if (endBtnGroup != null)
+            seq.Append(endBtnGroup.DOFade(1f, 0.18f).SetEase(Ease.OutSine));
+        seq.OnComplete(() =>
+        {
+            endArmed = true;
+            if (endBtnGroup != null)
+            {
+                endBtnGroup.interactable = true;
+                endBtnGroup.blocksRaycasts = true;
+            }
+        });
+    }
+
+    void HideEndPrompt(bool instant)
+    {
+        endArmed = false;
+        if (endGroup == null)
+            return;
+        DOTween.Kill(endGroup);
+        DOTween.Kill("Level5DemoEnd");
+        if (endBtnGroup != null)
+        {
+            DOTween.Kill(endBtnGroup);
+            endBtnGroup.interactable = false;
+            endBtnGroup.blocksRaycasts = false;
+            endBtnGroup.alpha = 0f;
+        }
+        if (instant)
+        {
+            endGroup.alpha = 0f;
+            endGroup.blocksRaycasts = false;
+            endGroup.interactable = false;
+            endGroup.gameObject.SetActive(false);
+            return;
+        }
+        endGroup.DOFade(0f, 0.18f).SetUpdate(true).OnComplete(() =>
+        {
+            if (endGroup != null)
+                endGroup.gameObject.SetActive(false);
+        });
+    }
+
+    void OnEndConfirmClicked()
+    {
+        if (!open || !ending || !endArmed)
+            return;
+        endArmed = false;
+        if (endBtnGroup != null)
+        {
+            endBtnGroup.interactable = false;
+            endBtnGroup.blocksRaycasts = false;
+        }
+        AnalyticsManager.Instance?.NotifyDemoConfirm(skipped ? "skip" : "complete");
+        GoToLevel2();
     }
 
     void GoToLevel2()
     {
+        TrackDemoEnd("fail");
+        AnalyticsManager.Instance?.NotifyLevelComplete();
         if (prepareCo != null)
         {
             StopCoroutine(prepareCo);
@@ -517,6 +704,7 @@ public class Level5ExpertDemoUi : MonoBehaviour
         if (videoGroup != null)
             DOTween.Kill(videoGroup);
         HideProgress(instant: true);
+        HideEndPrompt(instant: true);
         if (canvas != null)
             canvas.gameObject.SetActive(false);
     }
@@ -724,14 +912,14 @@ public class Level5ExpertDemoUi : MonoBehaviour
         cueGroup.blocksRaycasts = false;
 
         Sprite round = CueRoundSprite();
-        cueBorder = Img(bubbleGo.transform, "Border", new Color(0.35f, 0.98f, 1f, 0.95f));
+        cueBorder = Img(bubbleGo.transform, "Border", CueBorderColors[0]);
         cueBorder.sprite = round;
         cueBorder.type = Image.Type.Sliced;
         cueBorder.pixelsPerUnitMultiplier = 1.05f;
         cueBorder.raycastTarget = false;
         Stretch(cueBorder.rectTransform);
 
-        cueFill = Img(bubbleGo.transform, "Fill", new Color(0.03f, 0.07f, 0.12f, 0.88f));
+        cueFill = Img(bubbleGo.transform, "Fill", CueFillColors[0]);
         cueFill.sprite = round;
         cueFill.type = Image.Type.Sliced;
         cueFill.pixelsPerUnitMultiplier = 1.15f;
@@ -741,7 +929,7 @@ public class Level5ExpertDemoUi : MonoBehaviour
         fillRt.offsetMin = new Vector2(3.5f, 3.5f);
         fillRt.offsetMax = new Vector2(-3.5f, -3.5f);
 
-        cueTail = Img(bubbleGo.transform, "Tail", new Color(0.35f, 0.98f, 1f, 0.95f));
+        cueTail = Img(bubbleGo.transform, "Tail", CueBorderColors[0]);
         cueTail.sprite = CueTailSprite();
         cueTail.type = Image.Type.Simple;
         cueTail.preserveAspect = true;
@@ -752,12 +940,12 @@ public class Level5ExpertDemoUi : MonoBehaviour
         tailRt.sizeDelta = new Vector2(18f, 22f);
         tailRt.anchoredPosition = new Vector2(-2f, 0f);
 
-        var tailInner = Img(cueTail.transform, "TailInner", new Color(0.03f, 0.07f, 0.12f, 0.88f));
-        tailInner.sprite = CueTailSprite();
-        tailInner.type = Image.Type.Simple;
-        tailInner.preserveAspect = true;
-        tailInner.raycastTarget = false;
-        var tiRt = tailInner.rectTransform;
+        cueTailInner = Img(cueTail.transform, "TailInner", CueFillColors[0]);
+        cueTailInner.sprite = CueTailSprite();
+        cueTailInner.type = Image.Type.Simple;
+        cueTailInner.preserveAspect = true;
+        cueTailInner.raycastTarget = false;
+        var tiRt = cueTailInner.rectTransform;
         Stretch(tiRt);
         tiRt.offsetMin = new Vector2(3f, 4f);
         tiRt.offsetMax = new Vector2(-1f, -4f);
@@ -769,13 +957,14 @@ public class Level5ExpertDemoUi : MonoBehaviour
         cueTmp.fontStyle = FontStyles.Bold;
         var textRt = cueTmp.rectTransform;
         Stretch(textRt);
-        textRt.offsetMin = new Vector2(22f, 14f);
-        textRt.offsetMax = new Vector2(-22f, -14f);
+        textRt.offsetMin = new Vector2(CuePadX, CuePadY);
+        textRt.offsetMax = new Vector2(-CuePadX, -CuePadY);
         cueOutline = cueTmp.gameObject.AddComponent<Outline>();
         cueOutline.effectColor = new Color(0f, 0f, 0f, 0.7f);
         cueOutline.effectDistance = new Vector2(1.4f, -1.4f);
 
         BuildProgressBar(root.transform);
+        BuildEndPrompt(root.transform);
 
         audioSrc = gameObject.GetComponent<AudioSource>();
         if (audioSrc == null)
@@ -820,7 +1009,10 @@ public class Level5ExpertDemoUi : MonoBehaviour
         Debug.LogError("[Level5ExpertDemo] 视频错误: " + message);
         videoFailed = true;
         if (open && !ending && !welcoming && !startingPlayback)
+        {
+            TrackDemoEnd("fail");
             GoToLevel2();
+        }
     }
 
     string ResolveVideoUrl()
@@ -941,23 +1133,35 @@ public class Level5ExpertDemoUi : MonoBehaviour
 
     void BuildProgressBar(Transform parent)
     {
-        var go = new GameObject("Progress", typeof(RectTransform), typeof(CanvasGroup));
-        go.transform.SetParent(parent, false);
-        progressRt = go.GetComponent<RectTransform>();
-        progressRt.anchorMin = new Vector2(0.125f, 0f);
-        progressRt.anchorMax = new Vector2(0.875f, 0f);
-        progressRt.pivot = new Vector2(0.5f, 0f);
-        progressRt.anchoredPosition = new Vector2(0f, 25f);
-        progressRt.sizeDelta = new Vector2(0f, 3.5f);
-        progressGroup = go.GetComponent<CanvasGroup>();
+        var plate = new GameObject("ProgressPlate", typeof(RectTransform), typeof(CanvasGroup));
+        plate.transform.SetParent(parent, false);
+        var plateRt = plate.GetComponent<RectTransform>();
+        plateRt.anchorMin = new Vector2(0f, 0f);
+        plateRt.anchorMax = new Vector2(1f, 0f);
+        plateRt.pivot = new Vector2(0.5f, 0f);
+        plateRt.anchoredPosition = Vector2.zero;
+        plateRt.sizeDelta = new Vector2(0f, ProgressBarBottom + ProgressBarHeight + ProgressBgAbove);
+        progressGroup = plate.GetComponent<CanvasGroup>();
         progressGroup.alpha = 0f;
         progressGroup.blocksRaycasts = false;
         progressGroup.interactable = false;
 
-        var track = Img(go.transform, "Track", new Color(0.06f, 0.07f, 0.09f, 0.55f));
+        var dim = Img(plate.transform, "Dim", new Color(0.15f, 0.72f, 1f, 0.92f));
+        Stretch(dim.rectTransform);
+
+        var go = new GameObject("Progress", typeof(RectTransform));
+        go.transform.SetParent(plate.transform, false);
+        progressRt = go.GetComponent<RectTransform>();
+        progressRt.anchorMin = new Vector2(0.125f, 0f);
+        progressRt.anchorMax = new Vector2(0.875f, 0f);
+        progressRt.pivot = new Vector2(0.5f, 0f);
+        progressRt.anchoredPosition = new Vector2(0f, ProgressBarBottom);
+        progressRt.sizeDelta = new Vector2(0f, ProgressBarHeight);
+
+        var track = Img(go.transform, "Track", new Color(0f, 0f, 0f, 0.18f));
         Stretch(track.rectTransform);
 
-        progressFill = Img(go.transform, "Fill", new Color(0.22f, 0.96f, 1f, 0.95f));
+        progressFill = Img(go.transform, "Fill", Color.black);
         var fillRt = progressFill.rectTransform;
         fillRt.anchorMin = new Vector2(0f, 0f);
         fillRt.anchorMax = new Vector2(0f, 1f);
@@ -965,7 +1169,7 @@ public class Level5ExpertDemoUi : MonoBehaviour
         fillRt.anchoredPosition = Vector2.zero;
         fillRt.sizeDelta = new Vector2(0f, 0f);
 
-        var dot = Img(go.transform, "Dot", new Color(0.55f, 0.99f, 1f, 1f));
+        var dot = Img(go.transform, "Dot", Color.black);
         dot.sprite = ProgressDotSprite();
         dot.type = Image.Type.Simple;
         dot.preserveAspect = true;
@@ -974,6 +1178,119 @@ public class Level5ExpertDemoUi : MonoBehaviour
         progressDotRt.pivot = new Vector2(0.5f, 0.5f);
         progressDotRt.sizeDelta = new Vector2(8f, 8f);
         progressDotRt.anchoredPosition = Vector2.zero;
+
+        float barTop = ProgressBarBottom + ProgressBarHeight;
+        float plateTop = ProgressBarBottom + ProgressBarHeight + ProgressBgAbove;
+        float skipY = (barTop + plateTop) * 0.5f;
+        var skipGo = new GameObject("SkipButton", typeof(RectTransform), typeof(CanvasGroup), typeof(Image), typeof(Button));
+        skipGo.transform.SetParent(plate.transform, false);
+        var skipRt = skipGo.GetComponent<RectTransform>();
+        skipRt.anchorMin = skipRt.anchorMax = new Vector2(0.5f, 0f);
+        skipRt.pivot = new Vector2(0.5f, 0.5f);
+        skipRt.anchoredPosition = new Vector2(0f, skipY);
+        skipRt.sizeDelta = new Vector2(SkipBtnW, SkipBtnH);
+        var skipImg = skipGo.GetComponent<Image>();
+        skipImg.sprite = CueRoundSprite();
+        skipImg.type = Image.Type.Sliced;
+        skipImg.pixelsPerUnitMultiplier = 1.2f;
+        skipImg.color = Color.black;
+        skipImg.raycastTarget = true;
+        skipBtn = skipGo.GetComponent<Button>();
+        skipBtn.targetGraphic = skipImg;
+        skipBtn.transition = Selectable.Transition.ColorTint;
+        var cols = skipBtn.colors;
+        cols.normalColor = Color.white;
+        cols.highlightedColor = new Color(0.86f, 0.86f, 0.86f, 1f);
+        cols.pressedColor = new Color(0.7f, 0.7f, 0.7f, 1f);
+        cols.selectedColor = Color.white;
+        cols.disabledColor = new Color(1f, 1f, 1f, 0.45f);
+        cols.fadeDuration = 0.08f;
+        skipBtn.colors = cols;
+        skipBtn.onClick.RemoveAllListeners();
+        skipBtn.onClick.AddListener(OnSkipClicked);
+        skipBtnGroup = skipGo.GetComponent<CanvasGroup>();
+        skipBtnGroup.interactable = false;
+        skipBtnGroup.blocksRaycasts = false;
+        skipTmp = Tmp(skipGo.transform, "Label", 22f, Color.white);
+        skipTmp.alignment = TextAlignmentOptions.Center;
+        skipTmp.raycastTarget = false;
+        Stretch(skipTmp.rectTransform);
+        RefreshSkipLabel();
+        plate.AddComponent<RectMask2D>();
+    }
+
+    void RefreshSkipLabel()
+    {
+        if (skipTmp == null)
+            return;
+        skipTmp.text = Loc("Level5_Demo_Skip", "跳过");
+    }
+
+    void OnSkipClicked()
+    {
+        if (!open || ending || welcoming || startingPlayback)
+            return;
+        skipped = true;
+        DemoWatch(out int t, out int len, out float p);
+        AnalyticsManager.Instance?.NotifyDemoSkip(t, len, p);
+        BeginEnding();
+    }
+
+    void TrackDemoEnd(string reason)
+    {
+        if (demoEndSent)
+            return;
+        demoEndSent = true;
+        DemoWatch(out int t, out int len, out float p);
+        AnalyticsManager.Instance?.NotifyDemoEnd(reason, t, len, p);
+    }
+
+    void DemoWatch(out int videoTime, out int videoLength, out float progress)
+    {
+        double t = player != null ? player.time : 0;
+        double len = player != null ? player.length : 0;
+        videoTime = Mathf.Max(0, Mathf.RoundToInt((float)t));
+        videoLength = Mathf.Max(0, Mathf.RoundToInt((float)len));
+        progress = len > 0.05 ? Mathf.Clamp01((float)(t / len)) : 0f;
+    }
+
+    void BuildEndPrompt(Transform parent)
+    {
+        var go = new GameObject("EndPrompt", typeof(RectTransform), typeof(CanvasGroup));
+        go.transform.SetParent(parent, false);
+        Stretch(go.GetComponent<RectTransform>());
+        endGroup = go.GetComponent<CanvasGroup>();
+        endGroup.alpha = 0f;
+        endGroup.blocksRaycasts = false;
+        endGroup.interactable = false;
+        go.SetActive(false);
+
+        var dim = Img(go.transform, "Dim", new Color(0f, 0f, 0f, 0.72f));
+        dim.raycastTarget = true;
+        Stretch(dim.rectTransform);
+
+        endTmp = Tmp(go.transform, "Prompt", 40f, new Color(0.92f, 0.97f, 1f, 1f));
+        endTmp.alignment = TextAlignmentOptions.Center;
+        endTmp.enableWordWrapping = true;
+        endTmp.fontStyle = FontStyles.Bold;
+        var promptRt = endTmp.rectTransform;
+        promptRt.anchorMin = promptRt.anchorMax = promptRt.pivot = new Vector2(0.5f, 0.5f);
+        promptRt.anchoredPosition = new Vector2(0f, 36f);
+        promptRt.sizeDelta = new Vector2(1280f, 80f);
+
+        var btnGo = new GameObject("ConfirmButton", typeof(RectTransform), typeof(CanvasGroup), typeof(Image), typeof(Button));
+        btnGo.transform.SetParent(go.transform, false);
+        var btnRt = btnGo.GetComponent<RectTransform>();
+        btnRt.anchorMin = btnRt.anchorMax = btnRt.pivot = new Vector2(0.5f, 0.5f);
+        btnRt.anchoredPosition = new Vector2(0f, -56f);
+        endBtnGroup = btnGo.GetComponent<CanvasGroup>();
+        endBtn = btnGo.GetComponent<Button>();
+        GuideContinueButtonStyle.ApplyChrome(btnRt, 240f, "Level5_Demo_Confirm", "确认");
+        endBtn.onClick.RemoveAllListeners();
+        endBtn.onClick.AddListener(OnEndConfirmClicked);
+        endBtnGroup.alpha = 0f;
+        endBtnGroup.interactable = false;
+        endBtnGroup.blocksRaycasts = false;
     }
 
     void ShowProgress()
@@ -981,8 +1298,16 @@ public class Level5ExpertDemoUi : MonoBehaviour
         if (progressGroup == null)
             return;
         TickProgress(0);
+        RefreshSkipLabel();
         DOTween.Kill(progressGroup);
         progressGroup.alpha = 0f;
+        progressGroup.blocksRaycasts = true;
+        progressGroup.interactable = true;
+        if (skipBtnGroup != null)
+        {
+            skipBtnGroup.interactable = true;
+            skipBtnGroup.blocksRaycasts = true;
+        }
         progressGroup.DOFade(1f, 0.28f).SetUpdate(true).SetEase(Ease.OutSine);
     }
 
@@ -991,6 +1316,13 @@ public class Level5ExpertDemoUi : MonoBehaviour
         if (progressGroup == null)
             return;
         DOTween.Kill(progressGroup);
+        progressGroup.blocksRaycasts = false;
+        progressGroup.interactable = false;
+        if (skipBtnGroup != null)
+        {
+            skipBtnGroup.interactable = false;
+            skipBtnGroup.blocksRaycasts = false;
+        }
         if (instant)
         {
             progressGroup.alpha = 0f;

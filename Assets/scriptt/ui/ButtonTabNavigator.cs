@@ -79,6 +79,8 @@ public class ButtonTabNavigator : MonoBehaviour
                 return;
             if (DemoExperienceEndUi.IsVisible)
                 return;
+            if (Chapter2UpgradeUi.IsOpen)
+                return;
         }
 
         // 同步鼠标点选到索引

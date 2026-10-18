@@ -49,6 +49,9 @@ public class Chapter3CurveBackdrop : MonoBehaviour
     }
 
     readonly List<Stroke> strokes = new List<Stroke>(32);
+    readonly List<LineRenderer> strokeLines = new List<LineRenderer>(32);
+    Transform strokeRoot;
+    Material strokeLineMat;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Bootstrap()
@@ -163,6 +166,7 @@ public class Chapter3CurveBackdrop : MonoBehaviour
         retracting = false;
         retractArmed = false;
         strokes.Clear();
+        ClearStrokeLines();
         ClearPixels();
         Upload();
         // 藏第一章视频板 / 静图板，只留 Quad3
@@ -179,6 +183,7 @@ public class Chapter3CurveBackdrop : MonoBehaviour
         retractArmed = false;
         useStrokeOverride = false;
         strokes.Clear();
+        ClearStrokeLines();
         if (canvas != null)
         {
             ClearPixels();
@@ -195,7 +200,7 @@ public class Chapter3CurveBackdrop : MonoBehaviour
         if (!active && !EnsureQuadAndCanvas()) return;
         active = true;
 
-        // 打断收回时纹理已是半截状态，需整幅重画
+        // 打断整波收回时纹理已是半截状态，需整幅重画。
         bool needFullRebuild = retracting;
         retracting = false;
 
@@ -224,6 +229,7 @@ public class Chapter3CurveBackdrop : MonoBehaviour
 
         if (needFullRebuild)
             RebuildAllStrokesToProgress();
+        SyncStrokeLines();
     }
 
     /// <summary>随机偏亮色，保证深色背景上够醒目。</summary>
@@ -276,6 +282,7 @@ public class Chapter3CurveBackdrop : MonoBehaviour
             if (retractT >= 1f)
             {
                 strokes.Clear();
+                ClearStrokeLines();
                 retracting = false;
                 ClearPixels();
                 Upload();
@@ -284,13 +291,14 @@ public class Chapter3CurveBackdrop : MonoBehaviour
 
             // 收回必须整幅重画（进度变短，无法增量擦除）
             RebuildAllStrokesToProgress();
+            SyncStrokeLines();
             return;
         }
 
         bool grew = false;
         for (int i = 0; i < strokes.Count; i++)
         {
-            var s = strokes[i];
+            Stroke s = strokes[i];
             if (s.progress >= 1f)
             {
                 if (s.drawn < s.progress)
@@ -322,6 +330,7 @@ public class Chapter3CurveBackdrop : MonoBehaviour
         // 关键修复：线画满后不再每帧清屏重绘 + 上传（此前消两次就持续卡死）
         if (grew)
             Upload();
+        SyncStrokeLines();
     }
 
     void RebuildAllStrokesToProgress()
@@ -341,6 +350,121 @@ public class Chapter3CurveBackdrop : MonoBehaviour
             strokes[i] = s;
         }
         Upload();
+    }
+
+    void ClearStrokeLines()
+    {
+        for (int i = 0; i < strokeLines.Count; i++)
+        {
+            if (strokeLines[i] != null)
+                Destroy(strokeLines[i].gameObject);
+        }
+        strokeLines.Clear();
+    }
+
+    void SyncStrokeLines()
+    {
+        Camera cam = ResolveMainCamera();
+        if (cam == null) return;
+        EnsureStrokeRoot(cam);
+
+        while (strokeLines.Count > strokes.Count)
+        {
+            int last = strokeLines.Count - 1;
+            if (strokeLines[last] != null)
+                Destroy(strokeLines[last].gameObject);
+            strokeLines.RemoveAt(last);
+        }
+        while (strokeLines.Count < strokes.Count)
+            strokeLines.Add(CreateStrokeLine());
+
+        for (int i = 0; i < strokes.Count; i++)
+            ApplyStrokeLine(strokeLines[i], strokes[i], cam);
+    }
+
+    void EnsureStrokeRoot(Camera cam)
+    {
+        if (strokeRoot != null && strokeRoot.parent == cam.transform)
+            return;
+        if (strokeRoot != null)
+            Destroy(strokeRoot.gameObject);
+        var go = new GameObject("CurveStrokeLines");
+        go.transform.SetParent(cam.transform, false);
+        go.transform.localPosition = Vector3.zero;
+        go.transform.localRotation = Quaternion.identity;
+        go.transform.localScale = Vector3.one;
+        strokeRoot = go.transform;
+        strokeLines.Clear();
+    }
+
+    LineRenderer CreateStrokeLine()
+    {
+        var go = new GameObject("Stroke");
+        go.transform.SetParent(strokeRoot, false);
+        var lr = go.AddComponent<LineRenderer>();
+        Material mat = StrokeLineMaterial();
+        if (mat != null)
+            lr.sharedMaterial = mat;
+        lr.useWorldSpace = false;
+        lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        lr.receiveShadows = false;
+        lr.motionVectorGenerationMode = MotionVectorGenerationMode.ForceNoMotion;
+        lr.numCornerVertices = 4;
+        lr.numCapVertices = 4;
+        lr.alignment = LineAlignment.View;
+        lr.textureMode = LineTextureMode.Stretch;
+        lr.positionCount = 0;
+        return lr;
+    }
+
+    Material StrokeLineMaterial()
+    {
+        if (strokeLineMat != null && strokeLineMat.shader != null
+            && strokeLineMat.shader.name != "Hidden/InternalErrorShader")
+            return strokeLineMat;
+
+        Shader sh = Shader.Find("Sprites/Default");
+        if (sh == null) sh = Shader.Find("Universal Render Pipeline/Unlit");
+        if (sh == null) sh = Shader.Find("Unlit/Color");
+        if (sh == null) sh = PlayerShaderUtil.GetUnlitNoFog();
+        if (sh == null) return null;
+        strokeLineMat = new Material(sh) { name = "CurveStrokeLine" };
+        if (strokeLineMat.HasProperty("_Color"))
+            strokeLineMat.SetColor("_Color", Color.white);
+        if (strokeLineMat.HasProperty("_BaseColor"))
+            strokeLineMat.SetColor("_BaseColor", Color.white);
+        strokeLineMat.renderQueue = 3200;
+        return strokeLineMat;
+    }
+
+    void ApplyStrokeLine(LineRenderer lr, Stroke s, Camera cam)
+    {
+        if (lr == null || cam == null || s.pts == null) return;
+        const float dist = 75f;
+        float halfH = dist * Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad);
+        float height = halfH * 2f;
+        float width = height * cam.aspect;
+        float thickness = height / 720f * 10f;
+        lr.startWidth = lr.endWidth = thickness;
+        Color c = s.color;
+        c.a = 1f;
+        lr.startColor = lr.endColor = c;
+
+        if (s.progress <= 0.01f)
+        {
+            lr.positionCount = 0;
+            return;
+        }
+
+        int count = Mathf.Clamp(Mathf.CeilToInt(s.progress * Samples), 2, Samples + 1);
+        lr.positionCount = count;
+        int last = count - 1;
+        for (int i = 0; i < count; i++)
+        {
+            float t = s.progress * (i / (float)last);
+            Vector2 uv = Sample(s.pts, t);
+            lr.SetPosition(i, new Vector3((uv.x - 0.5f) * width, (uv.y - 0.5f) * height, dist));
+        }
     }
 
     void DrawStrokeRange(Stroke s, float fromT, float toT)
@@ -568,32 +692,63 @@ public class Chapter3CurveBackdrop : MonoBehaviour
         if (canvas == null)
             AllocCanvasBuffers();
 
-        if (runtimeMat == null)
+        if (runtimeMat != null && (runtimeMat.shader == null
+            || runtimeMat.shader.name == "Hidden/InternalErrorShader"))
         {
-            Shader sh = Shader.Find("Universal Render Pipeline/Unlit");
-            if (sh == null) sh = Shader.Find("Unlit/Texture");
-            if (sh == null) sh = Shader.Find("Sprites/Default");
-            runtimeMat = new Material(sh);
-            runtimeMat.name = "Chapter3CurveMat";
-            if (runtimeMat.HasProperty("_BaseMap"))
-                runtimeMat.SetTexture("_BaseMap", canvas);
-            if (runtimeMat.HasProperty("_MainTex"))
-                runtimeMat.SetTexture("_MainTex", canvas);
-            if (runtimeMat.HasProperty("_BaseColor"))
-                runtimeMat.SetColor("_BaseColor", Color.white);
-            if (runtimeMat.HasProperty("_Color"))
-                runtimeMat.SetColor("_Color", Color.white);
-        }
-        else
-        {
-            if (runtimeMat.HasProperty("_BaseMap"))
-                runtimeMat.SetTexture("_BaseMap", canvas);
-            if (runtimeMat.HasProperty("_MainTex"))
-                runtimeMat.SetTexture("_MainTex", canvas);
+            Destroy(runtimeMat);
+            runtimeMat = null;
         }
 
+        if (runtimeMat == null)
+            runtimeMat = MakeCurveMat();
+        BindCanvasToMat(runtimeMat);
         boundQuad.sharedMaterial = runtimeMat;
-        return true;
+        return runtimeMat != null;
+    }
+
+    /// <summary>打包后 Shader.Find 会被剥掉，从 Resources Unlit 或 Quad 现有材质带进包。</summary>
+    Material MakeCurveMat()
+    {
+        Material mat = PlayerShaderUtil.NewUnlitColorMat(Color.white, "Chapter3CurveMat");
+        if (mat != null)
+            return mat;
+
+        Material src = boundQuad != null ? boundQuad.sharedMaterial : null;
+        if (src != null && src.shader != null && src.shader.name != "Hidden/InternalErrorShader")
+        {
+            mat = new Material(src) { name = "Chapter3CurveMat" };
+            if (mat.HasProperty("_Color")) mat.SetColor("_Color", Color.white);
+            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", Color.white);
+            return mat;
+        }
+
+        Shader sh = Shader.Find("Custom/UnlitTextureNoFog");
+        if (sh == null) sh = Shader.Find("Universal Render Pipeline/Unlit");
+        if (sh == null) sh = Shader.Find("Unlit/Texture");
+        if (sh == null) sh = Shader.Find("Sprites/Default");
+        if (sh == null)
+        {
+            Debug.LogError("[Chapter3CurveBackdrop] 找不到 Unlit shader，打包后曲线会消失");
+            return null;
+        }
+        mat = new Material(sh) { name = "Chapter3CurveMat" };
+        if (mat.HasProperty("_Color")) mat.SetColor("_Color", Color.white);
+        if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", Color.white);
+        return mat;
+    }
+
+    void BindCanvasToMat(Material mat)
+    {
+        if (mat == null || canvas == null)
+            return;
+        if (mat.HasProperty("_MainTex"))
+            mat.SetTexture("_MainTex", canvas);
+        if (mat.HasProperty("_BaseMap"))
+            mat.SetTexture("_BaseMap", canvas);
+        if (mat.HasProperty("_Color"))
+            mat.SetColor("_Color", Color.white);
+        if (mat.HasProperty("_BaseColor"))
+            mat.SetColor("_BaseColor", Color.white);
     }
 
     static MeshRenderer ResolveQuad3()
@@ -696,6 +851,24 @@ public class Chapter3CurveBackdrop : MonoBehaviour
         if (!boundQuad.gameObject.activeSelf)
             boundQuad.gameObject.SetActive(true);
         boundQuad.enabled = on;
+        if (on)
+            FitBoundQuad();
+    }
+
+    void FitBoundQuad()
+    {
+        if (boundQuad == null) return;
+        Camera cam = ResolveMainCamera();
+        if (cam == null) return;
+        float d = Mathf.Abs(boundQuad.transform.localPosition.z);
+        if (d < 1f) d = 80f;
+        float h = 2f * d * Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad);
+        boundQuad.transform.localScale = new Vector3(h * cam.aspect, h, 1f);
+        Vector3 lp = boundQuad.transform.localPosition;
+        if (Mathf.Abs(lp.z) < 1f)
+            boundQuad.transform.localPosition = new Vector3(lp.x, lp.y, d);
+        boundQuad.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        boundQuad.receiveShadows = false;
     }
 
     static void SetNamedQuadVisible(string name, bool on)
@@ -778,6 +951,9 @@ public class Chapter3CurveBackdrop : MonoBehaviour
     void OnDestroy()
     {
         if (instance == this) instance = null;
+        ClearStrokeLines();
+        if (strokeRoot != null) Destroy(strokeRoot.gameObject);
+        if (strokeLineMat != null) Destroy(strokeLineMat);
         if (canvas != null) Destroy(canvas);
         if (runtimeMat != null) Destroy(runtimeMat);
     }

@@ -95,9 +95,11 @@ public class PanelMove : MonoBehaviour
         DOTween.Kill(this, complete: false);
     }
 
-    /// <summary>展开（齿轮 button1 OnClick）。</summary>
+    /// <summary>展开（齿轮 button1 OnClick）。第 5–8 关保持在画面上，不再滑出。</summary>
     public void MoveRight()
     {
+        if (ChapterUtil.HidesSettingKeyPanel || ChapterUtil.KeepsKeyPanelExpanded)
+            return;
         if (panel == null) return;
         if (index == 2) return; // 已展开
 

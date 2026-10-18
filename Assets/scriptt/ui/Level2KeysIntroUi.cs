@@ -256,6 +256,8 @@ public class Level2KeysIntroUi : MonoBehaviour
 
     void Update()
     {
+        if (root != null && root.activeInHierarchy && PadInput.ConsumeChanged())
+            RefreshTexts();
         if (!overlaying || morphing || root == null || !root.activeInHierarchy)
             return;
         if (PauseMenuUi.IsOpen)
@@ -716,6 +718,8 @@ public class Level2KeysIntroUi : MonoBehaviour
                 rowNameLabels[i].font = LocalizationManager.GetCurrentOsFont(18);
                 rowNameLabels[i].color = NameInk;
                 rowNameLabels[i].text = Loc(Rows[i].locKey, Rows[i].fallback);
+                if (rowNameLabels[i].transform.parent != null)
+                    rowNameLabels[i].transform.parent.gameObject.SetActive(!PadInput.HidesKeyRow(Rows[i].actions[0]));
             }
             Text[] keys = rowKeyLabels[i];
             if (keys == null)
@@ -727,7 +731,9 @@ public class Level2KeysIntroUi : MonoBehaviour
                     continue;
                 keys[k].font = LocalizationManager.GetCurrentOsFont(18);
                 keys[k].color = ChipKey;
-                keys[k].text = GameUtils.GetKeyDisplaySymbol(actions[k]);
+                keys[k].text = PadInput.Symbol(actions[k]);
+                if (keys[k].transform.parent != null)
+                    keys[k].transform.parent.gameObject.SetActive(!PadInput.HidesKeyRow(actions[k]));
             }
         }
         for (int i = 0; i < extraNameLabels.Count && i < extraSpecs.Count; i++)
@@ -737,6 +743,8 @@ public class Level2KeysIntroUi : MonoBehaviour
                 extraNameLabels[i].font = LocalizationManager.GetCurrentOsFont(18);
                 extraNameLabels[i].color = NameInk;
                 extraNameLabels[i].text = Loc(extraSpecs[i].locKey, extraSpecs[i].fallback);
+                if (extraNameLabels[i].transform.parent != null)
+                    extraNameLabels[i].transform.parent.gameObject.SetActive(!PadInput.HidesKeyRow(extraSpecs[i].actions[0]));
             }
             Text[] keys = extraKeyLabels[i];
             if (keys == null)
@@ -748,7 +756,9 @@ public class Level2KeysIntroUi : MonoBehaviour
                     continue;
                 keys[k].font = LocalizationManager.GetCurrentOsFont(18);
                 keys[k].color = ChipKey;
-                keys[k].text = GameUtils.GetKeyDisplaySymbol(actions[k]);
+                keys[k].text = PadInput.Symbol(actions[k]);
+                if (keys[k].transform.parent != null)
+                    keys[k].transform.parent.gameObject.SetActive(!PadInput.HidesKeyRow(actions[k]));
             }
         }
     }

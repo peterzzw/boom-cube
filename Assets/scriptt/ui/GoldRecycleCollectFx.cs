@@ -328,6 +328,7 @@ public class GoldRecycleCollectFx : MonoBehaviour
         int from = GoldWallet.Get();
         LevelScorePanel.PlayBalanceCountUp(from, from + n, 0.72f);
         GoldWallet.AddSilent(n);
+        LevelScorePanel.ShowGoldSyncBubble();
     }
 
     void ResetPayloadVisual()

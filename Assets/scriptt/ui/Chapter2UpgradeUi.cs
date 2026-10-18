@@ -6,8 +6,8 @@ using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 /// <summary>
-/// 第二章小节结束后、地图选择前：六选一升级（仓库 / 回收 / 平台 / 金币区 / 金币倍率 / 分数倍率）。
-/// 样式跟 Tab 技能弹窗接近。点一块出确认窗；确认后回到升级页，已升项高亮并播动画，结束后出返回。
+/// 第二章升级：小节结束后进地图前六选一；合并面值大于 50 时走局内升级（确定后回游戏，不进关卡页）。
+/// 样式跟 Tab 技能弹窗接近。点一块出确认窗。
 /// </summary>
 public class Chapter2UpgradeUi : MonoBehaviour
 {
@@ -101,9 +101,12 @@ public class Chapter2UpgradeUi : MonoBehaviour
     bool busy;
     int selected;
     int picked = -1;
+    int confirmBtnIndex;
+    bool savedNavEvents;
     Chapter2RunUpgrades.Kind confirmKind;
     Action onDone;
     Tween backDelay;
+    bool inRunBonus;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Boot() => Ensure();
@@ -120,6 +123,33 @@ public class Chapter2UpgradeUi : MonoBehaviour
     public static void Show(Action done)
     {
         var ui = Ensure();
+        ui.inRunBonus = false;
+        ui.onDone = done;
+        if (Chapter2RunUpgrades.AllMaxed)
+        {
+            ui.Finish();
+            return;
+        }
+        ui.Open();
+    }
+
+    /// <summary>通关或离开关卡时关掉局内升级，且不回调继续下落。</summary>
+    public static void AbortInRun()
+    {
+        if (Instance == null || !Instance.inRunBonus)
+            return;
+        Instance.onDone = null;
+        if (Instance.open)
+            Instance.Finish();
+        else
+            Instance.inRunBonus = false;
+    }
+
+    /// <summary>局内合并大于 50 的升级：确定后直接回游戏，不进小节地图 / 关卡页。</summary>
+    public static void ShowInRun(Action done)
+    {
+        var ui = Ensure();
+        ui.inRunBonus = true;
         ui.onDone = done;
         if (Chapter2RunUpgrades.AllMaxed)
         {
@@ -154,10 +184,7 @@ public class Chapter2UpgradeUi : MonoBehaviour
         }
         if (confirmOpen)
         {
-            if (Input.GetKeyDown(KeyCode.Escape) || Input.GetKeyDown(KeyCode.Tab))
-                CloseConfirm();
-            else if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter))
-                OnUpgrade();
+            HandleConfirmKeys();
             return;
         }
         if (busy)
@@ -194,6 +221,11 @@ public class Chapter2UpgradeUi : MonoBehaviour
         confirmOpen = false;
         CloseHelp();
         open = true;
+        if (EventSystem.current != null)
+        {
+            savedNavEvents = EventSystem.current.sendNavigationEvents;
+            EventSystem.current.sendNavigationEvents = false;
+        }
         UnityEngine.Cursor.visible = true;
         RefreshTexts();
         RefreshCards();
@@ -277,9 +309,12 @@ public class Chapter2UpgradeUi : MonoBehaviour
         CloseHelp();
         busy = false;
         picked = -1;
+        inRunBonus = false;
         if (backDelay != null && backDelay.IsActive())
             backDelay.Kill();
         ButtonTabNavigator.Clear();
+        if (overlayRoot != null && overlayRoot.activeSelf)
+            RestoreNavEvents();
         if (overlayRoot != null)
             overlayRoot.SetActive(false);
         Action done = onDone;
@@ -312,12 +347,12 @@ public class Chapter2UpgradeUi : MonoBehaviour
             return;
         confirmKind = (Chapter2RunUpgrades.Kind)Mathf.Clamp(index, 0, Chapter2RunUpgrades.KindCount - 1);
         selected = (int)confirmKind;
+        confirmOpen = true;
         RefreshCards();
         int lv = Chapter2RunUpgrades.Get(confirmKind);
         if (confirmDim != null)
             confirmDim.SetActive(true);
         confirmRoot.SetActive(true);
-        confirmOpen = true;
         RefreshConfirm(lv);
         PlaySelectSfx();
         if (confirmRoot != null)
@@ -334,10 +369,137 @@ public class Chapter2UpgradeUi : MonoBehaviour
             upgradeImg.color = can ? Hot : new Color(Hot.r, Hot.g, Hot.b, 0.35f);
         if (upgradeLabel != null)
             upgradeLabel.color = can ? ConfirmInk : new Color(ConfirmInk.r, ConfirmInk.g, ConfirmInk.b, 0.4f);
-        if (can)
-            ButtonTabNavigator.Bind(cancelBtn, upgradeBtn);
+        FocusConfirm(can ? 1 : 0, playSfx: false);
+    }
+
+    void RestoreNavEvents()
+    {
+        if (EventSystem.current != null)
+            EventSystem.current.sendNavigationEvents = savedNavEvents;
+    }
+
+    void HandleConfirmKeys()
+    {
+        SyncConfirmFocusFromEvent();
+        ApplyConfirmLooks();
+        if (Input.GetKeyDown(KeyCode.Escape))
+        {
+            OnCancel();
+            return;
+        }
+        bool can = Chapter2RunUpgrades.CanUpgrade(confirmKind);
+        if (PressedLeft() || Input.GetKeyDown(KeyCode.UpArrow))
+        {
+            FocusConfirm(0);
+            return;
+        }
+        if (PressedRight() || Input.GetKeyDown(KeyCode.DownArrow))
+        {
+            FocusConfirm(can ? 1 : 0);
+            return;
+        }
+        if (Input.GetKeyDown(KeyCode.Tab))
+        {
+            if (can)
+                FocusConfirm(confirmBtnIndex == 0 ? 1 : 0);
+            return;
+        }
+        if (Input.GetKeyDown(KeyCode.Return)
+            || Input.GetKeyDown(KeyCode.KeypadEnter)
+            || Input.GetKeyDown(KeyCode.Space))
+            ActivateConfirmFocus();
+    }
+
+    void SyncConfirmFocusFromEvent()
+    {
+        if (EventSystem.current == null)
+            return;
+        GameObject sel = EventSystem.current.currentSelectedGameObject;
+        if (upgradeBtn != null && sel == upgradeBtn.gameObject)
+            confirmBtnIndex = 1;
+        else if (cancelBtn != null && sel == cancelBtn.gameObject)
+            confirmBtnIndex = 0;
+    }
+
+    void FocusConfirm(int index, bool playSfx = true)
+    {
+        bool can = Chapter2RunUpgrades.CanUpgrade(confirmKind);
+        confirmBtnIndex = can ? Mathf.Clamp(index, 0, 1) : 0;
+        Button btn = confirmBtnIndex == 1 ? upgradeBtn : cancelBtn;
+        if (btn != null && EventSystem.current != null)
+        {
+            if (playSfx && EventSystem.current.currentSelectedGameObject != btn.gameObject)
+                PlaySelectSfx();
+            EventSystem.current.SetSelectedGameObject(null);
+            EventSystem.current.SetSelectedGameObject(btn.gameObject);
+        }
+        ApplyConfirmLooks();
+    }
+
+    static readonly Color ConfirmIdleLine = new Color(0.05f, 0.2f, 0.34f, 1f);
+
+    void ApplyConfirmLooks()
+    {
+        bool can = Chapter2RunUpgrades.CanUpgrade(confirmKind);
+        int idx = can ? confirmBtnIndex : 0;
+        PaintConfirmBtn(cancelBtn, cancelLabel, idx == 0, primary: false);
+        PaintConfirmBtn(upgradeBtn, upgradeLabel, idx == 1 && can, primary: true);
+        if (upgradeBtn != null)
+            upgradeBtn.interactable = can;
+    }
+
+    static void PaintConfirmBtn(Button btn, Text label, bool on, bool primary)
+    {
+        if (btn == null)
+            return;
+        var img = btn.GetComponent<Image>();
+        var ol = btn.GetComponent<Outline>();
+        Transform t = btn.transform;
+        t.DOKill();
+        if (on)
+        {
+            if (primary)
+            {
+                if (img != null) img.color = Hot;
+                if (label != null) label.color = ConfirmInk;
+                if (ol != null)
+                {
+                    ol.effectColor = Color.white;
+                    ol.effectDistance = new Vector2(2.4f, -2.4f);
+                }
+            }
+            else
+            {
+                if (img != null) img.color = new Color(0.12f, 0.2f, 0.32f, 0.96f);
+                if (label != null) label.color = Color.white;
+                if (ol != null)
+                {
+                    ol.effectColor = Hot;
+                    ol.effectDistance = new Vector2(2.2f, -2.2f);
+                }
+            }
+            t.localScale = Vector3.one * 1.05f;
+        }
         else
-            ButtonTabNavigator.Bind(cancelBtn);
+        {
+            if (img != null) img.color = GhostFill;
+            if (label != null) label.color = Ink;
+            if (ol != null)
+            {
+                ol.effectColor = ConfirmIdleLine;
+                ol.effectDistance = new Vector2(1.8f, -1.8f);
+            }
+            t.localScale = Vector3.one * 0.9f;
+        }
+    }
+
+    void ActivateConfirmFocus()
+    {
+        SyncConfirmFocusFromEvent();
+        if (confirmBtnIndex == 1 && upgradeBtn != null && upgradeBtn.interactable)
+            OnUpgrade();
+        else
+            OnCancel();
     }
 
     void RefreshConfirm(int lv)
@@ -393,6 +555,7 @@ public class Chapter2UpgradeUi : MonoBehaviour
             confirmDim.SetActive(false);
         if (confirmRoot != null)
             confirmRoot.SetActive(false);
+        RefreshCards();
     }
 
     void OnUpgrade()
@@ -403,6 +566,8 @@ public class Chapter2UpgradeUi : MonoBehaviour
         UiButtonClickSfx.PlayClick();
         PlayConfirmSfx();
         Chapter2RunUpgrades.Upgrade(confirmKind);
+        if (inRunBonus && confirmKind == Chapter2RunUpgrades.Kind.Platform)
+            Level8PushWall.RefreshPlatformScale();
         picked = (int)confirmKind;
         selected = picked;
         CloseConfirm();
@@ -414,7 +579,18 @@ public class Chapter2UpgradeUi : MonoBehaviour
         PlayBurst(picked);
         if (backDelay != null && backDelay.IsActive())
             backDelay.Kill();
-        backDelay = DOVirtual.DelayedCall(0.62f, ShowBackAfterAnim).SetUpdate(true);
+        if (inRunBonus)
+            backDelay = DOVirtual.DelayedCall(0.62f, FinishAfterInRunBurst).SetUpdate(true);
+        else
+            backDelay = DOVirtual.DelayedCall(0.62f, ShowBackAfterAnim).SetUpdate(true);
+    }
+
+    void FinishAfterInRunBurst()
+    {
+        busy = false;
+        if (!open)
+            return;
+        Finish();
     }
 
     void ShowBackAfterAnim()
@@ -591,7 +767,9 @@ public class Chapter2UpgradeUi : MonoBehaviour
             cards[i].value.color = sel ? Ink : (settled || !can ? Muted : Ink);
             var btn = cards[i].go != null ? cards[i].go.GetComponent<Button>() : null;
             if (btn != null)
-                btn.interactable = !settled;
+                btn.interactable = !settled && !confirmOpen && !helpOpen;
+            if (cards[i].infoBtn != null)
+                cards[i].infoBtn.interactable = !confirmOpen;
         }
     }
 
@@ -822,7 +1000,7 @@ public class Chapter2UpgradeUi : MonoBehaviour
         helpTitle.fontStyle = FontStyle.Bold;
 
         helpBlurb = MakeText(helpCard, "Hblurb", 14, Muted, TextAnchor.UpperLeft);
-        Place(helpBlurb.rectTransform, 0.5f, 1f, 0.5f, 1f, 0f, -64f, 416f, 40f);
+        Place(helpBlurb.rectTransform, 0.5f, 1f, 0.5f, 1f, 0f, -64f, 416f, 56f);
         helpBlurb.horizontalOverflow = HorizontalWrapMode.Wrap;
         helpBlurb.verticalOverflow = VerticalWrapMode.Overflow;
 
@@ -830,7 +1008,7 @@ public class Chapter2UpgradeUi : MonoBehaviour
         {
             var row = new GameObject("Lv" + i, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
             row.transform.SetParent(helpCard, false);
-            Place(row.GetComponent<RectTransform>(), 0.5f, 1f, 0.5f, 1f, 0f, -108f - i * 50f, 416f, 46f);
+            Place(row.GetComponent<RectTransform>(), 0.5f, 1f, 0.5f, 1f, 0f, -126f - i * 52f, 416f, 48f);
             helpLvRow[i] = row;
             var bg = row.GetComponent<Image>();
             bg.color = new Color(1f, 1f, 1f, 0.06f);
@@ -841,7 +1019,7 @@ public class Chapter2UpgradeUi : MonoBehaviour
             tag.fontStyle = FontStyle.Bold;
             helpLvTag[i] = tag;
             var body = MakeText(row.transform, "Body", 14, Ink, TextAnchor.MiddleLeft);
-            Place(body.rectTransform, 0f, 0.5f, 0f, 0.5f, 64f, 0f, 340f, 44f);
+            Place(body.rectTransform, 0f, 0.5f, 0f, 0.5f, 64f, 0f, 340f, 46f);
             body.horizontalOverflow = HorizontalWrapMode.Wrap;
             body.verticalOverflow = VerticalWrapMode.Overflow;
             helpLvBody[i] = body;
@@ -877,7 +1055,7 @@ public class Chapter2UpgradeUi : MonoBehaviour
         }
         int rows = Chapter2RunUpgrades.MaxLevelOf(kind) + 1;
         if (helpCard != null)
-            helpCard.sizeDelta = new Vector2(460f, rows >= 5 ? 490f : 440f);
+            helpCard.sizeDelta = new Vector2(460f, rows >= 5 ? 530f : 480f);
         for (int i = 0; i < HelpRowCap; i++)
         {
             bool show = i < rows;
@@ -939,9 +1117,10 @@ public class Chapter2UpgradeUi : MonoBehaviour
         {
             bool can = Chapter2RunUpgrades.CanUpgrade(confirmKind);
             if (can)
-                ButtonTabNavigator.Bind(cancelBtn, upgradeBtn);
+                ButtonTabNavigator.Bind(upgradeBtn, cancelBtn);
             else
                 ButtonTabNavigator.Bind(cancelBtn);
+            FocusConfirm(can ? confirmBtnIndex : 0, playSfx: false);
         }
         else if (picked >= 0 && !busy && backBtn != null)
             ButtonTabNavigator.Bind(backBtn);
@@ -968,6 +1147,7 @@ public class Chapter2UpgradeUi : MonoBehaviour
         var btn = go.GetComponent<Button>();
         btn.targetGraphic = img;
         btn.transition = Selectable.Transition.None;
+        btn.navigation = new Navigation { mode = Navigation.Mode.None };
         label = MakeText(go.transform, "L", 18, ink, TextAnchor.MiddleCenter);
         Stretch(label.rectTransform);
         label.fontStyle = FontStyle.Bold;

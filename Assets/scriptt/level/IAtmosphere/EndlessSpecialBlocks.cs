@@ -285,7 +285,7 @@ public static class EndlessSpecialBlocks
         GameUtils.ClearIndestructibleState(b);
         GameUtils.ShowBlockVisual(b.transform);
         GameUtils.ForceSetSpecialBlockBodyColor(b.transform, SpecialBodyColor);
-        BlockFaceDigit.ApplyDigit(b, digit);
+        BlockFaceDigit.ApplyHpDigit(b, digit);
     }
 
     static bool IsFallingOrPreview(PlayerController pc, GameObject b)

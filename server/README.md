@@ -89,6 +89,44 @@ npm start
 GET /api/health
 ```
 
+### 金币 `/api/gold`
+
+首页拉取余额。没有金币账号则建号，初始金币为 0。回到首页或领取验证码时，客户端提交上次对齐后的差额。
+
+```
+POST /api/gold/balance
+{ "steam_id": "76561198000000001" }
+```
+
+返回：`{ "gold": 0, "last_seq": 0, "created": true }`
+
+```
+POST /api/gold/sync
+{ "steam_id": "76561198000000001", "delta": -20, "sync_id": "once" }
+```
+
+`delta` 正数是入账，负数是花费，0 表示只取当前余额。余额加完后不会小于 0。同一个 `sync_id` 重放不会再次加减。返回 `{ "gold", "last_seq", "applied" }`。
+
+```
+GET /api/gold/users?page=1&page_size=50&steam_id=
+POST /api/gold/grant
+{ "steam_id": "76561198000000001", "amount": 10000 }
+```
+
+### 兑换码 `/api/redeem`
+
+按玩家 ID 发一个未使用的 6 位码。频道里核销后给该玩家加 10000 金币，每个码只能用一次。同一玩家每天最多成功领取 5 次，超过后发码和核销都返回「每天最多领取五次」。
+
+```
+POST /api/redeem/issue
+{ "steam_id": "76561198000000001" }
+
+POST /api/redeem/claim
+{ "code": "123456" }
+
+GET /api/redeem/codes?page=1&page_size=50&code=
+```
+
 ### 上报 `/api/events`
 
 客户端批量上报埋点。重复 `event_id` 会被忽略（UNIQUE）。
@@ -132,7 +170,10 @@ Content-Type: application/json
 | `/api/stats/coins` | start_date, end_date |
 | `/api/stats/roguelike` | start_date, end_date |
 | `/api/stats/versions` | start_date, end_date |
+| `/api/stats/demo` | start_date, end_date |
 | `/api/stats/recent` | days（默认 7，最大 90） |
+
+第 1 关演示视频事件：`demo_open`（开屏）、`demo_start`（点开始）、`demo_skip`（点跳过，含 `video_time` / `progress`）、`demo_end`（`reason`: complete / skip / fail）、`demo_confirm`（点确认进第 2 关）。演示同时记 `level_start` / `level_complete`（chapter=1, level=1）。
 
 ### 查询 `/api/query`
 
@@ -152,6 +193,7 @@ curl "http://112.124.6.253/api/health"
 curl "http://112.124.6.253/api/stats/overview"
 curl "http://112.124.6.253/api/stats/overview?start_date=2026-09-01&end_date=2026-09-30"
 curl "http://112.124.6.253/api/stats/levels?chapter=1"
+curl "http://112.124.6.253/api/stats/demo"
 curl "http://112.124.6.253/api/stats/recent?days=7"
 curl "http://112.124.6.253/api/query/player?steam_id=76561198000000001"
 curl "http://112.124.6.253/api/query/level?chapter=1&level=7"
